@@ -1215,11 +1215,13 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
         counts[c["version"]] = counts.get(c["version"], 0) + 1
     versions = [{"n": v["n"], "digest": v.get("digest"), "size": v.get("size"), "recorded_at": v["recorded_at"],
                  "cited_by": counts.get(v["n"], 0)} for v in view["versions"]]
+    extra = {}
     if store is not None and view.get("kind") == "file":
         for v in versions:
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
-    return {**view, "media_type": view.get("media_type"), "url": view.get("url"),
+        extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+    return {**view, **extra, "media_type": view.get("media_type"), "url": view.get("url"),
             "logical_paths": view.get("logical_paths", []), "versions": versions, "cited_by": citations}
 
 
@@ -2012,8 +2014,9 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
         raise BadRequest("everywhere: true or false")
     if name is not None:
         name = _str(name, "name").strip()
-        if not name or len(name) > identity.NAME_MAX or not name.isprintable():
+        if not name or len(name) > identity.NAME_MAX:
             raise BadRequest(f"name: 1 to {identity.NAME_MAX} printable characters are required")
+        team._plain(name)
     seen = remote.preview(conn, url, code, agent=agent, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
@@ -2021,7 +2024,9 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name)
+    # the window showed «Вы там: …» for a device invitation of another id: pressing «Подключить» is the yes
+    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
+                      adopt=True)
     if name is not None:
         if name != identity.show(conn, agent)["name"]:
             identity.rename(conn, agent, name, everywhere=everywhere)
@@ -2398,6 +2403,7 @@ def crystal_move(conn: psycopg.Connection, crystal_id, refs, *, agent: str) -> d
         # text: taking them out is always possible (audit move-out-of-cloud-rejected; the guard's own promise)
         with sync.local_writes(conn):
             moved = crystals.move(conn, target, refs, agent=agent)
+            sync.withdraw(conn, moved)
         return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
     moved = crystals.move(conn, crystal_id, refs, agent=agent)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
@@ -2805,16 +2811,25 @@ def _changeset_remote(conn: psycopg.Connection, cs: uuid.UUID):
     revisions or links (sync_known), so the server reverts it; else it is unsent and reverts here."""
     if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
         return None
-    row = conn.execute(
-        "SELECT a.crystal, bool_or(EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = x.ref)) FROM ("
-        "SELECT r.atom_id AS atom, r.id AS ref FROM atom_revision r WHERE r.changeset_id = %(cs)s "
-        "UNION ALL SELECT l.src_atom, l.id FROM link l WHERE l.changeset_id = %(cs)s) x "
-        "JOIN atom a ON a.id = x.atom JOIN remote rm ON rm.crystal = a.crystal GROUP BY a.crystal LIMIT 1",
-        {"cs": cs}).fetchone()
+    # each crystal the batch wrote into: is it connected, does the server know one of its revisions or links, and
+    # its records and links the server knows (a record by its id: a revision replaced before sending never leaves)
+    rows = conn.execute(
+        "SELECT a.crystal, bool_or(rm.id IS NOT NULL), bool_or(EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = x.ref)), "
+        "bool_or(EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = x.mark)), "
+        "bool_and(EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = x.mark)) FROM ("
+        "SELECT r.atom_id AS atom, r.id AS ref, r.atom_id AS mark FROM atom_revision r WHERE r.changeset_id = %(cs)s "
+        "UNION ALL SELECT l.src_atom, l.id, l.id FROM link l WHERE l.changeset_id = %(cs)s) x "
+        "JOIN atom a ON a.id = x.atom LEFT JOIN remote rm ON rm.crystal = a.crystal GROUP BY a.crystal",
+        {"cs": cs}).fetchall()
+    row = next((r for r in rows if r[1]), None)
     if row is None:
         return None
+    if len(rows) > 1 or (row[3] and not row[4]):
+        # the server would undo only its part, and the rest would stay live or leave later: all or nothing, as before
+        raise Conflict(f"part of the batch {cs} is in a cloud crystal and part is not, or is not sent yet: "
+                       "undo its records one by one", code="batch_mixed")
     from . import sync
-    return sync.by_crystal(conn, row[0]), row[1]
+    return sync.by_crystal(conn, row[0]), row[2]
 
 
 def _catch_up(conn: psycopg.Connection, remote, store) -> None:

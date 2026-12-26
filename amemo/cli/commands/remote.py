@@ -25,6 +25,9 @@ def register(sub, shared) -> None:
                         "pipe it on standard input, so it stays out of the shell history")
     p.add_argument("--name", help="a short local name of the crystal (default: from its name)")
     p.add_argument("--device", help="the name of this device on the server (default: the host name)")
+    p.add_argument("--this-is-me", dest="adopt", action="store_true",
+                   help="a device invitation made for another id is yours: this computer takes that id, and its own "
+                        "records move to it")
     again = p.add_mutually_exclusive_group()
     again.add_argument("--rebuilt", dest="rebuilt", action="store_const", const=True,
                        help="the server names another crystal that looks made again from a copy kept here: it is the "
@@ -73,12 +76,16 @@ def _code(ctx, value: str) -> str:
 
 
 def run_add(ctx, args) -> int:
-    from ... import remote
+    from ... import identity, remote
 
     _person(ctx)
-    made = remote.add(ctx.connect(), args.address, _code(ctx, args.code), agent=ctx.settings.agent, name=args.name,
-                      device=args.device, rebuilt=getattr(args, "rebuilt", None))
-    ctx.emit(made, lambda r: f"Connected: {_line(r)}")
+    conn = ctx.connect()
+    before = identity.show(conn, ctx.settings.agent)["uid"]
+    made = remote.add(conn, args.address, _code(ctx, args.code), agent=ctx.settings.agent, name=args.name,
+                      device=args.device, rebuilt=getattr(args, "rebuilt", None), adopt=getattr(args, "adopt", False))
+    after = identity.show(conn, ctx.settings.agent)["uid"]
+    ctx.emit(made, lambda r: f"Connected: {_line(r)}" + (f"\nYour id is now {after} (was {before})"
+                                                          if after != before else ""))
     return 0
 
 

@@ -163,6 +163,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/catalyst/research/browser"): CAT, ("PUT", f"{V}/catalyst/research/browser"): CAT,
     ("GET", f"{V}/documents/{{id:uuid}}/graph"): OWN,
     ("GET", f"{V}/documents"): OWN, ("GET", f"{V}/documents/{{id:uuid}}"): OWN,
+    # «Добавить» и «Для AI» (lit-6): путь или билет окна выбора — только человек своей службы; на сервере команды нет
+    ("POST", f"{V}/documents/add"): OWN, ("PUT", f"{V}/objects/{{id}}/agents"): OWN,
+    # работы со счётом (lit-7): папка документов и другие; на сервере команды нет
+    ("GET", f"{V}/documents/jobs"): OWN, ("POST", f"{V}/documents/jobs/{{id:uuid}}/stop"): OWN,
+    ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,

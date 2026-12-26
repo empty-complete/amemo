@@ -241,6 +241,51 @@ async fn pick_folder(window: tauri::WebviewWindow, initial: Option<String>) -> R
     Ok(setup::pick_folder_over(app, Some(window), initial).await)
 }
 
+/// A fresh UUIDv7 in its text form (the service's tickets are UUIDv7): 48 bits of milliseconds, then random bits from
+/// the standard library's per-process random hasher keys; no crate for one id.
+fn ticket_id() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis()) as u64;
+    let mut random = [0u64; 2];
+    for (i, slot) in random.iter_mut().enumerate() {
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_u64(ms ^ i as u64);
+        h.write_u128(std::time::Instant::now().elapsed().as_nanos());
+        *slot = h.finish();
+    }
+    let a = (random[0] >> 52) & 0x0fff;
+    let b = (random[1] & 0x3fff_ffff_ffff_ffff) | 0x8000_0000_0000_0000;
+    format!("{:08x}-{:04x}-7{:03x}-{:04x}-{:012x}", ms >> 16, ms & 0xffff, a, b >> 48, b & 0xffff_ffff_ffff)
+}
+
+/// Write the chosen paths of «Добавить» under a single-use ticket: `document-add/<ticket>.ready`, JSON
+/// `{"kind": …, "paths": […]}`. The service takes it within a minute and deletes it (amemo/service/tickets.py).
+fn write_add_ticket(root: &std::path::Path, kind: &str, paths: &[String]) -> Result<String, String> {
+    std::fs::create_dir_all(root).map_err(|_| "ticket unavailable")?;
+    let ticket = ticket_id();
+    let body = serde_json::json!({ "kind": kind, "paths": paths }).to_string();
+    let part = root.join(format!("{ticket}.part"));
+    std::fs::write(&part, body).map_err(|_| "ticket unavailable")?;
+    std::fs::rename(&part, root.join(format!("{ticket}.ready"))).map_err(|_| "ticket unavailable")?;
+    Ok(ticket)
+}
+
+/// «Добавить», «Папка», «Указать»: the native dialog of files (kind "files"), of one folder ("folder") or of one file
+/// ("file"). The page gets only the id of a single-use ticket that holds the chosen paths, None when the person
+/// cancelled; it never sees a path.
+#[tauri::command]
+async fn pick_documents(window: tauri::WebviewWindow, kind: String) -> Result<Option<String>, String> {
+    if !service_page(&window) || !matches!(kind.as_str(), "files" | "folder" | "file") {
+        return Err("unavailable".into());
+    }
+    let app = window.app_handle().clone();
+    let paths = setup::pick_documents_over(app, Some(window), &kind).await;
+    if paths.is_empty() {
+        return Ok(None);
+    }
+    write_add_ticket(&state_dir().join("document-add"), &kind, &paths).map(Some)
+}
+
 /// Start screen while the service is stopped: the drafts written on this device, newest first.
 #[tauri::command]
 fn drafts_list() -> Vec<drafts::Entry> {
@@ -589,6 +634,7 @@ fn main() {
             show_document,
             open_link,
             pick_folder,
+            pick_documents,
             update_now,
         ])
         .setup(move |app| {
@@ -679,5 +725,26 @@ mod tests {
                     "http://", "not a url"] {
             assert!(web_link(bad).is_none(), "{bad}");
         }
+    }
+}
+
+#[cfg(test)]
+mod add_ticket_tests {
+    use super::{service_ticket, write_add_ticket};
+
+    #[test]
+    fn the_add_ticket_holds_the_paths_and_the_page_gets_only_its_id() {
+        let root = std::env::temp_dir().join(format!("amemo-add-{}", std::process::id()));
+        let paths = vec!["C:\\Docs\\A.pdf".to_string(), "C:\\Docs\\B.pdf".to_string()];
+        let ticket = write_add_ticket(&root, "files", &paths).unwrap();
+        assert!(service_ticket(&ticket), "{ticket}");
+        assert!(!ticket.contains("Docs"));
+        let text = std::fs::read_to_string(root.join(format!("{ticket}.ready"))).unwrap();
+        let body: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(body["kind"], "files");
+        assert_eq!(body["paths"][1], "C:\\Docs\\B.pdf");
+        assert!(!root.join(format!("{ticket}.part")).exists());
+        assert_ne!(write_add_ticket(&root, "file", &paths[..1]).unwrap(), ticket);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -730,12 +730,13 @@ def free_label(conn: psycopg.Connection, wanted: str) -> str:
 
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
         device: str | None = None, opener=None, previewed: bool | dict = False, moved: bool = False,
-        rebuilt: bool | None = None, person_name: str | None = None) -> dict:
+        rebuilt: bool | None = None, person_name: str | None = None, adopt: bool = False) -> dict:
     """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл.
 
     rebuilt — ответ на «это тот же кристалл, созданный заново?» (preview → rebuilt): нужен, когда предпросмотр его
     задал, иначе rebuilt_question до того, как код потрачен; true — remote.rebuild после входа. previewed — ответ
-    предпросмотра тем же кодом (api.remote_connect), True — предпросмотр был, без ответа."""
+    предпросмотра тем же кодом (api.remote_connect), True — предпросмотр был, без ответа. adopt — the person agreed to
+    take the id of a device invitation made for that id (the window showed «Вы там: …»; --this-is-me)."""
     url = base_url(address)
     if name is not None and conn.execute("SELECT 1 FROM remote WHERE name = %s", (_name(name, ""),)).fetchone():
         raise RemoteError(f"the name {name!r} is taken: amemo remote list", code="exists", status=409)
@@ -767,6 +768,14 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         except identity.IdentityError as e:
             raise RemoteError(str(e), code=e.code if e.code in ("identity_taken", "identity_remote")
                               else "bad_answer", status=409) from None
+        if not isinstance(member.get("name"), str) or not member["name"].strip():
+            raise RemoteError("the server names no person for the id of this device invitation", code="bad_answer",
+                              status=502)
+        if not adopt:
+            # the id of this base changes only when the person said yes: the code is not spent (review-train-1)
+            raise RemoteError(f"this device invitation is for {member['name']} (id {adopting[:8]}): connecting makes "
+                              "this computer that person, and its own records move to that id. If it is you, connect "
+                              "again with the same code and --this-is-me", code="identity_mismatch", status=409)
     # person_name — имя из поля окна «Имя» (api.remote_connect): уходит при входе, Профиль меняет вызывающий
     asked = {"code": (code or "").strip(), "name": person_name or me["name"], "uid": adopting or me["uid"],
              "device": _device(device)}
