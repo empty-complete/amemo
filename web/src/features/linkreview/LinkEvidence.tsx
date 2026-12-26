@@ -5,10 +5,11 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
-import { agentName, formatDate } from "../../ui/format";
+import { formatDate } from "../../ui/format";
 import { RegionState } from "../../ui/RegionState";
 import { atomId, type Proposal, type ProposalEnd, proposalsFor, useLinkHistory } from "./api";
 import "./linkreview.css";
+import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 
 type LinkView = components["schemas"]["LinkView"];
 
@@ -111,9 +112,14 @@ export function EstablishedLine({ link }: { link: LinkView }) {
   const cls = link.review_class ?? "unknown";
   return (
     <p className="lev__est" data-class={cls}>
-      {cls === "manual"
-        ? t("linkhistory.class.manual", { who: agentName(link.agent, i18n.language) })
-        : t(`linkhistory.class.${cls}`)}
+      {cls === "manual" ? (
+        <WithAuthor
+          text={t("linkhistory.class.manual", { who: AUTHOR_SLOT })}
+          author={<Author agent={link.agent} lang={i18n.language} />}
+        />
+      ) : (
+        t(`linkhistory.class.${cls}`)
+      )}
     </p>
   );
 }

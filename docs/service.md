@@ -1,0 +1,279 @@
+# amemo service
+
+[Справка на русском](service.ru.md) · [Back to README](../README.md)
+
+This page is about the amemo service on your own computer or server: how to start it, who may use it,
+updates, Docker, scan recognition and semantic search. The commands are in [the CLI reference](cli.md),
+agents in [agents.md](agents.md), and the server for several people in [team-server.md](team-server.md).
+
+## Starting the service
+
+The HTTP service serves the [v1 contract](api/http-v1.openapi.yaml) at `/api/v1`, the MCP server at `/mcp` and
+the web UI at `/ui`. The Windows app starts it by itself. Otherwise run `amemo serve` (or `python -m amemo.service`):
+
+```bash
+# not needed when amemo.toml already names the database (amemo init --dsn or amemo setup)
+export AMEMO_DSN=postgresql://amemo:amemo@127.0.0.1:5435/amemo
+amemo serve      # http://127.0.0.1:8767; --host and --port change the address; in a checkout: .venv/bin/amemo
+```
+
+Then open <http://127.0.0.1:8767/ui/>. `/ui` needs the web package `amemo[web]`. Without it `/ui` answers 404 with a
+hint, and the API works as usual.
+
+## PostgreSQL
+
+amemo needs PostgreSQL 18 with pgvector. There are three ways to get it.
+
+- **Docker.** In a clone of the repository `docker compose up -d --wait db` starts PostgreSQL 18 with pgvector on
+  `127.0.0.1:5435` (user, password and database `amemo`). Then `amemo init --dsn
+  postgresql://amemo:amemo@127.0.0.1:5435/amemo` prepares the database and remembers the address.
+- **Native install.** [install-agent.md](install-agent.md), step 3, has the steps for Linux, macOS and Windows.
+- **Your own server.** Give its address to `amemo init --dsn`.
+
+`amemo init --dsn` remembers the connection string in `~/.config/amemo/amemo.toml` (mode `0600`). If that file already
+exists, the command does not change it. Set the folder with the documents amemo cites in the same file
+(`docs = "/path/to/folder"`) or in Settings → Documents and search → Documents folder. Without it, records that quote a
+file are not accepted.
+
+### Own PostgreSQL in a data folder
+
+You need PostgreSQL 18 programs with pgvector. On Debian and Ubuntu these are the packages `postgresql-18` and
+`postgresql-18-pgvector` from PGDG. On Windows the EDB archive has no pgvector and you build it separately
+([install-agent.md](install-agent.md), step 3); the Windows installer is easier. The command `amemo setup` itself
+needs no Docker, no system service and no administrator rights:
+
+```bash
+amemo setup --pg-bin /usr/lib/postgresql/18/bin --docs ~/Documents --agents claude-code
+```
+
+It creates a cluster in `~/amemo-data/pg` (role `amemo` with a random password, `127.0.0.1` only, the first free port
+from 5436). It writes `amemo.toml` with the connection string, the file store, the state and the backups under
+`~/amemo-data`, starts the cluster and prepares the database like `amemo init`.
+
+- `--agents` takes `claude-code`, `codex`, `opencode` and `cowork`, separated by commas. `--docs` sets the documents
+  folder.
+- `--embed` turns on semantic search: it needs the package `amemo[web,embed]` and downloads the model (about 250 MB)
+  without asking. `--ocr rus,eng` turns on scan recognition. Only a person can run `--embed` and `--ocr`, not an agent.
+- A second run continues where the first stopped and keeps the password. If `amemo.toml` was not made by this command
+  (for example, by `amemo init --dsn`), setup stops with an error and does not change the file: name another file in
+  `AMEMO_CONFIG` or move the old one.
+- After a reboot run `amemo pg start`, then `amemo serve`. `amemo pg stop` and `amemo pg status` also exist. Backups use
+  the same `pg_bin`. The Windows installer runs this command.
+
+## Who may use the service
+
+- **Local trust.** By default the service listens on `127.0.0.1` only. It answers only to its own name in `Host`
+  (`127.0.0.1`, `localhost`, `[::1]`, the bind address) and only to its own page or `AMEMO_UI_ORIGINS` in `Origin`.
+  Writes take JSON. File uploads and dictation use their own formats and work only from the interface page (the
+  `Origin` header is required).
+- **The person's cookie.** The web UI gets a person cookie, new on every start. When you type the address into the
+  browser, the page itself gets no cookie: the UI's first `fetch` to `/api/v1/session` receives it. Requests without
+  the cookie (scripts, agents) write as a model, and their writes go through the checks.
+- **Cloud chats.** While access for cloud chats is open, the service also listens on `127.0.0.1:8768`.
+  `AMEMO_CLOUD_PORT` changes the port, and `off` disables it.
+- **No proxy.** A personal service on `127.0.0.1` cannot be opened through your own proxy: requests with
+  proxy headers (`X-Forwarded-For` and others) get `403 forwarded_request`. For chats there is Settings → Connections
+  → Cloud chats, for several people a [server](team-server.md).
+- **Access by tokens.** With `AMEMO_TOKENS` (a `0600` file with token hashes) every API request needs
+  `Authorization: Bearer <token>`. `amemo token create person:NAME` issues a token. A token made with `--read-only`
+  only reads: writes answer `403 read_only`. `/health` and the UI's static files stay public. A `--host` other than
+  loopback without tokens is refused; `--no-auth` allows it for a closed network and prints a warning. The service
+  reads the tokens file at start, so restart it after you issue or revoke a token.
+- **Behind a name.** With `--host 0.0.0.0` (for example, in docker compose) list the names clients use in
+  `AMEMO_ALLOWED_HOSTS`: `AMEMO_ALLOWED_HOSTS=amemo` accepts `Host: amemo:8767`. List only names you control: a name a
+  browser can resolve to someone else's address opens the service to DNS rebinding.
+- **Several people.** For them there is a server with a cloud crystal: invitations, roles, HTTPS. See
+  [team-server.md](team-server.md). The tokens file has no effect on such a server.
+
+## State
+
+`AMEMO_STATE` (`~/.local/state/amemo`) keeps drafts, the update state and dictation models. Bundles you exported or
+uploaded for import stay there for 24 hours and take up to `AMEMO_STATE_QUOTA` per owner (10 GiB). Files added to
+records go to the documents folder and are not deleted. The query log is `AMEMO_STATE/queries.jsonl`;
+`AMEMO_QUERY_LOG=off` turns it off. The service writes its own log to stderr.
+
+## Updates
+
+The service watches the [GitHub releases](https://github.com/empty-complete/amemo/releases) of amemo: at start and
+every 6 hours, quietly when there is no network. A pre-release (`a`, `b`, `rc`) follows pre-releases too; a stable
+version follows stable ones only.
+
+Installed with pipx, `uv tool install` or pip in a venv, amemo updates itself by default. The new version is first
+installed into a temporary venv and checked against your database (migrations run in a transaction that is rolled
+back). If there are new migrations but no PostgreSQL 18 client for a backup, the update is not installed. Then the
+exact version is installed in place. After 2 minutes without requests the service makes a backup, if migrations are
+needed, and restarts.
+
+The service does not retry a version that failed. The reason and the **Try again** button are in Settings → Profile →
+Version and updates. A running `amemo mcp` process answers the next call, adds "amemo was updated … — restart the
+agent" to the answer and exits. Restart the agent after that.
+
+```bash
+amemo update             # check now: current version, latest release, what happens next (--json)
+amemo update install     # install the available version now (a person only)
+amemo update auto off    # stop updating by itself; the same in the web: Settings → Profile → Update automatically
+```
+
+- **The Windows app** updates itself and the service: it checks releases at start and every 6 hours. The switch is
+  **Update automatically** in the menu of the amemo tray icon. If amemo on Windows was installed with pipx, uv or pip,
+  restart the service yourself after an update.
+- **Turn it off for good** with `auto_update = false` in `amemo.toml` or `AMEMO_AUTO_UPDATE=false`: the service then
+  only reports that a new version is available. The switch in the web UI is stored in `AMEMO_STATE/updates.json`, not
+  in `amemo.toml`.
+- **Docker and source checkouts** are not updated by the service, it only reports the new version. For the image:
+  `git pull`, then `docker compose up -d --build amemo` or, if you run the web UI,
+  `docker compose --profile web up -d --build amemo-web`. For a checkout: `git pull` and `pip install -e .`. Update a
+  wheel from a local file the way you installed it. `pipx run` takes the latest version at its next run.
+- **Rollback.** Database migrations are not undone. To return to the previous version, install it and restore the
+  backup taken before the update into an empty database: `amemo backup restore FILE`. Records written after the
+  update are lost. Deprecated API parameters are marked in the [contract](api/http-v1.openapi.yaml).
+
+## Writing from the web
+
+- **Forms from templates.** Each record kind has its own form. Fields come from the template's rules, so the form
+  asks for what amemo will check. `GET /templates` returns the forms of one crystal's kinds (`crystal`, the main one by
+  default), and `view=library` those of the whole installed library. How a pack template sets the form (the `ui`
+  block) is in [amemo/packs/README.md](../amemo/packs/README.md).
+- **My kinds.** A person creates a kind in Settings → Atom types → My kinds. To make it available in a crystal, open
+  Settings → Crystals → Crystal ontology, choose **Installed template library**, preview the changes and confirm.
+  Changes to a kind are applied the same way. Your kinds are stored in the database as the `mine` pack, one for all
+  its crystals, and pass the same checks as a pack from files. A kind can be deleted only while it has no records
+  (`409 template_in_use`); a code taken by a file pack is refused (`409 template_exists`). Only a person creates, edits
+  and deletes kinds.
+- **Kinds in bundles.** A bundle made with `with_packs` carries your kinds and the crystal's schema. If the target
+  crystal has another schema, the import answers `bundle_ontology_mismatch`: first apply the schema from the bundle in
+  Settings → Crystals → Crystal ontology. The same kind code with other content is a `bundle_pack_conflict`.
+- **Files.** The **Add files** button on the Capture screen puts a file into the documents folder, by default as
+  `Загрузки/<file name>`. Set the folder in Settings → Documents and search → Documents folder or in `AMEMO_DOCS`. If
+  another file is already at that path, it stays as it is and the upload answers `409 object_path_taken`. Without a
+  documents folder the answer is `503 docs_unavailable`. In the API this is `POST /objects` (multipart, the `Origin`
+  header is required); `GET /objects?q=` finds files by part of the name or path.
+- **Tasks for agents.** On the page of a file select **Ask an agent**: this creates a task to parse the file. A
+  connected agent takes it when it asks for tasks over MCP (`amemo_tasks`); no agent starts by itself. An agent holds a
+  task for 30 minutes, then another one can take it. `amemo tasks list` shows the tasks, `amemo tasks cancel ID`
+  cancels one.
+
+## Dictation
+
+On the Capture screen, select the microphone beside the thought field. If there is no model yet, **Settings →
+Dictation** opens. Download one of the Whisper models: Tiny (78 MB), Base (148 MB), Small (486 MB) or Large v3 Turbo
+(1.6 GB). In the field **Other Whisper model (CTranslate2)** you can give a public multilingual model from Hugging Face,
+for example `Systran/faster-whisper-medium`. Choose the spoken language: automatic, Russian or English. Select the
+microphone again, dictate the thought and finish the recording. The text appears at the cursor, and you can edit it
+before saving. One recording lasts up to three minutes.
+
+The speech engine is part of the Windows app and of `amemo[web]`. A model is downloaded only when you select
+**Download**; the files are in `AMEMO_STATE/speech`. Audio is processed in the memory of the computer that runs the
+service and is not saved. The microphone needs localhost or HTTPS and the browser's permission. A server with a cloud
+crystal has no dictation: dictate in your own amemo.
+
+## Docker compose
+
+`docker-compose.yml` runs the database and the service for one person on this machine; settings live in `.env` (copy
+`.env.example`), the file itself holds no secrets. The server for several people with a cloud crystal and HTTPS is
+another file, `docker-compose.team.yml`; the setup is in [team-server.md](team-server.md).
+
+```bash
+cp .env.example .env                          # set AMEMO_PG_PASSWORD and AMEMO_AGENT
+docker compose up -d --wait amemo              # PostgreSQL 18 + pgvector and the service on http://127.0.0.1:8767
+docker compose exec amemo amemo doctor
+docker compose --profile web up -d --wait amemo-web   # the same with the web UI at /ui (instead of amemo)
+```
+
+- **Database password.** `AMEMO_PG_PASSWORD` is used only when the database is first created. If you already ran
+  `docker compose up -d --wait db`, the password is `amemo`. Keep it in `.env` or first change it in the database:
+  `docker compose exec db psql -U amemo -c "ALTER ROLE amemo PASSWORD 'new password'"`.
+- **Inside and outside.** The service listens on `0.0.0.0:8767` inside the compose network and is published only on
+  `127.0.0.1:8767`. `AMEMO_ALLOWED_HOSTS=amemo` lets other containers call it as `http://amemo:8767`.
+  `AMEMO_PUBLISH_PORT` in `.env` changes the port on this machine.
+- **Login.** Without `AMEMO_TOKENS` the service runs with `--no-auth`: anyone who reaches the port reads the crystal
+  and writes to it, also in your name. That is why the port is open only on `127.0.0.1`. To turn on sign-in by tokens,
+  issue a token (`docker compose exec amemo amemo token create person:me --file /var/lib/amemo/state/tokens`), set
+  `AMEMO_TOKENS=/var/lib/amemo/state/tokens` in `.env` and run `docker compose up -d amemo`.
+  `docker compose restart` does not read the new `.env`.
+- **Volumes.** `amemo-pg` (database), `amemo-objects` (file store), `amemo-state` (bundles, query log, tokens, models),
+  `amemo-backups` (`docker compose exec amemo amemo backup create`; the image has the PostgreSQL 18 client).
+- **Documents.** `AMEMO_DOCS_DIR` mounts your documents folder read-only. So files cannot be added through the web UI
+  in this setup: put them into this folder yourself.
+- **Health.** Both the image and compose check `/health`; `docker compose up --wait` waits for it.
+- **Profile `web`.** `amemo-web` is the same service with the web UI. They share the port and the volumes, so run
+  either `amemo` or `amemo-web`. If `amemo-web` is running, use its name in the commands too:
+  `docker compose exec amemo-web amemo doctor`.
+- **Semantic search.** Build the image with the fastembed package and create the container again:
+  `docker compose build --build-arg AMEMO_EXTRAS=embed amemo`, then `docker compose up -d --wait amemo` and
+  `docker compose exec amemo amemo embed enable --yes`. For the web UI use `amemo-web` instead of `amemo`. Give
+  `--build-arg` at every new build: `docker compose up -d --build` builds the image without fastembed. The model is on
+  the `amemo-state` volume and survives a rebuilt container.
+- **Scan recognition.** Set `AMEMO_OCR_LANGS="rus eng"` in `.env` and rebuild the image:
+  `docker compose up -d --build amemo`. The languages are downloaded during the build and cannot be added from the app
+  in the container. Empty means an image without OCR. Without compose use `--build-arg OCR_LANGS="rus eng"`.
+
+## Scanned PDFs (OCR)
+
+A scanned PDF page is an image without a text layer: a quote from it can be checked only after the page is recognised.
+Recognition (OCR) is optional. Without it everything works, and scanned pages are reported as having no text.
+
+The simplest way to turn it on is the Windows setup wizard ("Recognise scans") or the app: Settings → Documents and
+search → Scan recognition. From the terminal:
+
+```bash
+amemo ocr install rus eng            # download languages and turn OCR on (or: amemo init --ocr rus,eng)
+amemo ocr install deu --quality best # more accurate, several times larger files
+amemo ocr list                       # mode, languages, data folder
+amemo ocr remove deu
+```
+
+- **What is installed.** Recognition runs in the Tesseract library built into PyMuPDF: no `tesseract` program is
+  needed, only the `.traineddata` language files. `amemo ocr install` downloads them over HTTPS from
+  [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast) (the default, `--quality fast`) or
+  [tessdata_best](https://github.com/tesseract-ocr/tessdata_best) (`--quality best`) into `ocr_data`
+  (`~/.local/share/amemo/tessdata`) and writes `ocr = "tesseract"` and `ocr_languages` to `amemo.toml`. Running it again
+  downloads nothing; `--force` downloads anew.
+- **Languages.** tessdata codes: `rus`, `eng`, `deu`, `fra`, `chi_sim` and any other from the repository. `rus` and
+  `eng` are recognised by default.
+- **Settings.** In the app: Settings → Documents and search → Scan recognition — Automatic, On or Off, and the
+  languages. amemo downloads a missing language itself. The list has Russian, English and the languages already
+  installed; `amemo ocr install` adds others. The same in `amemo.toml`: `ocr = "tesseract"` — recognise,
+  `ocr = "none"` — do not, no key — recognise when language data is found. `ocr_languages` is the list of languages,
+  `ocr_data` the data folder. The variables `AMEMO_OCR`, `AMEMO_OCR_LANGUAGES` (languages separated by `+`, comma or
+  space) and `AMEMO_OCR_DATA` override the file; a mode or languages set by a variable cannot be changed in the app.
+- **System Tesseract.** `apt install tesseract-ocr-rus`, `brew install tesseract-lang` or `TESSDATA_PREFIX` work too:
+  they are used when `ocr_data` has none of the needed languages.
+- **Who installs.** Only a person: a model gets exit code 2 from `amemo ocr install` and `remove`, since they change
+  the installation.
+- **Checking.** `amemo doctor` shows an OCR line: mode, languages and folder, and warns when `ocr = "tesseract"` but
+  there is no data.
+
+## Semantic search
+
+Codes and search by words work out of the box. Semantic search finds records by meaning, across languages. It runs on
+your computer: a multilingual model (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` through fastembed,
+about 250 MB) computes a vector for each record, and nothing leaves the machine.
+
+The Windows installer installs semantic search together with the program; there is nothing to do. With pip, pipx or
+uv it is optional: the model is downloaded only when a person allows it.
+
+```bash
+pipx install 'amemo[web,embed]'      # or uv tool install; embed adds the fastembed package
+amemo embed enable                   # asks, downloads the model, embeds every record, switches the search on
+amemo embed status                   # active model, how many records have a vector, what to do next
+```
+
+- **What `enable` does.** It checks the database and the package, then downloads the model into `AMEMO_MODELS` (by
+  default `~/.local/share/amemo/models`; `FASTEMBED_CACHE_PATH` works too). It asks first; where nobody can answer
+  (`--json`, scripts, CI) pass `--yes`, otherwise nothing is downloaded and the exit code is 2. Then it registers the
+  model in the database, computes a vector for every current record and makes the model active.
+- **New records.** The running service computes them itself: within about half a minute a new or changed record gets
+  its vector. If the database has no active model but the model files are already on disk (a restored or moved
+  database), the service switches the search back on; it never downloads anything. Without a running service run
+  `amemo embed enable` again: it downloads nothing and embeds only the records added or changed since.
+  `amemo embed status` shows how many lack a vector, and search results report the share as `embedding_coverage`.
+- **Who enables.** Only a person: a model gets exit code 2 from `amemo embed enable`, since it downloads a model and
+  changes the installation. `amemo embed status` is for everyone.
+- **Turning it off and on.** Settings → Documents and search → Semantic search. The same in `amemo.toml`:
+  `backend = "none"`. `amemo embed enable` turns it back on. The variable `AMEMO_BACKEND=none` overrides both: while
+  it is set, neither the app nor the command can turn the search on. Without semantic search, search by words keeps
+  working and results say `semantic: unavailable`.
+- **Checking.** `amemo doctor` shows a `semantic search` line: the active model and the share of records with a
+  vector, or why the search is unavailable and which command fixes it. In the app the same state is in Settings →
+  Documents and search.

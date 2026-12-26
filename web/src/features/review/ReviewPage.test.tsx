@@ -199,3 +199,57 @@ test("читатель сервера команды не видит «Найт�
   await screen.findByRole("heading", { name: /Проверка/ });
   expect(screen.queryByRole("button", { name: "Найти дубликаты" })).toBeNull();
 });
+
+// --- a suggested version in the queue: answered only in its own merge step ---
+
+const asSuggestion = (state = "queued") => {
+  const it = db.reviewItems.find((i) => i.id === EDIT) as { reason: string; state: string; details: unknown };
+  it.reason = "divergence";
+  it.state = state;
+  it.details = { proposal: true, base_revision: 1 };
+};
+
+test("a suggested version: its own question, only «Пропустить» under it, and Y does nothing", async () => {
+  const user = userEvent.setup();
+  const resolved: unknown[] = [];
+  server.use(
+    http.post("/api/v1/review/items/:id/resolve", async ({ request }) => {
+      resolved.push(await request.json());
+      return HttpResponse.json({});
+    }),
+  );
+  asSuggestion();
+  await page(EDIT);
+  expect(await screen.findByText("Предложена версия. Принять?")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Подтвердить, Y" })).toBeNull();
+  expect(screen.getByRole("button", { name: /Пропустить/ })).toBeInTheDocument();
+  await user.keyboard("y");
+  await user.keyboard("n");
+  expect(resolved).toEqual([]);
+});
+
+test("a decided suggestion shows that it is decided, without buttons to answer", async () => {
+  asSuggestion("done");
+  await page(EDIT);
+  expect(await screen.findByText("Уже решено.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Принять" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Оставить веткой" })).toBeNull();
+});
+
+test("a conflict that is not a closed item is not called «Уже решено»", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  server.use(
+    http.post("/api/v1/review/items/:id/resolve", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "merge places", status: 409, code: "merge_places", detail: "places" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await page(SRC);
+  await screen.findByRole("region", { name: "Источник изменился" });
+  await user.click(screen.getByRole("button", { name: "Подтвердить, Y" }));
+  await act(() => vi.advanceTimersByTimeAsync(UNDO_MS + 100));
+  expect(screen.queryByText(/Уже решено:/)).toBeNull();
+});

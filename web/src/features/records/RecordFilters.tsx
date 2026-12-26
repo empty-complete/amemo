@@ -1,9 +1,9 @@
 // Строка фильтров над списком записей: теги (все сразу), вид, статус, объект. Значения — в адресе страницы.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { q, type RecordFilter } from "../../api/queries";
+import { q, type RecordFilter, VERSIONS_ROWS, type VersionsRow } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
 import { Icon } from "../../ui/icons";
@@ -208,44 +208,79 @@ export function RecordFilters({
   const kind = kindCode(kinds.data, value.kind?.[0] ?? "");
   const status = value.status?.[0] ?? "";
   const tags = value.tag ?? [];
-  const count = tags.length + (kind ? 1 : 0) + (status ? 1 : 0) + (value.about ? 1 : 0);
+  const versions = value.versions ?? "";
+  // the filter «Версии» belongs to one cloud crystal: offered only while a cloud crystal is chosen, and dropped
+  // when the person switches to a personal crystal or to all of them (the service needs the cloud crystal)
+  const chosen = useCrystal().id;
+  const cloud = useQuery({
+    ...q.crystals(),
+    select: (c) => (chosen ? !!c.crystals.find((x) => x.id === chosen)?.remote : false),
+  });
+  const withVersions = !!cloud.data;
+  useEffect(() => {
+    if (versions && cloud.isSuccess && !cloud.data) onChange({ ...value, versions: undefined });
+  }, [versions, cloud.isSuccess, cloud.data, onChange, value]);
+  const count = tags.length + (kind ? 1 : 0) + (status ? 1 : 0) + (value.about ? 1 : 0) + (versions ? 1 : 0);
   return (
     // biome-ignore lint/a11y/useSemanticElements: строка фильтров списка, не поля формы
     <div className="filters recfilters" role="group" aria-label={t("filters.title")}>
       {lead}
       <FilterPill count={count} onReset={() => onChange({})}>
-        <FilterRow label={t("filters.tag")}>
-          <TagFilter value={tags} onChange={(tag) => set({ tag })} chips={false} />
-        </FilterRow>
-        <FilterRow label={t("filters.kind")}>
-          <Select label={t("filters.kind")} value={kind} onChange={(v) => set({ kind: v ? [v] : [] })}>
-            <option value="">{t("filters.kind_any")}</option>
-            <optgroup label={t("filters.kinds")}>
-              {kinds.data?.map((k) => (
-                <option key={k.code} value={k.code}>
-                  {kindChoice(kinds.data, k.code, i18n.language)}
+        {/* the service lists the records of a versions row on their own: other filters are not offered with it */}
+        {!versions && (
+          <>
+            <FilterRow label={t("filters.tag")}>
+              <TagFilter value={tags} onChange={(tag) => set({ tag })} chips={false} />
+            </FilterRow>
+            <FilterRow label={t("filters.kind")}>
+              <Select label={t("filters.kind")} value={kind} onChange={(v) => set({ kind: v ? [v] : [] })}>
+                <option value="">{t("filters.kind_any")}</option>
+                <optgroup label={t("filters.kinds")}>
+                  {kinds.data?.map((k) => (
+                    <option key={k.code} value={k.code}>
+                      {kindChoice(kinds.data, k.code, i18n.language)}
+                    </option>
+                  ))}
+                </optgroup>
+              </Select>
+            </FilterRow>
+            <FilterRow label={t("filters.status")}>
+              <Select
+                label={t("filters.status")}
+                value={status}
+                onChange={(v) => set({ status: v ? [v as Status] : [] })}
+              >
+                <option value="">{t("filters.status_any")}</option>
+                {STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {t(`status.${st}`)}
+                  </option>
+                ))}
+              </Select>
+            </FilterRow>
+            <FilterRow label={t("filters.object")}>
+              <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
+            </FilterRow>
+          </>
+        )}
+        {withVersions && (
+          <FilterRow label={t("version.filter")}>
+            <Select
+              label={t("version.filter")}
+              value={versions}
+              onChange={(v) =>
+                onChange(v ? { versions: v as VersionsRow } : { ...value, versions: undefined })
+              }
+            >
+              <option value="">{t("version.filter_any")}</option>
+              {VERSIONS_ROWS.map((row) => (
+                <option key={row} value={row}>
+                  {t(`version.row.${row}`)}
                 </option>
               ))}
-            </optgroup>
-          </Select>
-        </FilterRow>
-        <FilterRow label={t("filters.status")}>
-          <Select
-            label={t("filters.status")}
-            value={status}
-            onChange={(v) => set({ status: v ? [v as Status] : [] })}
-          >
-            <option value="">{t("filters.status_any")}</option>
-            {STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {t(`status.${st}`)}
-              </option>
-            ))}
-          </Select>
-        </FilterRow>
-        <FilterRow label={t("filters.object")}>
-          <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
-        </FilterRow>
+            </Select>
+          </FilterRow>
+        )}
       </FilterPill>
       {tags.map((tag) => (
         <FilterChip key={`t:${tag}`} onRemove={() => set({ tag: tags.filter((x) => x !== tag) })}>
@@ -258,6 +293,9 @@ export function RecordFilters({
         </FilterChip>
       )}
       {status && <FilterChip onRemove={() => set({ status: [] })}>{t(`status.${status}`)}</FilterChip>}
+      {versions && (
+        <FilterChip onRemove={() => set({ versions: undefined })}>{t(`version.row.${versions}`)}</FilterChip>
+      )}
       {value.about && <ObjectChip value={value.about} onRemove={() => set({ about: undefined })} />}
     </div>
   );

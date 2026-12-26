@@ -26,6 +26,10 @@ ACTIVE = ("queued", "running")
 RENEWABLE = ("scope_changed", "selection_changed", "graph_changed", "finding_unavailable", "connection_required",
              "settings_changed")
 TERMINAL = ("completed", "partial", "failed", "cancelled")
+READS_FILES = ("chat", "compare", "specialist")      # intents whose model reads the attached files
+# Days a job may take; one day unless named here. A deep revision of an ordinary crystal runs for days on the
+# subscription's daily runs (plan 04 T3): it gets a month.
+DEADLINE_DAYS = {"deep_revision": 30}
 RESUME = "The previous run was interrupted. Resume from the last verified checkpoint. Do not repeat completed actions."
 
 
@@ -337,9 +341,10 @@ def create(conn, registry, owner, body):
                                   (owner, list(TERMINAL))).fetchone()
             if count >= 128:
                 raise Refused("queue_full", 429)
-            conn.execute("INSERT INTO catalyst_job(id,owner,thread,intent,context,snapshot,limits,plan,work_key) "
-                         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                         (job, owner, thread, intent, Jsonb(context), Jsonb(snap), Jsonb(budget), Jsonb(plan), work))
+            conn.execute("INSERT INTO catalyst_job(id,owner,thread,intent,context,snapshot,limits,plan,work_key,"
+                         "deadline) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp()+make_interval(days => %s))",
+                         (job, owner, thread, intent, Jsonb(context), Jsonb(snap), Jsonb(budget), Jsonb(plan), work,
+                          DEADLINE_DAYS.get(intent, 1)))
             team_runtime.used(conn, owner, job, plan)
             if intent == "deep_revision":
                 from .revision import runtime
@@ -964,6 +969,11 @@ def execute(connect, registry, ticket, live):
             snapshot = fenced(conn, registry, ticket, live)
         if "role" in snapshot.get("team", {}):
             snapshot = {**snapshot, "inputs": team_runtime.filter_inputs(snapshot["team"]["role"], snapshot["inputs"])}
+        if row["intent"] in READS_FILES and snapshot["inputs"].get("documents"):
+            # the model reads the attached files: their pages, not only their ids (orchestrator.read_documents)
+            from . import orchestrator
+            pages, read = orchestrator.read_documents(connect, registry.store, snapshot["inputs"]["documents"])
+            snapshot = {**snapshot, "inputs": {**snapshot["inputs"], "documents": pages, "read": read}}
         if row["intent"] == "deep_revision":
             from .revision import runtime
             snapshot["inputs"] = runtime.read_inputs(connect, ticket)

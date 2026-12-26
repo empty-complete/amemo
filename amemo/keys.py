@@ -186,6 +186,9 @@ def _unb64url(text: str) -> bytes:
     return data
 
 
+b64url, unb64url = _b64url, _unb64url                 # для amemo/keyfile.py: те же строгие правила
+
+
 def key_id(public: bytes) -> str:
     """base64url(SHA-256("amem.key/1\\n" + набор + "\\n" + открытый ключ)): 43 знака."""
     if len(public) != PUBLIC_SIZE:
@@ -383,6 +386,41 @@ def check(envelope: Any, what: str, public: bytes, *, public_to: bytes | None = 
     if found != what:
         return BAD if found in FIELDS else UNCHECKED
     return judge(claim, what)
+
+
+# --- секрет под паролем (файл ключа amem.secret/1; amemo/keyfile.py зовёт только эти две функции) ---
+
+def lock(password: bytes, plain: bytes, fields: Mapping[str, Any], *, salt: bytes, nonce: bytes, memory: int,
+         passes: int, lanes: int) -> bytes:
+    """AES-256-GCM под ключом Argon2id(password): дополнительные данные — RFC 8785 открытых полей файла (fields,
+    без `box`), так что их правка ломает расшифровку. Пароль — уже байты NFC (keyfile.password_bytes)."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    return AESGCM(_argon2id(password, salt, memory, passes, lanes)).encrypt(nonce, plain, _aad(fields))
+
+
+def unlock(password: bytes, box: bytes, fields: Mapping[str, Any], *, salt: bytes, nonce: bytes, memory: int,
+           passes: int, lanes: int) -> bytes:
+    """Обратное lock; неверный пароль или правленые поля — KeyProblem("wrong password") без подробностей."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    try:
+        return AESGCM(_argon2id(password, salt, memory, passes, lanes)).decrypt(nonce, box, _aad(fields))
+    except InvalidTag:
+        raise KeyProblem("wrong password") from None
+
+
+def _argon2id(password: bytes, salt: bytes, memory: int, passes: int, lanes: int) -> bytes:
+    from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
+
+    return Argon2id(salt=salt, length=32, iterations=passes, lanes=lanes, memory_cost=memory).derive(password)
+
+
+def _aad(fields: Mapping[str, Any]) -> bytes:
+    import rfc8785
+
+    return rfc8785.dumps(dict(fields))
 
 
 # --- образец RFC и проверка на этом компьютере ---

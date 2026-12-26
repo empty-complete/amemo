@@ -50,7 +50,7 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
         assert f"\nname: {helper}\n" in files[f"agents/{helper}.md"]
         assert f"`{skill}`" in files[f"agents/{helper}.md"]
     manifest = json.loads(files[".claude-plugin/plugin.json"])
-    assert manifest["name"] == "amemo" and manifest["version"] and manifest["license"] == "MIT"
+    assert manifest["name"] == "amemo" and manifest["version"] and manifest["license"] == "AGPL-3.0-only"
     assert {"displayName", "description", "author", "homepage"} <= set(manifest)
     server = json.loads(files[".mcp.json"])["mcpServers"]["amemo"]
     assert server == {"type": "http", "url": "${AMEMO_URL:-http://127.0.0.1:8767}/mcp",

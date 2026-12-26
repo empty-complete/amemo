@@ -2,7 +2,7 @@ import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { errorText, LocalError } from "../../api/errors";
 import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
 import { FileButton } from "../../ui/FileButton";
 import { Fold } from "../../ui/Fold";
@@ -61,7 +61,8 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           .map((line) => line.trim())
           .filter(Boolean)) {
           const [old, next, extra] = line.split(/\s+/);
-          if (!old || !next || extra || Object.hasOwn(mapping, old)) throw new Error(t("ontology.invalid"));
+          if (!old || !next || extra || Object.hasOwn(mapping, old))
+            throw new LocalError(t("ontology.invalid"));
           mapping[old] = next;
         }
         // the archive is uploaded last, right before the preview that reads and removes it
@@ -70,7 +71,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           input = { upload: await ontology.upload(lock), ancestor: ancestor || undefined };
         } else if (choice === "import") {
           if (!lock || lock.size > 8192 || (artifact && artifact.size > 2 * 1024 * 1024))
-            throw new Error(t("ontology.invalid"));
+            throw new LocalError(t("ontology.invalid"));
           input = {
             lock: await lock.text(),
             artifact: await artifact?.text(),

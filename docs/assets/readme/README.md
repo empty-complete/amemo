@@ -12,10 +12,11 @@ GitHub theme with `<picture>`.
 
 | Screen | Page | What it shows |
 |---|---|---|
-| `map` | `/` (en) or `/?center=` (ru) | The whole base as a memory map, family filters, folders |
-| `record` | `/atom/:ref` | A parameter with its value, body and formula; the PDF page with the quote highlighted |
-| `review` | `/review/:itemId` | The queue on the left; the claim, the quote and the neighbourhood; the decision |
-| `card` | `/entity/:ref?tab=card` | The entity card: completeness, grouped parameters (known, missing, conflict) |
+| `map` | `/?view=map` (en) or `/?view=map&center=` (ru) | The whole crystal as the Memory Map |
+| `record` | `/atom/:ref` | A record with its value and body; the PDF page with the quote highlighted |
+| `review` | `/review/:itemId` | The queue on the left; the claim, the quote and the records around it; the decision |
+| `card` | `/atom/:ref` | The page of an object: completeness and properties (known, missing, conflict) |
+| `crystals` | `/settings`, section Crystals | The list of crystals, Connect a crystal, moving from another app, projects |
 | `agent` | — | A real MCP session against `amemo mcp`: `amemo_search` → `amemo_get` → `amemo_helpful`, drawn as a terminal |
 
 ## Usage GIFs
@@ -26,9 +27,9 @@ GitHub theme with `<picture>`.
 
 | Scene | What it shows |
 |---|---|
-| `write` | <kbd>N</kbd>, one line of text, the kind guessed from it, <kbd>Enter</kbd>, the toast with Undo |
-| `source` | Search, the record, the quote highlighted on the PDF page, then the dark theme |
-| `review` | The queue from the keyboard: <kbd>J</kbd> to move, <kbd>Y</kbd> to confirm |
+| `write` | A thought typed on the Capture screen, <kbd>Ctrl</kbd>+<kbd>Enter</kbd>, Thought saved and the Open note link |
+| `source` | Find in memory, the record, the quote highlighted on the PDF page, then the dark theme |
+| `review` | The queue from the keyboard: <kbd>J</kbd> to move, <kbd>Y</kbd> to confirm, the Confirmed toast |
 | `card` | A required field marked Needed, a value typed in, completeness growing after the undo window |
 | `map` | The memory map laying itself out, arrows to pick a record, <kbd>Enter</kbd> to open its record |
 

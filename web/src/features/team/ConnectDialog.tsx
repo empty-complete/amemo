@@ -4,7 +4,7 @@
 // in the address, in storage or in a log. A link from another page (#open=) goes nowhere before «Продолжить».
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
@@ -17,6 +17,8 @@ import { settingsWindow } from "../settings/store";
 import { roleName } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
+import { Radios } from "../../ui/Radios";
+import { CrystalSummary } from "../versions/lazy";
 
 // a link anywhere in the text (a whole message from a messenger); without a scheme it is https, as base_url takes it
 const LINK = /(https?:\/\/)?([^/\s#?]+)\/join\/?#(\S*)/i;
@@ -278,6 +280,12 @@ export function ConnectDialog({
                 />
                 <span>{t(running ? "team.receiving" : "team.received", { count: made?.atoms ?? 0 })}</span>
               </p>
+              {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
+              {!running && (
+                <Suspense fallback={null}>
+                  <CrystalSummary crystal={{ id: step.id, name: step.name }} place="connect" />
+                </Suspense>
+              )}
               <div className="crymerge__actions">
                 <Button size="sm" onPress={close}>
                   {t("team.close")}
@@ -367,25 +375,18 @@ export function ConnectDialog({
               {line && <p className="teamdlg__note">{line}</p>}
               {seen?.rebuilt && !seen.connected && (
                 <fieldset className="teamdlg__field">
-                  <legend>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
-                  <div className="crymerge__actions">
-                    <Button
-                      size="sm"
-                      variant={rebuilt === true ? "primary" : "ghost"}
-                      aria-pressed={rebuilt === true}
-                      onPress={() => setRebuilt(true)}
-                    >
-                      {t("team.yes")}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={rebuilt === false ? "primary" : "ghost"}
-                      aria-pressed={rebuilt === false}
-                      onPress={() => setRebuilt(false)}
-                    >
-                      {t("team.no")}
-                    </Button>
-                  </div>
+                  <legend id={`${ids}-rebuilt`}>
+                    {t("team.rebuilt_question", { name: seen.rebuilt.name })}
+                  </legend>
+                  <Radios
+                    labelledBy={`${ids}-rebuilt`}
+                    value={rebuilt === null ? null : rebuilt ? "yes" : "no"}
+                    onChange={(v) => setRebuilt(v === "yes")}
+                    options={[
+                      { value: "yes", label: t("team.yes") },
+                      { value: "no", label: t("team.no") },
+                    ]}
+                  />
                 </fieldset>
               )}
               {seen && !seen.connected && (

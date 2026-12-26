@@ -21,7 +21,7 @@ import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
-import { launchContext, ownerKey } from "../chat/context";
+import { launchContext, ownerKey, previewEntries, titlesOf } from "../chat/context";
 import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { placeStore } from "../write/place";
@@ -164,8 +164,8 @@ export function MemoryMap(props: MemoryMapProps) {
       ),
     onSuccess: (result) => {
       launchContext(owner, [
-        ...result.sources.map((source) => ({ kind: "source" as const, wholeAtom: true, source })),
-        { kind: "graph", edges: result.edges },
+        ...previewEntries(result),
+        { kind: "graph", edges: result.edges, titles: titlesOf(result.nodes) },
       ]);
       setFull(false);
     },
@@ -211,7 +211,10 @@ export function MemoryMap(props: MemoryMapProps) {
   const [labelMax] = useLabelMax();
   const graph = useMapGraph({ ...props, depth });
   const [extra, setExtra] = useState<
-    { node: import("./model").MapNode; links: { source: string; target: string; rel: string }[] }[]
+    {
+      node: import("./model").MapNode;
+      links: { source: string; target: string; rel: string }[];
+    }[]
   >([]);
   // другой центр — новые атомы прошлой карты не тянем
   // biome-ignore lint/correctness/useExhaustiveDependencies: сброс именно при смене центра или проекта

@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import main from "../../i18n/ru.json";
 import { connectTeam, ME, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
+import { chooseValue, selectTrigger } from "../../test/select";
 import dialogs from "./i18n/ru.json";
 import { TeamSection } from "./TeamSection";
 
@@ -53,12 +54,14 @@ test("a member at «Приглашают: все» sees their own invitations an
   expect(within(invited).queryByText("Анна")).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: W.members })).not.toBeInTheDocument();
   const invitations = screen.getByRole("region", { name: W.invitations });
-  const role = within(invitations).getByRole("combobox", { name: W.invite_role });
   // a role not above one's own: a member gives reader or member, never administrator
-  expect(within(role).queryByRole("option", { name: "администратор" })).not.toBeInTheDocument();
+  await userEvent.click(selectTrigger(W.invite_role, invitations));
+  expect(await screen.findByRole("option", { name: "участник" })).toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: "администратор" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
   expect(await within(invitations).findAllByRole("button", { name: W.cancel_invite })).toHaveLength(1);
   expect(screen.queryByText(W.members_admin_only)).not.toBeInTheDocument();
-  expect(screen.queryByRole("combobox", { name: W.who_invites })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: new RegExp(`${W.who_invites}$`) })).not.toBeInTheDocument();
 });
 
 test("at «Приглашают: администраторы» a member sees what they saw before", async () => {
@@ -104,8 +107,8 @@ test("an administrator sets «Приглашают» and opens «Журнал» 
   const user = userEvent.setup();
   connectTeam({ role: "admin" });
   await admin();
-  const who = await screen.findByRole("combobox", { name: W.who_invites });
-  await user.selectOptions(who, "everyone");
+  await screen.findByRole("button", { name: new RegExp(`${W.who_invites}$`) });
+  await chooseValue(user, W.who_invites, "everyone");
   await waitFor(() => expect(team.passOn).toBe(true));
   expect(screen.queryByRole("region", { name: W.log })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: W.log }));
@@ -130,5 +133,5 @@ test("an older server: no new buttons, «Сервер старее.»", async ()
   await admin();
   expect(await screen.findByText(dialogs.team.error.server_old)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: new RegExp(W.ai_token) })).not.toBeInTheDocument();
-  expect(screen.queryByRole("combobox", { name: W.who_invites })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: new RegExp(`${W.who_invites}$`) })).not.toBeInTheDocument();
 });

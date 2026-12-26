@@ -15,9 +15,9 @@ import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSec
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { Confirm } from "./Confirm";
 import {
@@ -174,7 +174,8 @@ function Members({
                   </span>
                 </span>
                 <span className="cryrow__acts">
-                  <PillSelect
+                  <Select
+                    look="pill"
                     label={t("team.section.role_of", { name: m.name ?? m.agent })}
                     value={m.role}
                     onChange={(v) => void setRole(m, v)}
@@ -184,7 +185,7 @@ function Members({
                         {roleName(t, r)}
                       </option>
                     ))}
-                  </PillSelect>
+                  </Select>
                   <IconButton
                     icon="cross"
                     label={last ? t("team.section.last_admin") : t("team.section.remove")}
@@ -475,6 +476,9 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
   // a member who is not an administrator gives a role not above their own (at «Приглашают: все»)
   const roles = rolesUpTo(mine);
   const [role, setRole] = useState<TeamRole>(roles.includes("member") ? "member" : "reader");
+  // a device invitation names the member by name (the list of members, when the role may read it), else a short id
+  const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members, retry: false });
+  const names = new Map((members.data?.members ?? []).map((m) => [m.uid, m.name ?? m.agent]));
   const [days, setDays] = useState("7");
   // «Кто»: shown only when the server names authors who are not members (GET /team/authors); an administrator's
   const authors = useQuery({
@@ -510,7 +514,8 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
     <section className="teamsec__part" aria-label={t("team.section.invitations")}>
       <h4 className="teamsec__head">{t("team.section.invitations")}</h4>
       <div className="teamsec__invite">
-        <PillSelect
+        <Select
+          look="pill"
           label={t("team.section.invite_role")}
           value={role}
           onChange={(v) => setRole(v as TeamRole)}
@@ -520,24 +525,24 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
               {roleName(t, r)}
             </option>
           ))}
-        </PillSelect>
+        </Select>
         {mine === "admin" && !!authors.data?.length && (
-          <PillSelect label={t("team.section.who")} value={who} onChange={setWho}>
+          <Select look="pill" label={t("team.section.who")} value={who} onChange={setWho}>
             <option value="">{t("team.section.new_person")}</option>
             {authors.data.map((a) => (
               <option key={a.uid} value={a.uid}>
                 {t("team.section.author", { name: a.name ?? a.uid.slice(0, 8), count: a.records })}
               </option>
             ))}
-          </PillSelect>
+          </Select>
         )}
-        <PillSelect label={t("team.section.invite_days")} value={days} onChange={setDays}>
+        <Select look="pill" label={t("team.section.invite_days")} value={days} onChange={setDays}>
           {DAYS.map((d) => (
             <option key={d} value={String(d)}>
               {t("team.section.days", { count: d })}
             </option>
           ))}
-        </PillSelect>
+        </Select>
         <Button size="sm" variant="ghost" isPending={busy} onPress={() => void invite()}>
           <Icon name="plus" />
           {t("team.section.invite")}
@@ -565,7 +570,7 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
                   <Icon name="link" />
                   <span className="teamrow__name">
                     {i.member
-                      ? t("team.section.for_device", { name: i.member.slice(0, 8) })
+                      ? t("team.section.for_device", { name: names.get(i.member) ?? i.member.slice(0, 8) })
                       : roleName(t, i.role)}
                   </span>
                 </span>

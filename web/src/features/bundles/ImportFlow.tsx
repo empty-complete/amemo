@@ -1,7 +1,7 @@
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { apiFetch } from "../../api/auth";
 import { api, langHeaders } from "../../api/client";
@@ -9,6 +9,7 @@ import { ApiError, problemFromResponse, problemText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
 import { Icon } from "../../ui/icons";
+import { Radios } from "../../ui/Radios";
 import { Select } from "../../ui/Select";
 import { type Crystal, sortCrystals, useCrystal } from "../crystals/choice";
 
@@ -35,6 +36,7 @@ const own = (c: Crystal) => !c.remote && c.purpose !== "catalyst";
 /** Импорт (разд. 5.10): файл → проверка (inspect) → пробный импорт с отчётом → «Влить в кристалл». Новые записи
  * ложатся в выбранный кристалл (по умолчанию — кристалл переключателя); запись, которая уже есть, остаётся в своём. */
 export function ImportFlow() {
+  const uid = useId();
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const switcher = useCrystal();
@@ -196,13 +198,16 @@ export function ImportFlow() {
           </p>
           {!done && !notes && (
             <fieldset className="fl">
-              <legend>{t("bundles.trust")}</legend>
-              {(["keep", "review"] as const).map((v) => (
-                <label key={v} className="chk">
-                  <input type="radio" name="trust" checked={trust === v} onChange={() => setTrust(v)} />
-                  {t(`bundles.trust_${v}`)}
-                </label>
-              ))}
+              <legend id={`${uid}-trust`}>{t("bundles.trust")}</legend>
+              <Radios
+                labelledBy={`${uid}-trust`}
+                value={trust}
+                onChange={setTrust}
+                options={(["keep", "review"] as const).map((v) => ({
+                  value: v,
+                  label: t(`bundles.trust_${v}`),
+                }))}
+              />
             </fieldset>
           )}
           {!done && crystals.length > 1 && (

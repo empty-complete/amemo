@@ -70,6 +70,15 @@ export function useConnectionActions() {
         qc.setQueryData(KEY, rest as Connections);
       },
     }),
+    /** «Отключить»: remove only what amemo wrote into the program's settings, after the confirmation. */
+    disconnect: useMutation({
+      mutationFn: async (program: string) =>
+        data(await api.POST("/connections/disconnect", { body: { program } })),
+      onSuccess: (done) => {
+        const { results: _results, ...rest } = done;
+        qc.setQueryData(KEY, rest as Connections);
+      },
+    }),
     check: useMutation({
       mutationFn: async (program: string) =>
         data(await api.POST("/connections/check", { body: { program } })),

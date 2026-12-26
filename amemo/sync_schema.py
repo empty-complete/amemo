@@ -23,6 +23,11 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "object": (SYNCED, "object"), "object_version": (SYNCED, "object.versions"),
     # список видов кристалла — поле kinds ответа GET /sync/state (план 2026-12-14-amemo-team-work, решение c)
     "crystal_kinds": (SYNCED, "state.kinds"),
+    # keys of people and computers and the signatures of revisions (0061, net-5): the field keys of a person and the
+    # signatures of a revision; the person's other uids and what was written here stay on this computer
+    "key_public": (SYNCED, "person.keys"), "person_key": (SYNCED, "person.keys"),
+    "computer_key": (SYNCED, "person.keys"), "revision_signature": (SYNCED, "revision.signatures"),
+    "person_was": (LOCAL, None), "written_here": (LOCAL, None),
     # выводятся локально
     "atom_about": (DERIVED, None), "atom_derived": (DERIVED, None), "atom_property": (DERIVED, None),
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
@@ -121,4 +126,15 @@ COLUMNS: dict[str, dict[str, str]] = {
     "object_version": {c: SYNCED for c in ("object_id", "kind", "n", "digest", "size", "recorded_at")},
     "crystal_kinds": {"crystal": SYNCED, "allowed": SYNCED, "personal": SYNCED, "changed_at": SYNCED,
                       "changed_by": LOCAL, "upgraded_at": LOCAL, "server_version": LOCAL},
+    # 0061: what the person marked, the device name, the join before it is certified and the verdict of the check
+    # stay here; former goes with the statements
+    "key_public": {"id": SYNCED, "set": SYNCED, "public": SYNCED},
+    "person_key": {c: SYNCED for c in ("person", "crystal", "id", "state", "seen", "since", "signed", "sig", "former",
+                                      "next_id", "next_signed", "next_sig", "next_sig_to")}
+                  | {"by": LOCAL, "stolen": LOCAL},
+    "computer_key": {c: SYNCED for c in ("id", "key", "person", "signed", "sig", "cancel_signed", "cancel_sig",
+                                        "cancelled", "used", "first_seen")}
+                    | {"label": LOCAL, "closing": LOCAL, "join_signed": LOCAL, "join_sig": LOCAL},
+    "revision_signature": {c: SYNCED for c in ("revision", "person", "role", "id", "key", "signed", "sig", "waiting",
+                                              "first_seen")} | {"fits": LOCAL, "why": LOCAL},
 }

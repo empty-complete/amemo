@@ -40,7 +40,11 @@ for (const locale of ["ru", "en"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await page.evaluate(() => innerWidth),
     );
-    await page.keyboard.press("Escape");
+    // the line «О кристалле» under the crystals opens the page and closes the settings
+    await crystals.getByRole("link", { name: copy.title, exact: true }).click();
+    await expect(page).toHaveURL(/\/base/);
+    await expect(page.getByRole("main").getByRole("heading", { name: copy.title })).toBeVisible();
+    await expect(settings).toHaveCount(0);
     await page.goto("./records");
     const search = page.getByRole("search").getByRole("combobox");
     await search.fill(copy.title);

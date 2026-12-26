@@ -116,7 +116,7 @@ DESCRIPTION = ("Shared memory with sourced claims: search, read and propose reco
 
 def manifest(versioned: bool = True) -> dict:
     data = {"name": NAME, "displayName": "amemo", "version": __version__, "description": DESCRIPTION,
-            "author": {"name": "amemo"}, "license": "MIT", "homepage": HOMEPAGE}
+            "author": {"name": "amemo"}, "license": "AGPL-3.0-only", "homepage": HOMEPAGE}
     if not versioned:
         del data["version"]
     return data
@@ -150,7 +150,7 @@ def marketplace() -> dict:
                                                 "on your computer.",
             "owner": {"name": "amemo", "url": HOMEPAGE},
             "plugins": [{"name": NAME, "source": f"./{REPO_PLUGIN}", "description": DESCRIPTION,
-                         "homepage": HOMEPAGE, "license": "MIT"}]}
+                         "homepage": HOMEPAGE, "license": "AGPL-3.0-only"}]}
 
 
 def repo_files() -> dict[str, str]:

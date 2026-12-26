@@ -1,5 +1,6 @@
 // Every string bundle of the interface, the lazy ones included: the same keys in ru and en, no word from the «do not
 // write» column of glossary.json, no Russian in an English text, no English sentence in a Russian one, no long text.
+import chat from "../../../amemo/agents/glossary.json";
 import glossary from "./glossary.json";
 
 type Bundle = { default: object };
@@ -46,6 +47,33 @@ test("no word from the «do not write» column of the glossary", () => {
     ),
   );
   expect(hits).toEqual([]);
+});
+
+// the chat's own words (term tips, «Вопросы», first questions) live outside the bundles and keep the same rules
+const chatTexts = (l: "ru" | "en") => [
+  ...chat.terms.flatMap((term) => [term[l].what, term[l].use]),
+  ...chat.questions.flatMap((question) => [question[l].q, question[l].a]),
+  ...Object.values(chat.starters).map((s) => s[l]),
+];
+
+test("the chat's glossary uses no word from the «do not write» column and no other language", () => {
+  const hits = glossary.terms.flatMap((term) =>
+    (["ru", "en"] as const).flatMap((l) =>
+      term.do_not_write[l].flatMap((source) =>
+        chatTexts(l)
+          .filter((text) => new RegExp(source, "iu").test(text))
+          .map((text) => `${term.id}: ${text}`),
+      ),
+    ),
+  );
+  expect(hits).toEqual([]);
+  expect(chatTexts("en").filter((text) => /[А-Яа-яЁё]/.test(text))).toEqual([]);
+});
+
+test("the chat's glossary explains the words of the cloud", () => {
+  expect(chat.terms.map((term) => term.id)).toEqual(
+    expect.arrayContaining(["cloud_crystal", "provider", "account", "exchange"]),
+  );
 });
 
 test("no Russian in English bundles, no English sentence in Russian ones", () => {

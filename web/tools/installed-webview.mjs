@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect as baseExpect, chromium } from "@playwright/test";
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -123,58 +123,108 @@ async function get(page, path) {
   return response.json();
 }
 
+/** The shell's new-window hook: window.open and a link with target=_blank open no second webview; the shell logs
+ * that the page went to the person's browser. */
+/** «Обновить» in Settings: the service page may call update_now (capabilities/service.json) and the shell runs it —
+ * with no manifest server the answer is a network error, not a refusal of the command. */
+async function updateNow(page) {
+  const answer = await page.evaluate(async () => {
+    try {
+      return { ok: true, value: await window.__TAURI__.core.invoke("update_now", {}) };
+    } catch (e) {
+      return { ok: false, value: String(e) };
+    }
+  });
+  assert.ok(!answer.ok, `update_now found an update on a dead address: ${JSON.stringify(answer)}`);
+  assert.ok(
+    !/unavailable|not allowed|denied|permission/i.test(answer.value),
+    `update_now refused: ${answer.value}`,
+  );
+}
+
+async function externalLinks(page) {
+  const pages = page.context().pages().length;
+  await page.evaluate(() => {
+    window.open("https://example.invalid/amemo-window-open", "_blank", "noopener,noreferrer");
+    const a = Object.assign(document.createElement("a"), {
+      href: "https://example.invalid/amemo-target-blank",
+      target: "_blank",
+      rel: "noreferrer",
+    });
+    document.body.append(a);
+    a.click();
+    a.remove();
+  });
+  const logged = async () => {
+    let text = "";
+    // the shell writes its log beside its exe (paths.rs: the folder of the program)
+    text += await readFile(join(dirname(exe), "logs", "app.log"), "utf8").catch(() => "");
+    return (text.match(/ссылка в браузер: example\.invalid/g) ?? []).length;
+  };
+  await expect.poll(logged, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
+  assert.equal(page.context().pages().length, pages, "a new window opened inside the app");
+  await expect(page).toHaveURL(/^http:\/\/127\.0\.0\.1:8767\/ui\//);
+}
+
 async function deviceFiles() {
   return (await readdir(join(state, "drafts"))).filter((name) => /^[a-f0-9]{32}\.json$/.test(name));
 }
 
-const keyboard = await installed(19171, {}, async (page, child) => {
-  await ready(page);
-  const before = await get(page, "/base");
-  await page.keyboard.press("Control+k");
-  await expect(page.getByRole("search").getByRole("combobox")).toBeFocused();
-  await page.keyboard.press("Control+n");
-  await expect(page.locator("textarea[data-home-input]")).toBeFocused();
-  await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
-  await expect(page).toHaveURL(/[?&]view=map/);
-  await page.keyboard.press("Control+k");
-  const search = page.getByRole("search").getByRole("combobox");
-  await expect(search).toBeFocused();
-  await page.keyboard.press("Control+n");
-  const sheet = page.getByRole("dialog");
-  await expect(sheet.getByRole("textbox")).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(sheet).toHaveCount(0);
-  await expect(search).toBeFocused();
-  await page.keyboard.press("Control+n");
-  const field = sheet.getByRole("textbox");
-  await expect(field).toBeFocused();
-  const first = `Клавиатура ${runId}`;
-  const last = "Second line cafe\u0301";
-  await page.keyboard.insertText(first);
-  await page.keyboard.press("Enter");
-  await page.keyboard.insertText(last);
-  await expect(field).toHaveValue(`${first}\n${last}`);
-  await page.screenshot({ path: join(report, "keyboard.png") });
-  // Closing the sheet confirms the submission. Its generation-specific device
-  // cleanup runs separately and must finish before the window is hidden.
-  const [submitted, removed] = await Promise.all([
-    page.waitForResponse((r) => r.url() === `${api}/submit` && r.request().method() === "POST"),
-    page.waitForResponse((r) => r.url().startsWith(`${api}/drafts/`) && r.request().method() === "DELETE"),
-    page.keyboard.press("Control+Enter"),
-  ]);
-  assert.equal(submitted.status(), 200);
-  assert.equal(removed.status(), 204);
-  assert.ok(new URL(removed.url()).searchParams.get("updated"));
-  assert.deepEqual(await deviceFiles(), [], "online capture left a pending device draft");
-  const [{ ref }] = (await submitted.json()).records;
-  await expect(sheet).toHaveCount(0);
-  const record = await get(page, `/records/${ref}`);
-  assert.ok(Object.values(record.payload.body).includes(`${first}\n${last}`));
-  assert.match(record.agent, /^person:/);
-  assert.equal((await get(page, "/base")).counts.atoms, before.counts.atoms + 1);
-  // WM_CLOSE follows the user's close-to-tray path. Submit after the window
-  // is hidden, so an already completed foreground step cannot satisfy this check.
-  const closeToTray = `
+// the manifest address of this launch answers nothing: «Обновить» reaches the shell's update_now and fails on the
+// network, so nothing can be installed here
+const keyboard = await installed(
+  19171,
+  { AMEMO_UPDATE_URL: "http://127.0.0.1:9/latest.json" },
+  async (page, child) => {
+    await ready(page);
+    await externalLinks(page);
+    await updateNow(page);
+    const before = await get(page, "/base");
+    await page.keyboard.press("Control+k");
+    await expect(page.getByRole("search").getByRole("combobox")).toBeFocused();
+    await page.keyboard.press("Control+n");
+    await expect(page.locator("textarea[data-home-input]")).toBeFocused();
+    await page.getByRole("link", { name: "Карта памяти", exact: true }).click();
+    await expect(page).toHaveURL(/[?&]view=map/);
+    await page.keyboard.press("Control+k");
+    const search = page.getByRole("search").getByRole("combobox");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Control+n");
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByRole("textbox")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Control+n");
+    const field = sheet.getByRole("textbox");
+    await expect(field).toBeFocused();
+    const first = `Клавиатура ${runId}`;
+    const last = "Second line cafe\u0301";
+    await page.keyboard.insertText(first);
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText(last);
+    await expect(field).toHaveValue(`${first}\n${last}`);
+    await page.screenshot({ path: join(report, "keyboard.png") });
+    // Closing the sheet confirms the submission. Its generation-specific device
+    // cleanup runs separately and must finish before the window is hidden.
+    const [submitted, removed] = await Promise.all([
+      page.waitForResponse((r) => r.url() === `${api}/submit` && r.request().method() === "POST"),
+      page.waitForResponse((r) => r.url().startsWith(`${api}/drafts/`) && r.request().method() === "DELETE"),
+      page.keyboard.press("Control+Enter"),
+    ]);
+    assert.equal(submitted.status(), 200);
+    assert.equal(removed.status(), 204);
+    assert.ok(new URL(removed.url()).searchParams.get("updated"));
+    assert.deepEqual(await deviceFiles(), [], "online capture left a pending device draft");
+    const [{ ref }] = (await submitted.json()).records;
+    await expect(sheet).toHaveCount(0);
+    const record = await get(page, `/records/${ref}`);
+    assert.ok(Object.values(record.payload.body).includes(`${first}\n${last}`));
+    assert.match(record.agent, /^person:/);
+    assert.equal((await get(page, "/base")).counts.atoms, before.counts.atoms + 1);
+    // WM_CLOSE follows the user's close-to-tray path. Submit after the window
+    // is hidden, so an already completed foreground step cannot satisfy this check.
+    const closeToTray = `
 Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices;
 public static class TrayCheck {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
@@ -185,22 +235,23 @@ if ($window -eq 0) { throw "missing main window" }
 if (![TrayCheck]::PostMessage($window,16,0,0)) { throw "could not close window" }
 for ($i=0; $i -lt 100 -and [TrayCheck]::IsWindowVisible($window); $i++) { Start-Sleep -Milliseconds 100 }
 if ([TrayCheck]::IsWindowVisible($window)) { throw "window did not hide" }`;
-  execFileSync("powershell", ["-NoProfile", "-Command", closeToTray], { timeout: 20_000 });
-  const queued = await page.request.post(`${api}/catalyst/jobs`, {
-    data: {
-      client_key: runId,
-      intent: "usage",
-      thread: "tray",
-      context: { scope: { atoms: [], crystals: [] } },
-      limits: {},
-    },
-  });
-  assert.equal(queued.status(), 202);
-  const { id } = await queued.json();
-  await expect.poll(async () => (await get(page, `/catalyst/jobs/${id}`)).state).toBe("completed");
-  assert.deepEqual(await deviceFiles(), [], "a pending device draft appeared in the tray");
-  return { ref, vault: before.base_id, initialAtoms: before.counts.atoms };
-});
+    execFileSync("powershell", ["-NoProfile", "-Command", closeToTray], { timeout: 20_000 });
+    const queued = await page.request.post(`${api}/catalyst/jobs`, {
+      data: {
+        client_key: runId,
+        intent: "usage",
+        thread: "tray",
+        context: { scope: { atoms: [], crystals: [] } },
+        limits: {},
+      },
+    });
+    assert.equal(queued.status(), 202);
+    const { id } = await queued.json();
+    await expect.poll(async () => (await get(page, `/catalyst/jobs/${id}`)).state).toBe("completed");
+    assert.deepEqual(await deviceFiles(), [], "a pending device draft appeared in the tray");
+    return { ref, vault: before.base_id, initialAtoms: before.counts.atoms };
+  },
+);
 
 await expect
   .poll(async () => (await fetch("http://127.0.0.1:8767/health").catch(() => null))?.ok ?? false)

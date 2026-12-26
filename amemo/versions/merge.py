@@ -777,6 +777,13 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
     return run.out
 
 
+def result_digest(body: Mapping[str, Any], main: Any, other: Any) -> str:
+    """The digest of a merge result as a preview shows it: the body that will be written and the two heads it was
+    made from. The versions routes write only the text whose result digest comes back (decision 5 of the review of
+    PR 259): choices that would give another text, or heads that moved, answer version_moved."""
+    return _digest(dict(body), str(main), str(other))
+
+
 def merge_chosen(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mapping[str, Any], *,
                  choices: Mapping[str, Any], digest: str | None, renames_own: Sequence[tuple[str, str]] = (),
                  renames_cloud: Sequence[tuple[str, str]] = ()) -> Merge:

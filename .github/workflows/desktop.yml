@@ -454,6 +454,15 @@ jobs:
           for ($i = 0; $i -lt 30 -and (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($env:APP_EXE)) -ErrorAction SilentlyContinue | Where-Object Path -eq $env:APP_EXE); $i++) { Start-Sleep 1 }
       - name: Uninstall
         run: |
+          # программы, которые amemo подключает адресом (Gemini, Cursor, Kimi): удаление убирает и их записи
+          $programs = @{ gemini = "$env:USERPROFILE\.gemini\settings.json"; cursor = "$env:USERPROFILE\.cursor\mcp.json"; kimi = "$env:USERPROFILE\.kimi-code\mcp.json" }
+          foreach ($p in $programs.Keys) {
+            New-Item -ItemType Directory -Force (Split-Path $programs[$p]) | Out-Null
+            & "$env:APP_DIR\bin\amemo.exe" install $p
+            if ($LASTEXITCODE) { throw "amemo install ${p}: код $LASTEXITCODE" }
+            $servers = (Get-Content $programs[$p] -Raw | ConvertFrom-Json).mcpServers
+            if (-not $servers.amemo) { throw "amemo install $p не записал сервер amemo" }
+          }
           $uninstaller = Start-Process "$env:APP_DIR\uninstall.exe" -ArgumentList "/S" -PassThru
           $uninstaller.WaitForExit()
           if ($uninstaller.ExitCode) { throw "удаление: код $($uninstaller.ExitCode)" }
@@ -467,6 +476,10 @@ jobs:
           if ($run.amemo) { throw "после удаления остался автозапуск: $($run.amemo)" }
           $claude = Get-Content "$env:USERPROFILE\.claude.json" -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
           if ($claude.mcpServers.amemo) { throw "после удаления в Claude Code остался сервер amemo" }
+          foreach ($p in $programs.Keys) {
+            $servers = (Get-Content $programs[$p] -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).mcpServers
+            if ($servers.amemo) { throw "после удаления в $p остался сервер amemo" }
+          }
           if (-not (Test-Path "$env:USERPROFILE\Проверка приложения\amemo-data\pg\PG_VERSION")) { throw "удаление тронуло папку данных" }
           Write-Output "установка и удаление без прав администратора: ок; папка данных цела"
       - if: always()

@@ -1,11 +1,12 @@
 // «Настройки → Подключения» (спецификация 2026-12-15, часть 1): одна строка на программу — знак, имя, состояние
 // значком и одной фразой, чем подключена, версии, последнее обращение и одно действие. Сверху — «Подключить всё».
 // Не найденные программы свёрнуты; облачные чаты — отдельной группой с причиной.
-import { Button } from "@heroui/react";
+import { Button, Dropdown, Label } from "@heroui/react";
 import { useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
+import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
@@ -62,6 +63,8 @@ function ProgramRow({
     (act.connect.isPending && act.connect.variables === row.id) ||
     (act.check.isPending && act.check.variables === row.id);
   const [confirm, setConfirm] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const left = act.disconnect.data?.results.find((r) => r.program === row.id);
   const run = () => {
     if (!action) return;
     if (action === "check") act.check.mutate(row.id);
@@ -123,6 +126,13 @@ function ProgramRow({
             {t(`connections.check.${check.reason}`, { detail: check.detail ?? "" })}
           </p>
         )}
+        {left && (
+          <p className="conn__check" role="status" data-ok={left.ok}>
+            {left.ok
+              ? t("connections.disconnect.done")
+              : t("connections.failed", { detail: left.error ?? "" })}
+          </p>
+        )}
         {done && (
           <p className="conn__check" role="status" data-ok={done.ok}>
             {done.ok
@@ -147,17 +157,43 @@ function ProgramRow({
           }
         />
       )}
-      {action && (
-        <Button
-          size="sm"
-          variant={action === "check" ? "outline" : "primary"}
-          isPending={busy}
-          onPress={run}
-          className="conn__act"
-        >
-          {t(`connections.action.${action}`)}
-        </Button>
+      {leaving && (
+        <DisconnectDialog
+          name={row.name}
+          busy={act.disconnect.isPending}
+          onCancel={() => setLeaving(false)}
+          onDisconnect={() => act.disconnect.mutate(row.id, { onSettled: () => setLeaving(false) })}
+        />
       )}
+      <span className="conn__acts">
+        {action && (
+          <Button
+            size="sm"
+            variant={action === "check" ? "outline" : "primary"}
+            isPending={busy}
+            onPress={run}
+            className="conn__act"
+          >
+            {t(`connections.action.${action}`)}
+          </Button>
+        )}
+        {row.actions.includes("disconnect") && (
+          <Dropdown>
+            <Tip text={t("record.more")}>
+              <Button isIconOnly size="sm" variant="ghost" aria-label={`${t("record.more")}: ${row.name}`}>
+                <Icon name="more" />
+              </Button>
+            </Tip>
+            <Dropdown.Popover>
+              <Dropdown.Menu onAction={(key) => key === "disconnect" && setLeaving(true)}>
+                <Dropdown.Item id="disconnect" textValue={t("connections.disconnect.menu")}>
+                  <Label>{t("connections.disconnect.menu")}</Label>
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown.Popover>
+          </Dropdown>
+        )}
+      </span>
     </li>
   );
 }
@@ -219,6 +255,44 @@ function ReplaceDialog({
             </Button>
             <Button autoFocus isPending={busy} onPress={onReplace}>
               {t("connections.replace.do")}
+            </Button>
+          </div>
+        </Dialog>
+      </Modal>
+    </ModalOverlay>
+  );
+}
+
+/** «Отключить {name}?»: amemo removes only its own entries; the backup copy of the file stays. */
+function DisconnectDialog({
+  name,
+  busy,
+  onCancel,
+  onDisconnect,
+}: {
+  name: string;
+  busy: boolean;
+  onCancel: () => void;
+  onDisconnect: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <ModalOverlay
+      isOpen
+      onOpenChange={(open) => !open && !busy && onCancel()}
+      isDismissable
+      className="modal-overlay"
+    >
+      <Modal className="modal connwiz">
+        <Dialog className="modal__in" aria-describedby="conndis-text">
+          <Heading slot="title">{t("connections.disconnect.title", { name })}</Heading>
+          <p id="conndis-text">{t("connections.disconnect.text")}</p>
+          <div className="connwiz__actions">
+            <Button variant="ghost" onPress={onCancel} isDisabled={busy}>
+              {t("connections.disconnect.cancel")}
+            </Button>
+            <Button autoFocus variant="danger" isPending={busy} onPress={onDisconnect}>
+              {t("connections.disconnect.do")}
             </Button>
           </div>
         </Dialog>

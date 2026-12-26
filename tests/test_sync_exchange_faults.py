@@ -98,3 +98,83 @@ def test_a_record_the_server_refuses_does_not_keep_the_others_of_its_unit_from_g
     b.exchange()                                                   # the rest goes by itself
     assert server.execute("SELECT 1 FROM atom WHERE id = %s", (first,)).fetchone() is not None
     assert server.execute("SELECT 1 FROM atom WHERE id = %s", (second,)).fetchone() is None
+
+
+def test_the_background_exchange_leaves_the_person_a_connection_while_servers_do_not_answer(monkeypatch):
+    """A pool of 4: the names are read on a connection that goes back before the exchanges start, and at most
+    PARALLEL crystals hold one while their servers do not answer; a page request still gets one at once."""
+    import contextlib
+    import threading
+
+    from amemo import sync
+
+    pool = threading.BoundedSemaphore(4)
+
+    class Names:
+        def execute(self, *args):
+            return self
+
+        def fetchall(self):
+            return [(f"c{i}",) for i in range(6)]
+
+    @contextlib.contextmanager
+    def connect():
+        assert pool.acquire(timeout=10), "the pool is exhausted"
+        try:
+            yield Names()
+        finally:
+            pool.release()
+    release = threading.Event()
+    monkeypatch.setattr(sync, "exchange", lambda conn, name, store=None: release.wait(10))
+    monkeypatch.setattr(sync, "_BACKOFF", {})
+    runner = threading.Thread(target=lambda: sync.exchange_all(None, connect=connect))
+    runner.start()
+    try:
+        threading.Event().wait(0.5)                     # the exchanges hold their connections now
+        got = pool.acquire(timeout=0.5)                 # a page request of the person
+        assert got, "no connection was left for the person"
+        pool.release()
+    finally:
+        release.set()
+        runner.join(20)
+
+
+def _silent_server():
+    import socket
+    import threading
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    held = []
+
+    def accept():
+        while True:
+            try:
+                held.append(listener.accept())
+            except OSError:
+                return
+    threading.Thread(target=accept, daemon=True).start()
+    return listener
+
+
+def test_only_a_first_state_request_gets_the_short_wait():
+    import time
+
+    import pytest
+
+    from amemo import sync
+    listener = _silent_server()
+    url = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    try:
+        transport = sync.UrlTransport(url, "t", timeout=3, first_timeout=0.5)
+        start = time.monotonic()
+        with pytest.raises(sync.TransportError):
+            transport.request("POST", "/api/v1/submit", json_body={})       # a forwarded action: the full wait
+        assert time.monotonic() - start >= 2.5
+        transport = sync.UrlTransport(url, "t", timeout=3, first_timeout=0.5)
+        start = time.monotonic()
+        with pytest.raises(sync.TransportError):
+            transport.request("GET", "/api/v1/sync/state")                  # the exchange: the short wait
+        assert time.monotonic() - start < 2
+    finally:
+        listener.close()

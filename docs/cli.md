@@ -1,0 +1,150 @@
+# amemo command line
+
+[Справка на русском](cli.ru.md) · [Back to README](../README.md)
+
+You get the `amemo` command by installing with pipx, pip or uv (see the [README](../README.md#download-and-install));
+in a copy of the repository `pip install -e .` provides it. After the Windows installer it is
+`%LOCALAPPDATA%\amemo\bin\amemo.exe`. The command talks to the database directly and does not need the service. It takes
+the database address from `AMEMO_DSN` or from `~/.config/amemo/amemo.toml`, where `amemo init --dsn …` writes it.
+
+## Commands
+
+```
+# setup and running
+amemo init [--dsn DSN] [--ocr LANGS]      database and file store; --ocr rus,eng — recognise scans
+amemo setup --pg-bin DIR [--data DIR]     own PostgreSQL in a data folder, amemo.toml, database (--docs --embed --ocr --agents)
+amemo pg start|stop|status                the PostgreSQL that amemo setup created
+amemo serve [--host --port --no-auth]     HTTP API, /mcp and the web UI
+amemo doctor [--project DIR]              check: database, store, model, documents, OCR, agents, service
+amemo update [check|install|auto on|off]  updates
+amemo backup create|list|restore|verify   database backups
+amemo ocr install|list|remove             languages for recognising scans
+amemo embed enable|status                 semantic search
+
+# records
+amemo search QUERY [--kind --limit]       search, step 1
+amemo timeline REF                        what is around a record, step 2
+amemo get REF...                          full records, step 3
+amemo card REF                            properties of a record
+amemo submit FILE.json                    write a batch: proposals, links, reason ("-" reads stdin)
+amemo revert CHANGESET                    revert a whole batch (person only)
+amemo review list|claim|release|resolve|stats   review queue
+amemo duplicates scan|clear|undo|auto     find duplicates, merge clear ones, undo a merge
+amemo folders tree|create|delete|rename|move    folders
+amemo export|inspect|import FILE.zip      bundles (import is a dry run without --apply)
+amemo migrate obsidian|notion|evernote PATH     move notes into a new crystal (--into an existing one, --dry-run)
+
+# crystals and team
+amemo base [name [NAME]]                  database summary and name
+amemo crystal [list]|create|rename|move|merge|publish|kinds   crystals of this database
+amemo news [CRYSTAL] [--topic --read]     what others wrote since you last read
+amemo project bind|show|trust|untrust     bind a repository to a crystal
+amemo remote add|list|sync|status|remove  connected cloud crystals
+amemo team init|invite|members|role|remove|log   the server of a cloud crystal (run on the server)
+amemo identity [adopt UID] [--name NAME]  your permanent id and name
+amemo token create|list|revoke            tokens of a shared service
+
+# agents
+amemo connect [PROGRAM|all]               programs on this computer and their connection
+amemo install|uninstall AGENT             connect or disconnect one agent
+amemo tasks list|cancel                   tasks for agents
+amemo maintain enable|disable|pause|resume|status|now|configure   Catalyst's background work
+amemo mcp [--agent model:NAME]            MCP server on stdio; an agent starts it
+amemo hook EVENT                          hook; an agent starts it
+```
+
+`amemo COMMAND --help` shows every option of a command. The service, Docker, OCR and semantic search are described in
+[service.md](service.md); `connect`, `install`, `mcp`, `hook` and `maintain` in [agents.md](agents.md).
+
+## Output
+
+Text for people, or `--json` with the same object the HTTP API returns for that operation. Command messages are in
+English. An error names what to do next: «set AMEMO_DSN or run amemo init». `--lang ru|en` selects the language of
+record labels and excerpts.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Environment: no database, no file store |
+| `2` | Wrong call, or the command is for a person only |
+| `3` | Ambiguous text instead of a reference; the candidates are printed |
+| `4` | Not found |
+| `5` | The check rejected the batch; the report is printed |
+| `6` | Conflict: the item is already resolved, the folder is taken, a bundle collision |
+
+`AMEMO_DEBUG=1` adds the traceback of an internal error to stderr.
+
+## Who writes
+
+In a plain terminal it is the person `AMEMO_AGENT` (by default `person:` and your OS user name). When the environment
+belongs to an agent, the command runs as a model: `CLAUDECODE=1` gives `model:claude-code`, the Codex sandbox variables
+give `model:codex`, `AMEMO_AS_MODEL=name` gives `model:name`. `--agent` sets the agent explicitly, but never `person:`
+inside an agent's environment.
+
+A model may run `amemo backup create`, but without rotation: `--keep` and `restore` are for people. Only a person
+installs OCR languages, turns on semantic search, changes crystals and issues tokens.
+
+## Crystals
+
+One database holds several crystals, and every record belongs to one of them. In the app they are in Settings →
+Crystals. A record you write without choosing a crystal goes to «Входящие» (inbox), and a record of a connected agent
+over MCP or HTTP goes to «От агентов» (from agents). amemo creates these crystals itself; you can choose others in
+Settings → Catalyst → Where notes go. `amemo submit` writes new records to the main crystal.
+
+`amemo crystal list` shows the crystals with record counts. `create NAME` adds one, `rename ID NAME` renames it,
+`move ID REF...` moves records into it without a new revision. `merge ID --into ID` moves all records into another
+crystal and closes the first one. There is no delete. The main crystal and the crystals that receive new records
+cannot be merged away. `publish ID REF...` moves personal records into a connected cloud crystal, `kinds ID` shows
+and sets the kinds of records a crystal accepts. Only a person changes crystals. The main crystal and the database
+share one name: `amemo base name NAME` changes both.
+
+## Tokens
+
+`amemo token create person:ann` (or `model:…`, `--read-only`) prints the token once. Only its hash is written to the
+file `AMEMO_TOKENS` (or `--file FILE`); without either the command fails. The service reads the file when it starts, so
+restart it after you issue or revoke a token. Only a person issues and revokes tokens. The server of a cloud crystal
+does not read this file: `amemo team invite` invites people there ([team-server.md](team-server.md)).
+
+## Backups
+
+`amemo backup create` makes a copy of the database; with `--snapshot` it also copies the source files.
+`amemo backup verify` restores the copy into a temporary database and checks it. `amemo backup restore FILE` restores
+into an empty database. A backup needs the PostgreSQL 18 client (`pg_dump`, `pg_restore`, `psql`) in `PATH`, in the
+folder `AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
+
+## Settings and environment
+
+Each setting can be a key in `amemo.toml` or a variable. The variable is stronger than the file.
+
+| Key in `amemo.toml` | Variable | What it sets |
+|---|---|---|
+| `dsn` | `AMEMO_DSN` | The PostgreSQL connection string |
+| — | `AMEMO_CONFIG` | Another `amemo.toml` instead of `~/.config/amemo/amemo.toml` |
+| `data` | `AMEMO_DATA` | The file store with copies of cited files (OCFL) |
+| `docs` | `AMEMO_DOCS` | The documents folder that sources point to |
+| `state` | `AMEMO_STATE` | Drafts, bundles, query log, update state, dictation models (`~/.local/state/amemo`) |
+| `state_quota` | `AMEMO_STATE_QUOTA` | Space for temporary bundles per owner (10 GiB) |
+| `backups` | `AMEMO_BACKUPS` | The folder for backups |
+| `pg_bin` | `AMEMO_PG_BIN` | The PostgreSQL 18 programs for backups and `amemo setup` |
+| `host`, `port` | `AMEMO_HOST`, `AMEMO_PORT` | The address of the service (`127.0.0.1:8767`) |
+| `tokens` | `AMEMO_TOKENS` | The tokens file of a shared service |
+| `allowed_hosts` | `AMEMO_ALLOWED_HOSTS` | Extra names the service answers to |
+| `ui_origins` | `AMEMO_UI_ORIGINS` | Extra pages allowed in `Origin` |
+| `cloud_port` | `AMEMO_CLOUD_PORT` | The port for cloud chats (service port + 1; `off` disables it) |
+| `agent` | `AMEMO_AGENT` | The person who writes from a terminal |
+| `model_agent` | `AMEMO_MODEL_AGENT` | The model name for clients that name none (`model:local`) |
+| — | `AMEMO_AS_MODEL` | Write as `model:NAME` (set by the installer for agents) |
+| `lang` | `AMEMO_LANG` | The language of labels when the client asks for none |
+| `query_log` | `AMEMO_QUERY_LOG` | `off` turns the query log off |
+| `auto_update` | `AMEMO_AUTO_UPDATE` | `false` turns self-update off |
+| `backend` | `AMEMO_BACKEND` | `none` turns semantic search off |
+| — | `AMEMO_MODELS` | The folder of the semantic search model |
+| `ocr`, `ocr_languages`, `ocr_data` | `AMEMO_OCR`, `AMEMO_OCR_LANGUAGES`, `AMEMO_OCR_DATA` | Scan recognition |
+| — | `AMEMO_PACKS` | Extra domain packs, separated by the path separator |
+| — | `AMEMO_MCP_BRIDGE` | `0` keeps `amemo mcp` on its own, without the running service |
+| — | `AMEMO_URL` | The address of the service for the Claude plugin |
+| — | `AMEMO_DEBUG` | `1` prints tracebacks of internal errors |
+
+The keys `public_url` and `trusted_proxies` are for the server of a cloud crystal ([team-server.md](team-server.md)).

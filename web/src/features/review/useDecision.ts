@@ -6,7 +6,8 @@ import { problemFromResponse } from "../../api/errors";
 import { enqueue, usePending } from "../write/submitQueue";
 
 export type Outcome = "confirmed" | "refuted";
-const KEYS = [
+/** What an answer in the queue changes: the item, the counters, the record and the lists. */
+export const KEYS = [
   "review-items",
   "review-item",
   "review-stats",
@@ -40,7 +41,9 @@ export function useDecision(onAlready: (who: string) => void) {
           });
           if (res.status === 409) {
             const p = await problemFromResponse(res);
-            onAlready(p.detail ?? "");
+            // only a closed item is «Уже решено»; another conflict (places to choose, a moved version) is an error
+            if (p.code !== "review_closed") throw p;
+            onAlready(typeof p.extra.by === "string" ? p.extra.by : (p.detail ?? ""));
             return;
           }
           if (!res.ok) throw await problemFromResponse(res);

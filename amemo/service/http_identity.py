@@ -1,0 +1,201 @@
+"""Личный ключ в своём amemo: сделать, сохранить файлом, 12 слов, ввести, новый (net-5; спецификация
+2026-12-24-amemo-person-keys-design, «Адреса», «Своя служба»).
+
+Все адреса — только человек в своём приложении (session.person_only); на сервере команды выключены (access.HTTP,
+LOC). Адреса с секретом требуют `window` — одноразовое значение POST /identity/window (10 минут, одно действие) — и
+отвечают `Cache-Control: no-store`. Агент, модель, токен и `amemo mcp` получают 403 на каждом из них.
+"""
+from __future__ import annotations
+
+import json
+
+from starlette.concurrency import run_in_threadpool
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+from .. import identity, keyfile
+from . import problems, session
+from .app import API, connection
+from .http_v1 import _body
+from .server import loopback
+
+NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+PURPOSES = ("save", "words", "enter", "new")
+
+
+def _windows(request: Request) -> keyfile.Windows:
+    state = request.app.state
+    if getattr(state, "key_windows", None) is None:
+        state.key_windows = keyfile.Windows()
+    return state.key_windows
+
+
+def _person(request: Request, what: str) -> None:
+    """Человек своего приложения (session.person_only) — и служба, до которой не дотянуться из сети без входа. Служба
+    без токенов на адресе не этой машины (--no-auth) отдаёт cookie любому, кто дошёл до порта: адреса с секретом там
+    закрыты (403 local_only). Настоящая граница — значение из папки ключей — приходит с net-6."""
+    session.person_only(request, what)
+    settings = request.app.state.settings
+    if settings.tokens is None and not loopback(settings.host):
+        raise problems.Problem(403, "local_only", f"{what} is done only in amemo that listens on this computer alone")
+
+
+def _problem(e: keyfile.KeyfileError) -> problems.Problem:
+    return problems.Problem(e.status, e.code, str(e), **e.extra)
+
+
+def _window(request: Request, body: dict, purpose: str) -> dict:
+    """Данные открытого окна; нет, истекло или для другого действия — 403 window."""
+    try:
+        return _windows(request).get(body.get("window"), purpose)
+    except keyfile.KeyfileError as e:
+        raise _problem(e) from None
+
+
+async def _run(request: Request, what: str, operation):
+    """operation(conn, state, agent, uid, name) в пуле потоков; отказ keyfile — problem+json с его кодом."""
+    _person(request, what)
+    agent = request.app.state.settings.agent
+    state = request.app.state.settings.state
+
+    def run():
+        with connection(request) as conn:
+            uid = identity.ensure(conn, agent)
+            name = (identity.find(conn, agent) or {}).get("name")
+            try:
+                return operation(conn, state, agent, uid, name)
+            except keyfile.KeyfileError as e:
+                raise _problem(e) from None
+            except OSError as e:                    # диск полон, папка только для чтения: «не работает», не 500
+                raise _problem(keyfile._cannot("written", e)) from None
+    return await run_in_threadpool(run)
+
+
+def _whole(conn, agent: str, result: dict) -> dict:
+    """Ответ по схеме Identity: uid, name и agent человека поверх полей ключа (и у `identity` ответа «Ввести»)."""
+    if "case" in result:                       # ответ «Ввести»: name в нём — имя из файла, не трогаем
+        if "identity" not in result:
+            return result
+        return {**result, "identity": {**identity.show(conn, agent), **result["identity"]}}
+    return {**identity.show(conn, agent), **result}
+
+
+def fields(conn, agent: str, state) -> dict:
+    """Новые поля GET /identity (http_v1.get_identity): id, key, was, waiting, computers, asks."""
+    uid = identity.ensure(conn, agent)
+    try:
+        return keyfile.view(conn, state, uid)
+    except keyfile.KeyfileError:
+        return {"id": None, "shown": None, "key": {"state": "no_work", "saved": None}, "was": [], "waiting": [],
+                "computers": [], "asks": [], "personal": 0}
+
+
+async def open_window(request: Request) -> JSONResponse:
+    _person(request, "opening a key window")
+    body = await _body(request)
+    purpose = body.get("for")
+    if purpose not in PURPOSES:
+        raise problems.Problem(400, "bad_request", f"for: one of {', '.join(PURPOSES)}")
+    return JSONResponse({"window": _windows(request).open(purpose)}, headers=NO_STORE)
+
+
+async def make(request: Request) -> JSONResponse:
+    """«Сделать»: ключ человека из `none`."""
+    result = await _run(request, "making a private key", lambda c, s, a, u, n: _whole(c, a, keyfile.make(c, s, u)))
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def save(request: Request) -> Response:
+    """Документ файла ключа; ничего не меняет. Документ остаётся в окне до /identity/saved."""
+    _person(request, "saving the private key")
+    body = await _body(request)
+    data = _window(request, body, "save")
+    document = await _run(request, "saving the private key",
+                          lambda c, s, a, u, n: keyfile.save_document(c, s, u, n, body.get("password")))
+    data["document"] = document
+    name = keyfile.file_name(document["id"])
+    return Response(json.dumps(document, ensure_ascii=False, indent=1).encode("utf-8") + b"\n",
+                    media_type="application/json",
+                    headers={**NO_STORE, "Content-Disposition": f'attachment; filename="{name}"'})
+
+
+async def saved(request: Request) -> JSONResponse:
+    """Пароль из «Ещё раз» открывает документ окна; id сверен — person.json `locked`. Тратит окно."""
+    _person(request, "saving the private key")
+    body = await _body(request)
+    windows = _windows(request)
+    data = _window(request, body, "save")
+    document = data.get("document")
+    if document is None:
+        raise problems.Problem(409, "not_saved", "save the file first")
+    result = await _run(request, "saving the private key",
+                        lambda c, s, a, u, n: _whole(c, a, keyfile.saved(c, s, u, document, body.get("password"))))
+    windows.spend(body["window"])
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def words(request: Request) -> JSONResponse:
+    """12 слов у `locked` по паролю; номера трёх для проверки остаются в окне."""
+    _person(request, "showing the 12 words")
+    body = await _body(request)
+    data = _window(request, body, "words")
+    opener = body.get("opener") if isinstance(body.get("opener"), dict) else {}
+    result = await _run(request, "showing the 12 words", lambda c, s, a, u, n: keyfile.words(s, opener.get("password")))
+    data["expected"] = keyfile.asked_words(result)     # только три спрошенных слова, не все 12
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def words_check(request: Request) -> JSONResponse:
+    _person(request, "checking the 12 words")
+    body = await _body(request)
+    data = _window(request, body, "words")
+    if "expected" not in data:
+        raise problems.Problem(409, "not_saved", "show the words first")
+    try:
+        result = keyfile.check_words(data["expected"], body.get("words"))
+    except keyfile.KeyfileError as e:
+        raise _problem(e) from None
+    if result["ok"]:
+        _windows(request).spend(body["window"])         # слова проверены: и три слова уходят из памяти
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def enter(request: Request) -> JSONResponse:
+    """Что найдено (ничего не пишет) или, с yes, записать. Запись тратит окно."""
+    _person(request, "entering a private key")
+    body = await _body(request)
+    windows = _windows(request)
+    _window(request, body, "enter")
+    yes = body.get("yes") is True
+    result = await _run(request, "entering a private key", lambda c, s, a, u, n: _whole(c, a, keyfile.enter(
+        c, s, a, u, body.get("opener"), own=body.get("own"), yes=yes, without=body.get("without") is True,
+        quiet=body.get("quiet") is True)))
+    if yes:
+        windows.spend(body["window"])
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def new(request: Request) -> JSONResponse:
+    """«Новый ключ»: keyfile.renew. Тратит окно."""
+    _person(request, "making a new private key")
+    body = await _body(request)
+    windows = _windows(request)
+    _window(request, body, "new")
+    stolen = body.get("stolen") is True
+    result = await _run(request, "making a new private key",
+                        lambda c, s, a, u, n: _whole(c, a, keyfile.renew(c, s, u, stolen)))
+    windows.spend(body["window"])
+    return JSONResponse(result, headers=NO_STORE)
+
+
+ROUTES = [
+    Route(f"{API}/identity/window", open_window, methods=["POST"]),
+    Route(f"{API}/identity/make", make, methods=["POST"]),
+    Route(f"{API}/identity/save", save, methods=["POST"]),
+    Route(f"{API}/identity/saved", saved, methods=["POST"]),
+    Route(f"{API}/identity/words", words, methods=["POST"]),
+    Route(f"{API}/identity/words/check", words_check, methods=["POST"]),
+    Route(f"{API}/identity/enter", enter, methods=["POST"]),
+    Route(f"{API}/identity/new", new, methods=["POST"]),
+]

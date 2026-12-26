@@ -21,7 +21,7 @@ import { IconButton } from "../../ui/IconButton";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { PillMenu } from "../../ui/PillMenu";
-import { PillSelect } from "../../ui/PillSelect";
+import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { Confirm } from "./Confirm";
 import { CHAIN_NAMES, chainOf } from "./chain";
@@ -86,14 +86,15 @@ export function WhoInvites({
   };
   return (
     <div className="teamsec__invite">
-      <PillSelect
+      <Select
+        look="pill"
         label={t("team.section.who_invites")}
         value={passOn ? "everyone" : "admins"}
         onChange={(v) => void change(v)}
       >
         <option value="admins">{t("team.section.admins")}</option>
         <option value="everyone">{t("team.section.everyone")}</option>
-      </PillSelect>
+      </Select>
       {failure && (
         <p className="crymerge__error" role="alert">
           {failure}
