@@ -645,8 +645,14 @@ def _send_own(conn, remote, transport) -> int:
             word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
             if word is None:
                 return 0
-            conn.execute("UPDATE people_there SET result = %s, n = NULL, at = current_date "
-                         "WHERE remote = %s AND id = %s", (word, remote.id, kid))
+            # repairs-net-5: the person may have clicked during the request. The answer is written only for the
+            # card that was sent; «Убрать» or an unticked crystal meanwhile is sent by the next exchange; an edit
+            # meanwhile keeps result NULL and goes next time
+            conn.execute("UPDATE people_there t SET result = CASE WHEN t.want THEN %s ELSE coalesce(t.result, "
+                         "'unshow') END, n = CASE WHEN t.want THEN NULL ELSE t.n END, "
+                         "at = CASE WHEN t.want THEN current_date ELSE t.at END WHERE t.remote = %s AND t.id = %s "
+                         "AND (NOT t.want OR EXISTS (SELECT 1 FROM people_card c WHERE c.id = t.id "
+                         "AND c.signed = %s))", (word, remote.id, kid, card[0]))
             return 1
         if not want and result in ("remove", "unshow"):
             if result == "remove" and card is not None and card[0] is not None and card[4]:
@@ -662,7 +668,8 @@ def _send_own(conn, remote, transport) -> int:
                 answer = transport.request("DELETE", "/api/v1/people/cards/me")
                 if answer.status not in (200, 204, 404):
                     return 0
-            conn.execute("DELETE FROM people_there WHERE remote = %s AND id = %s", (remote.id, kid))
+            conn.execute("DELETE FROM people_there WHERE remote = %s AND id = %s AND NOT want",   # repairs-net-5
+                         (remote.id, kid))
             return 1
     except TransportError:
         return 0

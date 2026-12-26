@@ -461,3 +461,36 @@ def test_a_member_who_names_another_s_id_cannot_put_the_removed_card_back(kb, wo
     assert people_net.take(kb, vera, {"cards": [env], "mine": [boris.id]}, crystal=crystal)["results"] == ["older"]
     assert kb.execute("SELECT signed FROM people_card WHERE id = %s", (boris.id,)).fetchone()[0] is None
     assert people_net.take(kb, member, {"cards": [env], "mine": [boris.id]}, crystal=crystal)["results"] == ["kept"]
+
+
+class _ClickedMeanwhile:
+    """Сервер отвечает kept на PUT, а человек за это время нажал «Убрать» (или «Показать» во время DELETE)."""
+
+    def __init__(self, kb, click):
+        self.kb, self.click, self.calls = kb, click, []
+
+    def request(self, method, path, json_body=None):
+        self.calls.append((method, path))
+        self.kb.execute(self.click)
+        return _Answer(200, {"results": ["kept"]}) if method == "PUT" else _Answer(204, {})
+
+
+def test_a_click_during_the_request_is_not_overwritten_by_the_answer(kb):
+    """repairs-net-5: «Убрать» во время PUT — ответ kept не стирает его, следующий обмен убирает визитку; «Показать»
+    во время DELETE — строка остаётся."""
+    from amemo import ids, people_net
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')",
+               (uuid.uuid4(), ID))
+    today = date.today()
+    env = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(today, None), today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true)", (remote.id, ID))
+    remove = "UPDATE people_there SET want = false, result = 'remove'"
+    assert people_net._send_own(kb, remote, _ClickedMeanwhile(kb, remove)) == 1
+    assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (False, "remove")
+    show = "UPDATE people_there SET want = true, result = NULL"
+    assert people_net._send_own(kb, remote, _ClickedMeanwhile(kb, show)) == 1
+    assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (True, None)
