@@ -15,7 +15,10 @@ test("a highlight of a PDF becomes a record by one press", async ({ page }) => {
   await page.getByLabel("Путь").fill(file);
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  await page.getByRole("link", { name: "facade-study", exact: true }).click();
+  // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
+  await page
+    .getByRole("link", { name: "Introduction to the facade study of the station.", exact: true })
+    .click();
   const block = page.getByRole("region", { name: "Выделения: 1" });
   await expect(block.getByText("lose a third of the heat")).toBeVisible();
   await expect(block.getByText("the main figure")).toBeVisible();

@@ -115,6 +115,7 @@ export function useSyncMarks(): Map<string, SyncRecord & { crystal: string }> {
 }
 
 /** Team crystals a person may publish into: synchronisation on, a role that writes, access not revoked. */
-export function publishTargets(crystals: Crystal[]): Crystal[] {
-  return crystals.filter((c) => c.remote?.sync && !writeGate(c.remote).create);
+export function publishTargets(crystals: Crystal[], held: readonly string[] = []): Crystal[] {
+  // net-2: a crystal that already holds a version of the record is not offered; a reader's crystal never is
+  return crystals.filter((c) => c.remote?.sync && !writeGate(c.remote).create && !held.includes(c.id));
 }

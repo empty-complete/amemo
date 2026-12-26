@@ -141,7 +141,11 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
                 bib = {**bib, "title": stem} if stem else bib
             # the label \bibitem prints: the name the article used, else the card's own one; a received body carries
             # none, its label lives only in cite_key (with a tail when the name was taken)
-            names = asked.get(card) or [citekeys.main(conn, card) or bib.get("citation-key")]
+            # a list of a folder, a tag or records also gives the names a merged card brought, when they still lead
+            # here: the article may cite them, and «Обновить» of a remembered file must keep them (files-lists-6)
+            names = asked.get(card) or [citekeys.main(conn, card) or bib.get("citation-key"), *(
+                k for (k,) in conn.execute("SELECT key FROM cite_key WHERE atom_id = %s AND origin = 'merge' "
+                                           "AND NOT main ORDER BY key", (card,)) if citekeys.resolve(conn, k) == card)]
             out.append({"id": f"atm:{row[0]}", "bib": bib, "bib_en": row[1].get("bib_en"),
                         "key": names[0], "keys": names[1:], "status": row[2]})
     return out

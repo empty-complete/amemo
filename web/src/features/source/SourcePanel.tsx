@@ -16,6 +16,7 @@ import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
 import { SheetPreview } from "./SheetPreview";
 import { TextFragment } from "./TextFragment";
+import { Witness } from "./Witness";
 import "./source.css";
 
 const DocxView = lazy(() => import("./DocxView"));
@@ -297,7 +298,11 @@ export function SourcePanel({
             <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
           </Suspense>
         )}
-        {s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>}
+        {s.witness ? (
+          <Witness seen={s.witness} />
+        ) : (
+          s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>
+        )}
         <CardLine s={s} />
       </header>
       <div className="srcpanel__view">

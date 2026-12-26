@@ -35,3 +35,139 @@ def test_p10_14_the_sender_takes_the_file_back_another_member_may_not_and_the_re
     assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (note,)).fetchone()[0] == 1
     b.exchange()                                   # B learns it by the journal: the version has no bytes there
     assert b.conn.execute("SELECT stored FROM cloud_file WHERE digest = %s", (digest,)).fetchone() == (False,)
+
+
+def test_p10_32_a_members_copy_stays_when_the_author_takes_the_file_back(two, tmp_path):
+    """B opened the file and kept a copy before A took it back: the copy stays, B sees «Автор забрал файл: 1»,
+    the view cache lets the file go; «Оставить» keeps the copy and the line goes."""
+    from amemo import api, cloud_file, copies, objects, view_cache
+    a, b = two["a"], two["b"]
+    note, digest = _sent_file(two)
+    b.exchange()
+    [(oid, n)] = b.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchall()
+    assert objects.file_state(b.conn, b.store, oid, n) == "not_found"          # not fetched by itself (lit-31)
+    assert api.object_view(b.conn, oid, b.store)["versions"][-1]["state"] == "in_cloud"
+    view_cache.configure(tmp_path)
+    try:
+        with b.conn.transaction():
+            view_cache.open_(b.conn, sync.get(b.conn, b.name), digest, transport=b.transport)
+        copies.keep(b.conn, b.store, oid, n, by=b.agent)
+        sync.take_back(a.conn, a.name, digest, store=a.store)
+        assert view_cache.file_of(digest) is not None                          # still in B's view cache
+        b.exchange()
+        assert view_cache.file_of(digest) is None                              # let go at the exchange
+        assert objects.file_state(b.conn, b.store, oid, n) == "copy"           # the copy stays
+        cloud = api.object_view(b.conn, oid, b.store)["cloud"]
+        assert cloud["taken"] == 1 and cloud["stored"] is False and not cloud["may_take_back"]
+        assert cloud_file.settle(b.conn, b.store, oid, remove=False, by=b.agent) == {"removed": 0}
+        assert objects.file_state(b.conn, b.store, oid, n) == "copy"
+        assert api.object_view(b.conn, oid, b.store)["cloud"]["taken"] == 0
+    finally:
+        view_cache.configure(None)
+
+
+def test_a_taken_file_answers_with_a_plain_line(two):
+    from amemo.service import http_v1
+    b = two["b"]
+    _, digest = _sent_file(two)
+    sync.take_back(two["a"].conn, two["a"].name, digest, store=two["a"].store)
+    b.exchange()
+    [(oid, n)] = b.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchall()
+
+    class Request:
+        path_params = {"id": str(oid), "n": str(n)}
+        headers = {"accept-language": "ru"}
+
+    line = http_v1._cloud_line(Request(), b.conn, None)
+    assert line.status_code == 404 and line.media_type.startswith("text/plain")
+    assert line.body.decode() == "Автор забрал файл."
+
+
+def test_an_older_server_names_no_state_and_the_file_is_there(two):
+    """A server of 0.1.0a18 sends no stored: a pulled file counts as on the server, as before; a member may not
+    take it back (only an administrator, whom the server asks itself)."""
+    from amemo import cloud_file
+    b = two["b"]
+    _, digest = _sent_file(two)
+    b.exchange()
+    b.conn.execute("DELETE FROM cloud_file WHERE digest = %s", (digest,))
+    [(oid,)] = b.conn.execute("SELECT object_id FROM object_version WHERE digest = %s", (digest,)).fetchall()
+    view = cloud_file.view(b.conn, oid, digest)
+    assert view["stored"] is True and view["mine"] is False and view["may_take_back"] is False
+
+
+def test_a_pdf_attached_to_a_note_is_off_and_a_picture_on(two):
+    """read-7 files-lists-5: the tick follows the type of the file, not its role (literature 6.9)."""
+    import hashlib
+    import uuid
+
+    from sync_support import doc
+    from amemo.ids import uuid7
+    a = two["a"]
+    attached = []
+    for name, data in (("договор.pdf", b"%PDF-1.4 contract"), ("схема.png", b"\x89PNG picture")):
+        oid, digest = uuid7(), "sha256:" + hashlib.sha256(data).hexdigest()
+        a.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', %s, now())",
+                       (oid, name))
+        a.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                       "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest, len(data)))
+        attached.append((name, digest, {"object": f"obj:{oid}", "object_version": 1}))
+    note = a.write({**doc("Заметка с вложениями"), "attachments": [x[2] for x in attached]},
+                   crystal=a.personal)["records"][0]["record_id"]
+    choice = sync.file_choice(a.conn, sync.get(a.conn, a.name), [uuid.UUID(str(note))], None)
+    assert choice == {attached[0][1]: False}                # the PDF is off; the picture is not named: it goes
+
+
+def test_read7_files_lists_1_taking_back_leaves_the_same_file_another_member_sent(two):
+    """A and B each write a record with the same file into the cloud crystal, each ticked. A takes the file back:
+    B's object keeps its bytes, B is now its sender, and the file stays readable."""
+    from test_files_in_place import _cited, _team_fact, _team_md
+    a, b, server = two["a"], two["b"], two["server"]
+    digests = set()
+    for m in (a, b):
+        (m.docs / "договор.md").write_text(_team_md("Срок поставки десять дней."), encoding="utf-8")
+        made = m.write(_team_fact("Командная", ("договор.md", "Срок поставки десять дней.")))
+        [(_, _, digest)] = _cited(m.conn, made["records"][0]["record_id"])
+        m.conn.execute("INSERT INTO cloud_file (remote, digest, send) SELECT id, %s, true FROM remote WHERE name = %s "
+                       "ON CONFLICT (remote, digest) DO UPDATE SET send = true", (digest, m.name))
+        m.exchange()
+        digests.add(digest)
+    [digest] = digests
+    held = {r[0] for r in server.execute("SELECT DISTINCT object_id FROM object_version WHERE digest = %s", (digest,))}
+    if len(held) < 2:
+        pytest.skip("B's record cited A's object: one sending, nothing to keep apart")
+    sync.take_back(a.conn, a.name, digest, store=a.store)
+    crystal = sync_docs.team_crystal(server)
+    assert sync_docs.stored(server, crystal, digest)
+    b_uid = b.conn.execute("SELECT uid FROM person WHERE agent = %s", (b.agent,)).fetchone()[0]
+    assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchone() == (b_uid,)
+
+
+def test_read7_files_lists_2_a_taken_file_gives_no_text_and_no_bytes(two):
+    from test_team_service import auth
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    _, digest = _sent_file(two)
+    [(oid, n)] = server.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchall()
+    reader = auth(world, "reader")
+    assert http.get(f"/api/v1/objects/{oid}/versions/{n}/content", headers=reader).status_code == 200
+    sync.take_back(a.conn, a.name, digest, store=a.store)
+    assert server.execute("SELECT count(*) FROM object_text WHERE digest = %s", (digest,)).fetchone() == (0,)
+    for what in ("content", "text"):
+        answer = http.get(f"/api/v1/objects/{oid}/versions/{n}/{what}", headers=reader)
+        assert answer.status_code == 404 and answer.json()["code"] == "not_sent", (what, answer.text)
+
+
+def test_a_file_taken_back_leaves_the_full_backup_of_the_server_possible(two, tmp_path):
+    """Reading files-lists-3: the row of the dropped copy goes with it, so a full snapshot leaves the version outside
+    instead of demanding a copy that is not there any more."""
+    from amemo import backup
+    from amemo.ocfl_store import ObjectStore
+    a, server = two["a"], two["server"]
+    _, digest = _sent_file(two)
+    assert server.execute("SELECT count(*) FROM object_copy WHERE digest = %s", (digest,)).fetchone()[0] == 1
+    sync.take_back(a.conn, a.name, digest, store=a.store)
+    assert server.execute("SELECT count(*) FROM object_copy WHERE digest = %s", (digest,)).fetchone()[0] == 0
+    store = ObjectStore(tmp_path / "objects")
+    kept, outside, _ = backup._split_versions(server, store, backup._file_versions(server))
+    kept, outside = backup._required(server, store, kept, outside)
+    assert digest not in {v["digest"] for v in kept} and digest in {v["digest"] for v in outside}

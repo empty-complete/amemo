@@ -31,7 +31,9 @@ def test_p11_1_p11_3_the_card_its_origins_proposals_and_the_text_of_a_file_in_th
         got = document_tool.read(kb, store, ref)
         assert got["card"] == f"atm:{card}" and got["bib"]["title"] == "Метеостанции"
         assert set(got["origins"]) >= {"title", "type"}
-        assert [p["fields"]["publisher"]["value"] for p in got["proposals"]] == ["Гидрометеоиздат"]
+        # fields of a proposal as card_proposals.open_ gives them: [{name, value, current}]
+        assert [(f["name"], f["value"]) for p in got["proposals"] for f in p["fields"]] == [
+            ("publisher", "Гидрометеоиздат")]
         [file] = got["files"]
         assert file["text"]["pages"] and file["text"]["pages"][0]["page"] == 1
     assert "highlight" not in json.dumps(got) and "annotation" not in json.dumps(got)       # П11.3
@@ -81,7 +83,8 @@ def test_a_fuzzy_quote_of_a_program_keeps_no_text_of_a_document_closed_to_ai(kb,
     from test_documents_cards import pdf
     paper = pdf(tmp_path / "elsewhere" / "wind.pdf")
     v = objects.add_file(kb, store, paper, agent=PERSON).version
-    source = {"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest, "page": 1,
+    source = {"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest,
+              "selectors": [{"type": "page", "value": "1"}],
               "quote": "Ветровая нагрузка на фасад определяеться по своду правил"}
     result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@p", "kind": "project",
                                                               "label": {"ru": "Фасад"}, "sources": [source]})],

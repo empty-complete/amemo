@@ -46,7 +46,7 @@ from . import __version__, authorship, backup, bundle, check, db, folders, forms
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
-from . import cards
+from . import cards, cloud_file
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -809,10 +809,13 @@ def _sources(conn: psycopg.Connection, target: str, revision_id) -> list[dict]:
             known = {str(o["id"]): o for o in cur.execute(
                 "SELECT id, kind, original_name, url, media_type FROM object WHERE id = ANY(%s::uuid[])", (ids,))}
     out = []
-    for row in rows:
+    checked = cloud_file.witnesses(conn, revision_id) if rows else {}
+    for i, row in enumerate(rows):
         object_id = row["object"].split(":", 1)[1]
         obj = known.get(object_id, {})
         view = {"object": object_id}
+        if (seen := checked.get(row.get("position", i))) is not None:
+            view["witness"] = seen                 # «Сверено у автора», «Анна, 21 декабря» (lit-31)
         if obj.get("original_name") or obj.get("url"):
             view["object_name"] = obj.get("original_name") or obj.get("url")
         if obj.get("kind"):
@@ -1230,6 +1233,16 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
         extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+        last_digest = versions[-1]["digest"] if versions else None
+        if not team.initialised(conn) and (cloud := cloud_file.view(conn, view["id"], last_digest)) is not None:
+            # a file of a cloud crystal (lit-31): not here — «В облачном кристалле» while the server holds it
+            for v in versions:
+                if v.get("state") == "not_found" and cloud["stored"]:
+                    v["state"] = "in_cloud"
+            numbers = set(cloud_file.taken(conn, view["id"]))
+            # «Автор забрал файл: N» only to a member who keeps a copy of such a version
+            cloud["taken"] = sum(1 for v in versions if v["n"] in numbers and v.get("state") == "copy")
+            extra["cloud"] = cloud
         # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19)
         held = cards.file_cards(conn, objects.object_uuid(view["id"]))
         names = _labels(conn, [c["id"] for c in held])
@@ -1284,6 +1297,14 @@ def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
 
 def _check_object_version(conn, oid, version):
     from . import visibility
+    if team.initialised(conn):
+        # a file taken back or never sent: no bytes, no text of its pages and no sheet for anybody (read-7
+        # files-lists-2); one check for every version, also when the store could not drop the bytes
+        from . import sync_docs
+        row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                           (oid, version)).fetchone()
+        if row is not None and row[0] and not sync_docs.stored(conn, sync_docs.team_crystal(conn), row[0]):
+            raise objects.ObjectError("the file was taken back or never sent to the server", code="not_sent")
 
     if visibility.current() is not None and not conn.execute(
         "SELECT 1 FROM object_version v WHERE v.object_id=%s AND v.n=%s "

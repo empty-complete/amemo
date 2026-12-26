@@ -147,7 +147,8 @@ def accept(conn, store, items: list, *, agent: str) -> dict:
                     bib[name] = fields[name].get("value")
                     origins[name] = origin                          # без правки: происхождение предложения
             if isinstance(fields.get("tags"), list) and (not item.get("fields") or "tags" in item["fields"]):
-                tags += [t for t in map(str, fields["tags"]) if t not in tags]   # теги записи, без повторов
+                # теги записи, без повторов; тег, которого правило записи не примет, приводится (cards-zotero-3)
+                tags += [t for t in dict.fromkeys(filter(None, map(cards.tag, fields["tags"]))) if t not in tags]
             used.append(pid)
         if not used:
             continue

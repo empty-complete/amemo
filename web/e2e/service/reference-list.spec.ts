@@ -52,7 +52,8 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   await card(page, tag, folder);
 
   await page.goto(`./records?folder=${encodeURIComponent(folder)}`);
-  await page.getByRole("checkbox").first().check();
+  // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
+  await page.getByRole("checkbox").first().locator("xpath=ancestor::label[1]").click();
   await page.getByRole("toolbar").getByRole("button", { name: "Список", exact: true }).click();
   const dialog = await seesTheLine(page);
   const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();

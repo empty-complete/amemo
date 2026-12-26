@@ -215,6 +215,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # копии по нажатию (lit-10a): «Хранить копию», «Убрать копию», «Убрать копии»
     ("POST", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN, ("DELETE", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN,
     ("POST", f"{V}/documents/copies/remove"): OWN,
+    # файл облачного кристалла (lit-31): «Открыть» берёт байты в кэш просмотра; «Убрать» и «Оставить» копию
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/view"): OWN, ("POST", f"{V}/objects/{{id}}/taken"): OWN,
     # копии в настройках и бэкап с файлами (lit-10b): счёт, «Убрать копии», «Сделать бэкап» с экрана
     ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
     ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,
@@ -227,6 +229,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/references/export"): LOC, ("GET", f"{V}/references/files"): LOC,
     ("POST", f"{V}/references/files"): LOC, ("DELETE", f"{V}/references/files/{{id:uuid}}"): LOC,
     ("POST", f"{V}/references/files/{{id:uuid}}/refresh"): LOC,
+    ("POST", f"{V}/references/import/inspect"): LOC, ("POST", f"{V}/references/import"): LOC,
+    ("POST", f"{V}/references/import/{{id:uuid}}/undo"): LOC,
     ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",

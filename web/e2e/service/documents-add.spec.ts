@@ -42,7 +42,7 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   await row.click();
   const block = page.getByRole("region", { name: "Файл", exact: true });
   await expect(block).toBeVisible();
-  await block.getByRole("button", { name: "Ещё" }).click();
+  await block.getByRole("button", { name: "Ещё", exact: true }).click();
   await expect(block.getByText("Отпечаток")).toBeVisible();
   // the app's checkbox keeps its input under the drawn box: the person presses the label (e2e/check.ts)
   await block.getByRole("checkbox", { name: "Для AI" }).locator("xpath=ancestor::label[1]").click();

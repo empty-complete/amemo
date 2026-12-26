@@ -170,7 +170,169 @@ it("a save whose text moved twice goes as a plain edit from the room's base (rea
   act(() => result.current.answer(true));
   await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
   act(() => result.current.shared?.receive("room.open", { room: "R", version: 1, base: 5, fields: {} }));
+  act(() => result.current.shared?.text.insert(0, "текст"));
   await expect(result.current.save({ body: { ru: "текст" } })).resolves.toBe("saved");
   expect(bodies.map((p) => !!p.together)).toEqual([true, true, false]);
   expect(bodies[2]).toMatchObject({ room: "R", base_revision: 5, payload: { body: { ru: "текст" } } });
+});
+
+const saved = () =>
+  HttpResponse.json({
+    changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+    complete: true,
+    records: [{ ref: "atm:r", record_id: "r" }],
+    queued: [],
+    report: {},
+  });
+
+it("a save after another's save keeps his title and tags and adds own tag (read-6 live-moved-0)", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      const body = (await request.json()) as { proposals: Record<string, unknown>[] };
+      bodies.push(body.proposals[0] ?? {});
+      return saved();
+    }),
+  );
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const sent: Record<string, unknown>[] = [];
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) => {
+    sent.push(body);
+    return body.type === "room.freeze"
+      ? { ok: true, status: 200, json: { version: 3 } }
+      : { ok: true, status: 200, json: { room: "R", key: "K" } };
+  });
+  // revision 5 as the editor opened it; the room keeps the source as jsonb gives it
+  const rev5 = {
+    kind: "note",
+    label: { ru: "Старое" },
+    tags: ["a"],
+    sources: [{ quote: "q", object: "obj:1" }],
+    body: { ru: "" },
+  };
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "rev5", n: 5, payload: rev5 },
+      slot: "ru",
+      enabled: true,
+      draft: () => rev5,
+    }),
+  );
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  const { body: _b, ...fields } = rev5;
+  act(() => result.current.shared?.receive("room.open", { room: "R", version: 1, base: 5, fields }));
+  // Boris changes the title and the tags and saves: revision 6
+  act(() =>
+    result.current.shared?.receive("room.set", { key: "label", value: { ru: "Борино" }, version: 2 }),
+  );
+  act(() => result.current.shared?.receive("room.set", { key: "tags", value: ["a", "b"], version: 3 }));
+  act(() => result.current.shared?.receive("room.saved", { revision: 6, version: 3 }));
+  act(() => result.current.shared?.text.insert(0, "текст #new"));
+  // Anna's editor still holds revision 5, with the source built in the editor's key order, and her new tag
+  const own = {
+    ...rev5,
+    tags: ["a", "new"],
+    sources: [{ selectors: [], object: "obj:1", quote: "q" }],
+    body: { ru: "текст #new" },
+  };
+  await expect(result.current.save(own)).resolves.toBe("saved");
+  expect(sent.filter((b) => b.type === "room.set")).toEqual([
+    expect.objectContaining({ key: "tags", value: ["a", "b", "new"] }),
+  ]);
+  expect(bodies).toHaveLength(1);
+  expect(bodies[0]).toMatchObject({
+    together: { room: "R", version: 3 },
+    payload: { label: { ru: "Борино" }, tags: ["a", "b", "new"], body: { ru: "текст #new" } },
+  });
+});
+
+it("a title changed by both: nothing is written, the person is told and saves again over it (read-6 live-moved-0)", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      const body = (await request.json()) as { proposals: Record<string, unknown>[] };
+      bodies.push(body.proposals[0] ?? {});
+      return saved();
+    }),
+  );
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) =>
+    body.type === "room.freeze"
+      ? { ok: true, status: 200, json: { version: 3 } }
+      : { ok: true, status: 200, json: { room: "R", key: "K" } },
+  );
+  const rev5 = { kind: "note", label: { ru: "Старое" } };
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "rev5", n: 5, payload: rev5 },
+      slot: "ru",
+      enabled: true,
+      draft: () => rev5,
+    }),
+  );
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  act(() => result.current.shared?.receive("room.open", { room: "R", version: 1, base: 5, fields: rev5 }));
+  act(() =>
+    result.current.shared?.receive("room.set", { key: "label", value: { ru: "Борино" }, version: 2 }),
+  );
+  act(() => result.current.shared?.receive("room.saved", { revision: 6, version: 2 }));
+  const own = { ...rev5, label: { ru: "Аннино" } };
+  await expect(result.current.save(own)).resolves.toBe("moved");
+  expect(bodies).toHaveLength(0);
+  await expect(result.current.save(own)).resolves.toBe("saved");
+  expect(bodies[0]).toMatchObject({ together: { room: "R" }, payload: { label: { ru: "Аннино" } } });
+});
+
+it("a yes that comes while the text is not fresh enters only after the merge, from its base (read-6 live-moved-2)", async () => {
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const sent: Record<string, unknown>[] = [];
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) => {
+    sent.push(body);
+    return { ok: true, status: 200, json: { room: "R", key: "K" } };
+  });
+  const rev5 = { kind: "note", body: { ru: "строка" } };
+  const input = {
+    crystal: "c",
+    record: "atm:r",
+    base: { id: "rev5", n: 5, payload: rev5 },
+    slot: "ru",
+    enabled: true,
+    fresh: true,
+    draft: () => ({ ...rev5, body: { ru: "строка\nнабрано" } }),
+  };
+  const { result, rerender } = renderHook((p) => useTogether(p), { initialProps: input });
+  act(() => result.current.ask?.());
+  rerender({ ...input, fresh: false }); // another saved meanwhile, the merge not taken yet
+  act(() => listener("answer", { record: "r", yes: true, room: "R", key: "K", from: { name: "Борис" } }));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(sent.some((b) => b.type === "room.resume")).toBe(false);
+  rerender({ ...input, base: { id: "rev6", n: 6, payload: rev5 } }); // the merge is taken: the text is of 6 now
+  await waitFor(() => expect(sent.some((b) => b.type === "room.resume")).toBe(true));
+  expect(sent.find((b) => b.type === "room.resume")).toMatchObject({
+    key: "K",
+    share: { base: "rev6", payload: { body: { ru: "строка\nнабрано" } } },
+  });
 });

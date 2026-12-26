@@ -311,25 +311,36 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     create: writeGate(team.remote).create,
     allowed: allowedHere,
   });
-  // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
+  // «Опубликовать в кристалл…»: a cloud crystal that takes new records from this person and holds no version of the
+  // record yet (net-2: a record of one cloud crystal goes into a second one as its own version; both rows stay)
   const [publishing, setPublishing] = useState(false);
-  // a record that already has a version in a cloud crystal is sent from «Версии», not published again
+  const held = view.versions?.held ?? [];
+  const writer = !!session.data?.can_write && !!session.data?.agent.startsWith("person:");
+  const ownOfCloud = team.remote && view.versions?.other?.mine ? view.versions.other.ref : null;
+  const [publishRef, setPublishRef] = useState<string | null>(null);
   const canPublish =
-    person && !team.remote && !view.versions?.other && publishTargets(crystals as never).length > 0;
+    publishTargets(crystals as never, held).length > 0 &&
+    (team.remote ? writer && (!!ownOfCloud || !!view.versions?.can.own) : person);
   // «Вести свою версию» (replaces «Сделать личную копию»): a record of a cloud crystal that has no own version yet;
   // the own version is a record of the main personal crystal paired with this one. Every role, a person of the app
   const canOwn =
     !!session.data?.agent.startsWith("person:") &&
     (view.versions ? view.versions.can.own : !!team.remote && live && !!session.data?.can_write);
   // the cloud text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
-  const [askOwn, setAskOwn] = useState(false);
-  const ownVersion = async () => {
+  const [askOwn, setAskOwn] = useState<false | "own" | "publish">(false);
+  const ownVersion = async (then?: "publish") => {
     try {
       const made = data(
         await api.POST("/records/{ref}/versions/own", { params: { path: { ref: view.ref } }, body: {} }),
       );
       // новая запись — в списках, папках, счётчиках и на карте сразу, без ожидания перечитывания (M5, M10)
       void qc.invalidateQueries();
+      if (then === "publish") {
+        // the own version goes into the second crystal; this cloud row stays in its own
+        setPublishRef(made.ref);
+        setPublishing(true);
+        return;
+      }
       copyNote = {
         ref: made.ref,
         text: [
@@ -380,12 +391,22 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     : undefined;
   useEditingMark(liveCrystal, view.ref, editing && person);
   // the editor stays open when another saves meanwhile: «Запись изменилась: Анна» · «Объединить» takes the merge
-  const [startRev, setStartRev] = useState<number | null>(null);
+  // the revision the text in the editor began from, with its payload (read-6 live-moved-0, 2): set when the editor
+  // opens and when a merge is taken; «Вместе», its kept draft and a save alone count from it, never from a newer
+  // revision read meanwhile
+  type From = { id: string; n: number; payload: Record<string, unknown> };
+  const [from, setFrom] = useState<From | null>(null);
+  const fromOf = (v: View, payload = v.payload): From => ({
+    id: v.revision_id ?? "",
+    n: v.revision,
+    payload: payload as Record<string, unknown>,
+  });
+  const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
   const [editorGen, setEditorGen] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the revision when the editor opened, not every later one
   useEffect(() => {
-    setStartRev(editing ? saved.revision : null);
+    setFrom(editing ? fromOf(saved, view.payload) : null);
     setMergeNow(false);
   }, [editing]);
   // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
@@ -393,14 +414,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const together = useTogether({
     crystal: liveCrystal,
     record: view.ref,
-    base: view.revision_id ? { id: view.revision_id, n: view.revision } : null,
+    base: from?.id ? from : null,
     slot: bodySlot,
-    enabled: editing && person && !!view.revision_id,
-    // the text in the editor began from this revision (read-3 together-send-1): a draft of an older one waits
-    fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === view.revision,
+    enabled: editing && person && !!from?.id,
+    // a draft kept from an older revision than the one the editor opened with waits for the merge (together-send-1)
+    fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === (startRev ?? view.revision),
     draft: () => {
       const typed = loadDraft(editKey);
-      const payload = view.payload as Record<string, unknown>;
+      const payload = (from?.payload ?? view.payload) as Record<string, unknown>;
       if (!typed) return payload;
       const old = (payload.body as Record<string, string> | undefined) ?? {};
       return { ...payload, body: { ...old, [bodySlot]: typed.body } };
@@ -600,9 +621,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "md") copy(doc, t("record.copied"));
                     if (key === "move") setMoving(true);
                     if (key === "crystal") setToCrystal(true);
-                    if (key === "publish") setPublishing(true);
+                    if (key === "publish") {
+                      if (!team.remote || ownOfCloud) {
+                        setPublishRef(ownOfCloud);
+                        setPublishing(true);
+                      } else if (needsExposure(view.versions?.exposes)) setAskOwn("publish");
+                      else await ownVersion("publish");
+                    }
                     if (key === "own-version") {
-                      if (needsExposure(view.versions?.exposes)) setAskOwn(true);
+                      if (needsExposure(view.versions?.exposes)) setAskOwn("own");
                       else await ownVersion();
                     }
                     if (key === "split" || key === "group") setDerived(key);
@@ -692,7 +719,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 editing={editing}
                 onOwn={
                   person && canOwn && !serverPage
-                    ? () => (needsExposure(view.versions?.exposes) ? setAskOwn(true) : void ownVersion())
+                    ? () => (needsExposure(view.versions?.exposes) ? setAskOwn("own") : void ownVersion())
                     : undefined
                 }
               />
@@ -717,7 +744,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             onCancel={() => setAskOwn(false)}
             onOk={() => {
               setAskOwn(false);
-              void ownVersion();
+              void ownVersion(askOwn === "publish" ? "publish" : undefined);
             }}
           />
         )}
@@ -745,7 +772,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   saveDraft(editKey, current);
                   setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
                   // the editor opens again on the merged text, from the revision it was merged with
-                  setStartRev(saved.revision);
+                  setFrom(fromOf(saved));
                   setMergeNow(false);
                   setEditorGen((g) => g + 1);
                 }}
@@ -775,7 +802,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   pick(range, range && (queued || value !== body) ? range.quote : "");
                 }}
                 recordId={view.ref}
-                base={view.payload as never}
+                // the fields the form does not show come from the revision the text began from, as its tags do
+                base={(from?.payload ?? view.payload) as never}
                 draftKey={editKey}
                 together={SHOWN && liveCrystal ? together : undefined}
                 issues={rejected?.issues}
@@ -906,9 +934,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         <Suspense fallback={null}>
           {publishing && (
             <PublishDialog
-              refs={[view.ref]}
+              refs={[publishRef ?? view.ref]}
               label={pickText(p.label, lang) || view.ref}
-              onClose={() => setPublishing(false)}
+              held={held}
+              onClose={() => {
+                setPublishing(false);
+                setPublishRef(null);
+              }}
               onDone={setNote}
             />
           )}
@@ -966,6 +998,8 @@ export function RecordPage({
   const versions = view === "versions" || !!revision;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
   const session = useQuery(q.session());
+  // the lone card screen stays while its form is open, whatever the record gets meanwhile (cards-zotero-0)
+  const [cardEditing, setCardEditing] = useState<string | null>(null);
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
@@ -985,10 +1019,14 @@ export function RecordPage({
     );
   }
   // the addresses of cards are the person's own: a server page and a shared service show the record as a note
-  if (view === "human" && cardOnly(rec.data) && ownService(session.data))
+  if (view === "human" && (cardOnly(rec.data) || cardEditing === rec.data.ref) && ownService(session.data))
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <CardPage key={rec.data.ref} view={rec.data} />
+        <CardPage
+          key={rec.data.ref}
+          view={rec.data}
+          onEditing={(on) => setCardEditing(on ? rec.data.ref : null)}
+        />
       </Suspense>
     );
   return <Note key={rec.data.ref} view={rec.data} mode={view} />;
