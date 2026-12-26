@@ -116,7 +116,11 @@ def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
     rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
                         "WHERE kind = ANY(%s) AND kind <> 'list' "
                         # a look up put away («Убрать», «Принять» on a set) leaves the bar (documents-pages-3)
-                        "AND NOT (kind = 'lookup' AND coalesce(params->>'closed', '') = 'true') ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
+                        "AND NOT (kind = 'lookup' AND coalesce(params->>'closed', '') = 'true') "
+                        # one card is answered in its own window; a finished set waits before the other finished
+                        # jobs, which would push it out of the bar with its answers (documents-lookup-1)
+                        "AND NOT (kind = 'lookup' AND state IN ('done', 'failed') AND coalesce(total, 0) <= 1) "
+                        "ORDER BY (state IN ('running', 'stopped')) DESC, (kind = 'lookup') DESC, started_at DESC "
                         "LIMIT %s", (list(STEPS), limit)).fetchall()
     return [_view(r) for r in rows]
 

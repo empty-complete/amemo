@@ -27,6 +27,7 @@ import { ZoteroLink } from "../zotero/ZoteroLink";
 import { CloudFile } from "./CloudFile";
 import { Parts } from "./card/Parts";
 import { FindFiles } from "./FindFiles";
+import { fileVersion } from "./fileVersion";
 import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
@@ -54,14 +55,8 @@ export function FileBlock({
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const [more, setMore] = useState(false);
-  const newest = o.versions.at(-1);
-  // a file put back to earlier bytes: the version that is here stands for the file, not the lost last one
-  // (documents-pages-6)
-  const last =
-    newest?.state === "not_found"
-      ? ([...o.versions].reverse().find((v) => v.digest && (v.state === "in_place" || v.state === "copy")) ??
-        newest)
-      : newest;
+  // a file put back to earlier bytes: the version at its path stands for the file (documents-pages-6)
+  const last = fileVersion(o);
   // «Указать» and «Найти» stay once the file was not found: the file they bind is «На месте» at once, and their
   // answer («Найдено 1 из 3») must still be read
   const [finding, setFinding] = useState(false);

@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from amemo import moved, objects
+from amemo import api, copies, moved, objects
 from amemo.ids import uuid7
 from amemo.service import tickets
 from samples import make_pdf
@@ -133,9 +133,46 @@ def test_a_file_put_back_to_its_earlier_bytes_is_found_and_its_next_edit_is_seen
     assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 1}
     file.write_bytes(first)                               # put back from a backup
     assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 0}
+    assert api.object_view(pg, v.object_id, store)["back"] == 1          # the block «Файл» shows version 1
     make_pdf(file, [PAGE + "<p>Добавлены данные за март.</p>"])
     assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 1}
     assert pg.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (v.object_id,)).fetchone()[0] == 3
+
+
+def test_an_old_copy_does_not_stand_for_a_lost_last_version(pg, store, tmp_path):
+    """documents-lookup-0, road A: version 1 kept as a copy by 0.1.0a18, version 2 edited under a19 and then moved
+    away: the document is not found, «Найти» looks for version 2 and the card gets no version put back."""
+    file = make_pdf(tmp_path / "away" / "журнал.pdf", [PAGE])
+    v = _add(pg, store, file)
+    copies.keep(pg, store, v.object_id, v.n, by="person:ann")
+    pg.execute("UPDATE object_copy SET origin = 'before'")              # a copy of 0.1.0a18 is not followed
+    make_pdf(file, [PAGE + "<p>Добавлены данные за февраль.</p>"])
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 1}
+    (tmp_path / "hidden").mkdir()
+    shutil.move(file, tmp_path / "hidden" / "журнал.pdf")
+    view = api.object_view(pg, v.object_id, store)
+    assert [x["state"] for x in view["versions"]] == ["copy", "not_found"] and "back" not in view
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 1, "changed": 0}
+    assert moved.find_folder(pg, store, tmp_path / "hidden", agent="person:ann") == (1, 1)
+    assert objects.file_state(pg, store, v.object_id, 2) == "in_place"
+
+
+def test_the_same_bytes_in_another_folder_do_not_hide_a_lost_last_version(pg, store, tmp_path):
+    """documents-lookup-0, road B: one file added from two folders, the one in b edited and moved away: version 1
+    in a does not make the document found."""
+    a = make_pdf(tmp_path / "a" / "журнал.pdf", [PAGE])
+    v = _add(pg, store, a)
+    b = tmp_path / "b" / "журнал.pdf"
+    b.parent.mkdir()
+    shutil.copyfile(a, b)
+    assert _add(pg, store, b).n == v.n
+    make_pdf(b, [PAGE + "<p>Добавлены данные за февраль.</p>"])
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 1}
+    (tmp_path / "hidden").mkdir()
+    shutil.move(b, tmp_path / "hidden" / "журнал.pdf")
+    assert "back" not in api.object_view(pg, v.object_id, store)
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 1, "changed": 0}
+    assert moved.find_folder(pg, store, tmp_path / "hidden", agent="person:ann") == (1, 1)
 
 
 def test_find_binds_every_file_even_when_the_own_check_fails(pg, store, tmp_path, monkeypatch):
