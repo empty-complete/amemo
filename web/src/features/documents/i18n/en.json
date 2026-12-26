@@ -11,7 +11,10 @@
       "create": "Create",
       "more": "More",
       "check": "Check files",
-      "choose": "Choose"
+      "choose": "Choose",
+      "correct": "Correct",
+      "remove": "Remove",
+      "clear": "Clear"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -228,6 +231,17 @@
         "edition": "Another edition"
       },
       "edition_done": "Two editions of one work."
-    }
+    },
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "remove": {
+      "title_one": "Remove {{count}} document?",
+      "title_other": "Remove {{count}} documents?",
+      "text": "Page text will be forgotten.",
+      "title_few": "Remove {{count}} documents?",
+      "title_many": "Remove {{count}} documents?"
+    },
+    "selected_few": "{{count}} selected",
+    "selected_many": "{{count}} selected"
   }
 }

@@ -1,7 +1,6 @@
-// The page «Документы» (literature, lit-6, lit-8, lit-17a): every document in one list, «Добавить», files dropped
-// on the page, the filters and the search, the top lines. The rows come from GET /documents without offset (lit-15):
-// a card by its title, or a file without a card by its name, a page at a time by a cursor. The side panel of
-// documents (DocumentsPanel) still lives beside it; lit-17b takes it away.
+// The page «Документы» (literature, lit-6, lit-8, lit-17a, lit-17b): every document in one list, «Добавить», files
+// dropped on the page, the filters and the search, the top lines, rows chosen for the selection bar. The rows come from GET /documents without offset (lit-15):
+// a card by its title, or a file without a card by its name, a page at a time by a cursor.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, type DragEvent, useState } from "react";
@@ -15,7 +14,8 @@ import { addBytes } from "./addBytes";
 import { DocumentRow } from "./DocumentRow";
 import { Filters } from "./Filters";
 import { JobBar } from "./JobBar";
-import { type DocumentFilter, useDocuments } from "./useDocuments";
+import { SelectionBar } from "./SelectionBar";
+import { type DocumentFilter, type DocumentRowData, useDocuments } from "./useDocuments";
 import "./i18n/load";
 import "./documents.css";
 
@@ -63,6 +63,16 @@ export function DocumentsPage() {
   const docs = useDocuments(owner, filter, search);
   const { rows } = docs;
   const narrowed = filter !== "all" || search !== "";
+  // the choice of the selection bar, by row id; rows a new filter hides stay chosen until «Снять» or an action
+  const [chosen, setChosen] = useState<Map<string, DocumentRowData>>(() => new Map());
+  const choose = (doc: DocumentRowData, on: boolean) =>
+    setChosen((was) => {
+      const next = new Map(was);
+      if (on) next.set(doc.id, doc);
+      else next.delete(doc.id);
+      return next;
+    });
+  const clear = () => setChosen(new Map());
   const client = useQueryClient();
   const [over, setOver] = useState(false);
   const dropped = useMutation({
@@ -109,13 +119,26 @@ export function DocumentsPage() {
       {dropped.data ? <p role="status">{t("docs.added", { count: dropped.data })}</p> : null}
       {dropped.error && <p role="alert">{errorText(dropped.error, t("chat.offline"))}</p>}
       {owner && <Filters filter={filter} onFilter={setFilter} onSearch={setSearch} />}
+      <SelectionBar
+        rows={[...chosen.values()]}
+        clear={clear}
+        done={() => {
+          clear();
+          void client.invalidateQueries({ queryKey: ["documents"] });
+        }}
+      />
       {docs.error && <p role="alert">{errorText(docs.error, t("chat.offline"))}</p>}
       {docs.isLoading && <RegionState state="loading" />}
       {docs.data && !rows.length && <p className="muted">{t(narrowed ? "docs.none" : "docs.empty")}</p>}
       {rows.length > 0 && (
         <ul className="docs-list">
           {rows.map((doc) => (
-            <DocumentRow key={doc.id} doc={doc} />
+            <DocumentRow
+              key={doc.id}
+              doc={doc}
+              chosen={chosen.has(doc.id)}
+              onChoose={(on) => choose(doc, on)}
+            />
           ))}
         </ul>
       )}
