@@ -51,6 +51,9 @@ dependencies = [
   # списки литературы (литература 8.7): форматтер CSL; версия закреплена точно — свои шаги опираются на его вывод
   "citeproc-py==0.13.2",
   "lxml==6.2.1",
+  # импорт списков (литература 8.2): .bib читает bibtexparser 2, LaTeX полей переводит в текст pylatexenc (оба MIT)
+  "bibtexparser==2.1.0",
+  "pylatexenc==2.11",
 ]
 
 [project.urls]

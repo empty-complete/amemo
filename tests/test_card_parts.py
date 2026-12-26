@@ -8,14 +8,19 @@ from test_service_write import PERSON, V1
 
 pytest_plugins = ["test_service_write"]
 
-TEXT = "Доклад о ветровой нагрузке на фасад, страница файла {n}."
+# Latin letters: the built-in font of insert_text has no Cyrillic, such a page reads back as dots
+TEXT = "A report on the wind load on the facade, file page {n}."
 
 
-def collection(path, pages=10, title="Сборник трудов конференции"):
+def collection(path, pages=10, title="Proceedings of the facade conference"):
+    """The title in the properties and in large letters on page 1: step 1 takes the largest text of the first page."""
     path.parent.mkdir(parents=True, exist_ok=True)
     doc = pymupdf.open()
     for n in range(1, pages + 1):
-        doc.new_page().insert_text((72, 72), TEXT.format(n=n))
+        page = doc.new_page()
+        if n == 1:
+            page.insert_text((72, 40), title, fontsize=16)
+        page.insert_text((72, 72), TEXT.format(n=n))
     doc.set_metadata({"title": title})
     doc.save(path)
     doc.close()
@@ -32,7 +37,7 @@ def test_p6_23_and_p5_21_another_document_makes_a_card_of_pages_and_a_quote_insi
     assert made.status_code == 200, made.text
     part = made.json()["card"]
     card = client.get(f"{V1}/documents/{part}").json()
-    assert card["bib"]["container-title"] == "Сборник трудов конференции" and card["bib"]["type"] == "chapter"
+    assert card["bib"]["container-title"] == "Proceedings of the facade conference" and card["bib"]["type"] == "chapter"
     assert card["label"] == "proc, 3–5"
     row = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (part,)).fetchone()[0]
     assert row["sources"][0]["selectors"] == [{"type": "part", "value": "3-5"}]
@@ -42,6 +47,7 @@ def test_p6_23_and_p5_21_another_document_makes_a_card_of_pages_and_a_quote_insi
     # П5.21: цитата внутри диапазона — карточка диапазона, вне — карточка файла
     src = row["sources"][0]
     notes = [{"ref": f"@n{p}", "kind": "note", "label": {"ru": f"Заметка {p}"},
+              "summary_plain": {"ru": f"Доклад, страница {p}."},
               "sources": [{"object": src["object"], "object_version": src["object_version"], "digest": src["digest"],
                            "selectors": [{"type": "page", "value": str(p)}], "quote": TEXT.format(n=p)}]}
              for p in (4, 8)]
@@ -59,7 +65,7 @@ def test_another_file_adds_a_known_file_to_the_card_once(start, tmp_path):
     client = start(person=True)
     first = client.post(f"{V1}/documents/add", json={"paths": [str(collection(tmp_path / "in" / "scan.pdf"))]})
     card = first.json()["added"][0]["card"]
-    other = collection(tmp_path / "in" / "text.pdf", pages=9, title="Текстовый PDF")
+    other = collection(tmp_path / "in" / "text.pdf", pages=9, title="Text PDF")
     object_id = client.post(f"{V1}/documents/add", json={"paths": [str(other)]}).json()["added"][0]["id"]
     added = client.post(f"{V1}/documents/{card}/files", json={"object": object_id})
     assert added.status_code == 200 and added.json() == {"added": True}, added.text

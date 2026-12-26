@@ -58,7 +58,8 @@ export function SendDialog({
   });
   const files = useMutation({
     mutationFn: async (files: Mode) =>
-      data(await api.POST("/zotero/send/files", { body: { library, files } })),
+      // only the files of the cards this window was opened for (cards-zotero-4); no records — all of the library
+      data(await api.POST("/zotero/send/files", { body: { records, library, files } })),
     onSuccess: (got) => setSent((was) => (was ? { ...was, ...got } : got)),
   });
   const choose = (value: Mode) => {

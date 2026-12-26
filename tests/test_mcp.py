@@ -897,7 +897,8 @@ def test_what_a_refused_submit_asks_of_the_person_reaches_them(env, kb, store, d
 
     async def main():
         async with connect(env) as client:
-            source = {"path": "/home/ann/Загрузки/статья.pdf", "page": 1, "quote": "Кронштейн крепится к закладной"}
+            source = {"path": "/home/ann/Загрузки/статья.pdf", "selectors": [{"type": "page", "value": "1"}],
+                      "quote": "Кронштейн крепится к закладной"}
             err, done = await call(client, "amemo_submit", proposals=[{"target": "atom", "payload": fact(
                 sources=[source])}])
             assert err and done["code"] == "check_rejected"

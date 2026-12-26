@@ -113,12 +113,19 @@ def find(conn, crystal, card) -> uuid.UUID | None:
     return None
 
 
+def _private(conn, card: uuid.UUID) -> bool:
+    return conn.execute("SELECT 1 FROM atom_current WHERE atom_id = %s AND payload->'scope'->>'visibility' = "
+                        "'private'", (card,)).fetchone() is not None
+
+
 def meet(conn, crystal, card, cloud=None) -> uuid.UUID | None:
     """Пара своей карточки с карточкой кристалла: названной (cloud — id ответа card_exists, уже в местной копии) или
     найденной по ключам. Человек сказал «Это разные» — пары нет. Вернуть id облачной карточки или None."""
     from .versions import store
 
     crystal, card = uuid.UUID(str(crystal)), uuid.UUID(str(card))
+    if cloud is None and _private(conn, card):
+        return None                 # a private card is not published: no pair found by keys (export-lists-5)
     other = uuid.UUID(str(cloud)) if cloud is not None else find(conn, crystal, card)
     if other is None:
         return None
@@ -172,17 +179,18 @@ def _key(payload: dict | None) -> str:
 
 def rows(conn, crystal) -> list[dict]:
     """Пары карточек облачного кристалла (своя карточка дома, облачная — в копии), не помеченные «разные», живые с
-    обеих сторон: pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify). Основа — новейший текст
+    обеих сторон, своя не закрыта (scope.visibility private: её не шлёт ни «Отправить», ни подсчёт; export-lists-5): pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify). Основа — новейший текст
     облачной карточки, который был и текстом своей (в виде для отправки): публикация, «Отправить», «Обновить»; иначе
     общего текста не было (две карточки встретились) и основы нет."""
     from .versions import store
     crystal = uuid.UUID(str(crystal))
     found = conn.execute(
-        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n FROM version_pair p "
+        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status FROM version_pair p "
         "JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
         "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
         "AND oc.payload ? 'bib' AND cc.payload ? 'bib' AND NOT o.status = ANY(%s) AND NOT c.status = ANY(%s) "
+        "AND coalesce(oc.payload->'scope'->>'visibility', '') <> 'private' "
         "ORDER BY p.id", (crystal, list(store.RETIRED), list(store.RETIRED))).fetchall()
     if not found:
         return []
@@ -195,10 +203,10 @@ def rows(conn, crystal) -> list[dict]:
                                          "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
         history.setdefault(atom_id, []).append(payload)
     out = []
-    for pair, mine, cloud, own, cloud_body, n in found:
+    for pair, mine, cloud, own, cloud_body, n, own_status in found:
         base = next((p for p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
-                    "base": base, "what": classify(base, own, cloud_body)})
+                    "base": base, "what": classify(base, own, cloud_body), "own_status": own_status})
     return out
 
 
@@ -209,13 +217,20 @@ def pair_ids(conn, crystal) -> set[uuid.UUID]:
         "WHERE p.crystal = %s AND o.kind = 'document' AND oc.payload ? 'bib'", (uuid.UUID(str(crystal)),)).fetchall()}
 
 
+LOOK_MAX = 200          # карточек в списке «Нужно посмотреть»
+
+
 def summary(conn, crystal) -> dict:
-    """Строки сводки: {changed, newer, look} и look_refs — свои карточки, где обе стороны изменили одно поле."""
+    """Строки сводки: {changed, newer, look} и look_cards — свои карточки, где обе стороны изменили одно поле
+    (ref, label; до LOOK_MAX): их список под «Показать» (10.9, export-lists-6)."""
+    from .outgoing import _label
     found = rows(conn, crystal)
+    look = [r for r in found if r["what"] == "clash"]
     return {"changed": sum(1 for r in found if r["what"] == "changed"),
             "newer": sum(1 for r in found if r["what"] == "newer"),
-            "look": sum(1 for r in found if r["what"] == "clash"),
-            "look_refs": [f"atm:{r['mine']}" for r in found if r["what"] == "clash"]}
+            "look": len(look),
+            "look_cards": [{"ref": f"atm:{r['mine']}", "label": _label(r["own"]) or f"atm:{r['mine']}"}
+                           for r in look[:LOOK_MAX]]}
 
 
 def _origins(old: dict, new: dict, by: dict) -> dict[str, str]:
@@ -269,12 +284,26 @@ def update(conn, store, crystal, *, agent: str) -> dict:
 SEND_MAX = 200          # карточек в одной единице отправки (sync_docs.RECORDS_MAX — не меньше)
 
 
+def _signature(conn, text_signatures, home, state, ids, crystal, row: dict, record: dict) -> dict | None:
+    """The envelope of one card edit that «Отправить» sends, or None: a signature never stops the text."""
+    try:
+        cloud = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (row["cloud"],)).fetchone()
+        mine = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (row["mine"],)).fetchone()
+        if cloud is None or mine is None:
+            return None
+        return text_signatures.sign(conn, home, record=record["id"], base=str(ids.revision_wire(cloud[0])),
+                                    as_=text_signatures.role(conn, mine[0]),
+                                    text=text_signatures.text_key(conn, crystal, record["payload"], ids))
+    except Exception:                                      # noqa: BLE001 — the card leaves without a signature
+        return None
+
+
 def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     """«Отправить»: изменённые свои карточки уходят правками облачных карточек одним запросом (до SEND_MAX в
     единице), каждая от своей основной ревизии; изменённая с обеих сторон — объединением по полям, и своя карточка
     получает поля облачной. clash не уходит: «Нужно посмотреть». Только с сетью: в очередь ничего не встаёт.
     {sent, accepted, rejected}."""
-    from . import outgoing, sync
+    from . import outgoing, person_keys, sync, text_signatures
     from .sync_ids import Ids
     from .ids import uuid7
     remote = sync.get(conn, name)
@@ -284,6 +313,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     chosen = [r for r in rows(conn, remote.crystal) if r["what"] == "changed"]
     sent = accepted = rejected = 0
     offered = state.get("ontology")
+    signs = text_signatures.can_sign(state)
     for start in range(0, len(chosen), SEND_MAX):
         part = chosen[start:start + SEND_MAX]
         records_, by_wire = [], {}
@@ -295,6 +325,10 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                 payload["bib_en"] = wired["bib_en"]
             else:
                 payload.pop("bib_en", None)
+            # the name follows the fields, as check._card_body makes it at home (export-lists-4)
+            name = cards.label(payload["bib"], payload.get("bib_en"))
+            if name and payload["bib"].get("title"):
+                payload["label"] = name
             by = dict(row["cloud_body"].get("bib_by") or {})
             own_by = cards.wire(row["own"]).get("bib_by") or {}
             for (block, field), _ in diff(row["cloud_body"], payload).items():
@@ -307,8 +341,18 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             revision = uuid7()
             wire_id = str(ids.record_wire(row["cloud"]))
             by_wire[str(revision)] = (row, body)
-            records_.append({"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1,
-                             "base": row["cloud_n"], "payload": ids.body_out(text)})
+            record = {"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1, "base": row["cloud_n"],
+                      "payload": ids.body_out(text),
+                      # the person marked the own card as right: the server keeps «Проверено», as the push does
+                      **({"checked": True} if row["own_status"] == "verified" else {})}
+            if signs:
+                # signed as the push signs (export-lists-1): over the text that leaves, from the cloud head, with the
+                # role of the own current revision; the new revision is not stored here, so sign_revision cannot
+                envelope = _signature(conn, text_signatures, person_keys.HOME[0], state, ids, remote.crystal, row,
+                                      record)
+                if envelope is not None:
+                    record["signature"] = envelope
+            records_.append(record)
         unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
         answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
             "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
@@ -321,6 +365,9 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             rejected += len(records_)
             continue
         accepted += len(records_)
+        # the server's changeset is this unit: it left from here, so the pulled revisions stay mine (export-lists-1)
+        text_signatures.written(conn, unit["id"], "sent")
+        text_signatures.reclaim(conn)
         # the own card gains the cloud card's fields of a merge by fields: both are one text again
         for row, body in by_wire.values():
             try:

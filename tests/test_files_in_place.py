@@ -218,8 +218,8 @@ def _cited(conn, record_id) -> list[tuple]:
                         (record_id,)).fetchall()
 
 
-def test_a_record_written_straight_into_a_cloud_crystal_leaves_no_copy(two):
-    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+def test_a_record_written_straight_into_a_cloud_crystal_leaves_no_copy_and_no_unticked_file(two):
+    a, server = two["a"], two["server"]
     text = _team_md("Анкер держит кронштейн.")
     (a.docs / "узел.md").write_text(text, encoding="utf-8")
     made = a.write(_team_fact("Командная с файлом", ("узел.md", "Анкер держит кронштейн.")))
@@ -231,10 +231,10 @@ def test_a_record_written_straight_into_a_cloud_crystal_leaves_no_copy(two):
                           (oid,)).fetchall() == [(places.this_side(), str((a.docs / "узел.md").resolve()))]
     a.exchange()
     assert a.store.head(oid) == 0                                                             # копии нет
-    assert [c for c in a.transport.calls if c[0] == "PUT" and "/sync/objects/" in c[1]]       # байты ушли
+    # read-7 files-lists-0: a document goes only with its tick, and nobody ticked it — the record goes alone
+    assert not [c for c in a.transport.calls if c[0] == "PUT" and "/sync/objects/" in c[1]]
     assert server.execute("SELECT object_id FROM object_version WHERE digest = %s", (digest,)).fetchall() == [(oid,)]
-    content = http.get(f"{V1}/objects/{oid}/versions/1/content", headers=auth(world, "reader"))
-    assert content.status_code == 200 and content.content == text.encode()
+    assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchall() == [(None,)]
 
 
 def test_disconnecting_removes_the_copy_and_keeps_the_personal_object_and_its_place(two):
@@ -300,6 +300,9 @@ def test_a_version_known_only_by_its_place_stays_outside_the_snapshot(pgdb, tmp_
 def _sent_with_its_file(a, server, http, world, record_id, text: str) -> None:
     """Запись ушла вместе с файлом: PUT сделан, единица принята, копии нет, сервер отдаёт байты."""
     [(oid, n, digest)] = _cited(a.conn, record_id)
+    # the tick «Отправить файл» (lit-31): without it a document stays here (read-7 files-lists-0)
+    a.conn.execute("INSERT INTO cloud_file (remote, digest, send) SELECT id, %s, true FROM remote WHERE name = %s "
+                   "ON CONFLICT (remote, digest) DO UPDATE SET send = true", (digest, a.name))
     a.exchange()
     assert [c for c in a.transport.calls if c[0] == "PUT" and "/sync/objects/" in c[1]]
     assert {s for (s,) in a.conn.execute("SELECT state FROM sync_outbox")} == {"accepted"}

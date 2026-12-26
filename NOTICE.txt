@@ -94,6 +94,10 @@ The field tables of the export (amemo/cite/bibtex.py, ris.py, csljson.py) are am
 public descriptions of the formats: the BibTeX entry types and fields as documented with BibTeX (Oren Patashnik,
 "BibTeXing"), their biblatex aliases (the biblatex manual, sections 2.1.2 and 2.2.5), the RIS tags as published by
 Research Information Systems, and the CSL 1.0 variables (https://citationstyles.org/). No code is copied from them.
+The import of reference files (amemo/cite/bibtex.py, ris.py, csljson.py: read) reads .bib files with bibtexparser
+2 (MIT, Copyright (c) 2021 Michael Weiss) and turns the LaTeX of their fields into text with pylatexenc (MIT,
+Copyright (c) 2015-2019 Philippe Faist). The RIS and CSL-JSON readers are amemo's own; their tag tables follow the RIS
+specification and the mapping of rispy (MIT), whose code is not copied.
 
 Two kinds of data are not shipped and come only after a press in the app: a
 style file from «Ещё стили» (More styles) is downloaded from the same CSL

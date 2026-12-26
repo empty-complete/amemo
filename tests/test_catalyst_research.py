@@ -155,7 +155,12 @@ def test_research_is_separately_approved_and_signed_once(case, pg, monkeypatch):
     assert pg.execute("SELECT payload->'sources'->0->>'quote' FROM atom_revision WHERE id=%s", (rid,)).fetchone() == (
         "Perception in the MLP.",
     )
-    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 1,)
+    # the record and, for its DOI, a document card «Без файла» its source points to (П11.6, 3b2ef4ff)
+    edition = pg.execute("SELECT payload->'sources'->0->>'edition' FROM atom_revision WHERE id=%s",
+                         (rid,)).fetchone()[0]
+    assert edition and pg.execute("SELECT payload->'bib'->>'DOI' FROM atom_current WHERE atom_id = %s",
+                                  (edition[4:],)).fetchone() == ("10.1234/perception",)
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone() == (n + 2,)
     assert ontology.state(pg, dest) == previous
     # a blocked site added later does not hide the finished answer
     rules = client.get(BASE + "research/browser").json()
