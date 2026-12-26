@@ -34,6 +34,8 @@
     "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {
       "mark": "Mark: also in crystal “{{crystal}}”",
+      "there": "Already in the crystal: {{count}}",
+      "send_version": "Send version",
       "title": "Publish to a cloud crystal",
       "crystal": "Crystal",
       "loading": "Asking what the record refers to…",

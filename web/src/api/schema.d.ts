@@ -9675,6 +9675,11 @@ export interface components {
             server_cards?: boolean | null;
             /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents */
             server_files?: boolean;
+            /** @description net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле: N» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there */
+            there?: {
+                ref: string;
+                label: string;
+            }[];
             /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave */
             already_there?: {
                 ref: string;
@@ -12544,6 +12549,20 @@ export interface components {
                 look: number;
                 /** @description The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service */
                 look_cards?: components["schemas"]["RefLabel"][];
+            };
+            /** @description Per other cloud crystal, how many live records of this one are in a family with a row there, not «Разные записи» (net-2): «Есть и в кристалле «X»: N» */
+            also?: {
+                crystal: components["schemas"]["CrystalRef"];
+                count: number;
+            }[];
+            /** @description Of them, those whose present texts differ (net-2): «Текст другой: N», with up to 200 records for «Показать»; each pair is decided in «Версии» */
+            also_differ?: {
+                count: number;
+                records: {
+                    ref: string;
+                    /** @description The label of the record, a string or a text per language */
+                    label: unknown;
+                }[];
             };
             stamp: string;
             /** Format: date-time */
