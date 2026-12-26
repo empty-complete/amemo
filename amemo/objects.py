@@ -992,10 +992,11 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
     image строится заново, как только OCR становится доступен (sources.ocr_languages)."""
     _require_autocommit(conn)
     object_id = object_uuid(object_id)
-    row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (object_id, n)).fetchone()
+    row = conn.execute("SELECT v.digest, o.original_name FROM object_version v JOIN object o ON o.id = v.object_id "
+                       "WHERE v.object_id = %s AND v.n = %s", (object_id, n)).fetchone()
     if row is None:
         raise ObjectError(f"obj:{object_id}: no version {n}", code="not_found")
-    digest = row[0]
+    digest, name = row
     if digest is None:
         return sources.Extracted(None)
     cached = conn.execute("SELECT page, text, text_source FROM object_text WHERE digest = %s ORDER BY page",
@@ -1008,7 +1009,19 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         if cached:                  # байтов здесь нет, а текст прочитан раньше: он и служит, распознавать нечего
             return _from_cache(cached)
         raise
-    got = sources.extract_text(file)
+    # чтение выбирается по имени версии, а не по имени пути, который нашёл locate: те же байты под «a.pdf.bak»
+    got = sources.extract_text(file, PurePosixPath(name).suffix if name else None)
+    if got.pages is None and cached and cached[0][0] != 0:
+        return _from_cache(cached)  # чтение без страниц не заменяет прочитанные страницы (П6.18)
+    # текст пишется только для тех же байт: размер и время места — для открытия и показа, не для записи текста
+    try:
+        same = _digest(file) == digest
+    except OSError:
+        same = False
+    if not same:
+        if cached:
+            return _from_cache(cached)
+        raise NotHere(f"obj:{object_id} v{n}: the file found has other bytes")
     if got.pages is not None:
         got.pages = [_nfc(p.replace("\x00", "")) for p in got.pages]   # NUL в тексте PostgreSQL не хранит; NFC — после
         rows = [(digest, i + 1, t, "ocr" if i + 1 in got.ocr else "image" if i + 1 in got.image else "layer")

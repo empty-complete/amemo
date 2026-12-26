@@ -1,5 +1,5 @@
-"""Места файлов (lit-3): вид места раздела 6.4, одна живая строка на вид и ключ, место по отпечатку, быстрая
-проверка размера и времени. Тесты идут только в CI."""
+"""Места файлов (lit-3): одна живая строка на вид и ключ, место по отпечатку, быстрая проверка размера и времени.
+Вид места раздела 6.4 таблицей — test_place_forms.py (без базы, идёт и на Windows). Тесты идут только в CI."""
 import os
 import shutil
 
@@ -13,55 +13,6 @@ from test_service_write import MD
 pytest_plugins = ["test_service_write"]          # фикстура kb
 
 PERSON = "person:ann"
-
-
-# --- раздел 6.4: формы места таблицей ---
-
-FORMS = [
-    # (путь, сторона, дистрибутив) → (host, value, key)
-    (r"C:\Docs\A.pdf", "win", None, ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),
-    ("c:/Docs/A.pdf", "win", None, ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),
-    (r"C:\Docs\..\Docs\.\A.pdf", "win", None, ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),
-    ("/mnt/c/Docs/A.pdf", "wsl", "Ubuntu", ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),
-    (r"\\srv\share\A.pdf", "win", None, ("win", "//srv/share/A.pdf", "//srv/share/a.pdf")),
-    ("/home/me/a.pdf", "wsl", "Ubuntu", ("wsl", "Ubuntu:/home/me/a.pdf", "Ubuntu:/home/me/a.pdf")),
-    (r"\\wsl.localhost\Ubuntu\home\me\a.pdf", "win", None, ("wsl", "Ubuntu:/home/me/a.pdf", "Ubuntu:/home/me/a.pdf")),
-    (r"\\wsl$\Ubuntu\home\me\a.pdf", "win", None, ("wsl", "Ubuntu:/home/me/a.pdf", "Ubuntu:/home/me/a.pdf")),
-    ("/home/me/A.pdf", "posix", None, ("posix", "/home/me/A.pdf", "/home/me/A.pdf")),
-    ("/home/me/./x/../A.pdf", "posix", None, ("posix", "/home/me/A.pdf", "/home/me/A.pdf")),
-    # NFC: «й» из двух знаков (macOS, архивы) — тот же вид, что из одного
-    ("C:/Docs/\u0438\u0306.pdf", "win", None, ("win", "C:/Docs/\u0439.pdf", "c:/docs/\u0439.pdf")),
-]
-
-
-@pytest.mark.parametrize("path, side, distro, expected", FORMS, ids=[f[0] for f in FORMS])
-def test_forms_of_a_place(path, side, distro, expected):
-    assert places.form(path, side=side, distro=distro) == places.Form(*expected)
-
-
-@pytest.mark.parametrize("path, side", [("Docs/A.pdf", "win"), ("Docs/A.pdf", "posix"), ("a.pdf", "wsl"),
-                                        ("", "posix"), ("/a\0b", "posix")])
-def test_a_place_needs_an_absolute_path(path, side):
-    with pytest.raises(ValueError):
-        places.form(path, side=side, distro="Ubuntu")
-
-
-PATHS = [
-    # (host, value, сторона) → путь, который открывает процесс этой стороны
-    ("win", "C:/Docs/A.pdf", "win", r"C:\Docs\A.pdf"),
-    ("win", "C:/Docs/A.pdf", "wsl", "/mnt/c/Docs/A.pdf"),
-    ("win", "C:/Docs/A.pdf", "posix", None),
-    ("wsl", "Ubuntu:/home/me/a.pdf", "win", r"\\wsl.localhost\Ubuntu\home\me\a.pdf"),
-    ("wsl", "Ubuntu:/home/me/a.pdf", "wsl", "/home/me/a.pdf"),
-    ("wsl", "Debian:/home/me/a.pdf", "wsl", None),
-    ("posix", "/home/me/a.pdf", "posix", "/home/me/a.pdf"),
-    ("posix", "/home/me/a.pdf", "win", None),
-]
-
-
-@pytest.mark.parametrize("host, value, side, expected", PATHS, ids=[f"{p[0]}-{p[2]}" for p in PATHS])
-def test_a_place_becomes_a_path_this_side_can_open(host, value, side, expected):
-    assert places.path_of(host, value, side=side, distro="Ubuntu") == expected
 
 
 # --- П4.3: вторая живая строка с тем же видом и ключом отклонена базой ---
@@ -163,6 +114,9 @@ def test_a_file_changed_in_place_moves_its_place_to_the_new_version(kb, store, d
     assert (second.object_id, second.n) == (first.object_id, 2)
     assert kb.execute("SELECT object_id, n FROM object_place WHERE gone_at IS NULL").fetchall() == \
         [(first.object_id, 2)]
+    # прежняя строка не переписана: она ушла (gone_at) и осталась следом версии 1
+    assert kb.execute("SELECT object_id, n FROM object_place WHERE gone_at IS NOT NULL").fetchall() == \
+        [(first.object_id, 1)]
     assert objects.file_state(kb, store, first.object_id, 1) == "not_found"
     assert objects.file_state(kb, store, first.object_id, 2) == "in_place"
 
@@ -204,3 +158,21 @@ def test_a_place_whose_file_changed_is_checked_by_its_digest(kb, store, docs, mo
     file.write_bytes(file.read_bytes().replace("Кронштейн".encode(), "Консоль!!".encode()))
     objects._DIGESTS.clear()
     assert objects.file_state(kb, store, version.object_id, 1) == "not_found"     # другой файл — не он
+
+
+# --- рецензия lit-3: без имени дистрибутива места внутри WSL нет; время файла 0 не доверяется ---
+
+def test_a_wsl_process_without_a_distribution_name_writes_no_place(kb, store, docs, monkeypatch):
+    monkeypatch.setattr(places, "this_side", lambda: "wsl")
+    monkeypatch.delenv("WSL_DISTRO_NAME", raising=False)
+    monkeypatch.setattr(places, "_ASKED", [None])                   # система имени не дала
+    version = _version(kb, store, docs)
+    assert kb.execute("SELECT count(*) FROM object_place").fetchone()[0] == 0
+    assert objects.locate(kb, store, version.object_id, 1) == (docs / MD).resolve()   # по пути документов, как в lit-1
+
+
+def test_a_file_time_of_zero_is_not_written(kb, store, docs):
+    os.utime(docs / MD, ns=(0, 0))                                   # том без времён файлов
+    version = _version(kb, store, docs)
+    assert kb.execute("SELECT size IS NOT NULL, mtime_ns FROM object_place WHERE object_id = %s",
+                      (version.object_id,)).fetchall() == [(True, None)]

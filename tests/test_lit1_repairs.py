@@ -124,7 +124,7 @@ def test_the_check_reads_the_file_in_the_folder_it_was_given(kb, store, docs):
 # --- paths-6: агент не видит полного пути файла ---
 
 def test_an_unreadable_file_is_reported_without_its_full_path(kb, store, docs, monkeypatch):
-    def locked(path):
+    def locked(path, suffix=None):
         raise PermissionError(13, "Permission denied", "/home/ann/Документы/заказчик/узел.md")
 
     monkeypatch.setattr(sources, "extract_text", locked)

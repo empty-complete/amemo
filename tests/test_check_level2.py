@@ -337,7 +337,7 @@ def test_quote_on_scan_page_without_ocr_names_the_page(kb, store, docs, monkeypa
 # --- сбои ---
 
 def test_extract_error(kb, store, docs, monkeypatch):
-    def broken(file):
+    def broken(file, suffix=None):
         raise RuntimeError("сбой разбора")
 
     monkeypatch.setattr(sources, "extract_text", broken)
@@ -456,7 +456,7 @@ def test_all_returned_verdicts_in_schema(kb, store, more, monkeypatch):
     seen = {c.verdict for checks in results.values() for c in checks}
     assert seen == {"ok", "moved", "fuzzy", "not_found", "by_locator", "unresolved", "no_text", "external"}
     assert seen <= VERDICTS
-    monkeypatch.setattr(sources, "extract_text", lambda file: (_ for _ in ()).throw(RuntimeError("x")))
+    monkeypatch.setattr(sources, "extract_text", lambda file, suffix=None: (_ for _ in ()).throw(RuntimeError("x")))
     _, results, _, _ = run(kb, store, more, atom("@a", sources=[{"path": DOCX2, "quote": "кронштейн КБ-14"}]))
     assert results["@a"][0].verdict == "error" and "error" in VERDICTS
 

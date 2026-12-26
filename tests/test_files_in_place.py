@@ -2,7 +2,9 @@
 прежние копии читаются; сервер команды по-прежнему держит копию присланного и загруженного файла. Тесты идут
 только в CI."""
 import hashlib
+import os
 import shutil
+import unicodedata
 
 from amemo import api, backup, db, objects, places, records, sync
 from amemo.ids import uuid7
@@ -274,3 +276,89 @@ def test_a_version_known_only_by_its_place_stays_outside_the_snapshot(pgdb, tmp_
     backup.restore(snap["path"], dst, objects_root=tmp_path / "restored")
     with db.connect(dst) as conn:
         assert objects.locate(conn, ObjectStore(tmp_path / "restored", docs), oid, 1) == file
+
+
+# --- рецензия lit-3: место файла держит другой объект; место ушло к новой версии; разложенное имя ---
+
+def _sent_with_its_file(a, server, http, world, record_id, text: str) -> None:
+    """Запись ушла вместе с файлом: PUT сделан, единица принята, копии нет, сервер отдаёт байты."""
+    [(oid, n, digest)] = _cited(a.conn, record_id)
+    a.exchange()
+    assert [c for c in a.transport.calls if c[0] == "PUT" and "/sync/objects/" in c[1]]
+    assert {s for (s,) in a.conn.execute("SELECT state FROM sync_outbox")} == {"accepted"}
+    assert a.store.head(oid) == 0
+    assert server.execute("SELECT object_id FROM object_version WHERE digest = %s", (digest,)).fetchall() == [(oid,)]
+    content = http.get(f"{V1}/objects/{oid}/versions/{n}/content", headers=auth(world, "reader"))
+    assert content.status_code == 200 and content.content == text.encode()
+
+
+def test_a_file_cited_personally_first_is_sent_when_cited_into_a_cloud_crystal(two):
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    text = _team_md("Анкер держит кронштейн.")
+    (a.docs / "a.md").write_text(text, encoding="utf-8")
+    mine = objects.ingest(a.conn, a.store, a.docs, "a.md", agent=a.agent)        # место пути — за личным объектом
+    made = a.write(_team_fact("Командная", ("a.md", "Анкер держит кронштейн.")))
+    record_id = made["records"][0]["record_id"]
+    [(oid, _, _)] = _cited(a.conn, record_id)
+    assert oid != mine.object_id
+    assert not a.conn.execute("SELECT 1 FROM object_place WHERE object_id = %s", (oid,)).fetchone()
+    _sent_with_its_file(a, server, http, world, record_id, text)
+
+
+def test_a_file_whose_place_another_cloud_crystal_holds_is_sent(two):
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    text = _team_md("Закладная бетонируется заранее.")
+    (a.docs / "a.md").write_text(text, encoding="utf-8")
+    first = objects.ingest(a.conn, a.store, a.docs, "a.md", agent=a.agent)
+    other = uuid7()                                     # первый облачный кристалл: место — у объекта его копии
+    a.conn.execute("INSERT INTO remote (id, name, url, token) VALUES (%s, 'другой', 'https://other.example', 'amt_x')",
+                   (other,))
+    a.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local')",
+                   (first.object_id, other))
+    made = a.write(_team_fact("Командная", ("a.md", "Закладная бетонируется заранее.")))
+    _sent_with_its_file(a, server, http, world, made["records"][0]["record_id"], text)
+
+
+def test_a_place_moved_to_a_new_version_leaves_the_old_one_outside_the_snapshot(pgdb, tmp_path, docs):
+    src = pgdb()
+    store = ObjectStore(tmp_path / "objects", docs)
+    store.init(create=True)                             # корень есть: ненайденная версия не останавливает снимок
+    file = tmp_path / "elsewhere" / "план.md"
+    file.parent.mkdir()
+    old, new = uuid7(), uuid7()
+    with db.connect(src) as conn:
+        db.prepare(conn)
+        for oid, text in ((old, "# План\n\nПервая редакция.\n"), (new, "# План\n\nВторая редакция, длиннее.\n")):
+            file.write_text(text, encoding="utf-8")
+            conn.execute("INSERT INTO object (id, kind, original_name, created_at) "
+                         "VALUES (%s, 'file', 'план.md', now())", (oid,))
+            conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) VALUES "
+                         "(%s, 'file', 1, %s, %s, now())", (oid, digest_of(file.read_bytes()), file.stat().st_size))
+            with conn.transaction():
+                places.note(conn, oid, 1, file, added_by=PERSON, at=objects._now())
+        rows = conn.execute("SELECT object_id, gone_at IS NULL FROM object_place ORDER BY added_at, id").fetchall()
+        assert rows == [(old, False), (new, True)]       # прежняя строка — след прежней версии, живая — новая
+    snap = backup.snapshot(src, store.root, tmp_path / "snap", now=NOW)
+    assert snap["objects"]["file_versions"] == []
+    assert {(v["object"], v["n"]) for v in snap["objects"]["outside"]} == {(str(old), 1), (str(new), 1)}
+    assert [(v["object"], v["n"]) for v in snap["objects"]["missing"]] == [(str(old), 1)]
+
+
+def test_a_decomposed_name_cited_into_a_cloud_crystal_is_found_and_sent(two, monkeypatch):
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    text = _team_md("Узел крепления.")
+    name = unicodedata.normalize("NFD", "узел й.md")      # «й» из двух знаков: файл из архива macOS
+    (a.docs / name).write_text(text, encoding="utf-8")
+
+    def as_on_a_windows_drive(path, **kwargs):            # значение места в NFC, как у вида win (раздел 6.4)
+        value = unicodedata.normalize("NFC", str(path))
+        return places.Form("posix", value, value)
+
+    monkeypatch.setattr(places, "form", as_on_a_windows_drive)
+    made = a.write(_team_fact("Командная", (name, "Узел крепления.")))
+    record_id = made["records"][0]["record_id"]
+    [(oid, n, _)] = _cited(a.conn, record_id)
+    [(value,)] = a.conn.execute("SELECT value FROM object_place WHERE object_id = %s", (oid,)).fetchall()
+    assert not os.path.exists(value)                     # пути как есть на диске нет
+    assert objects.locate(a.conn, a.store, oid, n).name == name
+    _sent_with_its_file(a, server, http, world, record_id, text)

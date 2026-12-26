@@ -7,8 +7,9 @@
 -- The one change to an existing table: object_text gets the trigger amemo_text_guard. The old meaning of the table
 -- («a cache, it can be cleared») is a comment line in the applied 0002 and stays there. The new meaning is this one:
 -- object_text is no longer a cache. Without a copy of the file the text of its pages is the only proof of a quote,
--- so UPDATE and DELETE are refused unless the session turned on amemo.text_forget (set_config(..., true), local to
--- one transaction): a new reading of the same bytes, removing the copy of a disconnected cloud crystal, «Забыть текст».
+-- so UPDATE, DELETE and TRUNCATE are refused unless the session turned on amemo.text_forget (set_config(..., true),
+-- local to one transaction): a new reading of the same bytes, removing the copy of a disconnected cloud crystal,
+-- «Забыть текст».
 -- No COMMENT ON: restore runs pg_restore with --no-comments (amemo/backup.py).
 --
 -- Additive and instant: no existing row is rewritten, nothing is backfilled.
@@ -167,3 +168,6 @@ END
 $$;
 CREATE TRIGGER amemo_text_guard BEFORE UPDATE OR DELETE ON object_text
     FOR EACH ROW EXECUTE FUNCTION amemo_text_guard();
+-- TRUNCATE is a deletion the row trigger does not see (0001): the same refusal, as a statement trigger.
+CREATE TRIGGER amemo_text_guard_truncate BEFORE TRUNCATE ON object_text
+    FOR EACH STATEMENT EXECUTE FUNCTION amemo_text_guard();

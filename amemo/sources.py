@@ -132,11 +132,13 @@ def extract_pages(file: Path) -> list[str] | None:
     return extract_text(file).pages
 
 
-def extract_text(file: Path) -> Extracted:
+def extract_text(file: Path, suffix: str | None = None) -> Extracted:
     """Текст файла по страницам с отметками OCR. Страница PDF без текстового слоя (короче MIN_CHARS_PER_PAGE
     знаков), но с картинкой — скан: она распознаётся tesseract через PyMuPDF, если есть языковые данные
-    (ocr_setup); иначе остаётся как есть и попадает в image. Сбой самого распознавания — OcrError."""
-    suffix = file.suffix.lower()
+    (ocr_setup); иначе остаётся как есть и попадает в image. Сбой самого распознавания — OcrError.
+    suffix — расширение, по которому выбирается чтение (по умолчанию — расширение file): те же байты могут лежать
+    под другим именем («договор.pdf.bak»), а читаются по имени версии."""
+    suffix = (suffix or file.suffix).lower()
     if suffix in (".md", ".txt"):
         return Extracted([file.read_text(encoding="utf-8", errors="replace")])
     if suffix in (".xlsx", ".xlsm"):

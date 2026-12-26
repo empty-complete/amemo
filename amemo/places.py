@@ -4,9 +4,11 @@ amemo не копирует файл, который цитирует: он за
 там. Место ищется по отпечатку версии, а не по id объекта: живое место у пути одно, а личный объект и объект
 облачного кристалла с тем же файлом — два.
 
-  this_side(), this_distro() — сторона этого процесса (win, wsl, posix) и имя его дистрибутива WSL.
+  this_side(), this_distro() — сторона этого процесса (win, wsl, posix) и имя его дистрибутива WSL (None — имя
+    неизвестно: места внутри WSL тогда не пишутся и не открываются, имя не выдумывается).
   form(path, side=…, distro=…) — вид места, который не зависит от стороны (Form: host, value, key):
-    win   — «C:/Docs/A.pdf»: буква диска заглавная, прямые косые, NFC; key — без регистра;
+    win   — «C:/Docs/A.pdf»: буква диска заглавная, прямые косые, NFC; key — без регистра; приставка длинного пути
+            (\\\\?\\, \\\\?\\UNC\\) в вид не входит;
     wsl   — «<дистрибутив>:/home/me/a.pdf»; служба в WSL, которая читает /mnt/c/…, пишет то же значение win, что и
             приложение Windows;
     posix — путь как есть, на машине без Windows.
@@ -15,10 +17,12 @@ amemo не копирует файл, который цитирует: он за
   same_file(a, b) — два пути — один файл (os.path.samefile), без исключений.
   live(conn, digest, among=…) — живые места вида path у версий с этим отпечатком, сначала последние увиденные.
   reach(place, digest_of=…) — файл места, если он тот же: быстрая проверка — размер и время те же, что при записи
-    места; иначе отпечаток берётся заново. Другой файл или места нет — None.
+    места; иначе отпечаток берётся заново. Пути как есть нет — ищется по частям с именами в NFC (имя на диске
+    Windows может быть разложенным: «й» из архива macOS). Другой файл или места нет — None.
   note(conn, object_id, n, file, added_by=…, at=…, where=…) — записать место файла версии (под блокировкой объектов
     вызывающего, в его транзакции): живая строка с тем же ключом обновляется; путь, который ведёт к файлу уже
-    известного места этого отпечатка (жёсткая или символическая ссылка), нового места не даёт.
+    известного места этого отпечатка (жёсткая или символическая ссылка), нового места не даёт; файл изменился на
+    месте — прежняя строка уходит (gone_at) и остаётся следом прежней версии, живая строка — новая.
 
 Место доверяется только после сверки отпечатка: note зовут, когда отпечаток файла только что взят из его байтов.
 Модуль ничего не пишет на диск."""
@@ -28,6 +32,7 @@ import hashlib
 import os
 import posixpath
 import re
+import subprocess
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -37,6 +42,7 @@ from typing import Callable
 
 import psycopg
 
+from . import portable
 from .ids import uuid7
 
 HOSTS = ("win", "wsl", "posix")
@@ -44,6 +50,11 @@ _DRIVE = re.compile(r"([A-Za-z]):(?:/(.*))?", re.S)
 _MNT = re.compile(r"/mnt/([A-Za-z])(?:/(.*))?", re.S)
 _WSL_SHARE = re.compile(r"//(?:wsl\.localhost|wsl\$)/([^/]+)(?:/(.*))?", re.S | re.I)
 _WSL_VALUE = re.compile(r"([^/:][^/]*?):(/.*)", re.S)
+_WSL_ROOT = re.compile(r"\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)\\?", re.I)    # вывод wslpath -w /
+
+
+class NoDistro(ValueError):
+    """Путь внутри WSL, а имя дистрибутива этого процесса неизвестно: места не будет."""
 
 
 @dataclass(frozen=True)
@@ -82,14 +93,39 @@ def this_side() -> str:
         return "posix"
 
 
-def this_distro() -> str:
-    """Имя дистрибутива WSL этого процесса (WSL_DISTRO_NAME); неизвестно — «WSL»."""
-    return os.environ.get("WSL_DISTRO_NAME") or "WSL"
+_ASKED: list[str | None] = []       # имя, которое дал wslpath, — один раз на процесс; в базе не хранится
+
+
+def _ask_distro() -> str | None:
+    """Имя дистрибутива от самой системы: wslpath -w / печатает \\\\wsl.localhost\\<имя>\\ (так его вывод
+    показывает документация Microsoft, «WSL interop — Windows and Linux integration»). Не вышло — None."""
+    try:
+        out = subprocess.run(["wslpath", "-w", "/"], capture_output=True, text=True, timeout=5, check=True).stdout
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    got = _WSL_ROOT.fullmatch(out.strip())
+    return got.group(1) if got else None
+
+
+def this_distro() -> str | None:
+    """Имя дистрибутива WSL этого процесса: WSL_DISTRO_NAME; без неё (юнит systemd, cron, sudo) — спросить систему
+    один раз; не вышло — None, имя не выдумывается."""
+    name = os.environ.get("WSL_DISTRO_NAME")
+    if name:
+        return name
+    if not _ASKED:
+        _ASKED.append(_ask_distro())
+    return _ASKED[0]
 
 
 def _win(path: str) -> Form:
     """Путь Windows (с любыми косыми) → вид win; путь в WSL через \\\\wsl.localhost\\… → вид wsl."""
     text = _nfc(path.replace("\\", "/"))
+    # приставка длинного пути (portable.long_path: корень документов на Windows) — не часть места, как в portable.shown
+    if text[:8].upper() == "//?/UNC/":
+        text = "//" + text[8:]
+    elif text.startswith(("//?/", "//./")):
+        text = text[4:]
     share = _WSL_SHARE.fullmatch(text)
     if share:
         tail = posixpath.normpath("/" + (share.group(2) or ""))
@@ -126,7 +162,10 @@ def form(path: str | os.PathLike, *, side: str | None = None, distro: str | None
         mount = _MNT.fullmatch(text)
         if mount:
             return _win(f"{mount.group(1)}:/{mount.group(2) or ''}")
-        value = f"{distro or this_distro()}:{text}"
+        name = distro or this_distro()
+        if not name:
+            raise NoDistro(f"{text}: the name of this WSL distribution is not known")
+        value = f"{name}:{text}"
         return Form("wsl", value, value)
     return Form("posix", text, text)
 
@@ -135,8 +174,8 @@ def path_of(host: str, value: str, *, side: str | None = None, distro: str | Non
     """Путь места, который открывает этот процесс (сторона side), или None."""
     where = side or this_side()
     if host == "win":
-        if where == "win":
-            return value.replace("/", "\\")
+        if where == "win":           # длинный путь: файлы глубже 260 знаков открываются
+            return os.fspath(portable.long_path(Path(value.replace("/", "\\"))))
         drive = _DRIVE.fullmatch(value)
         if where == "wsl" and drive:
             return f"/mnt/{drive.group(1).lower()}/{drive.group(2) or ''}".rstrip("/") or "/"
@@ -148,7 +187,8 @@ def path_of(host: str, value: str, *, side: str | None = None, distro: str | Non
         name, tail = got.groups()
         if where == "win":
             return f"\\\\wsl.localhost\\{name}" + tail.replace("/", "\\")
-        if where == "wsl" and name == (distro or this_distro()):
+        own = distro or this_distro()
+        if where == "wsl" and own and name == own:
             return tail
         return None
     if host == "posix":
@@ -174,6 +214,27 @@ def _sha256(file: Path, size: int | None) -> str | None:
         return None
 
 
+def _by_nfc(path: Path) -> Path | None:
+    """Путь, найденный по частям: часть, которой нет как есть, — запись папки с тем же именем в NFC (как
+    objects._locate в папке документов). Не нашлось — None."""
+    parts = path.parts
+    if not parts:
+        return None
+    current = Path(parts[0])
+    for part in parts[1:]:
+        step = current / part
+        if not os.path.lexists(step):
+            want = _nfc(part)
+            try:
+                step = next((c for c in current.iterdir() if _nfc(c.name) == want), None)
+            except OSError:
+                return None
+            if step is None:
+                return None
+        current = step
+    return current
+
+
 def live(conn: psycopg.Connection, digest: str, *, among: list | None = None) -> list[Place]:
     """Живые места вида path у версий с этим отпечатком (among — только у этих объектов), сначала последние
     увиденные."""
@@ -197,6 +258,14 @@ def reach(place: Place, *, digest_of: Callable[[Path, int | None], str | None] |
     file = Path(path)
     try:
         st = file.stat()
+    except FileNotFoundError:
+        file = _by_nfc(file)            # имя на диске разложено, а значение места — в NFC
+        if file is None:
+            return None
+        try:
+            st = file.stat()
+        except (OSError, ValueError):
+            return None
     except (OSError, ValueError):
         return None
     if not file.is_file():
@@ -209,18 +278,25 @@ def reach(place: Place, *, digest_of: Callable[[Path, int | None], str | None] |
 
 
 def note(conn: psycopg.Connection, object_id: uuid.UUID, n: int, file: Path, *, added_by: str | None,
-         at: datetime, where: Form | None = None, st: os.stat_result | None = None) -> uuid.UUID:
-    """Записать место файла file версии (object_id, n); вернуть id места. where — вид места (по умолчанию —
+         at: datetime, where: Form | None = None, st: os.stat_result | None = None) -> uuid.UUID | None:
+    """Записать место файла file версии (object_id, n); вернуть id места (None — места нет: путь внутри WSL, а имя
+    дистрибутива неизвестно; файл находится, как до lit-3, по пути документов). where — вид места (по умолчанию —
     form(file) этого процесса), st — os.stat файла в момент, когда взят его отпечаток (по умолчанию — сейчас).
 
     - живое место с тем же ключом есть: у его версии тот же отпечаток — оно остаётся за своим объектом, обновляются
-      размер, время и «увидено»; отпечаток другой (файл изменился на месте) — место переходит к этой версии;
+      размер, время и «увидено»; отпечаток другой (файл изменился на месте) — у прежней строки ставится gone_at
+      (она остаётся следом прежней версии: та не без пути и места, снимок её не требует), живая — новая строка;
     - путь — тот же файл, что у живого места этого отпечатка (os.path.samefile): нового места нет, то обновляется;
-    - иначе — новое живое место."""
-    where = where or form(file)
+    - иначе — новое живое место.
+    Время файла 0 или меньше (том без времён файлов) не пишется: такому месту не доверяется по размеру и времени."""
+    if where is None:
+        try:
+            where = form(file)
+        except NoDistro:
+            return None
     if st is None:
         st = file.stat()
-    size, mtime = st.st_size, st.st_mtime_ns
+    size, mtime = st.st_size, (st.st_mtime_ns if st.st_mtime_ns > 0 else None)
     digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
                           (object_id, n)).fetchone()[0]
     row = conn.execute("SELECT p.id, v.digest FROM object_place p LEFT JOIN object_version v ON v.object_id = "
@@ -230,16 +306,21 @@ def note(conn: psycopg.Connection, object_id: uuid.UUID, n: int, file: Path, *, 
         if row[1] == digest:
             conn.execute("UPDATE object_place SET size = %s, mtime_ns = %s, seen_at = %s WHERE id = %s",
                          (size, mtime, at, row[0]))
-        else:
-            conn.execute("UPDATE object_place SET object_id = %s, n = %s, size = %s, mtime_ns = %s, seen_at = %s "
-                         "WHERE id = %s", (object_id, n, size, mtime, at, row[0]))
-        return row[0]
+            return row[0]
+        # сначала UPDATE, потом INSERT: уникальный индекс object_place_live — только по живым строкам
+        conn.execute("UPDATE object_place SET gone_at = %s WHERE id = %s", (at, row[0]))
+        return _insert(conn, object_id, n, where, size, mtime, added_by, at)
     for place in live(conn, digest):
         other = path_of(place.host, place.value)
         if other is not None and same_file(other, file):
             conn.execute("UPDATE object_place SET size = %s, mtime_ns = %s, seen_at = %s WHERE id = %s",
                          (size, mtime, at, place.id))
             return place.id
+    return _insert(conn, object_id, n, where, size, mtime, added_by, at)
+
+
+def _insert(conn, object_id, n: int, where: Form, size: int, mtime: int | None, added_by: str | None,
+            at: datetime) -> uuid.UUID:
     place_id = uuid7()
     conn.execute("INSERT INTO object_place (id, object_id, n, kind, host, value, key, size, mtime_ns, added_by, "
                  "added_at, seen_at) VALUES (%s, %s, %s, 'path', %s, %s, %s, %s, %s, %s, %s, %s)",

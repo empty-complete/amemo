@@ -1237,7 +1237,9 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
             found, how = objects._find(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
         except (StoreError, objects.ObjectError, OSError):
             found, how = None, None
-        if how == "in_place" or (how == "copy" and objects._copy_file(store, object_id, n, digest) is not None):
+        # an object written here into this crystal keeps no copy (lit-3): a kin's copy (0.1.0a18) is enough
+        if how == "in_place" or (how == "copy" and (objects._copy_file(store, object_id, n, digest) is not None
+                                                    or _local(conn, object_id, remote.id))):
             conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
             continue
         if how == "copy":
@@ -1312,16 +1314,34 @@ def _files_here(conn, store, remote: Remote, files: list) -> None:
                             "the file back, and publish again", code="file_missing", status=409) from None
 
 
+def _local(conn, object_id, remote_id) -> bool:
+    """The object was written on this computer into the copy of this remote (sync_object, origin local)."""
+    return conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s AND origin = 'local'",
+                        (object_id, remote_id)).fetchone() is not None
+
+
 def _kin(conn, object_id, digest, remote_id) -> list:
     """Objects whose bytes with this digest this server may know are here: a file this server already delivered
     (sync_object, pulled) and the personal file of the pair (the object whose id is this one's wire id: it went to
     the server from here). Any other file is downloaded as before, so the server learns nothing about what else is
-    on this computer (review privacy-3)."""
+    on this computer (review privacy-3).
+
+    An object written on this computer into this crystal (origin local) also takes the bytes of an object that holds
+    the live place of its file and was never delivered by a server (lit-3): the place stays with whoever noted the path
+    first (a personal cite, another cloud crystal), and its digest was taken from the bytes here."""
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
         "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
         "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
-        "AND remote = %(r)s))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
+        "AND remote = %(r)s) OR (" + _HOLDS_PLACE + "))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
+
+
+# the object is local for this remote, and version v holds a live place of a path and has no pulled row (lit-3)
+_HOLDS_PLACE = (
+    "EXISTS (SELECT 1 FROM sync_object me WHERE me.object_id = %(o)s AND me.remote = %(r)s AND me.origin = 'local') "
+    "AND EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = v.object_id AND q.n = v.n AND q.kind = 'path' "
+    "AND q.gone_at IS NULL) "
+    "AND NOT EXISTS (SELECT 1 FROM sync_object sp WHERE sp.object_id = v.object_id AND sp.origin = 'pulled')")
 
 
 def _refs_of(conn, revisions: list) -> dict:
