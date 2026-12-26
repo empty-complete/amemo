@@ -607,6 +607,7 @@ class Outgoing:
     parent: uuid.UUID | None = None          # the taken revision (decision 1); the head when nothing is proven
     proven: bool = False
     merged: Any = None                       # merge3(taken, head, mine): what accepting would make of the main text
+    head: Any = None                         # the body of the server's head: the newest revision it confirmed
     objects: list = field(default_factory=list)     # the files the version cites, as the push sends them
     uploads: list = field(default_factory=list)     # (object, n, digest) whose bytes go first
     digest: str = ""
@@ -705,14 +706,23 @@ def _outgoing(conn, ref, crystal, *, settle: bool = False) -> Outgoing:
     taken = store.taken_of(conn, f)
     out.parent, out.proven = (taken[0], True) if taken is not None else (f.cloud.wire_revision, False)
     base = taken[1] if taken is not None else f.cloud.payload
+    out.head = f.cloud.payload
+    # after a restore of the server from an older copy its head is the newest revision it confirmed, not a lost
+    # one: a lost revision is no base the server knows (versions-lost-on-server)
+    from . import view
+    lost, server = view.server_head(conn, f.cloud.atom)
+    if server is not None:
+        out.head = server[1]
+        if str(out.parent) in lost or not out.proven:
+            out.parent, out.proven, base = server[0], False, server[1]
     try:
-        out.merged = merge3_.merge3(base, f.cloud.payload, item["body"])
+        out.merged = merge3_.merge3(base, out.head, item["body"])
     except merge3_.MergeError:
         out.merged = None
     if out.blocked is None and out.merged is not None and not out.merged.places:
         keys = store.Keys(conn, crystal=cid)
-        keys.prepare([out.merged.body, f.cloud.payload])
-        if keys.key(out.merged.body) == keys.key(f.cloud.payload):
+        keys.prepare([out.merged.body, out.head])
+        if keys.key(out.merged.body) == keys.key(out.head):
             out.blocked = "nothing_new"
     if remote is not None and out.blocked is None:
         out.objects, out.uploads, problem = _send_files(conn, remote, item["body"])
@@ -763,7 +773,7 @@ def send_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=Non
     item = out.item
     only = conn.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s AND id <> %s",
                         (out.t.mine, out.t.own_head)).fetchone()[0]
-    head = out.facts.cloud.payload
+    head = out.head
     result = out.merged.body if out.merged is not None else item["body"]
     return {"crystal": view._crystal(conn, out.crystal), "digest": out.digest, "body": item["body"],
             "changes": view.changes(conn, head, result), "new_tags": item["new_tags"],
@@ -859,6 +869,11 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
     got = next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]), None)
     if got is None or got.get("state") != "accepted":
         issues = ((got or {}).get("report") or {}).get("issues") or []
+        if issues and issues[0].get("code") == "base_unknown":
+            # the server does not have the base: what only this computer has goes first (sync.resend_lost), then
+            # the version — receiving the record again cannot bring a revision the server lost
+            raise VersionError("the server does not have the base of this version: send what only you have first",
+                               code="base_lost", status=409, reason="base_unknown")
         raise VersionError("the server did not take the version: " + "; ".join(
             str(i.get("message")) for i in issues[:3]), code="send_refused", status=409,
             reason=(issues[0].get("code") if issues else "rejected"))
