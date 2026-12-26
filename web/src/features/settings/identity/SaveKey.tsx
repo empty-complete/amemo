@@ -2,11 +2,21 @@
 // password from «Ещё раз». Cancel of the save window changes nothing: the key stays «не сохранён». A saved key has no
 // fields: «Сохранить» gives the same file again (spec 2026-12-24-amemo-person-keys-design, «Окно «Сохранить ключ»»).
 import { Button } from "@heroui/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
+import { ApiError } from "../../../api/errors";
 import { InfoTip } from "../../../ui/InfoTip";
-import { fileName, type Identity, keyError, keyWindow, length, MIN_PASSWORD, saveKeyFile } from "./api";
+import {
+  fileName,
+  type Identity,
+  isStale,
+  keyError,
+  length,
+  MIN_PASSWORD,
+  saveKeyFile,
+  withWindow,
+} from "./api";
 import { KeyDialog } from "./KeyDialog";
 
 export function SaveKey({
@@ -21,14 +31,10 @@ export function SaveKey({
   onSaved: (next: Identity | null, line: string) => void;
 }) {
   const { t } = useTranslation();
-  const [win, setWin] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    keyWindow("save").then(setWin, (e) => setFailure(keyError(e, t)));
-  }, [t]);
   const short = MIN_PASSWORD - length(password);
   const hint = locked
     ? ""
@@ -37,20 +43,27 @@ export function SaveKey({
       : again && again !== password
         ? t("identity.differ")
         : "";
-  const ready = !!win && (locked || (short <= 0 && again === password));
+  const ready = locked || (short <= 0 && again === password);
   const save = async () => {
-    if (!win || !ready) return;
+    if (!ready) return;
     setBusy(true);
     setFailure("");
     try {
-      const written = await saveKeyFile(win, shown, locked ? undefined : password);
-      if (!written) return; // the save window was cancelled: nothing changed
-      const next = locked
-        ? null
-        : data(await api.POST("/identity/saved", { body: { window: win, password: again } }));
+      // the value is taken at the press; save and saved use the same one (the document waits in it)
+      const next = await withWindow("save", async (win) => {
+        if (!(await saveKeyFile(win, shown, locked ? undefined : password))) return undefined; // cancelled
+        if (locked) return null;
+        return data(await api.POST("/identity/saved", { body: { window: win, password: again } }));
+      });
+      if (next === undefined) return; // the save window was cancelled: nothing changed
       onSaved(next, t("identity.file_saved", { file: fileName(shown) }));
     } catch (e) {
-      setFailure(keyError(e, t));
+      if (isStale(e))
+        onSaved(null, ""); // the Profile was out of date: read it again, say nothing
+      // the file could not be written where the person chose: the computer, not the service, said no
+      // (no connection is a TypeError of fetch: the usual offline line)
+      else
+        setFailure(e instanceof ApiError || e instanceof TypeError ? keyError(e, t) : t("identity.no_work"));
     } finally {
       setBusy(false);
     }

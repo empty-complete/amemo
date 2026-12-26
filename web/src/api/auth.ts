@@ -146,7 +146,14 @@ const download = (href: string, name: string) => {
  * приложения), иначе — обычная загрузка в «Загрузки». name — имя по умолчанию; без него — из ответа службы. init —
  * запрос не GET (файл ключа: POST с паролем в теле). Отмена окна — не ошибка: ответ false — файл не записан; true —
  * записан или ушёл в обычную загрузку (её отмену браузер не сообщает). */
-export async function saveFile(url: string, name?: string, init?: RequestInit): Promise<boolean> {
+export async function saveFile(
+  url: string,
+  name?: string,
+  init?: RequestInit,
+  /** the answer first, the save window after (the key file): a refused request leaves no empty file and never
+   * clears a good copy chosen for replacement (File System Access empties the chosen file before it returns) */
+  answerFirst = false,
+): Promise<boolean> {
   const pick = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   if (!pick && !token && !init) {
     download(url, name ?? "");
@@ -161,7 +168,7 @@ export async function saveFile(url: string, name?: string, init?: RequestInit): 
     }
   };
   // окно выбора — сразу по щелчку: браузер открывает его только в ответ на действие человека
-  const early = name ? await choose(name) : undefined;
+  const early = name && !answerFirst ? await choose(name) : undefined;
   if (early === "cancel") return false;
   const headers = { ...authHeaders(), ...(init?.headers as Record<string, string> | undefined) };
   const r = await globalThis.fetch(url, { ...init, headers, credentials: "same-origin" });

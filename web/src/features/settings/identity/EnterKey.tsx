@@ -8,12 +8,13 @@ import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
 import {
   type Identity,
+  isStale,
   type KeyFound,
   type KeyOpener,
   keyError,
-  keyWindow,
   MIN_PASSWORD,
   shownId,
+  withWindow,
 } from "./api";
 import { KeyDialog } from "./KeyDialog";
 
@@ -30,10 +31,12 @@ export function EnterKey({
   /** a key of this person is here: «Без пароля» can put the id of a file into «Раньше» */
   hasKey: boolean;
   onClose: () => void;
-  onDone: (next: Identity, line: string) => void;
+  /** null — the Profile was out of date (a key made or changed elsewhere): read it again */
+  onDone: (next: Identity | null, line: string) => void;
 }) {
   const { t } = useTranslation();
-  const [win, setWin] = useState<string | null>(null);
+  // the one-time value: taken at the first press or check, kept for the next ones, renewed when it ran out
+  const win = useRef<string | null>(null);
   const [mode, setMode] = useState<"file" | "words">("file");
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
@@ -47,33 +50,48 @@ export function EnterKey({
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // the same opener is not checked twice (Enter, then leaving the field): a wrong password counts once
   const asked = useRef("");
-  useEffect(() => {
-    keyWindow("enter").then(setWin, (e) => setFailure(keyError(e, t)));
-    return () => clearTimeout(timer.current);
-  }, [t]);
-  const opener = (): KeyOpener | null =>
-    mode === "words"
-      ? words.trim()
-        ? { words }
-        : null
-      : file && password
-        ? { file: file.text, password }
-        : null;
-  const ask = async (extra: { yes?: boolean; quiet?: boolean; without?: boolean } = {}) => {
-    const what = extra.without && file ? { file: file.text } : opener();
-    if (!win || !what) return;
+  // one quiet check at a time; the text in the field now, for a timer armed again after it
+  const quiet = useRef(false);
+  const typed = useRef("");
+  useEffect(() => () => clearTimeout(timer.current), []);
+  /** what to check: the text that is in the field now (`text`), not the one of the render that armed a timer */
+  const opener = (text?: string): KeyOpener | null => {
+    if (mode === "words") return words.trim() ? { words } : null;
+    const value = text ?? password;
+    return file && value ? { file: file.text, password: value } : null;
+  };
+  const later = (value: string) => {
+    typed.current = value;
+    clearTimeout(timer.current);
+    if ([...value].length >= MIN_PASSWORD)
+      timer.current = setTimeout(() => void ask({ quiet: true }, typed.current), 1000);
+  };
+  const ask = async (extra: { yes?: boolean; quiet?: boolean; without?: boolean } = {}, text?: string) => {
+    const what = extra.without && file ? { file: file.text } : opener(text);
+    if (!what) return;
     const key = JSON.stringify(what);
     if (!extra.yes && !extra.without && key === asked.current) return;
+    if (extra.quiet && quiet.current) {
+      later(typed.current); // a check is running: try again a second after it
+      return;
+    }
     if (!extra.yes && !extra.without && !extra.quiet) asked.current = key;
+    if (extra.quiet) quiet.current = true;
     setBusy(true);
     if (!extra.quiet) setFailure("");
     try {
       const ownOpener = found?.own?.needed && own ? { password: own } : undefined;
-      const result = data(
-        await api.POST("/identity/enter", {
-          body: { window: win, opener: what, ...(ownOpener ? { own: ownOpener } : {}), ...extra },
-        }),
+      const result = await withWindow(
+        "enter",
+        async (value) =>
+          data(
+            await api.POST("/identity/enter", {
+              body: { window: value, opener: what, ...(ownOpener ? { own: ownOpener } : {}), ...extra },
+            }),
+          ),
+        win,
       );
+      if (extra.yes) win.current = null; // a write spends the value
       setWrong(false);
       if (result.done && result.identity) {
         onDone(
@@ -84,17 +102,21 @@ export function EnterKey({
       }
       setFound(result);
     } catch (e) {
-      // a check while the person still types shows no refusal
-      if (extra.quiet) return;
+      // a check while the person still types shows no refusal; refused because another one ran — once more
+      if (extra.quiet) {
+        if (e instanceof ApiError && e.code === "busy") later(typed.current);
+        return;
+      }
+      if (isStale(e)) {
+        onDone(null, "");
+        return;
+      }
       setWrong(e instanceof ApiError && e.code === "wrong_password" && mode === "file");
       setFailure(keyError(e, t));
     } finally {
+      if (extra.quiet) quiet.current = false;
       setBusy(false);
     }
-  };
-  const later = (value: string) => {
-    clearTimeout(timer.current);
-    if ([...value].length >= MIN_PASSWORD) timer.current = setTimeout(() => void ask({ quiet: true }), 1000);
   };
   const pick = async (chosen: globalThis.File | undefined) => {
     setFound(null);
@@ -208,7 +230,10 @@ export function EnterKey({
                 setFailure("");
                 later(e.target.value);
               }}
-              onPaste={() => setTimeout(() => void ask(), 0)}
+              onPaste={(e) => {
+                const field = e.currentTarget; // after the paste the field holds the new text: check that
+                setTimeout(() => void ask({}, field.value), 0);
+              }}
               onBlur={() => void ask()}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -241,13 +266,6 @@ export function EnterKey({
         </label>
       )}
       {line && <p role="status">{line}</p>}
-      {found?.case === "connect" && (found.crystals ?? []).length > 0 && (
-        <ul className="muted">
-          {(found.crystals ?? []).map((name) => (
-            <li key={name}>{name}</li>
-          ))}
-        </ul>
-      )}
       {found?.own?.needed && (
         <label>
           {t("identity.password_of", { id: (found.own.shown ?? "").slice(0, 4) })}
@@ -269,13 +287,15 @@ export function EnterKey({
   );
 }
 
+/** «Id K7QF-… · Анна · 412 записей»; a part that is not known (no name, no records) is left out, not shown empty.
+ * The crystals of a key file are not listed: this window enters only the key (they come with net-10). */
 function foundLine(found: KeyFound, t: (key: string, o?: Record<string, unknown>) => string): string {
   const id = found.shown;
   const name = found.name ?? "";
   if (found.case === "is_you") return t("identity.is_you", { name, count: found.count ?? 0 });
   if (found.case === "yours") return t("identity.yours", { id });
   if (found.case === "before") return t("identity.result_before", { id: id.slice(0, 4) });
-  return found.count
-    ? t("identity.found", { id, name, count: found.count })
-    : t("identity.found", { id, name });
+  return [t("identity.found", { id }), name, found.count ? t("identity.records", { count: found.count }) : ""]
+    .filter(Boolean)
+    .join(" · ");
 }
