@@ -591,7 +591,8 @@
       "no_file": "No file",
       "no_place": "No place",
       "in_zotero": "In Zotero",
-      "in_cloud": "In cloud crystal"
+      "in_cloud": "In cloud crystal",
+      "other_file": "Another file of the same work"
     },
     "check": {
       "unchecked": "Not checked"

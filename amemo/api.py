@@ -46,7 +46,7 @@ from . import __version__, authorship, backup, bundle, check, db, folders, forms
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
-from . import cards
+from . import card_pairs, cards
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -3033,7 +3033,23 @@ def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:
     return {"other": record(conn, other), "rule": details.get("rule", "same_name"),
             **({"why": details["why"]} if details.get("why") else {}),
             "same": details.get("same", proposal["same"] if proposal else []),
-            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal}
+            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal,
+            **_pair_files(conn, row["ref"], other)}
+
+
+def _pair_files(conn: psycopg.Connection, ref: str, other: str) -> dict:
+    """lit-21: how the files of two cards differ, from the text already read; {} for records without files."""
+    payloads = []
+    for r in (other, ref):
+        if not str(r).startswith("atm:"):
+            return {}
+        row = conn.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = %s "
+                           "AND a.kind = 'document'", (records.as_uuid(r.removeprefix("atm:"), "ref"),)).fetchone()
+        if row is None:
+            return {}
+        payloads.append(row[0])
+    files = card_pairs.pair_files(conn, *payloads)
+    return {"files": files} if files else {}
 
 
 def _number(value, name: str, *, low: float, high: float) -> float | None:
