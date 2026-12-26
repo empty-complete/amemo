@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, live, private, records
+from . import authorship, canon, cards, limits, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -2167,6 +2167,9 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     # wire ids only (amemo/sync_ids.py): rows of this crystal that got a local id leave with the server's id
     if witnessing and unit.get("witnesses"):
         witnesses += _own_witnesses(conn, remote, ids, unit["witnesses"])
+    # never more than the server takes in one unit: the records always go, whatever happens to the witnesses
+    # (read-7 witness-programs-4)
+    witnesses = witnesses[:limits.WITNESSES_UNIT]
     body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_,
             **({"witnesses": witnesses} if witnesses else {})}
     unit["wire_hashes"] = hashes
