@@ -330,4 +330,6 @@ export const handlersE = [
     }),
   ),
   http.get("/api/v1/backups", () => HttpResponse.json(backups)),
+  // files of the documents folder that no copy of the base holds (the page «Копии»)
+  http.get("/api/v1/backups/outside", () => HttpResponse.json({ outside_files: 0 })),
 ];

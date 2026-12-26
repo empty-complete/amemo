@@ -1057,6 +1057,21 @@ async function fakeTeam(
         });
       },
     );
+  // a fake cloud crystal is not in the base: its templates, words, hints and tags (the editor of a record in it) are
+  // the ones of the base, else the service answers 404 and the editor never opens
+  const fakeIds = new Set([...teams.map((c) => c.id), teamId(20)]);
+  await page.route(
+    (u) =>
+      ["/api/v1/templates", "/api/v1/suggest", "/api/v1/tags"].includes(u.pathname) ||
+      u.pathname.startsWith("/api/v1/vocab/")
+        ? fakeIds.has(u.searchParams.get("crystal") ?? "")
+        : false,
+    (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.delete("crystal");
+      return route.fallback({ url: url.toString() });
+    },
+  );
   if (teamRefs.length)
     await page.route(
       (u) => u.pathname === "/api/v1/records",
