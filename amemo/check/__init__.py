@@ -156,7 +156,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     когда пакет записан или когда его единственная ошибка — card_field_owned."""
     owned: list[_Owned] = []
     if not received and not _is_person(agent):
-        proposals = _card_patches(conn, proposals, owned)
+        proposals = _card_patches(conn, proposals, owned, pin=kwargs.get("on_stale", "reject") == "reject")
     result = _submit(conn, store, docs, proposals, links, agent=agent, received=received, owned=owned, **kwargs)
     violations = {i["code"] for i in result.report.get("issues", []) if i["severity"] == "violation"}
     if owned and (result.state == "approved" or violations == {"card_field_owned"}):
@@ -176,7 +176,7 @@ class _Owned:
     kept: tuple = ()        # keys outside bib the program may not change (programs-2): named, never proposed
 
 
-def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
+def _card_patches(conn, proposals: Sequence[Proposal], owned: list, *, pin: bool = True) -> list:
     """Тело карточки от программы: правка существующей карточки — её прежнее тело и заплатка cards.patch (происхождение
     agent); новая карточка — как пришла. label ставит служба (cards.label); bib_by из тела не берётся."""
     from dataclasses import replace
@@ -187,17 +187,17 @@ def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
             out.append(p)
             continue
         # the old record first: an edit of a card is a patch also when it carries no bib (programs-1)
-        old, status, record_id = None, None, None
+        old, status, record_id, n = None, None, None, None
         if p.record_id is not None:
             try:
                 record_id = uuid.UUID(str(p.record_id).removeprefix("atm:"))
             except ValueError:
                 record_id = None
             if record_id is not None:
-                row = conn.execute("SELECT r.payload, a.status FROM atom a JOIN atom_current r ON r.atom_id = a.id "
-                                   "WHERE a.id = %s", (record_id,)).fetchone()
+                row = conn.execute("SELECT r.payload, a.status, r.n FROM atom a JOIN atom_current r "
+                                   "ON r.atom_id = a.id WHERE a.id = %s", (record_id,)).fetchone()
                 if row is not None and cards.is_card("document", row[0]):
-                    old, status = row
+                    old, status, n = row
         if old is None and not isinstance(payload.get("bib"), dict):
             out.append(p)
             continue
@@ -225,6 +225,10 @@ def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
                 else:
                     rest[key] = value
             body = {**before, **rest, "bib": bib}
+            # the body is built from this revision: a newer one (the person's save meanwhile) refuses as stale
+            # (programs-4); not where a stale edit diverges instead (on_stale other than reject)
+            if pin and p.base_revision is None:
+                p = replace(p, base_revision=n)
             if offers or kept:
                 label = payload.get("ref") if isinstance(payload.get("ref"), str) else f"items[{i}]"
                 owned.append(_Owned(label, record_id, offers, body == before, tuple(kept)))
