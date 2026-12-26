@@ -24,6 +24,8 @@ import {
 } from "../chat/context";
 import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
+import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
+import { useEditingMark } from "../live/stream";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { DiffFields } from "../review/DiffFields";
 import { fieldDiff } from "../review/diff";
@@ -328,7 +330,25 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const tpl = templates.data?.find((x) => x.code === kindCode);
   const editKey = draftKey("edit", view.ref);
   const draft = editing ? (rejected?.draft ?? loadDraft(editKey)) : null;
-  const conflict = draft && draft.revision !== saved.revision ? draft : null;
+  // who edits («Сейчас»): a cloud record kept in full on the own amemo, or any record on the server page; the pencil
+  // tells the others the id of the record, never its text
+  const serverPage = !!session.data?.role;
+  const liveCrystal = (serverPage ? !session.data?.off?.includes("live") : !!team.remote?.sync)
+    ? view.crystal?.id
+    : undefined;
+  useEditingMark(liveCrystal, view.ref, editing && person);
+  // the editor stays open when another saves meanwhile: «Запись изменилась: Анна» · «Объединить» takes the merge
+  const [startRev, setStartRev] = useState<number | null>(null);
+  const [mergeNow, setMergeNow] = useState(false);
+  const [editorGen, setEditorGen] = useState(0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the revision when the editor opened, not every later one
+  useEffect(() => {
+    setStartRev(editing ? saved.revision : null);
+    setMergeNow(false);
+  }, [editing]);
+  const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
+  const conflict =
+    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow) ? draft : null;
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
@@ -600,6 +620,30 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           team={team}
           onEdit={() => setEditing(true)}
           onVersions={openVersions}
+          live={
+            <>
+              <LiveStrip
+                crystal={liveCrystal}
+                record={view.ref}
+                editing={editing}
+                onOwn={
+                  person && canOwn && !serverPage
+                    ? () => (needsExposure(view.versions?.exposes) ? setAskOwn(true) : void ownVersion())
+                    : undefined
+                }
+              />
+              {view.versions?.other && !view.versions.other.mine && !team.remote && (
+                <LiveElsewhere
+                  crystal={view.versions.other.crystal.id}
+                  crystalName={view.versions.other.crystal.name}
+                  record={view.versions.other.ref}
+                />
+              )}
+              {changedMeanwhile && !conflict && (
+                <ChangedLine name={creditName(view.credit, t)} onMerge={() => setMergeNow(true)} />
+              )}
+            </>
+          }
         />
         {/* under the header, where the menu was pressed: the question comes before anything is written */}
         {askOwn && (
@@ -636,6 +680,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     : { ...conflict, revision: saved.revision };
                   saveDraft(editKey, current);
                   setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
+                  // the editor opens again on the merged text, from the revision it was merged with
+                  setStartRev(saved.revision);
+                  setMergeNow(false);
+                  setEditorGen((g) => g + 1);
                 }}
                 discard={() => {
                   dropDraft(editKey);
@@ -646,7 +694,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             ) : (
               <RecordEditor
                 crystal={view.crystal?.id}
-                key={`${view.ref}-${view.revision}`}
+                // not the revision: a save of another meanwhile does not close the editor («Сейчас»)
+                key={`${view.ref}-${editorGen}`}
                 initial={
                   draft ?? {
                     ...fromPayload(view.payload as never, tpl, view.target),
@@ -674,7 +723,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   setEditing(false);
                 }}
                 onRejected={(draft, issues) => {
-                  if (issues.stale) void qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
+                  if (issues.stale) {
+                    void qc.invalidateQueries({ queryKey: q.record(saved.ref).queryKey });
+                    setMergeNow(true);
+                  }
                   setRejected({ draft, issues });
                   setEditing(true);
                 }}

@@ -18,8 +18,8 @@ test("лента по дням: сегодня сверху; каждая стр
     return c.textContent;
   });
   expect(spoken.some((s) => s?.startsWith("Записал: "))).toBe(true);
-  expect(spoken).toContain("Статус «Ждёт проверки» поставил: Checker");
-  expect(spoken).toContain("Связь снял: Linker");
+  expect(spoken).toContain("Статус «Ждёт проверки» поставил: Checker, AI");
+  expect(spoken).toContain("Связь снял: Linker, AI");
   expect(within(yesterday).getAllByText("AI").length).toBeGreaterThan(0);
 });
 

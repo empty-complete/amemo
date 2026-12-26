@@ -99,7 +99,7 @@ def test_the_mirror_keeps_the_owner_of_others(kb):
     from versions_support import cloud_crystal
     lab = cloud_crystal(kb)
     kb.execute("UPDATE crystal SET mirror = mirror || '{\"owner\": \"x\", \"moved_n\": 3}'::jsonb WHERE id = %s", (lab,))
-    rid = uuid.uuid4()
+    rid = kb.execute("SELECT uuidv7()").fetchone()[0]
     kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync) VALUES "
                "(%s, 'lab', 'https://team.example', 't', %s, 'member', true)", (rid, lab))
     from amemo import sync
