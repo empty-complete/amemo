@@ -21,12 +21,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 964c1d393025454917921aa211dc4f274966e4ab
+          ref: 63eebe5e13cb938696d33f68557a7f13e7f2c4e7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_round3.py tests/test_versions_life.py tests/test_versions_rebuild.py
+      - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_round3.py tests/test_versions_life.py tests/test_versions_rebuild.py tests/test_versions_outgoing.py tests/test_versions_round5_send.py tests/test_versions_round4_send.py tests/test_versions_round3_send.py tests/test_versions_exchange.py tests/test_versions_view_exchange.py
+  sendbefore:
+    runs-on: ubuntu-latest
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6831b32cfb654357a118ee1ae1d1aafd1e7daeda
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py
   scale:
     runs-on: ubuntu-latest
     env:
@@ -42,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 964c1d393025454917921aa211dc4f274966e4ab
+          ref: 63eebe5e13cb938696d33f68557a7f13e7f2c4e7
           path: after
       - uses: actions/checkout@v4
         with:
