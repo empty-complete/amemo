@@ -256,6 +256,8 @@ def _take_brought(conn, env, claim, uid: uuid.UUID, today: date) -> str:
         if got == "kept" and not fields["gone"]:
             _count_put(conn, f"shelf:{uid}", today)
             _trim_shelves(conn, shelf)
+        elif got == "kept":
+            _trim_revocations(conn, shelf)
     return got
 
 
@@ -276,6 +278,17 @@ def _trim_shelves(conn, shelf) -> None:
             break
         people.threshold(conn, row[0])
         total -= 1
+
+
+def _trim_revocations(conn, shelf) -> None:
+    """Отзывов чужих визиток до 1 000 на полке и 5 000 на сервере: сверх этого самый старый становится порогом —
+    год его визитку не принести."""
+    over = conn.execute("SELECT id FROM people_card WHERE brought_by = %s AND gone AND signed IS NOT NULL "
+                        "ORDER BY got_at DESC, seq DESC OFFSET %s", (shelf, limits.REVOKED_SHELF)).fetchall()
+    over += conn.execute("SELECT id FROM people_card WHERE brought_by IS NOT NULL AND gone AND signed IS NOT NULL "
+                         "ORDER BY got_at DESC, seq DESC OFFSET %s", (limits.REVOKED_ALL,)).fetchall()
+    for (kid,) in dict.fromkeys(over):
+        people.threshold(conn, kid)
 
 
 def team_people(conn: psycopg.Connection) -> dict:
@@ -422,7 +435,41 @@ def _read(conn, remote, transport, state: dict) -> int:
             break
     if (after or 0) >= top:
         _own_seen(conn, remote)
+    if read:
+        with conn.transaction():
+            trim_home(conn)
     return read
+
+
+def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
+    """Пределы дома для «Не встречались» (визитка, чей id здесь никому не принадлежит и не назван мной): 60 дней ни
+    на одном моём сервере — уходит; от одного сервера до 2 000, всего до 5 000 — уходит самая старая от самого полного
+    источника. Остаётся порог. Знакомые, названные мной и соединённые не вытесняются и в счёт не идут."""
+    today = today or date.today()
+    conn.execute("DELETE FROM people_there WHERE NOT want AND at < %s",
+                 (today - timedelta(days=limits.NOT_MET_DAYS),))
+    own = people._own_id(conn) or ""
+    rows = conn.execute(
+        "SELECT c.id, c.source, EXISTS (SELECT 1 FROM people_there t WHERE t.id = c.id) FROM people_card c "
+        "WHERE c.signed IS NOT NULL AND c.id <> %s AND NOT EXISTS (SELECT 1 FROM person_key k WHERE k.id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND (n.label IS NOT NULL OR n.one IS NOT NULL "
+        "OR cardinality(coalesce(n.apart, '{}')) > 0)) ORDER BY c.got_at, c.seq", (own,)).fetchall()
+    gone = [kid for kid, _, there in rows if not there]
+    by_source: dict = {}
+    for kid, source, there in rows:
+        if there:
+            by_source.setdefault(source, []).append(kid)          # от старой к новой
+    for kids in by_source.values():
+        while len(kids) > limits.NOT_MET_FROM_ONE:
+            gone.append(kids.pop(0))
+    total = sum(len(k) for k in by_source.values())
+    while total > limits.NOT_MET_ALL:
+        fullest = max(by_source.values(), key=len)
+        gone.append(fullest.pop(0))
+        total -= 1
+    for kid in gone:
+        people.threshold(conn, kid, today=today)
+    return len(gone)
 
 
 def _take_home(conn, remote, env, *, page: int) -> int:
