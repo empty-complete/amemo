@@ -141,6 +141,18 @@ test("a running set opened by its job shows the count and «Стоп» in the wi
   expect(closed).toHaveBeenCalled();
 });
 
+/** Opens the window, and again after it closes. */
+function Again() {
+  const [open, setOpen] = useState(true);
+  return open ? (
+    <Lookup cards={[card(1)]} onClose={() => setOpen(false)} />
+  ) : (
+    <button type="button" onClick={() => setOpen(true)}>
+      again
+    </button>
+  );
+}
+
 test("the line before «Искать» is asked anew when the window opens again: an edited card names its new recipient", async () => {
   // text-lookup-4: the cached line still said the DOI goes to doi.org, while the press sent the title to Crossref
   let to = "doi";
@@ -151,16 +163,6 @@ test("the line before «Искать» is asked anew when the window opens again
       return HttpResponse.json({ recipients: [{ to: now, count: 1 }], cards: 1 });
     }),
   );
-  function Again() {
-    const [open, setOpen] = useState(true);
-    return open ? (
-      <Lookup cards={[card(1)]} onClose={() => setOpen(false)} />
-    ) : (
-      <button type="button" onClick={() => setOpen(true)}>
-        again
-      </button>
-    );
-  }
   renderWithApp(<Again />);
   expect(await screen.findByText("DOI уйдёт на doi.org и в его реестр.")).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
