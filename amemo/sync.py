@@ -3377,9 +3377,11 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the crystal {name} already has a version of "
                             f"{', '.join(f'atm:{a}' for a in there[:5])}: compare the versions and send yours "
                             "instead of publishing", code="version_there", status=409)
-        chosen, frontier = set(start), list(start)
+        # own cards, chosen or cited, leave as copies and stay at home whole (10.8)
+        documents: set[uuid.UUID] = cards.card_ids(conn, start)
+        chosen = set(start) - documents
+        frontier = list(chosen)
         chain: set[uuid.UUID] = set()
-        documents: set[uuid.UUID] = set()           # own cards the records cite: they leave as copies (10.8)
         while frontier:
             atom_id = frontier.pop()
             targets = {r[0] for r in conn.execute(
@@ -3700,6 +3702,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
 
     cited: dict[uuid.UUID, set] = {}
 
+    # a chosen own card leaves as a copy too, as in publish (10.8): it is a document, not a record that moves
+    own = cards.card_ids(conn, start)
+    start = [a for a in start if a not in own]
     chosen = set(start)
     missing = set()
     for a in start:
@@ -3734,8 +3739,8 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
     # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
     from . import outgoing
-    docs_alone = set().union(*(cited.get(a, set()) for a in start))
-    docs_chain = set().union(*(cited.get(a, set()) for a in chain))
+    docs_alone = own.union(*(cited.get(a, set()) for a in start))
+    docs_chain = own.union(*(cited.get(a, set()) for a in chain))
     leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain)
     alone = [i for i in leaving["items"]
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]

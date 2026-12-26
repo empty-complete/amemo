@@ -92,6 +92,17 @@ def test_the_author_edits_a_published_record_that_cites_a_card(two):
     there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
     assert there["label"] == {"ru": "Кронштейн, правка"} and there["sources"][0]["edition"] == f"atm:{copy}"
 
+def test_a_card_published_by_itself_leaves_as_a_copy_and_stays_at_home(two):
+    a = two["a"]
+    card, _ = own_card_and_fact(a)
+    preview = sync.publish_preview(a.conn, a.name, [f"atm:{card}"])
+    assert [d["ref"] for d in preview["documents"]] == [f"atm:{card}"] and preview["records"] == []
+    [copy] = [c[4:] for c in publish(a, [card])["documents"]]
+    assert copy != card
+    home, keyword = a.conn.execute("SELECT a.crystal, c.payload->'bib'->>'keyword' FROM atom a JOIN atom_current c "
+                                   "ON c.atom_id = a.id WHERE a.id = %s", (card,)).fetchone()
+    assert str(home) == str(a.personal) and keyword == HOME["keyword"]
+
 def test_no_lit_12b_gate_is_left():
     for module in (cards, outgoing, bundle):
         assert "lit-14b" not in inspect.getsource(module)

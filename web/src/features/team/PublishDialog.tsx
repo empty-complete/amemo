@@ -129,7 +129,7 @@ function Publish({
         mark,
       );
       refreshTeam(qc);
-      onDone?.(t("team.publish.done", { count: done.published.length }));
+      onDone?.(t("team.publish.done", { count: done.published.length + (done.documents?.length ?? 0) }));
       onClose();
     } catch (e) {
       if ((e as { code?: string } | null)?.code === "version_moved") {
