@@ -3399,18 +3399,19 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                 marks = family.marks_for(conn, a, remote.crystal)
                 if marks:
                     conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL", (marks, a))
-        # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
-        copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
-        moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
         # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
-        # ссылаются (_unit_body), не другие версии объекта
+        # ссылаются (_unit_body), не другие версии объекта. Раньше копий карточек: их тела держат файл, и запись в
+        # облачный кристалл без строки sync_object отказывает (records._check_closed)
         cited = sorted({uuid.UUID(o) for item in leaving["items"] for o in outgoing.objects_of(item["body"])}
                        | {r[0] for r in conn.execute(
                            "SELECT DISTINCT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
                            "WHERE c.atom_id = ANY(%s)", (sorted(chosen),)).fetchall()}, key=str)
         conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT o.id, %s, 'local' FROM object o "
                      "WHERE o.id = ANY(%s) ON CONFLICT DO NOTHING", (remote.id, cited))
+        # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
+        copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
+        moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # everything the sending checks, before anything is final (review outgoing-8): a unit that would be refused
         # later refuses the publishing now, and the transaction leaves all as it was
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
