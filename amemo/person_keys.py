@@ -318,6 +318,8 @@ def present(conn, uid: uuid.UUID, proof: dict, how: str, *, crystal: uuid.UUID, 
     before = _bound(conn, uid, crystal)
     # «новый участник» с уже принятым здесь id — так не бывает: его новый id ждёт, как put
     state = "bound" if how in ("author", "device_admin") or (how == "invite" and before is None) else "waiting"
+    if state == "bound" and how == "invite" and _held_by_another(conn, uid, crystal, id_):
+        state = "waiting"                # repairs-net-2: another uid presented this id first; the administrator decides
     if state == "bound" and before is not None:   # раньше нового: принятый id у человека один (person_key_bound)
         _set_state(conn, uid, crystal, before, "barred", BY[how])
     if row is None:
@@ -555,6 +557,12 @@ def decide(conn, crystal: uuid.UUID, uid: uuid.UUID, id_: Any, accept: Any, *, a
     return waiting(conn, crystal)
 
 
+def _held_by_another(conn, uid, crystal, id_) -> bool:
+    """repairs-net-2: another uid already has this id in this crystal (not from a bundle, not declined)."""
+    return conn.execute("SELECT 1 FROM person_key WHERE id = %s AND crystal = %s AND person <> %s AND by <> 'import' "
+                        "AND state <> 'barred'", (id_, crystal, uid)).fetchone() is not None
+
+
 def accept_by_time(conn, crystal: uuid.UUID) -> int:
     """Раз в час: waiting → bound, если прошло ID_AUTO_DAYS дней, принятого id у человека не было и другого не
     предъявили. Журнал key_accept с detail.by = time."""
@@ -567,7 +575,9 @@ def accept_by_time(conn, crystal: uuid.UUID) -> int:
             "SELECT k.person, k.id FROM person_key k WHERE k.crystal = %s AND k.state = 'waiting' "
             "AND k.by <> 'import' AND k.seen < now() - make_interval(days => %s) "
             "AND NOT EXISTS (SELECT 1 FROM person_key o WHERE o.person = k.person AND o.crystal = k.crystal "
-            "AND o.id <> k.id AND o.state IN ('waiting', 'bound', 'replaced', 'barred'))",
+            "AND o.id <> k.id AND o.state IN ('waiting', 'bound', 'replaced', 'barred')) "
+            "AND NOT EXISTS (SELECT 1 FROM person_key e WHERE e.id = k.id AND e.crystal = k.crystal "   # repairs-net-2
+            "AND e.person <> k.person AND e.by <> 'import' AND e.state <> 'barred' AND e.seen < k.seen)",
             (crystal, limits.ID_AUTO_DAYS)).fetchall()
         for uid, id_ in rows:
             _set_state(conn, uid, crystal, id_, "bound", "time")
