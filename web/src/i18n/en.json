@@ -589,7 +589,9 @@
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
       "no_file": "No file",
-      "no_place": "No place"
+      "no_place": "No place",
+      "in_zotero": "In Zotero",
+      "in_cloud": "In cloud crystal"
     },
     "check": {
       "unchecked": "Not checked"
@@ -1585,6 +1587,7 @@
       "507": "No space left"
     },
     "code": {
+      "card_home_field": "This field does not go to a cloud crystal",
       "kept_in_full": "The crystal is kept in full.",
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",
@@ -1695,6 +1698,7 @@
       "file_missing": "This edition's file is not here",
       "access_revoked": "Access to the server is closed.",
       "already_connected": "This crystal is already connected.",
+      "copy_here": "This crystal has a copy here. Connect it in full, then “Keep in brief”.",
       "already_queued": "The record is already waiting to be sent.",
       "batch_mixed": "Part of this batch is in a cloud crystal. Undo its records one by one.",
       "binding_exists": "The folder is bound to another crystal.",
@@ -1804,9 +1808,21 @@
       "bad_link": "Paste the link again.",
       "nothing_connected": "No cloud crystal.",
       "other_file": "This is another file.",
+      "copy_nowhere": "Not found anywhere else.",
+      "no_copy": "There is no copy.",
+      "file_not_here": "The file is not here.",
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
-      "asks_off": "Requests are not accepted"
+      "asks_off": "Requests are not accepted",
+      "owner_unknown": "The owner of the crystal is not known here.",
+      "not_owner": "Only the owner can sign.",
+      "bad_signature": "The signature does not match.",
+      "moved_old": "This is an older statement.",
+      "other_crystal": "The statement is about another crystal.",
+      "other_address": "The statement names another address.",
+      "clock": "Check the computer clock.",
+      "not_own": "This is not your key.",
+      "export_changed": "The file was changed elsewhere."
     }
   },
   "roles": {
@@ -2510,7 +2526,7 @@
       "format_newer": "The server is newer than this amemo. The exchange stopped.",
       "conflict": "The exchange stopped: the answer of the server did not fit.",
       "detached": "The crystal is disconnected. The copy is kept.",
-      "off": "Sync is off. No records here.",
+      "off": "In brief.",
       "ontology_changed": "The server's schema changed while changes are unsent here. Exchange stopped."
     },
     "do": {
@@ -2584,7 +2600,9 @@
       "last_admin": "The last administrator. Make another one first."
     },
     "unfinished": "The connection is not finished. Nothing was sent.",
-    "finish": "Finish"
+    "finish": "Finish",
+    "moved": "The crystal moved: {{host}}",
+    "go": "Go there"
   },
   "connections": {
     "title": "Connections",

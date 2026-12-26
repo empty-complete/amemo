@@ -98,12 +98,20 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # и предложения — только это устройство; требования облачного кристалла к клиентам — только сервер
     "card_key": (DERIVED, None), "cite_key": (LOCAL, None), "card_raw": (LOCAL, None), "card_proposal": (LOCAL, None),
     "sync_need": (SERVER, None),
+    # files in cloud crystals (0072, lit-29): witnesses of a check travel with the revision; who sent a file is known
+    # only to the server; what this computer knows about the files of a crystal, the choice to send them and the cache
+    # of «Открыть» never leave it
+    "source_witness": (SYNCED, "revision.witnesses"), "sync_file": (SERVER, None),
+    "cloud_file": (LOCAL, None), "view_cache": (LOCAL, None),
     # Zotero по желанию (0073, литература 4.5): связь с библиотекой, элементы и выделения, отправленное, окружение
     # цитат документов из Zotero — только это устройство, строки бэкапа, в обмен не идут
     "zotero_link": (LOCAL, None), "zotero_item": (LOCAL, None), "zotero_annotation": (LOCAL, None),
     "zotero_sent": (LOCAL, None), "quote_around": (LOCAL, None),
     # стили списков (0075, литература 8.7): вещь этого компьютера — в бэкап с базой, в обмен никогда
     "bib_style": (LOCAL, None),
+    # запомненные файлы экспорта и прочитанные файлы импорта (0074, литература 8.1–8.2): тоже вещь этого компьютера
+    "bib_export": (LOCAL, None),
+    "bib_import": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
@@ -165,4 +173,8 @@ COLUMNS: dict[str, dict[str, str]] = {
                     | {"label": LOCAL, "closing": LOCAL, "join_signed": LOCAL, "join_sig": LOCAL},
     "revision_signature": {c: SYNCED for c in ("revision", "person", "role", "id", "key", "signed", "sig", "waiting",
                                               "first_seen")} | {"fits": LOCAL, "why": LOCAL},
+    # each base checks a witness's signature itself (design 4.4): fits and received_at stay here
+    "source_witness": {c: SYNCED for c in ("revision_wire", "position", "person", "verdict", "page", "digest",
+                                           "quote_hash", "checked_at", "signed", "sig", "first_seen")}
+                      | {"fits": LOCAL, "received_at": LOCAL},
 }

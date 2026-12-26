@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import held, objects, places, review, same_text
+from . import copies, held, objects, places, review, same_text
 from .ocfl_store import ObjectStore
 
 
@@ -129,6 +129,8 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                      "VALUES (%s, 'file', %s, %s, %s, %s)", (object_id, n, digest, st.st_size, at))
         places.note(conn, object_id, n, Path(file), added_by=agent, at=at, st=st)
+        name = conn.execute("SELECT original_name FROM object WHERE id = %s", (object_id,)).fetchone()
+        copies.follow(conn, store, object_id, n, Path(file), (name and name[0]) or Path(file).name, digest, by=agent)
         if got is not None and got is not objects._NOT_READ:
             objects._keep_text(conn, digest, got, at)
         old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",

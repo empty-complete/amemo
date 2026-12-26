@@ -30,6 +30,7 @@
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
       "!python/amemo_web/dist/assets/ReferenceWindow-*.js",
+      "!python/amemo_web/dist/assets/Export-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
       "!python/amemo_web/dist/assets/lab.crystal-*.js",
       "!python/amemo_web/dist/assets/TeamDialogs-*.js",

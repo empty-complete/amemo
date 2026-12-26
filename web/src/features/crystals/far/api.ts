@@ -35,5 +35,6 @@ export const farApi = {
       }),
     ),
   names: async () => data(await api.GET("/search/far")),
-  search: async (q: string) => data(await api.POST("/search/far", { body: { q } })),
+  search: async (q: string, crystals: string[]) =>
+    data(await api.POST("/search/far", { body: { q, crystals } })),
 };

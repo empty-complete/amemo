@@ -5688,6 +5688,102 @@ const scenes = {
     await page.waitForTimeout(300);
     await shot(page, "106-person");
   },
+  // 107. Визитки (net-12, net-13): «Показать визитку» в окне подключения — выключен, включён — «О себе»; ответы
+  // сервера подменены (RemotePreview с people), секрет «открыт», визитки ещё нет
+  async "107-people-connect-card"(page) {
+    await fakeTeam(page, { states: [] });
+    await page.route("**/api/v1/remotes/preview", (route) =>
+      json(route, {
+        url: TEAM_URL,
+        crystal: { id: teamId(20), name: "Метеостанция" },
+        role: "member",
+        label: "Метеостанция",
+        device: false,
+        expires_at: "2026-12-21T10:00:00Z",
+        name: "meteo",
+        connected: false,
+        detached: false,
+        people: true,
+      }),
+    );
+    await page.route(
+      (u) => u.pathname === "/api/v1/identity",
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const got = await route.fetch();
+        const body = await got.json();
+        return route.fulfill({
+          response: got,
+          json: { ...body, key: { ...(body.key ?? {}), state: "open" } },
+        });
+      },
+    );
+    await page.route(
+      (u) => u.pathname === "/api/v1/people/me",
+      async (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const got = await route.fetch();
+        const body = await got.json();
+        return route.fulfill({ response: got, json: { ...body, card: null } });
+      },
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
+    const sw = dialog.getByRole("switch", { name: t("people.card.switch") });
+    await sw.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "107-people-connect-card", { dialog: await box(dialog) });
+    await sw.click();
+    await dialog.getByRole("textbox", { name: t("people.card.about") }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "107-people-connect-card-on", { dialog: await box(dialog) });
+  },
+  // 108. «Люди» без своей строки: «Вас здесь нет» и строка визитки (список подменён: me — null)
+  async "108-people-not-here"(page) {
+    await page.route(
+      (u) => u.pathname === "/api/v1/people",
+      async (route) => {
+        const got = await route.fetch();
+        const body = await got.json();
+        return route.fulfill({ response: got, json: { ...body, me: null } });
+      },
+    );
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
+    const here = win.locator(".people__nothere");
+    await here.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "108-people-not-here", { row: await box(here) });
+  },
+  // 109. Команда облачного кристалла, администратор: «Чужие визитки: 1 240» с переключателем
+  async "109-team-outside-cards"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
+    let brought = true;
+    await page.route(
+      (u) => /\/api\/v1\/crystals\/[^/]+\/team\/people$/.test(u.pathname),
+      (route) => {
+        if (route.request().method() === "PUT") brought = route.request().postDataJSON().brought;
+        return json(route, { brought, count: 1240 });
+      },
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    const sw = page.locator(".teamsec").getByRole("switch", { name: /^Чужие визитки: / });
+    await sw.waitFor();
+    await sw.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "109-team-outside-cards", { checked: await sw.isChecked() });
+  },
   // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
   // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
   // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
