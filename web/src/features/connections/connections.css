@@ -140,8 +140,9 @@
   color: var(--foreground);
   font-size: var(--t-label);
 }
-.connwiz__mark[data-dim="true"] {
-  opacity: 0.6;
+/* a row that needs the person is not faded: its note has the secondary text colour and a warning mark */
+.connwiz__ask {
+  color: var(--ink-2);
 }
 .connwiz__will {
   color: var(--success);

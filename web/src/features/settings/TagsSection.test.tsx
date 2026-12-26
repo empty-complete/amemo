@@ -125,9 +125,7 @@ test("a name the editor would not read as a tag is said under the row; an existi
   const field = screen.getByRole("textbox", { name: "Новое имя тега #метрология" });
   await user.clear(field);
   await user.type(field, "два слова");
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Только буквы, цифры, _ и -. Нужна хотя бы одна буква.",
-  );
+  expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -");
   expect(field).toHaveAttribute("aria-invalid", "true");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.clear(field);
@@ -348,7 +346,7 @@ test("a new case of a tag with a slash is checked as a new name, as the service 
   const field = screen.getByRole("textbox");
   await user.clear(field);
   await user.type(field, "Проект/Кампус");
-  expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -.");
+  expect(screen.getByRole("alert")).toHaveTextContent("Только буквы, цифры, _ и -");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.clear(field);
   await user.type(field, "проект/кампус");

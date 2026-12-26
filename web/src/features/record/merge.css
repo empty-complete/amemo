@@ -44,6 +44,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* the name stays whole on a phone: the date goes to the next line when both do not fit (the dates are often equal,
+   the names are what differs) */
+.merge__hit,
+.merge__opt {
+  flex-wrap: wrap;
+}
+.merge__opt .merge__name {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .merge textarea.fld {
   resize: vertical;
   font: inherit;

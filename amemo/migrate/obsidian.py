@@ -245,7 +245,7 @@ def read(root: Path, *, name: str | None = None) -> Source:
         else:
             files[rel] = (file, size)
     if not raw:
-        raise MigrationError(f"{root.name}: no notes (.md) in the folder")
+        raise MigrationError(f"{root.name}: no notes (.md) in the folder", code="empty")
     index = _Index(raw, list(files))
     used: set[str] = set()
     for rel, item in raw.items():

@@ -133,7 +133,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                     !will &&
                     !decide.some((x) => x.id === p.id);
                   return (
-                    <li key={p.id} className="connwiz__mark" data-dim={!will}>
+                    <li key={p.id} className="connwiz__mark" data-will={will}>
                       <ProviderMark id={markOf(p.id)} size={20} />
                       <span>{p.name}</span>
                       {will ? (
@@ -150,10 +150,16 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                           {t("connections.wizard.already")}
                         </span>
                       ) : decide.some((x) => x.id === p.id) ? (
-                        <span className="connwiz__note muted">{t("connections.wizard.decide")}</span>
+                        <span className="connwiz__note connwiz__ask">
+                          <Icon name="warn" size={13} />
+                          {t("connections.wizard.decide")}
+                        </span>
                       ) : (
                         p.state === "manual_entry" && (
-                          <span className="connwiz__note muted">{t("connections.wizard.by_hand")}</span>
+                          <span className="connwiz__note connwiz__ask">
+                            <Icon name="warn" size={13} />
+                            {t("connections.wizard.by_hand")}
+                          </span>
                         )
                       )}
                     </li>

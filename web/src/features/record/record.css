@@ -36,6 +36,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* phone: the folder or the parent record gets its own line above the status and the buttons, instead of a sliver */
+@media (max-width: 40rem) {
+  .note__bar {
+    flex-wrap: wrap;
+    row-gap: var(--s-2xs);
+  }
+  .note__bar > .crumbs {
+    flex-basis: 100%;
+  }
+}
 .crumbs a {
   color: var(--muted);
   text-decoration: none;

@@ -29,8 +29,8 @@
       "model_unavailable": "Model unavailable. Choose another in the Catalyst settings.",
       "agent_changed": "The connection changed. Open the Catalyst settings.",
       "chat_busy": "Catalyst is already answering. Try again after the answer.",
-      "client_error": "The agent did not reply. Check the provider sign-in.",
-      "timeout": "The agent took too long to reply. Try sending again.",
+      "client_error": "The program did not reply. Check the provider sign-in.",
+      "timeout": "The program took too long to reply. Try sending again.",
       "thread_full": "This chat is full. Start a new chat.",
       "no_thread": "This chat no longer exists. Start a new chat."
     },

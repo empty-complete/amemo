@@ -8,7 +8,7 @@
     "server": "Ограничение сервера"
   },
   "keeper": {
-    "pick": "Агент и модель",
+    "pick": "Модель",
     "agent_none": "Нет",
     "model_pick": "Выберите модель",
     "models_loading": "Загрузка моделей…",
@@ -98,8 +98,8 @@
     "destinations": "Куда идут записи",
     "destination_inbox": "Ваши новые записи",
     "destination_inbox_hint": "Записи, для которых вы не выбрали кристалл.",
-    "destination_agent_inbox": "Записи агентов",
-    "destination_agent_inbox_hint": "Записи подключённых агентов (Claude Code, Codex и других).",
+    "destination_agent_inbox": "Записи AI",
+    "destination_agent_inbox_hint": "Записи подключённых программ (Claude Code, Codex и других).",
     "destination_catalyst": "Память Каталиста",
     "destination_catalyst_hint": "Что Каталист помнит о вас и ваших договорённостях.",
     "resource_inherit": "Как у Каталиста",

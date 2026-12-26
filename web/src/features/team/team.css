@@ -161,3 +161,12 @@
   gap: var(--s-2xs);
   color: var(--danger);
 }
+/* the raw reason of the server, behind «Подробнее» */
+.teamraw {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.teamraw span {
+  display: block;
+  overflow-wrap: anywhere;
+}

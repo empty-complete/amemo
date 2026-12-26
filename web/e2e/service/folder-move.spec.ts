@@ -46,7 +46,7 @@ test("перенос ветки мышью и с клавиатуры сохра
     await row("Астралит").dragTo(row("Проекты"));
     const dialog = page.getByRole("dialog");
     await expect(dialog.getByRole("alert")).toContainText("уже есть");
-    await expect(dialog.getByRole("button", { name: "Переместить", exact: true })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "Перенести", exact: true })).toBeDisabled();
     const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
     expect(audit.violations.map((v) => v.id)).toEqual([]);
     expect(requests).toEqual([]);
@@ -65,10 +65,10 @@ test("перенос ветки мышью и с клавиатуры сохра
     const menu = page.getByRole("menu");
     await menu.press("End");
     await menu.press("ArrowUp");
-    await expect(page.getByRole("menuitem", { name: "Переместить…" })).toBeFocused();
+    await expect(page.getByRole("menuitem", { name: "Перенести…" })).toBeFocused();
     await page.keyboard.press("Enter");
     // the app's select (ui/Select.tsx): Enter opens the list, Home goes to its first entry, Enter picks
-    const destination = dialog.getByRole("button", { name: /Куда переместить$/ });
+    const destination = dialog.getByRole("button", { name: /Куда перенести$/ });
     await destination.press("Enter");
     const list = page.getByRole("listbox");
     await list.waitFor();
@@ -84,12 +84,12 @@ test("перенос ветки мышью и с клавиатуры сохра
     await page.keyboard.press("Enter");
     await expect.poll(readFolder).toBe(`${source}/Листы`);
     await row("Астралит").press("Shift+F10");
-    await page.getByRole("menuitem", { name: "Переместить…" }).press("Enter");
-    await dialog.getByRole("button", { name: /Куда переместить$/ }).press("Enter");
+    await page.getByRole("menuitem", { name: "Перенести…" }).press("Enter");
+    await dialog.getByRole("button", { name: /Куда перенести$/ }).press("Enter");
     await page.getByRole("listbox").waitFor();
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter");
-    await dialog.getByRole("button", { name: "Переместить", exact: true }).press("Enter");
+    await dialog.getByRole("button", { name: "Перенести", exact: true }).press("Enter");
     await expect.poll(readFolder).toBe("Астралит/Листы");
     expect(requests).toEqual(["Архив/Астралит", "Астралит", source, "Астралит"]);
     await page.reload();

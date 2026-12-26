@@ -12,7 +12,7 @@ type Folder = components["schemas"]["Folder"];
 const flat = (fs: Folder[], depth = 0): { path: string; name: string; depth: number }[] =>
   fs.flatMap((f) => [{ path: f.path, name: f.name, depth }, ...flat(f.children, depth + 1)]);
 
-/** «Переместить в папку» — то же, что перетаскивание, но из меню записи. */
+/** «Перенести в папку» — то же, что перетаскивание, но из меню записи. */
 export function MoveDialog({
   recordRef,
   current,

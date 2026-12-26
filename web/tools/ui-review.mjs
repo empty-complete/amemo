@@ -5267,7 +5267,7 @@ const scenes = {
             before: "",
             after: finding.claim,
             destination: "0193b7c2-0000-7000-8000-0000000000c2",
-            destination_name: "От агентов",
+            destination_name: "От AI",
             dependencies: kept,
             links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
             kinds: ["note", "question"],
@@ -5297,7 +5297,7 @@ const scenes = {
     await card.locator(".uifold__trigger").first().click();
     await card.getByRole("button", { name: t("dialogue.create") }).click();
     const offer = card.locator(".cat-finding__offer");
-    await offer.getByText("От агентов").waitFor();
+    await offer.getByText("От AI").waitFor();
     await offer.scrollIntoViewIfNeeded();
     await shot(page, "80-catalyst-offer", { offer: await box(offer) });
     await offer.getByText(real[1].label).click();

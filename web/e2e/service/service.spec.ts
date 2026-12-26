@@ -192,11 +192,11 @@ test("папки: создать, перенести запись из меню,
 
   await page.goto(`./atom/${ref}`);
   await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Переместить в папку" }).click();
+  await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
   const destination = page.getByRole("radio", { name: "Обходы", exact: true });
   await destination.press("Space");
   await expect(destination).toBeChecked();
-  await page.getByRole("dialog").getByRole("button", { name: "Переместить в папку" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
   await page.waitForTimeout(WINDOW);
   await page.goto(`./records?folder=${encodeURIComponent("Обходы")}`);
   await expect(page.getByRole("link", { name: /Проверить растяжки мачты/ })).toBeVisible();

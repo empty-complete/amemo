@@ -7,7 +7,8 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
-import { teamError } from "./words";
+import { RawDetails } from "./RawDetails";
+import { readable, teamError } from "./words";
 import "./team.css";
 
 export type Unfinished = { name: string; url: string; crystal_name: string | null; error: string | null };
@@ -47,7 +48,8 @@ export function UnfinishedRow({ item, person }: { item: Unfinished; person: bool
         )}
       </div>
       <div className="teamrow__do" data-state="conflict">
-        <p>{[t("team.unfinished"), item.error ?? ""].join(" ").trim()}</p>
+        <p>{[t("team.unfinished"), item.error && readable(item.error) ? item.error : ""].join(" ").trim()}</p>
+        <RawDetails text={item.error} />
       </div>
       {failure && (
         <p className="cryrow__error" role="alert">

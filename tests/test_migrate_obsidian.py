@@ -155,3 +155,13 @@ def test_colours_in_prose_are_not_tags(tmp_path):
     """Цвет #fff или #1a2b3c в тексте — не тег, как при загрузке заметок и в редакторе (notes_md.body_tags)."""
     (tmp_path / "Цвета.md").write_text("Фон #fff, рамка #1a2b3c, тема #идея", encoding="utf-8")
     assert notes(obsidian.read(tmp_path))["Цвета.md"].tags == ["идея"]
+
+
+def test_a_folder_without_notes_is_its_own_problem(tmp_path):
+    """Папка без .md — свой код (migration_empty), у которого на экране своя фраза, а не английская подробность."""
+    from amemo.service.problems import to_problem
+
+    (tmp_path / "pic.png").write_bytes(b"\x89PNG")
+    with pytest.raises(MigrationError) as e:
+        obsidian.read(tmp_path)
+    assert (to_problem(e.value).status, to_problem(e.value).code) == (422, "migration_empty")

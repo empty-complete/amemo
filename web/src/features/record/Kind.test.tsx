@@ -105,8 +105,8 @@ test("the card shows the kind, its pin state and the agents' suggestion with wit
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   const kind = await section();
   expect(within(kind).getByText("Факт")).toBeInTheDocument();
-  expect(within(kind).getByText(/агенты могут предложить/)).toBeInTheDocument();
-  const list = await within(kind).findByRole("list", { name: "Предложения агентов" });
+  expect(within(kind).getByText(/AI может предложить/)).toBeInTheDocument();
+  const list = await within(kind).findByRole("list", { name: "Предложения AI" });
   expect(within(list).getByText("Вид: Факт → Вопрос")).toBeInTheDocument();
   await userEvent.click(within(list).getByRole("button", { name: "Отозвать" }));
   await waitFor(() => expect(within(list).getByText("отозвано")).toBeInTheDocument());
@@ -126,7 +126,7 @@ test("owner changes the kind of the revision shown; the choice is pinned and rec
   expect(within(kind).getByText(/закреплён вами/)).toBeInTheDocument();
   await userEvent.click(within(kind).getByRole("button", { name: "История вида" }));
   expect(within(kind).getByRole("list", { name: "История вида" })).toBeInTheDocument();
-  await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения агентов" }));
+  await userEvent.click(within(kind).getByRole("button", { name: "Разрешить предложения AI" }));
   expect(await within(kind).findByRole("button", { name: "Закрепить вид" })).toBeInTheDocument();
 });
 
@@ -149,7 +149,7 @@ test("a reader who is not the owner sees the kind but no actions or suggestions"
   const kind = await section();
   expect(within(kind).getByText("Факт")).toBeInTheDocument();
   expect(within(kind).queryByRole("button")).not.toBeInTheDocument();
-  expect(within(kind).queryByRole("list", { name: "Предложения агентов" })).not.toBeInTheDocument();
+  expect(within(kind).queryByRole("list", { name: "Предложения AI" })).not.toBeInTheDocument();
 });
 
 test("a reviewed alias is offered under the kind it names; the kind code is what is saved", async () => {

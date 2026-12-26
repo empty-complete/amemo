@@ -140,7 +140,7 @@ other records.
   Library → **Drafts**.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
-  the map picks one crystal or **All crystals**. New records go to «Входящие» (inbox), agents' records to «От агентов».
+  the map picks one crystal or **All crystals**. New records go to «Входящие» (inbox), AI records to «От AI» (From AI).
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move from another app**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings

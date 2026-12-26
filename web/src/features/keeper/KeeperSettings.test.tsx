@@ -79,7 +79,7 @@ test("список моделей: имя и точная версия в одн
     }),
   );
   expect(await screen.findByRole("button", { name: /Модель/ })).toHaveTextContent("claude-fable-5-2");
-  expect(within(screen.getByRole("region", { name: "Агент и модель" })).queryByRole("textbox")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Модель" })).queryByRole("textbox")).toBeNull();
 });
 
 test("усилие: только уровни модели, по умолчанию клиента отмечено, выбор уходит вместе с моделью", async () => {
@@ -251,7 +251,7 @@ test("проверка другой моделью выключена по ум�
 test("заголовки разделов, «Обновить аккаунты» — кнопка-значок с подсказкой", async () => {
   serve();
   await renderWithApp(<KeeperSettings />);
-  expect(await screen.findByRole("heading", { name: "Агент и модель" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Модель" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Проверка" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "Аккаунты" })).toBeInTheDocument();
   expect(await screen.findByText("Включена")).toBeInTheDocument();
@@ -315,7 +315,7 @@ test("модель, которую служба не смогла запусти
   const box = alert.closest("[role='alert']") as HTMLElement;
   // выбор не сброшен к «Выберите модель»
   expect(screen.getByRole("button", { name: /Модель/ })).toHaveTextContent("claude-opus-5-5");
-  expect(box).toHaveTextContent("Агент не вошёл. Войдите на этом компьютере");
+  expect(box).toHaveTextContent("Программа не вошла в аккаунт. Войдите на этом компьютере");
   expect(box).toHaveTextContent("не в WSL");
   expect(within(box).getByText("Not logged in · Please run /login")).toBeInTheDocument();
   expect(box).toHaveTextContent("код выхода 1");

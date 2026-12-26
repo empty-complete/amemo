@@ -120,7 +120,7 @@ def read(root: Path, work: Path, *, name: str | None = None) -> Source:
         else:
             files[rel] = (file, size)
     if not pages:
-        raise MigrationError(f"{root.name}: no Notion pages (.md) in the export")
+        raise MigrationError(f"{root.name}: no Notion pages (.md) in the export", code="empty")
 
     top = [rel for rel in pages if "/" not in rel]
     if name and not name.lower().startswith("export-"):

@@ -23,7 +23,7 @@ test("лента по дням: сегодня сверху; каждая стр
   expect(within(yesterday).getAllByText("AI").length).toBeGreaterThan(0);
 });
 
-test("фильтр «Агенты» — только модели", async () => {
+test("фильтр «AI» — только модели", async () => {
   await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
   await screen.findByRole("region", { name: "Вчера" });
   expect(screen.queryByText("anna")).not.toBeInTheDocument();

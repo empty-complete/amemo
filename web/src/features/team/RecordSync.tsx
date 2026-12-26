@@ -10,8 +10,9 @@ import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { RecordMark } from "./marks";
+import { RawDetails } from "./RawDetails";
 import { type Remote, useRemoteOf, writeGate } from "./state";
-import { teamError } from "./words";
+import { readable, teamError } from "./words";
 import "./team.css";
 
 /** The team side of a record: its crystal's remote, its own state, and what writing allows now. */
@@ -80,10 +81,15 @@ export function RecordSyncBanner({
         <p className="recsync__line">
           <RecordMark rec={rec} />
           <span>
-            {rec.state === "rejected"
-              ? t("team.record.rejected_text", { reason: rec.reason || t("team.record.rejected_no_reason") })
-              : t(`team.record.${rec.state}_tip`)}
+            {rec.state !== "rejected"
+              ? t(`team.record.${rec.state}_tip`)
+              : rec.reason && !readable(rec.reason)
+                ? t("team.record.rejected_plain")
+                : t("team.record.rejected_text", {
+                    reason: rec.reason || t("team.record.rejected_no_reason"),
+                  })}
           </span>
+          {rec.state === "rejected" && <RawDetails text={rec.reason} />}
         </p>
       )}
       {why && why !== "reader" && (
