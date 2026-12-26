@@ -55,8 +55,9 @@ export function VersionStrip({
   const crystal = o.crystal.name;
   const who = AUTHOR_SLOT;
   const when = shortDate(o.at, i18n.language);
+  // on the cloud record's page the other side is mine: the sentence names the crystal of this page
   const text = o.mine
-    ? t("versions.strip.mine", { crystal })
+    ? t("versions.strip.mine", { crystal: view.crystal?.name ?? crystal })
     : o.state === "apart_same"
       ? t("versions.strip.apart_same", { who, count: o.places })
       : t(`versions.strip.${o.state}`, { crystal, who, when });
@@ -178,7 +179,7 @@ export function VersionStrip({
               <Button
                 size="sm"
                 variant="ghost"
-                onPress={() => onVersions(o.mine ? undefined : (o.suggested ?? o.head))}
+                onPress={() => onVersions(o.mine ? (view.revision_id ?? undefined) : (o.suggested ?? o.head))}
               >
                 {t("versions.strip.compare")}
               </Button>

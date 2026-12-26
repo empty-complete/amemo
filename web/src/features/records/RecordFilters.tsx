@@ -226,44 +226,51 @@ export function RecordFilters({
     <div className="filters recfilters" role="group" aria-label={t("filters.title")}>
       {lead}
       <FilterPill count={count} onReset={() => onChange({})}>
-        <FilterRow label={t("filters.tag")}>
-          <TagFilter value={tags} onChange={(tag) => set({ tag })} chips={false} />
-        </FilterRow>
-        <FilterRow label={t("filters.kind")}>
-          <Select label={t("filters.kind")} value={kind} onChange={(v) => set({ kind: v ? [v] : [] })}>
-            <option value="">{t("filters.kind_any")}</option>
-            <optgroup label={t("filters.kinds")}>
-              {kinds.data?.map((k) => (
-                <option key={k.code} value={k.code}>
-                  {kindChoice(kinds.data, k.code, i18n.language)}
-                </option>
-              ))}
-            </optgroup>
-          </Select>
-        </FilterRow>
-        <FilterRow label={t("filters.status")}>
-          <Select
-            label={t("filters.status")}
-            value={status}
-            onChange={(v) => set({ status: v ? [v as Status] : [] })}
-          >
-            <option value="">{t("filters.status_any")}</option>
-            {STATUSES.map((st) => (
-              <option key={st} value={st}>
-                {t(`status.${st}`)}
-              </option>
-            ))}
-          </Select>
-        </FilterRow>
-        <FilterRow label={t("filters.object")}>
-          <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
-        </FilterRow>
+        {/* the service lists the records of a versions row on their own: other filters are not offered with it */}
+        {!versions && (
+          <>
+            <FilterRow label={t("filters.tag")}>
+              <TagFilter value={tags} onChange={(tag) => set({ tag })} chips={false} />
+            </FilterRow>
+            <FilterRow label={t("filters.kind")}>
+              <Select label={t("filters.kind")} value={kind} onChange={(v) => set({ kind: v ? [v] : [] })}>
+                <option value="">{t("filters.kind_any")}</option>
+                <optgroup label={t("filters.kinds")}>
+                  {kinds.data?.map((k) => (
+                    <option key={k.code} value={k.code}>
+                      {kindChoice(kinds.data, k.code, i18n.language)}
+                    </option>
+                  ))}
+                </optgroup>
+              </Select>
+            </FilterRow>
+            <FilterRow label={t("filters.status")}>
+              <Select
+                label={t("filters.status")}
+                value={status}
+                onChange={(v) => set({ status: v ? [v as Status] : [] })}
+              >
+                <option value="">{t("filters.status_any")}</option>
+                {STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {t(`status.${st}`)}
+                  </option>
+                ))}
+              </Select>
+            </FilterRow>
+            <FilterRow label={t("filters.object")}>
+              <ObjectFilter value={value.about} onChange={(about) => set({ about })} />
+            </FilterRow>
+          </>
+        )}
         {withVersions && (
           <FilterRow label={t("version.filter")}>
             <Select
               label={t("version.filter")}
               value={versions}
-              onChange={(v) => set({ versions: (v || undefined) as VersionsRow | undefined })}
+              onChange={(v) =>
+                onChange(v ? { versions: v as VersionsRow } : { ...value, versions: undefined })
+              }
             >
               <option value="">{t("version.filter_any")}</option>
               {VERSIONS_ROWS.map((row) => (

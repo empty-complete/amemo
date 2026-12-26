@@ -27,7 +27,8 @@ export function Exposure({
   ].join(", ");
   return (
     <div className="vexpose">
-      <p className="recsync__line">
+      {/* read out when it appears: who will see the text is the point of the question */}
+      <p className="recsync__line" role="alert">
         <Icon name="warn" />
         <span>{t("versions.exposes", { crystal, names })}</span>
       </p>

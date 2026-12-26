@@ -261,7 +261,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   });
   // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
   const [publishing, setPublishing] = useState(false);
-  const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
+  // a record that already has a version in a cloud crystal is sent from «Версии», not published again
+  const canPublish =
+    person && !team.remote && !view.versions?.other && publishTargets(crystals as never).length > 0;
   // «Вести свою версию» (replaces «Сделать личную копию»): a record of a cloud crystal that has no own version yet;
   // the own version is a record of the main personal crystal paired with this one. Every role, a person of the app
   const canOwn =
@@ -278,7 +280,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       void qc.invalidateQueries();
       copyNote = {
         ref: made.ref,
-        text: made.created === false ? t("version.own_existing") : t("version.own_made"),
+        text: [
+          made.created === false ? t("version.own_existing") : t("version.own_made"),
+          // a deviation cannot keep its «было» in a personal crystal: say what it became and that it waits
+          made.kind_changed ? t("version.own_note") : "",
+          made.status === "needs_review" ? t("version.own_review") : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
       };
       navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
@@ -563,7 +572,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 // never stamp the stale draft with the new revision: the next save would replace the other change
                 resume={(merged) => {
                   const current = merged
-                    ? { ...fromPayload(merged as never, tpl, view.target), revision: saved.revision }
+                    ? // the records picked for [[Name]] stay picked after the merge
+                      {
+                        ...fromPayload(merged as never, tpl, view.target),
+                        wiki: conflict.wiki,
+                        revision: saved.revision,
+                      }
                     : { ...conflict, revision: saved.revision };
                   saveDraft(editKey, current);
                   setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });

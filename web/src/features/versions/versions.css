@@ -364,7 +364,8 @@
   .versions[data-step="pane"] .vpane__acts,
   .versions[data-step="pane"] .vmerge__acts {
     position: sticky;
-    bottom: 0;
+    /* above the status bar of the phone, not under it */
+    bottom: var(--status-height, 0px);
     padding-block: var(--s-xs);
     background: var(--surface);
   }
@@ -384,6 +385,20 @@
   .vsum__rows li {
     min-height: 44px;
   }
+  /* the small link buttons of the versions screens are fingers wide too */
+  .versions .linkbtn,
+  .vstrip .linkbtn,
+  .vsum .linkbtn,
+  .vproposal .linkbtn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+.vrow--fold .vrow__fold {
+  color: var(--link);
+  font-style: normal;
+  cursor: pointer;
 }
 @media (prefers-reduced-motion: reduce) {
   .versions * {

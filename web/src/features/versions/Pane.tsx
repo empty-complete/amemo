@@ -16,11 +16,13 @@ import {
   versionsQ,
 } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
+import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { DiffFields } from "../review/DiffFields";
 import { type FieldChange, fieldDiff, fromServiceChanges } from "../review/diff";
+import { OutgoingFields } from "../team/Outgoing";
 import { useSubmit } from "../write/useSubmit";
 import { Exposure, needsExposure } from "./Exposure";
 import { legacyN } from "./legacy";
@@ -41,8 +43,11 @@ export function againstOptions(graph: VersionGraph, node: VersionNode) {
   if (before && !out.some((o) => o.id === before)) out.push({ key: "before", id: before });
   const shared = graph.nodes.find((n) => n.shared && n.id !== node.id);
   if (shared && !out.some((o) => o.id === shared.id)) out.push({ key: "shared", id: shared.id });
+  // a cloud version that is no longer here (no record, gone) is not offered; branch lines stay
+  const here = (l: (typeof graph.versions)[number]) =>
+    !(l.kind === "cloud" && (!l.ref || l.state === "gone"));
   for (const l of graph.versions)
-    if (l.kind !== "own" && l.head !== node.id && !out.some((o) => o.id === l.head))
+    if (l.kind !== "own" && here(l) && l.head !== node.id && !out.some((o) => o.id === l.head))
       out.push({ key: `head:${l.id}`, id: l.head, line: l.id });
   return out;
 }
@@ -112,10 +117,22 @@ export function Pane({
   const error = legacy ? (a.error ?? b.error) : cmp.error;
 
   const name = nodeName(t, node, line);
-  const cloudOf = (l = line) => (l && l.kind !== "own" ? l : cloud);
+  // a branch belongs to the cloud line of its crystal (with two cloud crystals, not the first one)
+  const cloudOf = (l = line) =>
+    l?.kind === "cloud"
+      ? l
+      : l?.kind === "branch"
+        ? (graph.versions.find((x) => x.kind === "cloud" && x.crystal?.id === l.crystal?.id) ?? l)
+        : cloud;
   const ownRef = own?.ref ?? recordRef;
-  const proposalRef = cloud?.ref ?? recordRef;
-  const offline = cloudOf()?.connection === "offline";
+  const proposalRef = (line?.kind !== "own" ? line?.ref : null) ?? cloudOf()?.ref ?? recordRef;
+  // my version goes to the crystal of the other version of the record
+  const otherCrystal = view.versions?.other?.crystal?.id;
+  const sendTo =
+    (otherCrystal
+      ? graph.versions.find((x) => x.kind === "cloud" && x.crystal?.id === otherCrystal)
+      : null) ?? cloud;
+  const offline = (line?.kind === "branch" ? line : cloudOf())?.connection === "offline";
 
   const done = (r: VersionActionResult, text: string) => {
     refreshVersions(qc, ownRef);
@@ -136,6 +153,43 @@ export function Pane({
     } finally {
       setBusy(false);
     }
+  };
+  // «Вернуть»: an older accepted revision of a cloud record becomes its current one (submit with restore_revision)
+  const restore = () => {
+    const ref = line?.ref;
+    if (!ref) return;
+    setBusy(true);
+    setFailure("");
+    void Promise.all([qc.fetchQuery(q.record(ref)), qc.fetchQuery(q.recordAt(ref, node.n))])
+      .then(([cur, old]) =>
+        submit(
+          {
+            proposals: [
+              {
+                target: cur.target,
+                payload: old.payload as never,
+                record_id: ref.replace(/^(atm|ent):/, ""),
+                base_revision: cur.revision,
+                restore_revision: node.n,
+              },
+            ],
+            reason: t("record.restored", { n: node.n }),
+          },
+          {
+            label: ref,
+            what: t("record.restored", { n: node.n }),
+            kind: "revert",
+            about: [],
+            onDone: () => {
+              refreshVersions(qc, ref);
+              onMoved({ text: t("versions.done.restore") });
+            },
+            onIssues: (_, message) => setFailure(message),
+          },
+        ),
+      )
+      .catch((e) => setFailure(versionError(e, t)))
+      .finally(() => setBusy(false));
   };
   const take = () => {
     const n = legacyN(node.id);
@@ -185,6 +239,15 @@ export function Pane({
       .own(line?.ref ?? recordRef, node.id)
       .then((made) => {
         refreshVersions(qc, made.ref);
+        if (made.kind_changed || made.status === "needs_review")
+          onMoved({
+            text: [
+              made.kind_changed ? t("version.own_note") : "",
+              made.status === "needs_review" ? t("version.own_review") : "",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          });
         navigate({ to: "/atom/$ref", params: { ref: made.ref }, search: {} as never });
       })
       .catch((e) => setFailure(versionError(e, t)))
@@ -210,6 +273,9 @@ export function Pane({
       case "send":
         setSending(true);
         return;
+      case "restore":
+        restore();
+        return;
       case "accept":
         if (node.proposal) setStep({ kind: "proposal", item: node.proposal });
         return;
@@ -222,7 +288,8 @@ export function Pane({
         return;
     }
   };
-  const needsNet = (c: Can) => c === "send" || c === "accept" || c === "branch" || c === "withdraw";
+  const needsNet = (c: Can) =>
+    c === "send" || c === "accept" || c === "branch" || c === "withdraw" || c === "restore";
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Escape" && !step) {
       e.preventDefault();
@@ -261,6 +328,9 @@ export function Pane({
       ) : (
         <>
           {heading}
+          {node.has_text && line?.kind !== "branch" && (
+            <WholeText recordRef={line?.ref ?? ownRef} n={node.n} open={!pick} />
+          )}
           {!node.has_text ? (
             <p className="muted">{t("versions.no_text")}</p>
           ) : !pick ? (
@@ -365,10 +435,10 @@ export function Pane({
           {failure}
         </p>
       )}
-      {sending && cloud?.crystal && (
+      {sending && sendTo?.crystal && (
         <SendVersion
           recordRef={ownRef}
-          crystal={cloud.crystal}
+          crystal={sendTo.crystal}
           head={node.id}
           onClose={() => setSending(false)}
           // places both changed: the merge step with the cloud head, then sending
@@ -376,12 +446,30 @@ export function Pane({
             navigate({
               to: "/atom/$ref",
               params: { ref: recordRef },
-              search: { view: "versions", at: cloud.head, step: "merge" } as never,
+              search: { view: "versions", at: sendTo.head, step: "merge" } as never,
             })
           }
           onDone={(text) => onMoved({ text })}
         />
       )}
     </section>
+  );
+}
+
+/** The whole text of the dot, read on demand: a quoted revision can be read as it was. */
+function WholeText({ recordRef, n, open }: { recordRef: string; n: number; open: boolean }) {
+  const { t } = useTranslation();
+  const [shown, setShown] = useState(open);
+  const at = useQuery({ ...q.recordAt(recordRef, n), enabled: shown });
+  return (
+    <Fold summary={t("versions.whole")} defaultOpen={open} onOpenChange={(o) => o && setShown(true)}>
+      {at.isPending ? (
+        <RegionState state="loading" />
+      ) : at.isError ? (
+        <RegionState state="error" message={versionError(at.error, t)} retry={() => at.refetch()} />
+      ) : (
+        <OutgoingFields body={at.data.payload as Record<string, unknown>} />
+      )}
+    </Fold>
   );
 }

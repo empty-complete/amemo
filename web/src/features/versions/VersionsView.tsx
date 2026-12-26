@@ -70,7 +70,7 @@ export function rowSentence(
 ): string {
   const line = graph.versions.find((l) => l.id === node.line);
   const name = nodeName(t, node, line);
-  const flags = flagWords(t, node);
+  const flags = flagWords(t, node, line);
   const head = [name, ...flags].join(", ");
   const who = `${personSpoken(t, node.who, lang)}, ${shortDate(node.at, lang, true)}`;
   const say: string[] = [];
@@ -96,9 +96,15 @@ export function rowSentence(
   return [`${head}.`, `${who}.`, ...say].join(" ");
 }
 
-function flagWords(t: (k: string) => string, n: VersionNode): string[] {
+function flagWords(
+  t: (k: string) => string,
+  n: VersionNode,
+  line?: VersionGraph["versions"][number],
+): string[] {
   return [
     n.current && t("versions.flag.current"),
+    // a record withdrawn in its cloud crystal is seen on its current dot, not only heard
+    n.current && line?.retired && t("versions.flag.retired"),
     n.shared && t("versions.flag.shared"),
     n.merge && t("versions.flag.merge"),
     n.sent && t("versions.flag.sent"),
@@ -140,6 +146,7 @@ export function VersionsView({
   const me = session.data?.agent;
   const [allLines, setAllLines] = useState(false);
   const [more, setMore] = useState<VersionNode[]>([]);
+  const [pageFailure, setPageFailure] = useState("");
   const [next, setNext] = useState<string | null | undefined>(undefined);
   const [paging, setPaging] = useState(false);
   const view: View | undefined = rec.data;
@@ -259,8 +266,10 @@ export function VersionsView({
   }
 
   const label = pickText((view.payload as { label?: never }).label, lang) || view.ref;
-  const node = graph.nodes.find((n) => n.id === (narrow ? at : paneAt));
-  const step2 = narrow && !!at;
+  // on a phone a revision named by the address (an id or ?revision=n) opens its pane at once
+  const phoneAt = at ?? (atN ? fromN : undefined);
+  const node = graph.nodes.find((n) => n.id === (narrow ? phoneAt : paneAt));
+  const step2 = narrow && !!phoneAt;
   const single = graph.versions.length === 1 && graph.nodes.length <= 1;
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && !narrow) {
@@ -335,7 +344,8 @@ export function VersionsView({
             className="vlist"
             selectionMode="single"
             disallowEmptySelection
-            selectedKeys={chosen ? [chosen] : []}
+            // on a phone the list has no choice of its own: a tap on any dot, the last one too, opens it
+            selectedKeys={narrow && !at ? [] : chosen ? [chosen] : []}
             disabledKeys={L.rows.flatMap((r) => (r.kind === "event" ? [`ev:${r.id}`] : []))}
             onSelectionChange={(keys) => {
               const id = [...keys][0];
@@ -390,7 +400,7 @@ export function VersionsView({
                 );
               const n = r.node;
               const line = graph.versions.find((l) => l.id === n.line);
-              const flags = flagWords(t, n);
+              const flags = flagWords(t, n, line);
               const sentence = rowSentence(t, lang, graph, n, names);
               return (
                 <ListBoxItem
@@ -430,6 +440,9 @@ export function VersionsView({
                   const page = await versionsApi.page(recordRef, nextCursor);
                   setMore((x) => [...x, ...page.nodes]);
                   setNext(page.next);
+                  setPageFailure("");
+                } catch (e) {
+                  setPageFailure(versionError(e, t));
                 } finally {
                   setPaging(false);
                 }
@@ -437,6 +450,11 @@ export function VersionsView({
             >
               {t("versions.more_nodes")}
             </button>
+          )}
+          {pageFailure && (
+            <p className="crymerge__error" role="alert">
+              {pageFailure}
+            </p>
           )}
         </div>
         <div className="vpane">
@@ -458,7 +476,14 @@ export function VersionsView({
                 const option = listRef.current?.querySelector<HTMLElement>(
                   '[role="option"][aria-selected="true"]',
                 );
-                if (narrow) window.history.back();
+                // «К списку» stays on the screen «Версии», whatever came before it
+                if (narrow)
+                  navigate({
+                    to: "/atom/$ref",
+                    params: { ref: recordRef },
+                    search: { view: "versions" } as never,
+                    replace: true,
+                  });
                 else option?.focus();
               }}
               onMoved={(done) => {

@@ -23,7 +23,8 @@
       "only_yours": "only yours",
       "kept": "you kept yours",
       "no_text": "text kept by its author",
-      "proposal": "waits for a decision"
+      "proposal": "waits for a decision",
+      "retired": "retired"
     },
     "folded_one": "{{count}} more revision",
     "folded_few": "{{count}} more revisions",
@@ -51,9 +52,9 @@
       "mine": "my current one",
       "before": "the revision before",
       "shared": "the shared one",
-      "head": "{{line}}, current"
+      "head": "{{line}} (current)"
     },
-    "key": "struck out — before, underlined — after",
+    "key": "struck out — what you compare with, underlined — here",
     "same": "Same text and properties.",
     "is_current": "This is the current revision.",
     "no_text": "The text stayed with its author.",
@@ -68,7 +69,8 @@
       "withdraw": "Withdraw",
       "different": "Different records",
       "undo": "Undo",
-      "retry": "Retry"
+      "retry": "Retry",
+      "restore": "Restore"
     },
     "done": {
       "take": "Updated. The old text is kept.",
@@ -83,7 +85,8 @@
       "withdraw": "The suggestion is withdrawn.",
       "different": "Marked: different records.",
       "undone": "Undone.",
-      "undone_skipped": "Undone. Changed since, left alone: {{count}}."
+      "undone_skipped": "Undone. Changed since, left alone: {{count}}.",
+      "restore": "The revision is back."
     },
     "exposes": "Also read by those without «{{crystal}}»: {{names}}.",
     "exposes_catalyst": "Catalyst",
@@ -101,7 +104,7 @@
       "suggested_mine": "Your version waits for a decision.",
       "suggested_other": "{{who}} suggests a version.",
       "retired": "Retired in «{{crystal}}». Yours stays.",
-      "unknown": "«{{crystal}}» has the same record.",
+      "unknown": "«{{crystal}}» has a different text. Which is newer is unknown.",
       "update": "Update mine",
       "compare": "Compare",
       "merge": "Merge…",
@@ -113,7 +116,7 @@
     },
     "merge": {
       "title": "Merge",
-      "count": "Joined: {{done}}. To choose: {{open}} of {{all}}.",
+      "count": "Joined by itself: {{done}}. Left to choose: {{open}} of {{all}}.",
       "clean": "Joined by itself: {{done}}.",
       "no_base": "No shared past: choose in every place.",
       "mine": "Mine",
@@ -212,7 +215,6 @@
       "needs_connection": "No connection to the server. Try again later.",
       "old_server": "The server has no branches. Merge here.",
       "reader_cannot_send": "A member can send.",
-      "send_refused": "A private record and a record about a person are never sent.",
       "template_check": "Does not pass the check of its kind.",
       "choice_missing": "Choose in every place.",
       "stamp_stale": "The summary changed.",
@@ -224,8 +226,25 @@
       "send_unknown": "The answer was lost. The next exchange shows it.",
       "failed": "It did not work. Try again.",
       "own_retired": "Your record is archived.",
-      "nothing_new": "Nothing to send."
+      "nothing_new": "Nothing to send.",
+      "review_closed": "Already decided.",
+      "review_stale": "The suggestion is out of date. Open it again.",
+      "review_claimed": "Someone else is on it now.",
+      "private_mark": "The text has a private mark. Remove it.",
+      "version_there": "A version is there already. Compare them.",
+      "version_elsewhere": "The version is in another crystal.",
+      "places_open": "Merge first.",
+      "base_lost": "Sync with the server first.",
+      "send": {
+        "nothing_new": "Nothing to send.",
+        "private_mark": "The text or a file has a private mark.",
+        "personal_file": "Another file with this name is there. Compare.",
+        "private_record": "A private record is not sent.",
+        "person_record": "A record about a person is not sent.",
+        "other": "The server did not take the version."
+      }
     },
-    "not_here": "This revision is not here."
+    "not_here": "This revision is not here.",
+    "whole": "The whole text"
   }
 }

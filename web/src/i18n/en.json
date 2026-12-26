@@ -2755,6 +2755,8 @@
       "equal": "Recorded separately"
     },
     "own_made": "This is your version. Others will not see it.",
-    "own_existing": "You already had your version: it is open now."
+    "own_existing": "You already had your version: it is open now.",
+    "own_note": "Saved as a note.",
+    "own_review": "It waits for review."
   }
 }

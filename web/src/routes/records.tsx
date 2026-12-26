@@ -61,9 +61,10 @@ function Records() {
       onFilter={(f) =>
         navigate({
           search: (prev) => ({
-            folder: prev.folder,
+            // a versions row is listed on its own: folder and author do not stay with it
+            folder: f.versions ? undefined : prev.folder,
             crystal: prev.crystal,
-            author: prev.author,
+            author: f.versions ? undefined : prev.author,
             target: f.kind?.length ? f.target : undefined,
             // пустые фильтры не пишутся в адрес
             tag: f.tag?.length ? f.tag : undefined,

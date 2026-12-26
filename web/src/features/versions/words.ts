@@ -64,7 +64,6 @@ const CODES = new Set([
   "needs_connection",
   "old_server",
   "reader_cannot_send",
-  "send_refused",
   "send_unknown",
   "own_retired",
   "nothing_new",
@@ -76,13 +75,36 @@ const CODES = new Set([
   "copy_file_missing",
   "person_required",
   "not_ready",
+  "review_closed",
+  "review_stale",
+  "review_claimed",
+  "private_mark",
+  "version_there",
+  "version_elsewhere",
+  "places_open",
+  "base_lost",
+]);
+/** Codes the service may send under another name: the text is the same. */
+const ALIAS: Record<string, string> = { merge_invalid: "template_check", merge_places: "choice_missing" };
+/** send_refused tells its cause in `reason`; only known causes get their line, the rest «the server did not take». */
+const SEND_REASONS = new Set([
+  "nothing_new",
+  "private_mark",
+  "personal_file",
+  "private_record",
+  "person_record",
 ]);
 
 /** A refused action in the words of the screens: the line of its code, a lost connection, or one short line.
  * The text the service wrote (English, for agents and logs) is never shown here. */
 export function versionError(e: unknown, t: T): string {
   if (!(e instanceof ApiError) || e.status === 0) return errorText(e, tt(t)("region.offline"));
-  if (e.code && CODES.has(e.code)) return tt(t)(`versions.error.${e.code}`);
+  if (e.code === "send_refused") {
+    const reason = typeof e.extra.reason === "string" ? e.extra.reason : "";
+    return tt(t)(SEND_REASONS.has(reason) ? `versions.error.send.${reason}` : "versions.error.send.other");
+  }
+  const code = e.code ? (ALIAS[e.code] ?? e.code) : undefined;
+  if (code && CODES.has(code)) return tt(t)(`versions.error.${code}`);
   if (e.code && i18n.exists(`error.code.${e.code}`)) return tt(t)(`error.code.${e.code}`);
   return tt(t)("versions.error.failed");
 }

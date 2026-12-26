@@ -71,7 +71,7 @@
       "confirm_few": "All members will see {{count}} records in “{{crystal}}”.",
       "confirm_many": "All members will see {{count}} records in “{{crystal}}”.",
       "confirm_other": "All members will see {{count}} records in “{{crystal}}”.",
-      "final": "You cannot take it back, only make a personal copy.",
+      "final": "You cannot take it back.",
       "do": "Publish",
       "done_one": "{{count}} record published. It goes with the next exchange.",
       "done_few": "{{count}} records published. They go with the next exchange.",

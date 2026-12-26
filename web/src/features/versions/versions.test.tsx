@@ -236,7 +236,9 @@ test.each(["needs_connection", "send_refused", "send_unknown", "version_moved"] 
     await waitFor(() => expect(go).toBeEnabled());
     versionsMock.fail = code;
     await user.click(go);
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent(V.error[code]);
+    // send_refused without a known reason: «the server did not take the version», never a guessed cause
+    const line = code === "send_refused" ? V.error.send.other : V.error[code];
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(line);
     expect(within(dialog).getByRole("alert")).not.toHaveTextContent(code);
   },
 );
