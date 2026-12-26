@@ -181,15 +181,17 @@ def _key(payload: dict | None) -> str:
 
 def rows(conn, crystal) -> list[dict]:
     """Пары карточек облачного кристалла (своя карточка дома, облачная — в копии), не помеченные «разные», живые с
-    обеих сторон, своя не закрыта (scope.visibility private: её не шлёт ни «Отправить», ни подсчёт; export-lists-5): pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify). Основа — новейший текст
+    обеих сторон, своя не закрыта (scope.visibility private: её не шлёт ни «Отправить», ни подсчёт; export-lists-5): pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify; kept — «Оставить мою»). Основа — новейший текст
     облачной карточки, который был и текстом своей (в виде для отправки): публикация, «Отправить», «Обновить»; иначе
     общего текста не было (две карточки встретились) и основы нет."""
     from .versions import store
     crystal = uuid.UUID(str(crystal))
     found = conn.execute(
-        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status, c.status FROM version_pair p "
+        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status, c.status, oc.id, "
+        "coalesce(cr.origin, cr.id) FROM version_pair p "
         "JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
         "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
+        "JOIN atom_revision cr ON cr.id = cc.id "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
         "AND oc.payload ? 'bib' AND cc.payload ? 'bib' AND NOT o.status = ANY(%s) AND NOT c.status = ANY(%s) "
         "AND coalesce(oc.payload->'scope'->>'visibility', '') <> 'private' "
@@ -211,12 +213,21 @@ def rows(conn, crystal) -> list[dict]:
         history.setdefault(atom_id, []).append((wire, payload))
     # the last text both sides shared, as written when it was shared (documents-pages-0): an older text of my card
     # that a colleague put back in the cloud is no common text
+    # «Оставить мою» and «Отправить» name a text my card did not take: no common text (keys-cards-2)
     common = {pair: (seen, answer_id) for pair, seen, answer_id in conn.execute(
         "SELECT DISTINCT ON (pair) pair, seen_revision, id FROM version_answer WHERE pair = ANY(%s) "
-        "AND undone_at IS NULL AND seen_revision IS NOT NULL ORDER BY pair, at DESC, id DESC",
-        ([r[0] for r in found],)).fetchall()}
+        "AND undone_at IS NULL AND seen_revision IS NOT NULL AND answer <> ALL(ARRAY['keep', 'send']) "
+        "ORDER BY pair, at DESC, id DESC", ([r[0] for r in found],)).fetchall()}
+    # the person kept the own card against this cloud text, and neither side moved since: quiet, as a kept pair of
+    # records; neither «Отправить» nor «Обновить» takes it (keys-cards-2)
+    kept = {pair for pair, kind, seen, after, cloud_head, own_head in conn.execute(
+        "SELECT DISTINCT ON (a.pair) a.pair, a.answer, a.seen_revision, a.mine_after, h.cloud_head, h.own_head "
+        "FROM version_answer a JOIN unnest(%s::uuid[], %s::uuid[], %s::uuid[]) h(pair, own_head, cloud_head) "
+        "ON h.pair = a.pair WHERE a.undone_at IS NULL ORDER BY a.pair, a.at DESC, a.id DESC",
+        ([r[0] for r in found], [r[8] for r in found], [r[9] for r in found])).fetchall()
+        if kind == "keep" and seen == cloud_head and after == own_head}
     out = []
-    for pair, mine, cloud, own, cloud_body, n, own_status, cloud_status in found:
+    for pair, mine, cloud, own, cloud_body, n, own_status, cloud_status, _, _ in found:
         hist = history.get(cloud, [])
         base = None
         if pair in common:
@@ -231,7 +242,8 @@ def rows(conn, crystal) -> list[dict]:
         if base is None:
             base = next((p for _, p in hist if _key(p) in mine_keys.get(mine, set())), None)
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
-                    "base": base, "what": classify(base, own, cloud_body), "own_status": own_status,
+                    "base": base, "what": "kept" if pair in kept else classify(base, own, cloud_body),
+                    "own_status": own_status,
                     "cloud_status": cloud_status})
     return out
 
