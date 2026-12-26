@@ -9,6 +9,7 @@ import { refreshVersions } from "../../api/queries/versions";
 import { server } from "../../mocks/node";
 import { ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
+import { Author } from "../../ui/Author";
 import { RecordPage } from "../record/RecordPage";
 import { CrystalSummary } from "./CrystalSummary";
 import ru from "./i18n/ru.json";
@@ -16,6 +17,7 @@ import { MergeStep } from "./MergeStep";
 import { SendVersion } from "./SendVersion";
 import { stripShown } from "./VersionBar";
 import { VersionsView } from "./VersionsView";
+import { personName, personSpoken } from "./words";
 
 const V = ru.versions;
 const calls = (path: string) => versionsMock.calls.filter((c) => c.path === path);
@@ -589,4 +591,45 @@ test("«Написать самому» is offered only where the place takes a 
   expect(within(groups[1] as HTMLElement).queryByRole("radio", { name: V.merge.text })).toBeNull();
   expect(screen.getAllByText(/Цена/).length).toBeGreaterThan(0);
   expect(screen.getAllByText(/RU · строка 2/).length).toBeGreaterThan(0);
+});
+
+// --- names ---
+
+test("a program with no known person is named by its model, never «вы»; «вы» only with no name and no program", () => {
+  const t = ((k: string) => (k === "versions.you" ? "вы" : k)) as never;
+  const program = {
+    name: null,
+    others: false,
+    agent: "model:claude-code",
+    observed_model: "claude-opus-5-6",
+    effort: "xhigh",
+  };
+  expect(personName(t, program as never)).not.toBe("вы");
+  expect(personName(t, program as never)).toMatch(/Opus/);
+  expect(personName(t, { name: null, others: false, agent: null } as never)).toBe("вы");
+  expect(personSpoken(t, program as never, "ru")).toBe(personName(t, program as never));
+});
+
+test("the «AI» tooltip holds only the model; with an unknown model there is none", async () => {
+  const { container: known } = await renderWithApp(
+    <Author name="Анна" agent="model:claude-code" model="claude-opus-5-6" effort="xhigh" lang="ru" />,
+  );
+  expect(known.querySelector(".author__ai")?.getAttribute("title")).toMatch(/Opus/);
+  const { container: unknown } = await renderWithApp(
+    <Author name="Анна" agent="model:claude-code" lang="ru" />,
+  );
+  expect(unknown.querySelector(".author__ai")?.hasAttribute("title")).toBe(false);
+});
+
+test("in a suggestion «Сравнить» opens the suggested text and names its author", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "suggested_other";
+  const { router } = await renderWithApp(
+    <RecordPage recordRef={VERSIONED} view="human" />,
+    `/atom/${VERSIONED}`,
+  );
+  const strip = await screen.findByRole("region", { name: V.title });
+  expect(strip).toHaveTextContent("Пётр");
+  await user.click(within(strip).getByRole("button", { name: V.strip.compare }));
+  await waitFor(() => expect(JSON.stringify(router.state.location.search)).toContain(R.proposal));
 });

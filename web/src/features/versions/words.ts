@@ -4,7 +4,7 @@ import type { TFunction } from "i18next";
 import { ApiError, errorText } from "../../api/errors";
 import type { VersionLine, VersionNode, VersionPerson } from "../../api/queries/versions";
 import { i18n } from "../../app/i18n";
-import { agentName } from "../../ui/format";
+import { agentName, writerTitle } from "../../ui/format";
 
 type T = TFunction | ((key: string, o?: Record<string, unknown>) => string);
 const tt = (t: T) => t as TFunction;
@@ -24,19 +24,25 @@ export function nodeName(t: T, node: VersionNode, line: VersionLine | undefined)
   return tt(t)("versions.node_name", { line: lineName(t, line), n: node.n });
 }
 
-/** A person in the nominative; several people — «другие участники»; no name — the person who reads («вы»). */
+/** A program with no known person: its model (Opus 5.6 XHigh), else the program's own name. */
+const programName = (who: VersionPerson) =>
+  writerTitle(who.agent, who.observed_model, who.effort) || agentName(who.agent, i18n.language);
+
+/** A person in the nominative; several people — «другие участники»; a program with no person — the program; «вы»
+ * only when neither a name nor a program is known (the reader's own text). */
 export function personName(t: T, who: VersionPerson | null | undefined): string {
   if (!who) return "";
   if (who.others) return tt(t)("versions.line.others");
-  return who.name || tt(t)("versions.you");
+  if (who.name) return who.name;
+  return who.agent ? programName(who) : tt(t)("versions.you");
 }
 
 /** The author in plain words (aria, tooltips): «Анна, Opus 5.6 XHigh» when an agent wrote for the person. */
 export function personSpoken(t: T, who: VersionPerson | null | undefined, lang: string): string {
   const name = personName(t, who);
-  return who?.agent && !who.others
-    ? agentName(who.agent, lang, { uid: "", name }, who.observed_model, who.effort)
-    : name;
+  // a program without a person is already named by its model: not twice
+  if (!who?.agent || who.others || !who.name) return name;
+  return who.observed_model ? `${name}, ${writerTitle(who.agent, who.observed_model, who.effort)}` : name;
 }
 
 /** A short date: «21 дек.», with the year only when it is not this year; with time «21 дек., 14:02». */

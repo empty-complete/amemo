@@ -156,8 +156,12 @@ export function MergeStep({
     try {
       if (aim.kind === "draft") {
         const merged = await versionsApi.draftApply(aim.recordRef, aim.base, aim.payload, list, p.digest);
-        if (merged.places.length) setFailure(t("versions.error.choice_missing"));
-        else aim.onMerged(merged.result.payload, merged.heads.other);
+        if (merged.places.length) {
+          // the texts changed since the preview: show the new places
+          setFailure(t("versions.merge.moved"));
+          refreshVersions(qc, aim.recordRef);
+          void preview.refetch();
+        } else aim.onMerged(merged.result.payload, merged.heads.other);
         return;
       }
       const r =

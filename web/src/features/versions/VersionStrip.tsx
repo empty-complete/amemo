@@ -175,7 +175,11 @@ export function VersionStrip({
             </Button>
           ) : (
             v.can.compare && (
-              <Button size="sm" variant="ghost" onPress={() => onVersions(o.mine ? undefined : o.head)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => onVersions(o.mine ? undefined : (o.suggested ?? o.head))}
+              >
                 {t("versions.strip.compare")}
               </Button>
             )

@@ -52,13 +52,14 @@ export function Author({
     return <span className={cls}>{plain}</span>;
   }
   const label = shown || agentTitle(client);
-  const what = writerTitle(agent, model, effort);
+  // only the model and its effort; an unknown model gives no tooltip (never the program's name)
+  const what = model ? writerTitle(agent, model, effort) : "";
   // screen readers hear «Анна, Opus 5.6 XHigh»; the bubble itself is only for the eye
   return (
     <span className={cls}>
       {mark && <AuthorMark agent={agent} lang={lang} />}
       {label}
-      <span className="author__ai" title={what} aria-hidden="true">
+      <span className="author__ai" title={what || undefined} aria-hidden="true">
         AI
       </span>
       {what && what !== label && <span className="sr-only">, {what}</span>}
