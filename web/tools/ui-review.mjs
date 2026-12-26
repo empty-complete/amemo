@@ -7000,6 +7000,8 @@ const literature = await literatureScenes({
   theme,
   viewport: viewportName,
   find,
+  // the cloud crystal of the team fakes (lit-32: the summary of a cloud crystal in its row of Settings)
+  team: { fake: fakeTeam, storage: openStorage, json, crystal: V_LAB },
 });
 Object.assign(scenes, literature.scenes);
 Object.assign(ONLY, literature.only);

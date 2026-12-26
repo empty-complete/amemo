@@ -259,6 +259,16 @@
         "citation-key": "cite label",
         "URL": "address",
         "call-number": "call number"
+      },
+      "already": "Already in cloud: {{count}}",
+      "changed": "Documents: {{count}} changed",
+      "newer": "Documents: {{count}} newer",
+      "look": "To look at: {{count}}",
+      "sent": "Sent: {{count}}.",
+      "taken": "Updated: {{count}}.",
+      "do": {
+        "send": "Send",
+        "update": "Update"
       }
     },
     "ids": {
