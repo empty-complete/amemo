@@ -957,9 +957,12 @@ def holder(conn: psycopg.Connection, kid: str, crystal=None) -> str | None:
     it was presented). crystal None — any crystal. An id from a bundle holds nothing. None — nobody here."""
     if not conn.execute("SELECT to_regclass('person_key')").fetchone()[0]:
         return None
+    # inside one crystal (the server) since moves on every change of state (accept_by_time, «Принять»): seen, the
+    # local time the row was first presented, decides first there (read-7 keys-people-0)
+    order = HOLDER_FIRST if crystal is None else "seen, since"
     row = conn.execute("SELECT person::text FROM person_key WHERE id = %s AND by <> 'import' "
                        "AND (%s::uuid IS NULL AND crystal IS NOT NULL OR crystal = %s::uuid) "
-                       f"ORDER BY {HOLDER_FIRST} LIMIT 1", (kid, crystal, crystal)).fetchone()
+                       f"ORDER BY {order} LIMIT 1", (kid, crystal, crystal)).fetchone()
     return row[0] if row else None
 
 
