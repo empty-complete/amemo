@@ -10,6 +10,11 @@ GET /references/files — запомненные файлы; POST /references/fi
 Путь — данные человека: экспорт с путями и все адреса запомненных файлов — только человек своего приложения
 (session.person_only, П6.3); служба, которую запустило приложение, берёт только билет окна (П6.4). На сервере команды
 ничего этого нет (access.LOC). Отказы: export_changed (409), path_* правила пути, ticket_*.
+
+Импорт (8.2, lit-27): POST /references/import/inspect?name=&encoding= — байты файла (application/octet-stream) →
+предпросмотр, ничего не пишется; POST /references/import?name=&encoding= — те же байты → «Импортировать»;
+POST /references/import/{id}/undo — отменить импорт целиком. Отказы: import_too_large (413), import_format (422),
+import_slow (422). Только человек своего приложения.
 """
 from __future__ import annotations
 
@@ -27,7 +32,8 @@ from .http_add import _forbidden
 from .http_v1 import _body, _call
 
 STATUS = {"bad_request": 400, "not_found": 404, "export_changed": 409, "path_invalid": 422, "path_not_found": 404,
-          "path_in_amemo": 422, "path_not_document": 422}
+          "path_in_amemo": 422, "path_not_document": 422, "import_too_large": 413, "import_format": 422,
+          "import_slow": 422}
 
 
 def _refusing(fn):
@@ -115,7 +121,49 @@ async def forget(request: Request) -> Response:
     return Response(status_code=204)
 
 
+async def _file(request: Request) -> tuple[bytes, str | None, str | None]:
+    """Байты файла импорта с пределом размера, его имя и выбранная кодировка из адреса."""
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/octet-stream":
+        raise problems.Problem(415, "unsupported_media_type", "the file goes as application/octet-stream")
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > exchange.MAX_BYTES:
+            raise problems.Problem(413, "import_too_large", "the file is too large", limit=exchange.MAX_BYTES)
+        raw.extend(chunk)
+    name = request.query_params.get("name") or None
+    chosen = request.query_params.get("encoding") or None
+    return bytes(raw), name, chosen
+
+
+async def import_inspect(request: Request) -> JSONResponse:
+    session.person_only(request, "An import")
+    data, name, chosen = await _file(request)
+    return JSONResponse(await _call(request, _refusing(lambda conn: exchange.inspect(conn, data, name, chosen))),
+                        headers={"Cache-Control": "no-store"})
+
+
+async def import_run(request: Request) -> JSONResponse:
+    session.person_only(request, "An import")
+    data, name, chosen = await _file(request)
+    state = request.app.state
+    agent, store, docs = request.state.agent, state.store, state.settings.docs
+    return JSONResponse(await _call(request, _refusing(
+        lambda conn: exchange.run(conn, store, docs, data, name, chosen, agent=agent))),
+        headers={"Cache-Control": "no-store"})
+
+
+async def import_undo(request: Request) -> JSONResponse:
+    session.person_only(request, "An import")
+    import_id: uuid.UUID = request.path_params["id"]
+    agent = request.state.agent
+    return JSONResponse(await _call(request, _refusing(lambda conn: exchange.undo(conn, import_id, agent=agent))),
+                        headers={"Cache-Control": "no-store"})
+
+
 ROUTES = [
+    Route(f"{API}/references/import/inspect", import_inspect, methods=["POST"]),
+    Route(f"{API}/references/import", import_run, methods=["POST"]),
+    Route(f"{API}/references/import/{{id:uuid}}/undo", import_undo, methods=["POST"]),
     Route(f"{API}/references/export", export, methods=["POST"]),
     Route(f"{API}/references/files", files, methods=["GET"]),
     Route(f"{API}/references/files", remember, methods=["POST"]),

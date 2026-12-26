@@ -4,19 +4,30 @@
 // field. Nothing when every card is the same.
 import { Button } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { refreshVersions, versionsApi } from "../../api/queries/versions";
 import type { components } from "../../api/schema";
+import { atomRef } from "../record/ref";
 import { versionError } from "./words";
 import "../team/i18n/load";
 
 type Documents = NonNullable<components["schemas"]["CrystalVersions"]["documents"]>;
 
-export function DocumentLines({ crystal, documents }: { crystal: string; documents?: Documents }) {
+export function DocumentLines({
+  crystal,
+  documents,
+  onLeave,
+}: {
+  crystal: string;
+  documents?: Documents;
+  onLeave?: () => void;
+}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
+  const [listed, setListed] = useState(false);
   const [note, setNote] = useState("");
   const shown = documents ? documents.changed + documents.newer + documents.look : 0;
   const told = note && (
@@ -64,6 +75,29 @@ export function DocumentLines({ crystal, documents }: { crystal: string; documen
         {documents.look > 0 && (
           <li data-row="documents_look">
             <span className="vsum__name">{t("team.docs_cloud.look", { count: documents.look })}</span>
+            {/* the cards both sides changed: each opens its versions, where it is settled (10.9) */}
+            {!!documents.look_cards?.length && !listed && (
+              <Button size="sm" variant="ghost" onPress={() => setListed(true)}>
+                {t("team.docs_cloud.do.show")}
+              </Button>
+            )}
+            {listed && (
+              <ul className="vsum__unsent" aria-label={t("team.docs_cloud.look", { count: documents.look })}>
+                {documents.look_cards?.map((card) => (
+                  <li key={card.ref}>
+                    <Link
+                      className="navlink"
+                      to="/atom/$ref"
+                      params={{ ref: atomRef(card.ref) }}
+                      search={{ view: "versions" } as never}
+                      onClick={onLeave}
+                    >
+                      {card.label || card.ref}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         )}
       </ul>

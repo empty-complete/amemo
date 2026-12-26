@@ -1,6 +1,6 @@
 """«Кто приглашает» у подключённого кристалла («Доступ», «Кто приглашает», «Строка состояния»).
 
-GET /sync/state сервера несёт pass_on, а администратору — team: {joined, name}: номер последней строки журнала
+GET /sync/state сервера несёт pass_on, а администратору — team: {joined, name, asks}: номер последней строки журнала
 «вошёл по приглашению не-администратора» и имя вошедшего. Каждый обмен кладёт это в meta team_state:<кристалл>, а
 GET /crystals отдаёт в remote.team: приложение показывает точку «Новый участник» и помнит, какой номер видело.
 Прежний сервер полей не шлёт — строки нет, точки нет.
@@ -25,6 +25,9 @@ def remember(conn: psycopg.Connection, crystal, state: dict) -> None:
     value = {"pass_on": state.get("pass_on") is True,
              "joined": joined if isinstance(joined, int) and not isinstance(joined, bool) else None,
              "name": name[:200] if isinstance(name, str) else None}
+    asks = team.get("asks")                         # net-14: администратору — сколько заявок ждут ответа
+    if isinstance(asks, int) and not isinstance(asks, bool) and asks >= 0:
+        value["asks"] = asks
     ids = state.get("team_ids")                    # net-6: администратору — сколько id ждут его
     if isinstance(ids, dict) and isinstance(ids.get("waiting"), int):
         value["ids"] = {"waiting": ids["waiting"], "last": ids.get("last") if isinstance(ids.get("last"), str) else None,

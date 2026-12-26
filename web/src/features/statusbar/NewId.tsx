@@ -98,6 +98,34 @@ export function MinePoint() {
   return null;
 }
 
+/** № 1 «Ваш id сделан на «Рабочий». Это вы?»: a server already names an id of this person made on another computer,
+ * and this one has no key; the answer («Ввести ключ» or «Сделать новый») is in the Profile row. */
+export function MadeOnPoint() {
+  const { t } = useTranslation();
+  const me = useQuery({
+    queryKey: ["identity"],
+    queryFn: async () => data(await api.GET("/identity")),
+    retry: false,
+    staleTime: 60_000,
+  });
+  const ask = (me.data?.asks ?? []).find((a) => a.kind === "made_on");
+  const name = ask ? (ask.name ?? "") : null;
+  useEffect(() => {
+    const id = "made_on";
+    if (name === null) {
+      takePoint(id);
+      return;
+    }
+    putPoint({
+      order: 1,
+      id,
+      label: t("statusbar.point.made_on", { name }),
+      onPress: () => settingsWindow.open("profile"),
+    });
+  }, [name, t]);
+  return null;
+}
+
 /** № 6: only in the own amemo of the person (the Profile query answers there). */
 export function SaveKeyPoint() {
   const { t } = useTranslation();

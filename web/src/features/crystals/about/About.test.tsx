@@ -2,7 +2,9 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
+import { connectTeam, TEAM } from "../../../mocks/team";
 import { renderWithApp } from "../../../test/render";
+import team from "../../team/i18n/ru.json";
 import { About } from "./About";
 import ru from "./i18n/ru.json";
 
@@ -69,4 +71,47 @@ test("«Закрыть» takes the link off the screen: the answer 204 has no bo
   await userEvent.click(screen.getByRole("button", { name: A.close }));
   await waitFor(() => expect(screen.queryByText("Вера")).toBeNull());
   expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a neighbour: «Попросить» shows the server before the click; a connected one — «Открыть»", async () => {
+  const T = team.team.ask;
+  const sent: unknown[] = [];
+  const far = "0190a4b2-7c3d-7e5f-8a9b-00000000aa01";
+  const mine = TEAM; // connected here: «Открыть»
+  const neighbour = (id: string, crystal: string, name: string, url: string) => ({
+    id,
+    crystal,
+    url,
+    link: `${url}/about#code-${name}`,
+    name,
+    topics: ["ножи"],
+    records: 40,
+  });
+  server.use(
+    http.get(`/api/v1/crystals/${ID}/about`, () =>
+      HttpResponse.json({
+        ...page("reader"),
+        neighbours: [
+          neighbour("0190a4b2-7c3d-7e5f-8a9b-00000000bb01", far, "Дача", "https://dacha.example"),
+          neighbour("0190a4b2-7c3d-7e5f-8a9b-00000000bb02", mine, "Сад", "https://sad.example"),
+        ],
+      }),
+    ),
+    http.get("/api/v1/asks", () => HttpResponse.json({ asks: [] })),
+    http.post("/api/v1/asks", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ state: "waiting" }, { status: 201 });
+    }),
+  );
+  connectTeam({ state: "in_sync" });
+  await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByRole("link", { name: A.open })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: A.look })).toHaveLength(1);
+  await userEvent.click(await screen.findByRole("button", { name: T.do }));
+  expect(sent).toEqual([]); // the first click only opens the form
+  expect(screen.getByText("Кому: dacha.example")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: T.do }));
+  await waitFor(() =>
+    expect(sent).toEqual([{ link: "https://dacha.example/about#code-Дача", name: "anna", via: ID }]),
+  );
 });

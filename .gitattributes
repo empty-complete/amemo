@@ -1,3 +1,5 @@
 # Концы строк — LF в рабочей копии при любом core.autocrlf: дайджест пакетов и тексты навыков считаются по байтам,
 # а Git for Windows по умолчанию переписывает файлы на CRLF при клонировании и установке из git.
 * text=auto eol=lf
+# samples of reference files keep the line ends of the program that wrote them (EndNote: CRLF)
+tests/fixtures/references/** -text

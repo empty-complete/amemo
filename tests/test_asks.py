@@ -37,6 +37,31 @@ def test_requests_without_a_sign_in_are_thirty_a_minute_per_address_private_ones
     http_asks._counted(gateway)
 
 
+def test_the_number_of_waiting_requests_comes_with_the_exchange_and_nothing_else_is_taken():
+    """№ 3 «Заявки: N» reads remote.team.asks of the last exchange: a number from 0 is kept, anything else is not."""
+    from amemo import team_state
+
+    class Conn:
+        def __init__(self):
+            self.kept = None
+
+        def execute(self, sql, args=()):
+            if sql.startswith("INSERT"):
+                self.kept = args[1].obj
+            return self
+
+        def fetchone(self):
+            return None
+
+    for sent, kept in ((2, 2), (0, 0), (-1, None), (True, None), ("3", None)):
+        conn = Conn()
+        team_state.remember(conn, "c", {"pass_on": False, "team": {"joined": None, "name": None, "asks": sent}})
+        assert conn.kept.get("asks") == kept, sent
+    conn = Conn()                                     # a member, an older server: no field, no point
+    team_state.remember(conn, "c", {"pass_on": True})
+    assert "asks" not in conn.kept
+
+
 def test_a_code_made_here_leaves_only_as_its_hash():
     code, hashed = asks.new_code()
     assert len(code) >= 43 and hashed == team.digest(code) and code not in hashed
@@ -73,6 +98,14 @@ def test_the_twenty_first_by_one_link_pushes_out_the_oldest(kb, server):
     rows = kb.execute("SELECT name, state FROM access_ask ORDER BY created_at, id").fetchall()
     assert rows[0][0] == "Вера 1" and [s for _, s in rows] == ["waiting"] * limits.ASKS_BY_LINK    # the oldest is gone
     assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'ask'").fetchone()[0] == 0
+
+
+def test_the_state_tells_an_administrator_how_many_requests_wait(kb, server):
+    from amemo import sync_docs
+    _ask(kb, server, 1)
+    _ask(kb, server, 2, address="203.0.113.8")
+    assert sync_docs._team_state(kb, "admin")["team"]["asks"] == 2
+    assert "team" not in sync_docs._team_state(kb, "member")
 
 
 def test_the_sweep_removes_requests_of_thirty_days(kb, server):
