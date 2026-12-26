@@ -130,3 +130,16 @@ def test_the_similar_name_line_stands_at_the_one_who_took_the_name_too():
     assert P._like(boris, everyone, {})["who"] == "a"
     assert P._like(anna, everyone, {})["who"] == "b"
     assert P.similar("Анна (2)", "Анна")
+
+
+def test_remove_and_back_on_the_page_of_the_earlier_of_two_joined(kb):
+    """people-repairs-3: после «Один человек с…» страница раннего называет позднего, «Убрать» и «Вернуть» на ней
+    меняют общую строку."""
+    early, late = _people(kb, "Анна", "Анна")
+    people.one(kb, early, late)
+    assert [p["who"] for p in people.person(kb, early, None)["also"]] == [late]
+    people.remove(kb, early)
+    assert people.person(kb, early, None)["removed"] is True
+    assert people.person(kb, late, None)["removed"] is True
+    people.remove(kb, early, back=True)
+    assert people.person(kb, early, None)["removed"] is False

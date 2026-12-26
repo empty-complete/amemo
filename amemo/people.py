@@ -276,6 +276,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     row = _row(group, met)
     card = p.get("card")
     ids = _ids(conn, uid) if not ID.match(uid) else [{"id": uid, "now": True, "by": None}]
+    row["also"] = [_shown(x) for x in group if x["who"] != p["who"]]   # другие из общей строки, не он сам
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
             "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met),
             "same_id": None,
@@ -307,12 +308,13 @@ def set_label(conn: psycopg.Connection, who, label) -> None:
 
 
 def remove(conn: psycopg.Connection, who, *, back: bool = False) -> None:
-    """«Убрать» и «Вернуть»: только пометка здесь; записи, имена у них и подписи не меняются."""
+    """«Убрать» и «Вернуть»: только пометка здесь; записи, имена у них и подписи не меняются. Один человек с
+    другим («Один человек с…») — пометка у всей общей строки."""
     uid = _uid_of(conn, _who(who))
     with conn.transaction():
         _note(conn, uid)
         conn.execute("UPDATE people_note SET removed_at = CASE WHEN %s THEN NULL ELSE coalesce(removed_at, now()) END "
-                     "WHERE who = %s", (back, uid))
+                     "WHERE who = %s OR one = (SELECT one FROM people_note WHERE who = %s)", (back, uid, uid))
 
 
 def one(conn: psycopg.Connection, who, other) -> None:
@@ -329,6 +331,9 @@ def one(conn: psycopg.Connection, who, other) -> None:
         olds = [r[0] for r in conn.execute("SELECT DISTINCT one FROM people_note WHERE who = ANY(%s) AND one IS NOT NULL",
                                            ([a, b],)).fetchall()]
         conn.execute("UPDATE people_note SET one = %s WHERE who = ANY(%s) OR one = ANY(%s)", (value, [a, b], olds))
+        # знакомый с убранным — одна строка знакомого: пометка снимается у всей строки
+        conn.execute("UPDATE people_note SET removed_at = NULL WHERE one = %(v)s AND EXISTS "
+                     "(SELECT 1 FROM people_note WHERE one = %(v)s AND removed_at IS NULL)", {"v": value})
         conn.execute("UPDATE people_note SET apart = array_remove(array_remove(apart, %s), %s) WHERE who = ANY(%s)",
                      (a, b, [a, b]))
 
