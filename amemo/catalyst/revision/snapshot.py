@@ -4,7 +4,7 @@ from dataclasses import asdict
 
 from psycopg.types.json import Jsonb
 
-from ... import visibility
+from ... import visibility, witness
 from ...ids import uuid7
 from .. import jobs, tariffs
 from ..dispatch import Refused
@@ -271,7 +271,8 @@ def metadata_sql(crystals):
                    'role',s.role,'verdict',s.verdict,'page',s.page,'digest',ov.digest,
                    'quote_hash',encode(sha256(convert_to(s.quote,'UTF8')),'hex'),
                    'witnessed',EXISTS(SELECT FROM source_witness w JOIN atom_revision wr ON wr.id=s.atom_revision_id
-                                      WHERE w.revision_wire=coalesce(wr.origin,wr.id) AND w.position=s.position),
+                                      WHERE w.revision_wire=coalesce(wr.origin,wr.id) AND w.position=s.position
+                                      AND {witness.counted("w")}),
                    'latest',(SELECT max(n) FROM object_version WHERE object_id=s.object_id)) ORDER BY s.position) data
             FROM source s JOIN object_version ov ON (ov.object_id,ov.n)=(s.object_id,s.object_version)
             WHERE s.atom_revision_id=v.revision

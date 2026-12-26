@@ -6165,7 +6165,7 @@ paths:
     get:
       tags: [sync]
       operationId: listCrystalSyncRecords
-      summary: "Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has). Off on a team server"
+      summary: "Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has), file_left (accepted without a file chosen to go, which could not be read; until the server holds it). Off on a team server"
       responses:
         "200":
           description: OK
@@ -10018,8 +10018,8 @@ components:
       properties:
         ref: { type: string }
         label: { type: string }
-        state: { type: string, enum: [unsent, sent, rejected, diverged, lost] }
-        reason: { type: [string, "null"], description: "rejected: the server's reason" }
+        state: { type: string, enum: [unsent, sent, rejected, diverged, lost, file_left] }
+        reason: { type: [string, "null"], description: "rejected: the server's reason; file_left: the names of the files that could not be read and did not go" }
         item: { type: [string, "null"], format: uuid, description: "diverged: the open divergence item (GET /review/items/{id})" }
 
     PublishPreview:

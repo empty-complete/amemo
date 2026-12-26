@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, records, verbatim, visibility
+from . import authorship, records, verbatim, visibility, witness
 from .catalyst import credits
 from .maintenance import access
 from .ids import uuid7
@@ -967,7 +967,8 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
     # a file not here counts twice (lit-30b): no_file without a witness of a check, no_file_witnessed with one
     verdicts = dict(conn.execute(
         "SELECT CASE WHEN s.verdict = 'no_file' AND EXISTS (SELECT 1 FROM source_witness w JOIN atom_revision r "
-        "ON r.id = s.atom_revision_id WHERE w.revision_wire = coalesce(r.origin, r.id) AND w.position = s.position) "
+        "ON r.id = s.atom_revision_id WHERE w.revision_wire = coalesce(r.origin, r.id) AND w.position = s.position "
+        f"AND {witness.counted('w')}) "
         "THEN 'no_file_witnessed' ELSE coalesce(s.verdict, 'unchecked') END, count(*) FROM source s "
         f"WHERE s.atom_revision_id IN (SELECT id FROM atom_current ac WHERE {visibility.record_sql('ac.atom_id')}) "
         "GROUP BY 1").fetchall())

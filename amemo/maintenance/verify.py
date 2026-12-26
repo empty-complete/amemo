@@ -238,7 +238,8 @@ def _witnessed(conn, revision, position: int) -> bool:
     """A witness of a check that found the quote stands at this source of the revision (literature 7.5, lit-30b)."""
     from .. import witness
     return conn.execute("SELECT 1 FROM source_witness w JOIN atom_revision r ON coalesce(r.origin, r.id) = "
-                        "w.revision_wire WHERE r.id = %s AND w.position = %s AND w.verdict = ANY(%s)",
+                        f"w.revision_wire WHERE r.id = %s AND w.position = %s AND w.verdict = ANY(%s) AND "
+                        f"{witness.counted('w')}",
                         (revision, position, list(witness.FOUND))).fetchone() is not None
 
 

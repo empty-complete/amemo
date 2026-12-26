@@ -76,3 +76,63 @@ def test_a_record_of_another_person_leaves_without_my_witness():
     assert witness.make(Sent(OTHER), None, None, **kw) == []
     assert len(witness.make(Sent(ME), None, None, **kw)) == 1
     assert len(witness.make(Sent(None), None, None, **kw)) == 1
+
+
+class Keys(Conn):
+    """KEYED has a known key, bound to the id ID-BOUND only; rows of source_witness to check again."""
+    def __init__(self, rows=()):
+        super().__init__()
+        self.rows, self.gone, self.fit = list(rows), [], []
+
+    def execute(self, sql, params=()):
+        if "FROM person_key WHERE person" in sql and "AND id = %s" in sql:
+            return Rows([(1,)] if params[0] == KEYED and params[1] == "ID-BOUND" else [])
+        if "to_regclass" in sql:
+            return Rows([("source_witness",)])
+        if "FROM object_version" in sql:
+            return Rows([("sha256:" + "ab" * 32,)])
+        if sql.startswith("SELECT revision_wire, position, signed, sig FROM source_witness"):
+            return Rows(self.rows)
+        if sql.startswith("DELETE FROM source_witness"):
+            self.gone.append(params)
+            return Rows([])
+        if sql.startswith("UPDATE source_witness"):
+            self.fit.append(params)
+            return Rows([])
+        return super().execute(sql, params)
+
+
+def signed(person, id_):
+    from amemo import keys
+    claim = {"what": "witness", "uid": str(person), "id": id_, "key": "not-a-key-id", "record": str(uuid.uuid4()),
+             "text": "vk1:x", "source": "0", "digest": "sha256:" + "ab" * 32, "quote": witness.quote_hash("цитата"),
+             "verdict": "ok", "at": "2026-12-26T00:00:00Z"}
+    return {"signed": keys.canonical(claim), "sig": keys.b64url(b"not a signature")}
+
+
+def test_read8_live_witness_4_a_signed_witness_of_a_keyed_person_needs_her_id():
+    """A signature no key here can check is kept as unchecked only for a person without a known key, or for an id
+    bound to her whose key has not come yet."""
+    conn = Keys()
+    items = [signed(KEYED, "ID-FOREIGN"), signed(KEYED, "ID-BOUND"), signed(OTHER, "ID-ANY")]
+    assert witness.take_doc(conn, uuid.uuid4(), uuid.uuid4(), items, text="vk1:x") == 2
+    assert sorted(str(p[2]) for p in conn.written) == sorted([str(KEYED), str(OTHER)])
+    assert {p[10] for p in conn.written} == {"unchecked"}
+
+
+def test_read8_live_witness_4_rows_are_checked_again_when_keys_come():
+    from amemo import keys
+    foreign, bound = signed(KEYED, "ID-FOREIGN"), signed(KEYED, "ID-BOUND")
+    conn = Keys([("w1", 0, foreign["signed"], keys.unb64url(foreign["sig"])),
+                 ("w2", 0, bound["signed"], keys.unb64url(bound["sig"]))])
+    assert witness.rekey(conn, KEYED) == 1
+    assert conn.gone == [("w1", 0, KEYED)] and conn.fit == []
+
+
+def test_read8_live_witness_3_a_bundle_witness_counts_only_when_the_copy_would_keep_it():
+    """The import keeps «Проверено» for a file not here only by a witness take_doc would keep: not one in the
+    reader's own name, not an unsigned one of a person whose key is known here."""
+    conn = Keys()
+    src = {"object": f"obj:{uuid.uuid4()}", "object_version": 1, "quote": "цитата"}
+    assert not witness.covers(conn, src, 0, [item(ME), item(KEYED)], {"kind": "note"})
+    assert witness.covers(conn, src, 0, [item(OTHER)], {"kind": "note"})
