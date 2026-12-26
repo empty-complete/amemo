@@ -280,6 +280,33 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/lookup:
+    post:
+      summary: "«В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job"
+      operationId: documentLookup
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "search": {"type": "boolean"}, "job": {"type": "string", "format": "uuid"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/LookupPlan"}, {"$ref": "#/components/schemas/LookupResults"}]}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/lookup/apply:
+    post:
+      summary: "«Верно» and «Принять»: the chosen candidates are written with the origin service; a field of a person and any field of a checked card become a proposal"
+      operationId: documentLookupApply
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["job", "picks"], "properties": {"job": {"type": "string", "format": "uuid"}, "picks": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "object", "additionalProperties": false, "required": ["card", "candidate"], "properties": {"card": {"type": "string", "format": "uuid"}, "candidate": {"type": "integer", "minimum": 0}}}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LookupApplied"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/retractions/check:
+    post:
+      summary: "«Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline)"
+      operationId: documentRetractionsCheck
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RetractionsChecked"}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/{id}:
     get:
       summary: Read one visible document
@@ -5910,6 +5937,12 @@ components:
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", null]}}}
     DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
     DocJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string"}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}}}
+    LookupPlan: {"type": "object", "additionalProperties": false, "required": ["recipients", "cards"], "properties": {"recipients": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["to", "count"], "properties": {"to": {"type": "string", "enum": ["doi", "arxiv", "isbn", "title"]}, "count": {"type": "integer"}}}}, "cards": {"type": "integer"}}}
+    LookupCandidate: {"type": "object", "additionalProperties": false, "required": ["csl", "line", "score", "sure"], "properties": {"csl": {"type": "object", "additionalProperties": true}, "line": {"type": "string"}, "score": {"type": ["integer", "null"]}, "sure": {"type": "boolean"}, "as": {"type": "string", "enum": ["container"]}, "retracted": {"type": "string"}, "related": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["rel", "DOI"], "properties": {"rel": {"type": "string", "enum": ["is-preprint-of", "has-preprint"]}, "DOI": {"type": "string"}}}}}}
+    LookupResult: {"type": "object", "additionalProperties": false, "required": ["card", "label", "state", "to", "candidates"], "properties": {"card": {"type": "string", "format": "uuid"}, "label": {"type": "object", "additionalProperties": {"type": "string"}}, "state": {"type": "string", "enum": ["found", "nothing", "busy", "offline"]}, "to": {"type": ["string", "null"], "enum": ["doi", "arxiv", "isbn", "title", null]}, "candidates": {"type": "array", "items": {"$ref": "#/components/schemas/LookupCandidate"}}}}
+    LookupResults: {"type": "object", "additionalProperties": false, "required": ["job", "results"], "properties": {"job": {"$ref": "#/components/schemas/DocJob"}, "results": {"type": "array", "items": {"$ref": "#/components/schemas/LookupResult"}}}}
+    LookupApplied: {"type": "object", "additionalProperties": false, "required": ["written", "proposals", "skipped", "cards"], "properties": {"written": {"type": "integer"}, "proposals": {"type": "integer"}, "skipped": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
+    RetractionsChecked: {"type": "object", "additionalProperties": false, "required": ["checked", "retracted", "written", "proposals", "source", "fetched"], "properties": {"checked": {"type": "integer"}, "retracted": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "written": {"type": "integer"}, "proposals": {"type": "integer"}, "source": {"type": "string"}, "fetched": {"type": "string", "format": "date-time"}}}
     DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
     DocumentGraph:
       type: object
