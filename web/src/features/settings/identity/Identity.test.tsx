@@ -289,9 +289,24 @@ test("the main path «ключ из файла»: the file, the password, Enter,
 
 test("the crystals of the key file: «Подключить» each at the address of the file, a short line for each", async () => {
   keyMock.join = [
-    { id: "11111111-1111-4111-8111-111111111111", name: "Лаборатория", url: "https://lab.example", connected: false },
-    { id: "22222222-2222-4222-8222-222222222222", name: "Кухня", url: "https://kitchen.example", connected: false },
-    { id: "33333333-3333-4333-8333-333333333333", name: "Сад", url: "https://garden.example", connected: true },
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "Лаборатория",
+      url: "https://lab.example",
+      connected: false,
+    },
+    {
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "Кухня",
+      url: "https://kitchen.example",
+      connected: false,
+    },
+    {
+      id: "33333333-3333-4333-8333-333333333333",
+      name: "Сад",
+      url: "https://garden.example",
+      connected: true,
+    },
   ];
   const asked: unknown[] = [];
   server.use(

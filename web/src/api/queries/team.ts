@@ -34,7 +34,8 @@ export const remoteApi = {
     ),
   /** «Подключить» for a crystal of a key file entered just now (net-10): the service takes the address only if that
    * file named it in the last 10 minutes. */
-  keyAt: async (url: string, crystal: string) => data(await api.POST("/remotes/key", { body: { url, crystal } })),
+  keyAt: async (url: string, crystal: string) =>
+    data(await api.POST("/remotes/key", { body: { url, crystal } })),
   /** What the invitation gives; the code is not spent. */
   /** moved — the same crystal at a new address (net-17 «Перейти»): the copy keeps its row and unsent edits */
   preview: async (url: string, code: string, moved = false) =>
