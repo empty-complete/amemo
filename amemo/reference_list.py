@@ -16,7 +16,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import records
+from . import records, visibility
 from .cite import citekeys
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -57,9 +57,10 @@ def _with_tag(conn, tag: str) -> list[uuid.UUID]:
 
 def _card_row(conn, atom_id) -> tuple | None:
     """(id, bib, статус) действующей карточки или None."""
+    # a card hidden from the call (a private card, another crystal) is not a card here: its text never reaches a list
     row = conn.execute("SELECT a.id, c.payload, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s)",
-                       (atom_id, list(RETIRED))).fetchone()
+                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s) "
+                       f"AND {visibility.sql('a')}", (atom_id, list(RETIRED))).fetchone()
     return row if row and isinstance(row[1].get("bib"), dict) else None
 
 
@@ -74,7 +75,8 @@ def _file_card(conn, object_id) -> uuid.UUID | None:
     rows = conn.execute(
         "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
-        "AND s.object_id = %s AND s.quote IS NULL LIMIT 2", (list(RETIRED), object_id)).fetchall()
+        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} LIMIT 2",
+        (list(RETIRED), object_id)).fetchall()
     return rows[0][0] if len(rows) == 1 else None
 
 
