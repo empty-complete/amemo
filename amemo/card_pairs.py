@@ -238,11 +238,15 @@ def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None 
             made.append(Proposal("atom", {"ref": f"@e{len(made)}", "kind": "edition", "label": label, **dates,
                                           "edition_of": f"atm:{a['id']}", "sources": [src]}))
     editions: list[str] = []
-    if made:
-        result = check.submit(conn, store, None, made, agent=agent)
-        if result.state != "approved":
-            raise merges.MergeError("the editions were not written", code="merge_text")
-        editions = [str(r["record_id"]) for r in result.records]
-    # the files go to the editions: the card loses them in the merge revision itself, which stays the last one
-    done = merges.merge(conn, a["id"], b["id"], agent=agent, rule="chosen", choices=choices, files=False)
+    # the editions and the merge are one transaction, and the merge keeps their ids: its undo retires them
+    # (cards-programs-3)
+    with conn.transaction():
+        if made:
+            result = check.submit(conn, store, None, made, agent=agent)
+            if result.state != "approved":
+                raise merges.MergeError("the editions were not written", code="merge_text")
+            editions = [str(r["record_id"]) for r in result.records]
+        # the files go to the editions: the card loses them in the merge revision itself, which stays the last one
+        done = merges.merge(conn, a["id"], b["id"], agent=agent, rule="chosen", choices=choices, files=False,
+                            editions=editions)
     return {"merge": done["id"], "editions": editions}

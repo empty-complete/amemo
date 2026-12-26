@@ -134,6 +134,22 @@ def test_cards_programs_2_what_the_editions_hold_needs_no_choice(kb, store, docs
     assert title == "Нагрузки и воздействия"
 
 
+def test_cards_programs_3_the_undo_of_another_edition_takes_its_editions_away(kb, store, docs, tmp_path):
+    """The undo restored both cards but left the edition of B's file under A: quotes of B's file named work A."""
+    from amemo import cards
+    std = {"type": "standard", "number": "СП 20.13330.2016", "title": "Нагрузки и воздействия"}
+    first = file(kb, store, tmp_path, "sp20.pdf", "SP 20.13330.2016 as issued")
+    second = file(kb, store, tmp_path, "sp20-izm.pdf", "SP 20.13330.2016 with amendments 1-6")
+    a = card(kb, store, docs, std, file=first)
+    b = card(kb, store, docs, std, file=second)
+    done = card_pairs.edition(kb, store, a, b, agent=PERSON)
+    assert cards.holder(kb, second.object_id, second.n) in [f"atm:{e}" for e in done["editions"]]
+    merges.undo(kb, done["merge"], agent=PERSON)
+    assert {status(kb, e) for e in done["editions"]} == {"deprecated"}
+    assert cards.holder(kb, second.object_id, second.n) == f"atm:{b}"
+    assert cards.holder(kb, first.object_id, first.n) == f"atm:{a}"
+
+
 def test_p5_18_iso_12543_and_its_adoption_as_gost_are_two_cards(kb, store, docs):
     iso = card(kb, store, docs, {"type": "standard", "number": "ISO 12543-1:2011", "title": "Laminated glass"})
     gost = card(kb, store, docs, {"type": "standard", "number": "ГОСТ Р ИСО 12543-1-2014", "title": "Laminated glass"})
