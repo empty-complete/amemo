@@ -11,16 +11,15 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
-import type { components } from "../../api/schema";
 import { RegionState } from "../../ui/RegionState";
 import { Row, Switch } from "../settings/Row";
 import { Collections } from "./Collections";
 import { SendDialog } from "./SendDialog";
+import { keepLine, type View } from "./view";
 import { lineOfCode, ZoteroState } from "./ZoteroState";
 import "./i18n/load";
 import "./zotero.css";
 
-type View = components["schemas"]["ZoteroSettings"];
 const KEY = ["zotero"];
 
 type Result = NonNullable<NonNullable<View["job"]>["result"]>;
@@ -47,7 +46,7 @@ export function ZoteroSection() {
     refetchInterval: (query) => (query.state.data?.job?.state === "running" ? 1_000 : false),
   });
   const set = (fresh: View) => {
-    qc.setQueryData(KEY, fresh);
+    qc.setQueryData<View>(KEY, (old) => keepLine(old, fresh));
     if (fresh.job?.state !== "running") void qc.invalidateQueries({ queryKey: ["documents"] });
   };
   const toggle = useMutation({
