@@ -33,8 +33,9 @@ def test_a_signed_card_fits_and_a_changed_field_or_another_key_does_not():
 
 
 def test_n_belongs_to_its_day_and_a_card_from_the_future_waits_aside():
-    with pytest.raises(people.CardError):
-        card(n=N + 100)                                     # n of the next day with at of today
+    with pytest.raises(people.CardError):                  # n of the next day with at of today
+        people.card_fields({"v": keys.VERSION, "set": keys.SET, "what": "card", "at": TODAY.isoformat(), "id": ID,
+                            "n": N + 100, "name": "Анна"})
     ahead = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(date(2026, 12, 27), None),
                             today=date(2026, 12, 27))
     assert people.judge_card(ahead, PAIR.public(), today=TODAY)[0] == "aside"
@@ -43,6 +44,24 @@ def test_n_belongs_to_its_day_and_a_card_from_the_future_waits_aside():
     with pytest.raises(people.CardError) as late:
         people.next_n(TODAY, N + 99)
     assert late.value.code == "later"
+
+
+def test_a_number_on_the_day_of_a_later_former_card_signs_that_day():
+    """signatures-5: прежняя своя визитка — завтрашняя (другой часовой пояс); следующий номер остаётся на её дне, и
+    подпись ставит этот день, а не сегодня: «Показать», «Изменить», «Убрать» не падают с bad."""
+    tomorrow = people.next_n(date.fromordinal(TODAY.toordinal() + 1), None)
+    env = people.sign_own(PAIR, ID, name="Анна Петрова", n=people.next_n(TODAY, tomorrow), today=TODAY)
+    assert keys.parse_signed(env["signed"])["at"] == people.card_day(tomorrow + 1).isoformat()
+    assert people.judge_card(env, PAIR.public(), today=TODAY)[0] == "fits"
+
+
+def test_a_former_card_far_in_the_future_is_dropped_and_numbers_start_from_today(kb):
+    """signatures-5: часы были впереди на месяц — такую визитку не взял ни один сервер; номер снова от сегодня."""
+    later = date.fromordinal(TODAY.toordinal() + 30)
+    env = people.sign_own(PAIR, ID, name="Анна Петрова", n=people.next_n(later, None), today=later)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=later)[1])
+    assert people._former_n(kb, ID, TODAY) is None
+    assert people.next_n(TODAY, people._former_n(kb, ID, TODAY)) == N
 
 
 def test_fields_go_together_as_the_rules_say():

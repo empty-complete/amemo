@@ -19,7 +19,7 @@ from __future__ import annotations
 import hashlib
 import re
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -715,7 +715,9 @@ def sign_own(pair, kid: str, *, name: str | None = None, about: str = "", was=()
     Поля сначала проходят те же правила, что чужая визитка."""
     from . import keys
 
-    claim: dict = {"what": "card", "at": today.isoformat(), "id": kid, "n": n}
+    # the day of the card is the day of its number (signatures-5): a number kept on the day of a later former card
+    # signs that day, not today, so the fields agree
+    claim: dict = {"what": "card", "at": card_day(n).isoformat(), "id": kid, "n": n}
     if gone:
         claim["gone"] = True
     elif now:
@@ -821,13 +823,30 @@ def _no_key_elsewhere(conn, uid: str) -> None:
                           status=409)
 
 
+def _utc_today() -> date:
+    return datetime.now(timezone.utc).date()
+
+
+def _former_n(conn, kid: str, today: date) -> int | None:
+    """n of the former own card, the base of the next number. A card dated more than one day after today (a clock
+    that was ahead) is taken by no server, and numbering after it would fail until that day: the local row goes, and
+    the numbers start from today (signatures-5)."""
+    row = conn.execute("SELECT n FROM people_card WHERE id = %s", (kid,)).fetchone()
+    if row is None:
+        return None
+    if card_day(row[0]) > today + timedelta(days=1):
+        conn.execute("DELETE FROM people_card WHERE id = %s", (kid,))
+        return None
+    return row[0]
+
+
 def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None, *,
          today: date | None = None, denies: bool = False) -> dict:
     """«Показать» и «Готово»: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой черновика,
     новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает обмен."""
     from . import keyfile, keys
 
-    today = today or date.today()
+    today = today or _utc_today()
     draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0] or {}
     where = [w for w in draft.get("where", []) if w in {c["remote"] for c in _clouds(conn) if not c["older"]}]
     if not where:
@@ -845,12 +864,12 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
         secret = keyfile.opened(state, opener)
         pair = keys.derive(secret, "identity")
         kid = pair.id()
-        before = conn.execute("SELECT n FROM people_card WHERE id = %s", (kid,)).fetchone()
         prior = conn.execute("SELECT denies FROM people_card WHERE id = %s AND signed IS NOT NULL",
                              (kid,)).fetchone()
         denied = denies or bool(prior and prior[0])           # «Это не я» остаётся в следующих версиях
+        before = _former_n(conn, kid, today)
         envelope = sign_own(pair, kid, name=name, about=draft.get("about", ""), was=draft.get("was", []),
-                            n=next_n(today, before[0] if before else None), today=today, denies=bool(denied))
+                            n=next_n(today, before), today=today, denies=bool(denied))
         verdict, fields = judge_card(envelope, pair.public(), today=today)
         if verdict != "fits":
             raise CardError("the card did not pass its own check")
@@ -875,7 +894,7 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
     (иначе здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me); галочки сняты."""
     from . import keyfile, keys
 
-    today = today or date.today()
+    today = today or _utc_today()
     kid = _own_id(conn)
     row = conn.execute("SELECT n, about FROM people_card WHERE id = %s", (kid,)).fetchone() if kid else None
     if row is None:
@@ -888,7 +907,7 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
         person = (keyfile.read(state) or {}).get("person") or {}
         if person.get("state") == "open":
             pair = keys.derive(keyfile.opened(state, None), "identity")
-            envelope = sign_own(pair, kid, n=next_n(today, row[0]), today=today, gone=True)
+            envelope = sign_own(pair, kid, n=next_n(today, _former_n(conn, kid, today)), today=today, gone=True)
             keep_card(conn, envelope, pair.public(), judge_card(envelope, pair.public(), today=today)[1])
         else:
             threshold(conn, kid, today=today)
