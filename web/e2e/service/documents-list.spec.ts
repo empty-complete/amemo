@@ -41,7 +41,8 @@ test("documents of any kind in one list: a filter, the search, a DOI without a f
   // a filter: nothing of these is lost on disk
   await page.getByRole("button", { name: "Не найдены" }).click();
   await expect(page.getByRole("link", { name: LETTER, exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Все" }).click();
+  // «Все» of the filters, not the choice of crystals «Чьи записи: Все»
+  await page.getByRole("button", { name: "Все", exact: true }).click();
   // the search
   await page.getByRole("searchbox", { name: "Поиск" }).fill("anchor");
   await expect(page.getByRole("link", { name: CATALOGUE, exact: true })).toBeVisible();
