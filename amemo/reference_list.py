@@ -16,7 +16,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import records, visibility
+from . import cards, records, visibility
 from .cite import citekeys
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -78,7 +78,7 @@ def _file_card(conn, object_id) -> uuid.UUID | None:
     rows = conn.execute(
         "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
-        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} LIMIT 2",
+        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} AND {cards.not_copy()} LIMIT 2",
         (list(RETIRED), object_id)).fetchall()
     return rows[0][0] if len(rows) == 1 else None
 
