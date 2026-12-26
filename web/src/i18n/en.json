@@ -1552,6 +1552,7 @@
       "external_source": "The source is a web page or a message: the place is not checked",
       "source_error": "Text extraction failed",
       "source_unchecked": "Source not checked",
+      "source_not_here": "File not here",
       "numbers_unchecked": "Nothing to check the numbers against: the sources have no fragment",
       "label_long": "The label is over 80 characters: put the claim in the text",
       "edition_filled": "The edition is filled in from the file",

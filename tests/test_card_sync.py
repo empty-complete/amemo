@@ -48,6 +48,25 @@ def test_both_sides_merge_by_fields_and_only_the_same_field_is_to_look_at():
 pytest_plugins = ["test_service_write", "test_team_service", "sync_support"]
 
 
+HOME = {"abstract": "at home", "note": "mine", "keyword": "wind", "accessed": {"date-parts": [[2026, 1, 2]]},
+        "citation-key": "wind2020", "URL": "http://intranet.local/wind"}
+
+
+def test_export_lists_0_taking_the_cloud_card_keeps_the_home_fields_of_the_own_card(kb):
+    from amemo import cards
+    from amemo.versions import actions
+    from versions_support import cloud_crystal, cloud_edit, head, twin, write
+    lab = cloud_crystal(kb)
+    mine = write(kb, card({**BIB, **HOME}))
+    sent = cards.wire(head(kb, mine)[2])
+    cloud = twin(kb, mine, lab, sent)
+    rev = cloud_edit(kb, cloud, {"bib": {**sent["bib"], "title": "Wind loads on glass facades"}})
+    actions.take(kb, f"atm:{mine}", {"revision": str(rev), "head": str(head(kb, mine)[0])}, agent="person:ann")
+    bib = head(kb, mine)[2]["bib"]
+    assert bib["title"] == "Wind loads on glass facades"
+    assert {k: bib.get(k) for k in HOME} == HOME
+
+
 def _write(kb, store, docs, bib, crystal=None):
     """Карточка человека; в кристалл crystal она пишется сразу: встреча lit-21 идёт только внутри одного кристалла."""
     from amemo import check
@@ -141,6 +160,28 @@ def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusa
                           "JOIN atom c ON c.id = p.cloud WHERE p.mine = %s", (card_b,)).fetchone()
     assert pair == (True, cloud)
     assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (copy_b,)).fetchone()[0] == "deprecated"
+
+
+def test_export_lists_2_a_card_written_in_the_cloud_crystal_beside_one_there_is_refused_not_looped(two):
+    """No own card at home: the unit cannot pair and resend, so it is refused once with the id of the card there."""
+    from sync_support import publish
+    a, b, server = two["a"], two["b"], two["server"]
+    _, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    b.exchange()
+    copy = uuid.UUID(str(b.write(card(label={"en": "Wind loads on facades"}))["records"][0]["record_id"]))
+    b.exchange()
+    named = b.conn.execute("SELECT k.atom_id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE k.kind = 'doi' "
+                           "AND k.value = %s AND a.crystal = %s AND a.id <> %s",
+                           ("10.1234/wind.2020.1", b.crystal, copy)).fetchone()[0]
+    units = b.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)", (copy,)).fetchall()
+    assert [u[0] for u in units] == ["rejected"]
+    [issue] = units[0][1]["issues"]
+    assert issue["code"] == "card_exists" and f"atm:{named}" in issue["message"]
+    b.exchange()
+    assert b.conn.execute("SELECT count(*) FROM sync_outbox WHERE %s = ANY(records)", (copy,)).fetchone()[0] == 1
+    assert len(_cards_of_work(server)) == 1
 
 
 def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_updates_by_one_click(two):

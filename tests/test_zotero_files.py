@@ -259,3 +259,21 @@ def test_p11_2_the_tool_reads_a_file_of_zotero_only_with_the_box_keeps_nothing_a
     monkeypatch.setattr(files, "BASE", "http://127.0.0.1:9/api/")              # Zotero closed
     got = document_tool.read(kb, store, f"obj:{object_id}")
     assert got["files"][0]["text"] is None and got["files"][0]["refused"] == "text_unavailable"
+
+
+def test_a_full_snapshot_finds_and_takes_a_file_from_zotero_in_its_read_only_transaction(kb, store, docs, zotero,
+                                                                                          tmp_path):
+    """backup.snapshot splits and carries the versions inside the read-only transaction of its dump: asking the
+    running Zotero writes nothing there (reading copies-send-2), with «С файлами» and without."""
+    from amemo import backup
+    from amemo.ocfl_store import ObjectStore
+    read_all(kb, store, docs, zotero)
+    _, _, digest = version_of(kb, FILE)
+    finder = ObjectStore(store.root, docs)
+    have = store if (store.root / "0=ocfl_1.1").is_file() else None
+    with kb.transaction(force_rollback=True):
+        kb.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        _, outside, missing = backup._split_versions(kb, have, backup._file_versions(kb), finder)
+        carried = backup._carry(kb, finder, outside, tmp_path / "carried")
+    assert digest in {v["digest"] for v in outside} and digest not in {v["digest"] for v in missing}
+    assert digest in {c["digest"] for c in carried}

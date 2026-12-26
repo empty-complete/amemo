@@ -64,3 +64,17 @@ def test_check_files_counts_changed_and_not_found(pg, store, tmp_path):
     gone.unlink()
     make_pdf(file, [CHANGED])
     assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 1, "changed": 1}
+
+
+def test_a_document_with_a_card_added_again_with_an_unquoted_typo_fixed_raises_no_questions(pg, store, tmp_path):
+    from amemo import cards_fill, review
+    file = make_pdf(tmp_path / "away" / "ветер.pdf", [TEXT + "<p>Наблюдения вела станция МС-1 в январе.</p>"])
+    v = _cited(pg, store, file)
+    cards_fill.from_file(pg, store, v.object_id, v.n, agent="person:ann", file=file)
+    make_pdf(file, [TEXT + "<p>Наблюдения вела станция МС-2 в январе.</p>"])
+    again = objects.add_file(pg, store, file, agent="person:ann").version
+    assert (again.object_id, again.n) == (v.object_id, 2)
+    assert _items(pg) == 0
+    revision = pg.execute("SELECT s.atom_revision_id FROM source s WHERE s.object_id = %s AND s.quote IS NOT NULL",
+                          (v.object_id,)).fetchone()[0]
+    assert review._stale_sources(pg, "atom", revision) == []        # a later edit of the record asks nothing either

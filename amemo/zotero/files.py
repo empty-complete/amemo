@@ -214,7 +214,10 @@ def _in_storage(folder: Path, digest: str, *, forbidden: tuple) -> Path | None:
 
 
 def _seen(conn, place_id, library: str, key: str, file: Path) -> None:
-    """Запомнить путь как подсказку и размер и время файла у места (следующая встреча — без чтения)."""
+    """Запомнить путь как подсказку и размер и время файла у места (следующая встреча — без чтения). In a read-only
+    transaction (the dump of a full snapshot) nothing is written: the path is only a hint."""
+    if conn.execute("SELECT current_setting('transaction_read_only')").fetchone()[0] == "on":
+        return
     try:
         st = file.stat()
     except OSError:

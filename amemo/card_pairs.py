@@ -170,6 +170,14 @@ def meet(conn, atom_id, *, agent: str) -> dict:
         what = decide(conn, older, newer)
         if what == "merge" and zotero_unread(conn, older["id"], newer["id"]):
             what = "pair"                  # unread files of two Zotero items: the person decides (read-4 same-work-1)
+        if what == "merge" and conn.execute(
+                "SELECT 1 FROM record_merge WHERE undone_at IS NOT NULL AND ((survivor = %s AND retired = %s) OR "
+                "(survivor = %s AND retired = %s)) LIMIT 1",
+                (older["id"], newer["id"], newer["id"], older["id"])).fetchone():
+            what = "pair"                  # the person undid this join: it is only proposed again (same-work-4)
+        if what == "merge" and older["status"] == "verified" and merges.plan(
+                older["payload"], newer["payload"], f"atm:{older['id']}", f"atm:{newer['id']}")["changes"]:
+            what = "pair"                  # a checked card gets no new values from a machine (5.4, same-work-7)
         if what == "merge" and not duplicates.distinct(conn, older["id"], newer["id"]):
             try:
                 merges.merge(conn, older["id"], newer["id"], agent=agent, rule="chosen")
@@ -186,12 +194,29 @@ def meet(conn, atom_id, *, agent: str) -> dict:
     return out
 
 
-def edition(conn, store, survivor, retired, *, agent: str) -> dict:
-    """«Другая редакция»: по записи-редакции на файл под старшей карточкой; младшая объединяется со старшей (её
-    различающиеся поля остаются в её истории и в названии редакции); старшая теряет собственные источники-файлы."""
+def _differ(conflict: dict) -> bool:
+    """Значения правда разные, а не только их происхождение (bib_by)."""
+    va, vb = conflict["survivor"], conflict["retired"]
+    if isinstance(va, dict) and isinstance(vb, dict) and conflict["field"].startswith("bib."):
+        va, vb = ({k: v for k, v in x.items() if k != "bib_by"} for x in (va, vb))
+    return va != vb
+
+
+def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None = None) -> dict:
+    """«Другая редакция»: по записи-редакции на файл под старшей карточкой; младшая объединяется со старшей;
+    старшая теряет собственные источники-файлы в той же ревизии объединения, так что его можно отменить. Значения
+    младшей, которые правда отличаются, без выбора (choices) не теряются: MergeError merge_choice_required до того,
+    как записана хоть одна редакция (same-work-3)."""
     a, b = _card(conn, uuid.UUID(str(survivor))), _card(conn, uuid.UUID(str(retired)))
     if a is None or b is None:
         raise merges.MergeError("both cards must be live", code="merge_missing")
+    plan = merges.plan(a["payload"], b["payload"], f"atm:{a['id']}", f"atm:{b['id']}", choices)
+    differ = [c for c in plan["conflicts"] if _differ(c)]
+    if differ:
+        fields = ", ".join(c["field"] for c in differ)
+        raise merges.MergeError(f"the cards differ in {fields}: choose which value stays (choices)",
+                                code="merge_choice_required", conflicts=differ)
+    choices = {**(choices or {}), **{c["field"]: "survivor" for c in plan["conflicts"]}}
     made = []
     for card in (a, b):
         own = [s for s in card["payload"].get("sources") or [] if not s.get("quote")
@@ -206,13 +231,6 @@ def edition(conn, store, survivor, retired, *, agent: str) -> dict:
         if result.state != "approved":
             raise merges.MergeError("the editions were not written", code="merge_text")
         editions = [str(r["record_id"]) for r in result.records]
-    plan = merges.plan(a["payload"], b["payload"], f"atm:{a['id']}", f"atm:{b['id']}")
-    choices = {c["field"]: "survivor" for c in plan["conflicts"]}
-    done = merges.merge(conn, a["id"], b["id"], agent=agent, rule="chosen", choices=choices)
-    body = conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (a["id"],)).fetchone()
-    kept = [s for s in body[1].get("sources") or [] if s.get("quote") or not str(s.get("object", "")).startswith("obj:")]
-    new = {**{k: v for k, v in body[1].items() if k != "bib_by"}, "sources": kept}
-    result = check.submit(conn, store, None, [Proposal("atom", new, a["id"], base_revision=body[0])], agent=agent)
-    if result.state != "approved":
-        raise merges.MergeError("the card kept its files", code="merge_text")
+    # the files go to the editions: the card loses them in the merge revision itself, which stays the last one
+    done = merges.merge(conn, a["id"], b["id"], agent=agent, rule="chosen", choices=choices, files=False)
     return {"merge": done["id"], "editions": editions}
