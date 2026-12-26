@@ -222,7 +222,7 @@ test("предложение называет кристалл, показыва
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
   await user.click(await screen.findByText("Действия с выводом"));
-  await user.click(screen.getByRole("button", { name: "Предпросмотр нового атома" }));
+  await user.click(screen.getByRole("button", { name: "Новая запись" }));
   // only the name of the crystal, never its id
   expect(await screen.findByText(/От AI/)).toBeInTheDocument();
   expect(document.body.textContent).not.toContain("0000000000c2");

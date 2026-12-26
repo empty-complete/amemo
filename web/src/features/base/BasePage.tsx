@@ -36,16 +36,13 @@ export function VaultOverview() {
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="vault-overview">
-      <p className="vault-scope">
-        {all ? (
-          <span>{t("crystals.all")}</span>
-        ) : (
-          <>
-            <span>{t("basepage.scope")}</span>
-            {base.data?.name && <bdi>{base.data.name}</bdi>}
-          </>
-        )}
-      </p>
+      {/* «Все кристаллы» is said by the switcher beside the heading; a crystal says its name here */}
+      {!all && (
+        <p className="vault-scope">
+          <span>{t("basepage.scope")}</span>
+          {base.data?.name && <bdi>{base.data.name}</bdi>}
+        </p>
+      )}
       {base.isError && (
         <RegionState
           state="error"
@@ -61,10 +58,7 @@ export function VaultOverview() {
             const known = typeof count === "number" && Number.isSafeInteger(count) && count >= 0;
             return (
               <div key={category}>
-                <dt>
-                  {t(`basepage.${category}`)}
-                  <span>{t(`basepage.${category}_hint`)}</span>
-                </dt>
+                <dt>{t(`basepage.${category}`)}</dt>
                 <dd className={known ? undefined : "unavailable"}>
                   {known ? count.toLocaleString(i18n.language) : t("basepage.unavailable")}
                 </dd>

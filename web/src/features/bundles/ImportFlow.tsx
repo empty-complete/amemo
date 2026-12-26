@@ -169,10 +169,10 @@ export function ImportFlow() {
           <h2>{t("bundles.in_bundle")}</h2>
           {notes ? (
             <p>
-              {t("bundles.notes_counts", {
-                notes: rep.counts?.notes ?? 0,
-                with_id: rep.counts?.with_id ?? 0,
-              })}
+              {t("bundles.notes_counts", { notes: rep.counts?.notes ?? 0 })}
+              {/* notes that came out of amemo are named only when there are some */}
+              {(rep.counts?.with_id ?? 0) > 0 &&
+                ` ${t("bundles.notes_with_id", { with_id: rep.counts?.with_id })}`}
             </p>
           ) : (
             <>
@@ -235,7 +235,6 @@ export function ImportFlow() {
               <Button className="pillbtn" isDisabled={busy || !rep.ok} onPress={() => run(true)}>
                 {t("bundles.dry")}
               </Button>
-              <span className="muted">{t("bundles.dry_hint")}</span>
             </div>
           )}
         </section>
@@ -251,7 +250,7 @@ export function ImportFlow() {
             })}
           </p>
           {!!c(dry).skipped && <p className="muted">{t("bundles.notes_skipped", { n: c(dry).skipped })}</p>}
-          <p>{t("bundles.queued", { n: queuedN(dry) })}</p>
+          {queuedN(dry) > 0 && <p>{t("bundles.queued", { n: queuedN(dry) })}</p>}
           {!!dry.warnings?.length && (
             <>
               <h3>{t("bundles.warnings")}</h3>
@@ -291,11 +290,18 @@ export function ImportFlow() {
               ? t("bundles.imported_into", { new: c(done).new ?? 0, crystal: crystal.name })
               : t("bundles.imported", { new: c(done).new ?? 0 })}
           </h2>
-          <p>{t("bundles.queued", { n: queuedN(done) })}</p>
+          {/* nothing went to the review queue: the next step is the crystal itself, not an empty queue */}
+          {queuedN(done) > 0 && <p>{t("bundles.queued", { n: queuedN(done) })}</p>}
           <div className="editor__foot">
-            <Link className="pillbtn" to="/review" search={{ reason: "imported" } as never}>
-              {t("bundles.to_review")}
-            </Link>
+            {queuedN(done) > 0 ? (
+              <Link className="pillbtn" to="/review" search={{ reason: "imported" } as never}>
+                {t("bundles.to_review")}
+              </Link>
+            ) : (
+              <Link className="pillbtn" to="/records" search={{ crystal: tried ?? crystal?.id } as never}>
+                {t("bundles.open_crystal")}
+              </Link>
+            )}
             <Button variant="ghost" onPress={() => reset()}>
               {t("bundles.other_file")}
             </Button>

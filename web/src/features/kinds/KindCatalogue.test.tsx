@@ -7,7 +7,7 @@ import { KindCatalogue } from "./KindCatalogue";
 
 test("the sample vault lists every atom kind with its own count, including kinds without a dedicated form", async () => {
   await renderWithApp(<KindCatalogue />);
-  const region = screen.getByRole("region", { name: "Виды атомов" });
+  const region = screen.getByRole("region", { name: "Виды записей" });
   await within(region).findByRole("link", { name: /Вопрос/ });
   const list = within(region).getByRole("list");
   expect(within(list).getAllByRole("link")[0]).toHaveAccessibleName(/^Заметка/);
@@ -23,6 +23,6 @@ test("a pack kind written in lower case is shown in sentence case like the core 
   if (!sensor) throw new Error("templates.json has no sensor_reading");
   sensor.label = { ru: "показание датчика", en: "sensor reading" };
   await renderWithApp(<KindCatalogue />);
-  const region = screen.getByRole("region", { name: "Виды атомов" });
+  const region = screen.getByRole("region", { name: "Виды записей" });
   expect(await within(region).findByRole("link", { name: /^Показание датчика/ })).toBeInTheDocument();
 });

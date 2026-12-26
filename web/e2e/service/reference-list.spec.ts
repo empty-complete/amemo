@@ -2,7 +2,7 @@
 // selection bar, from the menu of its folder and from the row of its tag in Settings → Tags.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-import { openSampleCrystal } from "./sample-crystal";
+import { openCrystalBranch } from "./sample-crystal";
 
 const BIB = {
   type: "article-journal",
@@ -50,7 +50,7 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   const n = Date.now() % 1_000_000;
   const tag = `lit${n}`;
   const folder = `Литература ${n}`;
-  await card(page, tag, folder);
+  const ref = await card(page, tag, folder);
 
   // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
   await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
@@ -63,8 +63,10 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
 
-  // the folder stands under its crystal, which is closed when there are several
-  await openSampleCrystal(page);
+  // the folder stands under the crystal of the card, which is closed when there are several
+  const { crystals } = await (await page.request.get("/api/v1/crystals")).json();
+  const stored = await (await page.request.get(`/api/v1/records/${ref}`)).json();
+  if (crystals.length > 1) await openCrystalBranch(page, stored.crystal.id);
   const nav = page.getByRole("navigation", { name: "Разделы" });
   await nav.getByRole("link", { name: new RegExp(`^${folder} \\d+$`) }).click({ button: "right" });
   await page.getByRole("menuitem", { name: "Список", exact: true }).click();

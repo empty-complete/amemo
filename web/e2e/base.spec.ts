@@ -56,8 +56,8 @@ for (const locale of ["ru", "en"] as const) {
     await expect(main.getByText("Метеоплощадка (образец)", { exact: true })).toBeVisible();
     const metricNames =
       locale === "ru"
-        ? ["Атомы", "Источники", "Связи между записями"]
-        : ["Atoms", "Sources", "Links between records"];
+        ? ["Записи", "Источники", "Связи между записями"]
+        : ["Records", "Sources", "Links between records"];
     for (const [i, name] of metricNames.entries()) {
       await expect(main.getByRole("term").nth(i)).toContainText(name);
     }

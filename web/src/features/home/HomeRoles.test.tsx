@@ -96,7 +96,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
     await user.click(screen.getByRole("button", { name: /Whose records/ }));
     await user.click(screen.getByRole("option", { name }));
   };
-  expect(await screen.findByText("Memory Map · 10 atoms")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 10 records")).toBeVisible();
   await user.click(screen.getByRole("button", { name: X }));
   expect(screen.getByRole("region", { name: "Selected record" })).toBeVisible();
   await pick("Me");
@@ -105,7 +105,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.queryByRole("region", { name: "Selected record" })).toBeNull();
   // the visible induced graph: 8 own atoms, the own object, links among them (X's two links and about are gone)
-  expect(await screen.findByText("Memory Map · 9 atoms")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 9 records")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Нагрев корпуса днём" }));
   // the card's map links walk only the visible induced graph: C's links to X are gone in Mine
   const card = screen.getByRole("region", { name: "Selected record" });
@@ -124,7 +124,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.getByText("Catalyst has no notes yet")).toBeVisible();
   await pick("All");
-  expect(await screen.findByText("Memory Map · 10 atoms")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 10 records")).toBeVisible();
 });
 
 test("graph statistics open over the map in plain words", async () => {

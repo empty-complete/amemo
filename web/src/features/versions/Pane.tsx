@@ -366,7 +366,6 @@ export function Pane({
                     </option>
                   ))}
                 </Select>
-                <span className="vpane__key">{t("versions.key")}</span>
               </div>
               {loading ? (
                 <RegionState state="loading" />
@@ -428,20 +427,22 @@ export function Pane({
             <p className="muted vpane__note">{t("versions.error.needs_connection")}</p>
           )}
           {line?.can.includes("different") && line.state === "unknown" && node.current && (
-            <button
-              type="button"
-              className="linkbtn"
-              disabled={busy}
-              onClick={() =>
-                line.crystal &&
-                void act(
-                  () => versionsApi.different(ownRef, line.crystal?.id ?? ""),
-                  t("versions.done.different"),
-                )
-              }
-            >
-              {t("versions.act.different")}
-            </button>
+            <div className="vpane__acts">
+              <Button
+                size="sm"
+                variant="ghost"
+                isDisabled={busy}
+                onPress={() =>
+                  line.crystal &&
+                  void act(
+                    () => versionsApi.different(ownRef, line.crystal?.id ?? ""),
+                    t("versions.done.different"),
+                  )
+                }
+              >
+                {t("versions.act.different")}
+              </Button>
+            </div>
           )}
         </>
       )}
