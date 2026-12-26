@@ -280,7 +280,8 @@ def _classify(answer: Answer) -> SyncError:
     if answer.status == 409 and code == "cursor_unknown":
         return SyncError(detail or "the change log of the server is not the one this copy follows",
                          state="history_changed", code="history_changed")
-    if answer.status >= 500 or answer.status == 429:
+    if answer.status >= 500 or answer.status in (408, 429):
+        # 408 — сервер не дождался тела на медленной линии: временный сбой, как 429 и 5xx, а не отказ единице
         return SyncError(f"the server answered {answer.status}: {detail}", state="offline", code="unreachable",
                          status=503)
     return SyncError(f"the server answered {answer.status}: {detail}", state="conflict", code=code or "sync_conflict")
@@ -1247,7 +1248,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     """Отправить единицы unsent и sent (sent — ответа не было: тот же id) по порядку, по агенту пакета (модель —
     заголовком X-Amemo-Agent, как у POST /submit). Ответ — в одной транзакции: accepted — записи, ревизии и связи
     известны серверу; rejected — причина у единицы. Отказ сервера одной единице (4xx, слишком большое тело или файл,
-    нет прав) — её отказ, а не остановка обмена. Единица, которая не ушла (нет связи до отправки), снова unsent."""
+    нет прав) — её отказ, а не остановка обмена. Единица, которая не ушла (нет связи до отправки), снова unsent, если
+    и до этой попытки не уходила."""
     remote = get(conn, name)
     if not remote.sync or remote.state in STOPPED:
         return {"sent": 0}
@@ -1256,7 +1258,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     queue_units(conn, remote)
     offered = _state(conn, remote, transport).get("ontology")
     pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
-    rows = conn.execute("SELECT id, agent, records, revisions, links FROM sync_outbox WHERE remote = %s "
+    rows = conn.execute("SELECT id, agent, records, revisions, links, state FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
     sent = accepted = rejected = 0
     # записи отклонённых единиц, которые больше нигде не ждут отправки: единица, что на них ссылается, не уходит
@@ -1265,7 +1267,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         "AND NOT EXISTS (SELECT 1 FROM sync_outbox n WHERE n.remote = %(id)s AND r = ANY(n.records) "
         "AND n.state IN ('unsent', 'sent', 'accepted')) AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r "
         "AND k.confirmed)", {"id": remote.id}).fetchall()}
-    for unit_id, agent, recs, revs, links in rows:
+    for unit_id, agent, recs, revs, links, before in rows:
         waits = _depends_on(conn, recs, revs, links) & blocked
         if waits:
             conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s", (Jsonb(_local_report(
@@ -1304,12 +1306,22 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body], **({'ontology': pin} if pin else {})})
-            out = _format(answer.json())
+            try:
+                parsed = answer.json()
+            except SyncError:
+                parsed = None
+            if not isinstance(parsed, dict):
+                # 200, но не JSON сервера (прокси, обрыв, подмена): ответ потерян, а не отказ — единица ждёт и уходит
+                # снова с тем же id
+                raise SyncError("the answer of the server to push is not its JSON: the answer is treated as lost",
+                                state="offline", code="unreachable", status=503, sent=True)
+            out = _format(parsed)
         except SyncError as e:
-            if e.state == "offline" and e.sent is False:
+            # назад в unsent — только единица, которая и до этой попытки не уходила: ушедшая раньше (sent) могла уже
+            # быть принята сервером (ответ потерян), и её записи нельзя снова править на месте до ответа
+            if before == "unsent" and ((e.state == "offline" and e.sent is False) or e.code == "ontology_changed"):
                 conn.execute("UPDATE sync_outbox SET state = 'unsent' WHERE id = %s", (unit_id,))
             if e.code == 'ontology_changed':
-                conn.execute("UPDATE sync_outbox SET state='unsent' WHERE id=%s", (unit_id,))
                 raise
             if e.state == "conflict" and 400 <= (e.status or 0) < 500:
                 _reject_unit(conn, unit_id, _local_report(e.code or "refused", str(e)))
@@ -1326,7 +1338,15 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     accepted += 1
                     conn.execute("UPDATE sync_outbox SET state = 'accepted', reason = NULL, answered_at = now() "
                                  "WHERE id = %s", (unit_id,))
-                    for kind, refs in (("atom", recs), ("revision", revs), ("link", links)):
+                    # известны серверу — только записи и ревизии, которые ответ называет: повтор старого ответа на тот
+                    # же id (replayed) не делает известной ревизию, которой в единице тогда не было. Ревизия единицы,
+                    # которой нет в ответе, остаётся неподтверждённой: обмен показывает её потерянной (lost), она
+                    # уходит снова по просьбе человека, а не пропадает молча
+                    named = [g for g in got.get("records") or [] if isinstance(g, dict)]
+                    told_recs = {str(g.get("id")) for g in named}
+                    told_revs = {str(g.get("revision")) for g in named}
+                    for kind, refs in (("atom", [r for r in recs if str(r) in told_recs]),
+                                       ("revision", [r for r in revs if str(r) in told_revs]), ("link", links)):
                         for ref in refs:
                             conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, %s) "
                                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, remote.id, kind))

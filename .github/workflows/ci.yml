@@ -82,7 +82,7 @@ jobs:
         run: |
           python tools/test_shard.py "$PART" 4 > part.txt
           wc -l part.txt
-          mapfile -t files < part.txt
+          mapfile -t files < <(xargs -a part.txt ls -S)      # largest files first: none of them starts last
           pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -n auto --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
           set +e
           pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m serial "${files[@]}" | tee -a pytest.log
@@ -286,6 +286,14 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $bin = uv tool dir --bin
           $bin >> $env:GITHUB_PATH
+      - name: Package files from the installed wheel — the RFC 10073 sample opens and checks (python -m amemo.keys)
+        run: |
+          $python = Join-Path (uv tool dir) "amemo\Scripts\python.exe"
+          Set-Location $env:RUNNER_TEMP               # не рабочая копия: amemo — только из колеса
+          & $python -I -c "import importlib.resources as r, json; s = json.loads(r.files('amemo').joinpath('keys-sample.json').read_text(encoding='utf-8')); assert s['tcId'] == 'id-MLDSA44-Ed25519-SHA512', s['tcId']; print(r.files('amemo'))"
+          if ($LASTEXITCODE) { exit 1 }
+          & $python -I -m amemo.keys --check
+          if ($LASTEXITCODE) { exit 1 }
       - name: Object store, file lock and long path tests (snapshots on the CI database amemo)
         env:
           PYTHONUTF8: "1"         # только pytest: amemo в остальных шагах — без режима UTF-8, как у пользователя
