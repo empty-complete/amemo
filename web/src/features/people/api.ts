@@ -74,8 +74,8 @@ export async function keepDraft(body: { about: string; where: string[]; was?: st
 export async function showCard(opener?: KeyOpener) {
   return data(await api.POST("/people/me/show", { body: opener ? { opener } : {} }));
 }
-export async function removeCard() {
-  return data(await api.POST("/people/me/remove"));
+export async function removeCard(opener?: KeyOpener) {
+  return data(await api.POST("/people/me/remove", opener ? { body: { opener } } : {}));
 }
 
 // net-13: «Передавать», «Получать», «Очистить»; «Это не я»; «Нет» у «Раньше вы были».

@@ -52,6 +52,13 @@ jobs:
               "author": [{"family": "Müller", "given": "Jürgen"}], "container-title": "Glass & Ceramics",
               "volume": "12", "issue": "3", "page": "1-9", "issued": {"date-parts": [[2020, 3]]},
               "DOI": "10.1000/a_b"}})
+          picked.append({"id": "atm:e", "key": "editors2019", "bib": {    # an edited book: the editors print
+              "type": "book", "language": "en", "title": "Handbook of glass", "publisher": "Springer",
+              "editor": [{"family": "Varshneya", "given": "Arun"}], "issued": {"date-parts": [[2019]]}}})
+          picked.append({"id": "atm:s", "key": "strong2021", "bib": {    # TeX signs of a card: one brace, a formula
+              "type": "article-journal", "language": "en", "title": "Running of $\\alpha_s$ {at low ~ scale",
+              "author": [{"family": "Strong", "given": "Ann"}], "container-title": "Phys", "issued": {"date-parts": [[2021]]},
+              "DOI": "10.1/x}y"}})
           Path("tex/refs.bib").write_text(bibtex.write(picked), encoding="utf-8")
           PY
           cat tex/refs.bib
@@ -60,7 +67,7 @@ jobs:
         run: |
           set -u
           expect() {  # the .bbl has every expected line
-            for line in "СП 20.13330.2016" "Колмогоров" "M{\\\"u}ller" "{DNA}" "Shannon" "elibrary.ru"; do
+            for line in "СП 20.13330.2016" "Колмогоров" "M{\\\"u}ller" "{DNA}" "Shannon" "elibrary.ru" "Strong" "Varshneya"; do
               grep -qF -- "$line" "$1" || { echo "::error::$1 has no «$line»"; cat "$1"; exit 1; }
             done
           }

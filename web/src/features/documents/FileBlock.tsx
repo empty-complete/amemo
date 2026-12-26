@@ -9,6 +9,7 @@
 // A file of a cloud crystal (lit-31) has the part CloudFile: who sent it, «Открыть» from the cloud, «Забрать файл».
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
@@ -21,6 +22,7 @@ import { FileLink } from "../../ui/FileLink";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
+import { fileKind } from "../source/kind";
 import { ZoteroLink } from "../zotero/ZoteroLink";
 import { CloudFile } from "./CloudFile";
 import { Parts } from "./card/Parts";
@@ -39,12 +41,15 @@ export function FileBlock({
   type,
   owner,
   link,
+  viewer = false,
 }: {
   o: ObjectView;
   type: string;
   owner: boolean;
   /** The DOI or address of the work, shown when the file is not here. */
   link?: string | null;
+  /** On a card: «Читать» leads to the page of the file, where a passage goes «В запись» (read-5 pages-0). */
+  viewer?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
@@ -131,6 +136,11 @@ export function FileBlock({
           <FileLink href={contentUrl(o.id, last.n)} target="_blank" rel="noreferrer">
             {t("docs.file.do.open")}
           </FileLink>
+        )}
+        {viewer && fileKind(o) === "pdf" && (
+          <Link className="file-block__read" to="/object/$id" params={{ id: o.id }}>
+            {t("docs.file.do.read")}
+          </Link>
         )}
         {o.zotero && <ZoteroLink place={o.zotero} className="file-block__zotero" />}
         {app && (

@@ -912,7 +912,8 @@
       "conflict": "Not saved: its key belongs to another record",
       "rejected": "Not saved: the service refused it",
       "changed": "Not saved: a newer version exists",
-      "held": "Not saved"
+      "held": "Not saved",
+      "together": "Shared text not saved"
     }
   },
   "quick": {
@@ -1448,7 +1449,8 @@
     "enter": "Sign in",
     "rejected": "The token did not work. Ask the owner for a new one.",
     "leave": "Sign out",
-    "leave_note": "You can sign in again only with a new link."
+    "leave_note": "You can sign in again only with a new link.",
+    "text_here": "The text in the editor stays here. Save it after signing in."
   },
   "updates": {
     "title": "Version and updates",
@@ -1550,6 +1552,7 @@
       "external_source": "The source is a web page or a message: the place is not checked",
       "source_error": "Text extraction failed",
       "source_unchecked": "Source not checked",
+      "source_not_here": "File not here",
       "numbers_unchecked": "Nothing to check the numbers against: the sources have no fragment",
       "label_long": "The label is over 80 characters: put the claim in the text",
       "edition_filled": "The edition is filled in from the file",
@@ -1769,6 +1772,7 @@
       "version_conflict": "It changed. Open it again.",
       "version_moved": "The version changed. Open it again.",
       "version_there": "The version is already there.",
+      "cloud_elsewhere": "A record of another cloud crystal: publish your own version.",
       "role_forbidden": "Your role does not allow this.",
       "insufficient_scope": "This chat only reads.",
       "off_in_team": "Off on a team server.",
@@ -1816,6 +1820,11 @@
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
       "asks_off": "Requests are not accepted",
+      "key_refused": "A link from the administrator is needed.",
+      "restored": "The server was restored and waits for the administrator.",
+      "proof_invalid": "The signature was not accepted, update amemo.",
+      "address_unknown": "Paste the link again.",
+      "no_key": "There is no key on this computer.",
       "backup_failed": "The backup is not made.",
       "owner_unknown": "The owner of the crystal is not known here.",
       "not_owner": "Only the owner can sign.",
@@ -2607,6 +2616,10 @@
     },
     "unfinished": "The connection is not finished. Nothing was sent.",
     "finish": "Finish",
+    "not_connected": "Not connected",
+    "connect_do": "Connect",
+    "access_closed": "Access closed",
+    "restored": "The server was restored and waits for the administrator.",
     "moved": "The crystal moved: {{host}}",
     "go": "Go there"
   },

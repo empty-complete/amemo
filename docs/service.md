@@ -244,6 +244,23 @@ amemo ocr remove deu
 - **Checking.** `amemo doctor` shows an OCR line: mode, languages and folder, and warns when `ocr = "tesseract"` but
   there is no data.
 
+## What the service asks on the internet
+
+Nothing by itself. Each request below starts with a press in the app and goes from the service, so a firewall must
+let it through only if you want that button to work. A request names `amemo/<version>` and carries no e-mail.
+
+| Button | Address | What leaves |
+|---|---|---|
+| **Look up** on a card | `doi.org` and the registry of the DOI, `export.arxiv.org`, `openlibrary.org`, `api.crossref.org` | the DOI, arXiv number, ISBN or title of that card |
+| **Retracted** → **Check** in **Documents** | `gitlab.com/crossref/retraction-watch-data` | nothing of yours: the list is downloaded and compared here |
+| **More styles** → **Download** in Settings → Styles | `raw.githubusercontent.com/citation-style-language/styles` | the name of the style |
+| **Search in others**, a topic or a record of a crystal kept in brief | the server of that crystal | the query, or what you open |
+| **Ask** on the page of a crystal link | the server of that link | your name, the message, a hash of the code |
+
+Zotero is asked at `localhost:23119` only while Settings → Zotero is on. A server that this amemo asks without a
+connection must be `https` with a public address; `AMEMO_OUTSIDE_PRIVATE` (key `outside_private`) names the servers in
+a private network that are allowed anyway ([team-server.md](team-server.md)).
+
 ## Semantic search
 
 Codes and search by words work out of the box. Semantic search finds records by meaning, across languages. It runs on

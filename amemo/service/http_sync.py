@@ -284,6 +284,37 @@ async def remote_connect(request: Request) -> JSONResponse:
     return JSONResponse(made, status_code=201)
 
 
+def _start_first(app, name: str) -> None:
+    import threading
+
+    from .. import sync
+    sync.BUSY.add(name)
+    threading.Thread(target=_first_exchange, args=(app, name), daemon=True,
+                     name=f"amemo-first-exchange-{name}").start()
+
+
+async def remote_key(request: Request) -> JSONResponse:
+    """«Подключить» у кристалла этой базы (net-10): вход по ключу по запомненному адресу или crystal.mirror. Адреса
+    из тела здесь нет: переезд (net-17) передаёт проверенный адрес в api.remote_key сам."""
+    session.person_only(request, "connecting a team crystal")
+    made = await _call(request, lambda conn: api.remote_key(conn, request.path_params["id"],
+                                                            agent=request.state.agent))
+    _start_first(request.app, made["name"])
+    return JSONResponse(made, status_code=201)
+
+
+async def remotes_key(request: Request) -> JSONResponse:
+    """«Подключить» у кристалла, которого здесь нет (net-10): адрес — только из файла ключа или ссылки, введённых
+    сейчас, или из crystal.mirror; другой — 400 address_unknown, запроса наружу нет."""
+    session.person_only(request, "connecting a team crystal")
+    from .http_v1 import _body
+    body = await _body(request)
+    made = await _call(request, lambda conn: api.remotes_key(conn, body.get("url"), body.get("crystal"),
+                                                             agent=request.state.agent))
+    _start_first(request.app, made["name"])
+    return JSONResponse(made, status_code=201)
+
+
 async def pair_link(request: Request) -> JSONResponse:
     """«Добавить компьютер» (net-10): one link for every connected crystal; the answer is not kept (no-store)."""
     session.person_only(request, "adding a computer")
@@ -376,6 +407,8 @@ ROUTES = [
     Route(f"{API}/remotes", remote_connect, methods=["POST"]),
     Route(f"{API}/remotes/finish", remote_finish, methods=["POST"]),
     Route(f"{API}/remotes/pair", remote_pair, methods=["POST"]),
+    Route(f"{API}/remotes/key", remotes_key, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/remote/key", remote_key, methods=["POST"]),
     Route(f"{API}/identity/computers/link", pair_link, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/remote", remote_disconnect, methods=["DELETE"]),
     Route(f"{API}/crystals/{{id}}/sync/plan", crystal_sync_plan, methods=["GET"]),
@@ -390,6 +423,7 @@ ROUTES = [
     Route(f"{TEAM}/ids", _team_proxy("ids"), methods=["GET"]),
     Route(f"{TEAM}/ids/{{uid}}", _team_proxy("ids/{uid}"), methods=["POST"]),
     Route(f"{TEAM}/settings", _team_proxy("settings"), methods=["GET", "PUT"]),
+    Route(f"{TEAM}/admit", _team_proxy("admit"), methods=["POST"]),
     Route(f"{TEAM}/tokens/{{tid}}", _team_proxy("tokens/{tid}"), methods=["DELETE"]),
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),

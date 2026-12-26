@@ -101,7 +101,7 @@ export default function ReferenceWindow({
   const state = job.data?.job.state;
   const running: ReferenceJob["job"] | null =
     jobId && !job.data?.list && state !== "failed" && state !== "stopped" ? (job.data?.job ?? null) : null;
-  // stopped by «Стоп» or by a restart of the service: the count stays, «Продолжить» goes on from there
+  // stopped by «Стоп» or by a restart of the service: the count stays, «Продолжить» asks for the list again
   const stopped = jobId && !job.data?.list && state === "stopped" ? (job.data?.job ?? null) : null;
   const runningId = running?.id ?? null;
   useEffect(() => {
@@ -196,7 +196,7 @@ export default function ReferenceWindow({
                 <Button
                   size="sm"
                   variant="ghost"
-                  onPress={() => void referenceApi.resume(stopped.id).then(() => job.refetch())}
+                  onPress={() => void answer.refetch().then(() => job.refetch())}
                 >
                   {t("refs.do.continue")}
                 </Button>

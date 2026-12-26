@@ -1578,7 +1578,10 @@ paths:
     post:
       tags: [session]
       operationId: makeKey
-      summary: "«Make»: a private key of the person, not saved yet (open). Only when there is none: a key in the base without its file here — 409 key_exists (enter it or make a new one); signatures do not work here — 503 no_work. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Make»: a private key of the person, not saved yet (open). Only when there is none: a key in the base without its file here — 409 key_exists (enter it or make a new one); a server already names an id of this person (the key is on another computer) — 409 key_elsewhere, unless anyway is true («Make new»); signatures do not work here — 503 no_work. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { anyway: { type: boolean, description: "Make a new id although a server names one of this person (everything is lost)" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -1867,7 +1870,7 @@ paths:
       responses:
         "200":
           description: OK
-          content: { application/json: { schema: { type: object, required: [removed], properties: { removed: { type: integer } } } } }
+          content: { application/json: { schema: { type: object, required: [removed], properties: { removed: { type: integer }, held: { type: array, items: { type: string }, description: "Ids whose cards stay: another uid presented the id here first; only a signed revocation removes them" } } } } }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -2031,9 +2034,13 @@ paths:
     post:
       tags: [session]
       operationId: removeOwnCard
-      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open (else a threshold stays here and the servers drop it by the token). Only the person of the app; off on a team server"
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again. Only the person of the app; off on a team server"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -5034,9 +5041,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code]
               properties:
-                code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>)" }
+                code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>). Without it and with proof — the login by key (net-10)" }
+                proof:
+                  type: object
+                  description: "The login by key without a code (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked"
+                  properties:
+                    join: { type: object }
+                    keys: { type: array, items: { type: object } }
+                    public: { type: object, additionalProperties: { type: string } }
                 name: { type: string, description: "Display name of a new person (1–200 characters); ignored by a device invitation" }
                 uid: { type: [string, "null"], format: uuid, description: "The person id from the joiner's own amemo; without it the server issues one" }
                 device: { type: string, description: "Name of this device (up to 200 characters)" }
@@ -5045,7 +5058,17 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/admit:
+    post:
+      tags: [team]
+      operationId: admitTeam
+      summary: "«Впустить» (net-10, amemo team admit): after a restore from a copy the login by key is held (held in GET /team/settings); the administrator checks the members and lets them in by key again. Again — as it is. Administrator, the person (not a model)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [held], properties: { held: { type: "null" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /team/members:
@@ -5845,9 +5868,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code]
               properties:
-                code: { type: string }
+                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10)" }
+                key: { type: boolean }
                 uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
                 device: { type: string, description: "The device name that the join sends" }
       responses:
@@ -5996,6 +6019,40 @@ paths:
                   name: { type: string }
                   crystal: { $ref: "#/components/schemas/CrystalRef" }
                   keep: { type: string, enum: [full, brief], description: "As chosen in the connect window: brief starts no first exchange" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /remotes/key:
+    post:
+      tags: [sync]
+      operationId: keyRemote
+      summary: "«Подключить» for a crystal this base does not hold yet (net-10): the login by key of this computer. The address only from a key file or an amemo-add: link entered here in the last 10 minutes, or from crystal.mirror; another — 400 address_unknown and no request leaves. 403 key_refused («Нужна ссылка от администратора.»), 409 restored, no_key. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [url, crystal], properties: { url: { type: string }, crystal: { type: string, format: uuid } } } } }
+      responses:
+        "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/remote/key:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: keyRemoteCrystal
+      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      responses:
+        "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/admit:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [team]
+      operationId: admitRemoteTeam
+      summary: "POST /team/admit of the team server: «Впустить» (net-10). Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [held], properties: { held: { type: "null" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/remote:
@@ -9340,6 +9397,14 @@ components:
       additionalProperties: false
       properties:
         pass_on: { type: boolean, description: "«Приглашают: все» — true; «администраторы» — false (the default)" }
+        held:
+          description: "Only to an administrator, only in an answer (net-10): the server was restored from a copy of copied_at and holds the login by key until «Впустить» (POST /team/admit); null — not held. Absent — an older server"
+          oneOf:
+            - type: "null"
+            - type: object
+              properties:
+                at: { type: string }
+                copied_at: { type: [string, "null"] }
 
     TeamAgentTokenAsk:
       type: object
@@ -9748,6 +9813,7 @@ components:
         reading: { type: ["object", "null"], required: [done, of], properties: { done: { type: integer }, of: { type: integer } }, description: "A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
+        key: { type: [string, "null"], enum: [restored, closed, null], description: "What the login by key met (net-10): restored — the server was restored and waits for its administrator (tried again every 5 minutes, after a day every hour); closed — refused, no more tries, a link is needed" }
         team:
           type: ["object", "null"]
           required: [pass_on, joined, name]
@@ -12025,6 +12091,7 @@ components:
                 parts: { type: integer, minimum: 0, description: "My record was split: its parts do not follow the cloud" }
         dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now" }
         family: { type: array, items: { $ref: "#/components/schemas/FamilyMember" }, description: "A cloud row: the rows of other cloud crystals that are the same record (net-2)" }
+        held: { type: array, items: { type: string, format: uuid }, description: "The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others" }
         exposes: { $ref: "#/components/schemas/VersionExposure" }
         can:
           type: object
@@ -12407,6 +12474,7 @@ components:
             changed: { type: integer, minimum: 0 }
             newer: { type: integer, minimum: 0 }
             look: { type: integer, minimum: 0 }
+            look_cards: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service" }
         stamp: { type: string }
         synced_at: { type: [string, "null"], format: date-time }
         later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }

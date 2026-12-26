@@ -204,6 +204,10 @@ def take(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
         if t.own_status in store.RETIRED:
             raise VersionError("your record is retired: bring it back first", code="own_retired")
         written = _own_body(dot["payload"], t.own_payload or {}, {} if mine_dot else _cloud_to_own(conn, dot["payload"]))
+        if not mine_dot:
+            # a cloud card holds no home-only field: the own ones stay (export-lists-0); an own older dot is whole
+            from .. import cards
+            written = cards.keep_home(t.own_payload or {}, written)
         issues = template_issues(conn, t.mine, written, t.own_crystal)
         if issues:
             raise VersionError("the taken text does not pass the check of its kind: " + "; ".join(issues[:3]),

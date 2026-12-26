@@ -38,9 +38,10 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional")
+            "files_optional", "join_key")
 # files_optional — a file version without bytes ({n, digest, size, pages, stored: false}) in push, pages and stored of
 # a version in the changes to a client that named it, 404 not_sent for its bytes (literature 10.5, 10.7; lit-29)
+# join_key — вход по ключу: POST /join {proof} без кода, POST /team/admit, held в /team/settings (net-10)
 # ask — заявки на доступ: POST /asks, /asks/look, /asks/withdraw без входа, GET и POST /team/asks (net-14)
 # signatures — подпись текста у записи push и у предложения /submit, signatures документа ревизии (net-11)
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
@@ -855,6 +856,9 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
         if version is not None:
             if want is not None and want.get("digest") != version[0]:
                 return "object_conflict", used
+            if (want is None or want.get("stored") is not False) and _late_bytes(conn, store, state_dir, object_id, n,
+                                                                                 version[0], person, crystal, agent):
+                used.append(_staged(state_dir, version[0], person))
             continue
         if o is None or want is None:
             return "object_missing", used
@@ -884,7 +888,7 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
                 # clients: a client a18 reads «обновите amemo» instead of asking for bytes that are not here
                 conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                              "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, want["size"]))
-                if crystal is not None:
+                if crystal is not None and not _held_unnamed(conn, store, crystal, digest):
                     conn.execute("INSERT INTO sync_file (crystal, digest, sent_by) VALUES (%s, %s, NULL) "
                                  "ON CONFLICT (crystal, digest) DO NOTHING", (crystal, digest))
                     require_need(conn, crystal, "files_optional")
@@ -922,6 +926,44 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
             conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, %s, now())",
                          (object_id, kind, n))
     return None, used
+
+
+def _late_bytes(conn, store, state_dir, object_id, n: int, digest, person, crystal, agent: str) -> bool:
+    """Bytes that come for a version sent without them before (sync_file: no sender, not taken back), with another
+    record that cites it: kept now, so the file reaches the members after all (reading copies-send-4). True when the
+    staged file was used."""
+    if crystal is None or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        return False
+    if conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s AND sent_by IS NULL AND removed_at IS "
+                    "NULL", (crystal, digest)).fetchone() is None:
+        return False
+    path = _staged(state_dir, digest, person)
+    if not path.is_file():
+        return False
+    if copies.where(conn, store, digest) is None:
+        name = conn.execute("SELECT original_name FROM object WHERE id = %s", (object_id,)).fetchone()
+        name = (name[0] if name else None) or "file"
+        message = f"amemo sync: obj:{object_id}"
+        if not copies.add_in_row(conn, store, object_id, n, path, name, digest, user=agent, message=message,
+                                 origin="fetched"):
+            if store.version_digest(object_id, n) != digest:
+                return False                     # another file stands under n in the store: nothing is overwritten
+            copies.add(conn, store, object_id, n, path, name, digest, user=agent, message=message, origin="fetched")
+    _sent_file(conn, crystal, digest, person)
+    return True
+
+
+def _held_unnamed(conn, store, crystal, digest: str) -> bool:
+    """The bytes of a file sent before 0072 are here and no row of sync_file names them: a version without bytes
+    under another object id must not mark them as never sent and take them from every member (reading copies-send-3).
+    True when there is no row, a record of this crystal cites a version with this digest, and the store holds it."""
+    if conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s", (crystal, digest)).fetchone():
+        return False
+    if conn.execute("SELECT 1 FROM object_version v JOIN source s ON s.object_id = v.object_id AND s.object_version = "
+                    "v.n JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
+                    "WHERE v.digest = %s AND a.crystal = %s LIMIT 1", (digest, crystal)).fetchone() is None:
+        return False
+    return copies.where(conn, store, digest) is not None
 
 
 def _facts(conn, digest: str, pages) -> None:
@@ -1020,12 +1062,33 @@ def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str
             "NOT EXISTS (SELECT 1 FROM sync_file f WHERE f.crystal = %(c)s AND f.digest = o.digest AND "
             "(f.sent_by IS NULL OR f.removed_at IS NOT NULL)))",
             {"d": digest, "c": crystal, "m": sorted(drop_from, key=str)}).fetchall()]
+    dropped = []
     for object_id in drop:
         try:
             store.drop(object_id)
+            dropped.append(object_id)
         except Exception:                          # noqa: BLE001 — the bytes stay unread: stored() says not_sent
             log.warning("take back: the bytes of %s stay in the store", object_id, exc_info=True)
+    _forget_dropped(conn, store, dropped)
     return {"digest": digest, "taken": True}
+
+
+def _forget_dropped(conn, store, dropped: list) -> None:
+    """The rows of object_copy of the objects whose bytes were dropped go, as in copies.forget: a row left behind made
+    every later full snapshot demand the copy (reading files-lists-3). A digest found in another object of the store
+    is noted there."""
+    if not dropped or conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is None:
+        return
+    from . import objects
+    with conn.transaction():
+        objects._lock(conn)
+        digests = [r[0] for r in conn.execute(
+            "DELETE FROM object_copy WHERE layout = 'object' AND object_id = ANY(%s) RETURNING digest",
+            (dropped,)).fetchall()]
+        for d in digests:
+            got = copies.where(conn, store, d)
+            if got is not None:
+                copies._note(conn, d, got[0], got[1] if got[0] == "object" else None, got[2], "before", None)
 
 
 log = logging.getLogger(__name__)

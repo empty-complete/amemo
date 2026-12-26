@@ -393,7 +393,8 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
         boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
     with boundary:
         visible = cloud_scope.Scope(visibility.current())
-        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS:
+        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS \
+                and name not in access.CLOUD_NEVER_VISIBLE:
             modes, _ = scope.policy_for(conn, owner)
             if any(mode != "service" for mode in modes.values()) or visibility.current_atoms() is not None:
                 raise api.Forbidden("this tool requires device-wide access")

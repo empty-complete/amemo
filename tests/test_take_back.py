@@ -155,3 +155,19 @@ def test_read7_files_lists_2_a_taken_file_gives_no_text_and_no_bytes(two):
     for what in ("content", "text"):
         answer = http.get(f"/api/v1/objects/{oid}/versions/{n}/{what}", headers=reader)
         assert answer.status_code == 404 and answer.json()["code"] == "not_sent", (what, answer.text)
+
+
+def test_a_file_taken_back_leaves_the_full_backup_of_the_server_possible(two, tmp_path):
+    """Reading files-lists-3: the row of the dropped copy goes with it, so a full snapshot leaves the version outside
+    instead of demanding a copy that is not there any more."""
+    from amemo import backup
+    from amemo.ocfl_store import ObjectStore
+    a, server = two["a"], two["server"]
+    _, digest = _sent_file(two)
+    assert server.execute("SELECT count(*) FROM object_copy WHERE digest = %s", (digest,)).fetchone()[0] == 1
+    sync.take_back(a.conn, a.name, digest, store=a.store)
+    assert server.execute("SELECT count(*) FROM object_copy WHERE digest = %s", (digest,)).fetchone()[0] == 0
+    store = ObjectStore(tmp_path / "objects")
+    kept, outside, _ = backup._split_versions(server, store, backup._file_versions(server))
+    kept, outside = backup._required(server, store, kept, outside)
+    assert digest not in {v["digest"] for v in kept} and digest in {v["digest"] for v in outside}

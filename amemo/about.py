@@ -319,6 +319,7 @@ def set_owner(conn: psycopg.Connection, uid, *, actor, address=None) -> dict:
 # --- the crystal moved (spec «Кристаллы», «Кристалл переехал»; net-17) ---
 
 MOVED_MAX = 4096
+N_MAX = 2**31 - 1
 AHEAD = timedelta(days=1)          # a statement dated later than tomorrow is refused: the clock of its maker is wrong
 
 
@@ -355,6 +356,9 @@ def judge_moved(envelope, *, owner_id: str | None, crystal, moved_n: int | None,
         raise AboutError("the statement names another owner", code="not_owner", status=403)
     if str(crystal) not in (claim.get("crystal"), claim.get("was")):
         raise AboutError("the statement is about another crystal", code="other_crystal", status=409)
+    if not 1 <= claim["n"] <= N_MAX:
+        # kept in an integer column (moved_n): a larger number would break every later list (read-6 live-moved-6)
+        raise AboutError("n: 1 to 2147483647", code="bad_request")
     if moved_n is not None and claim["n"] <= moved_n:
         raise AboutError("an older statement", code="moved_old", status=409)
     try:

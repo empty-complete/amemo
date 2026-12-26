@@ -161,6 +161,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
     ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
     ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
+    ("POST", f"{V}/team/admit"): A,                       # «Впустить» после восстановления из копии (net-10)
     # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8): читает любой участник и токен агента;
     # меняет администратор-человек; страница за ссылкой — без входа, под общим пределом
     ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
@@ -295,6 +296,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC,
     ("GET", f"{V}/asks"): LOC, ("DELETE", f"{V}/asks/{{aid}}"): LOC, ("POST", f"{V}/asks/{{aid}}/connect"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/asks"): LOC, ("POST", f"{V}/crystals/{{id}}/team/asks/{{aid}}"): LOC,
+    ("POST", f"{V}/remotes/key"): LOC, ("POST", f"{V}/crystals/{{id}}/remote/key"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/admit"): LOC,
     ("POST", f"{V}/remotes/pair"): LOC, ("POST", f"{V}/identity/computers/link"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
@@ -478,6 +481,9 @@ CLOUD_NEVER = frozenset({
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })
+# closed to cloud chats, but limited by the visible crystals themselves (visibility.sql): a local session keeps them
+# when another crystal is only read, removed or closed to AI (programs-6)
+CLOUD_NEVER_VISIBLE = frozenset({"amemo_document"})
 CLOUD_RESOURCES = frozenset({"ui://amemo/atom-explorer-v2.html", "ui://amemo/atom-explorer-v1.html"})
 # навыки (skill://ИМЯ/SKILL.md) и команды (подсказки MCP) — тексты из пакета amemo, без данных кристалла: облачному
 # чату они отдаются как есть. tests/test_cloud_access.py сверяет, что каждый объявленный — именно такой текст

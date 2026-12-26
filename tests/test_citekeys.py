@@ -62,6 +62,16 @@ def test_p8_8_the_label_stays_after_an_edit_of_the_year_and_after_a_merge(kb, st
     assert citekeys.resolve(kb, "kolmogorov1941a") == a                # вторая заменена: имя ведёт к первой
 
 
+def test_files_lists_6_a_written_bib_file_keeps_the_label_a_merged_card_brought(kb, store, docs):
+    from amemo import reference_list
+    from amemo.cite import bibtex
+    a = write(kb, store, docs, card(KOLMOGOROV))
+    b = write(kb, store, docs, card({**KOLMOGOROV, "title": "Локальная структура турбулентности (перевод)"}, "@d"))
+    merges.merge(kb, a, b, agent=PERSON, choices={"bib.title": "survivor", "bib.issued": "survivor"})
+    text = bibtex.write(reference_list.collect(kb, refs=[f"atm:{a}"]))
+    assert "{kolmogorov1941," in text and "{kolmogorov1941a," in text
+
+
 def test_p8_9_a_label_of_two_cards_stays_an_external_source(kb, store, docs):
     version = objects.ingest(kb, store, docs, MD, agent=PERSON)
     own = {"object": version.ref, "object_version": version.n, "digest": version.digest}
@@ -76,3 +86,15 @@ def test_p8_9_a_label_of_two_cards_stays_an_external_source(kb, store, docs):
     two = write(kb, store, docs, fact(ref="@b", sources=cited["sources"]))
     got = kb.execute("SELECT payload -> 'sources' -> 0 FROM atom_current WHERE atom_id = %s", (two,)).fetchone()[0]
     assert got["object"] != version.ref and "edition" not in got
+
+
+def test_repairs_docs_4_a_label_held_by_another_card_gives_the_new_card_a_main_label_of_its_own(kb, store, docs):
+    # a body from Zotero (or typed) with another card's label left the card without a main label: two \bibitem{…}
+    a = write(kb, store, docs, card(KOLMOGOROV))
+    b = write(kb, store, docs, card({**KOLMOGOROV, "citation-key": "kolmogorov1941", "title": "Другая"}, "@d"))
+    assert citekeys.main(kb, a) == "kolmogorov1941"
+    assert citekeys.main(kb, b) == "kolmogorov1941a"
+    assert any(key == "kolmogorov1941" and not is_main for key, is_main, _ in names(kb, b))
+    before = names(kb, b)
+    write(kb, store, docs, card({**KOLMOGOROV, "citation-key": "kolmogorov1941", "title": "Другая, 2"}, "@d"), b)
+    assert names(kb, b) == before                                      # the next save changes nothing

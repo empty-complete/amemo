@@ -17,6 +17,17 @@ import yaml
 
 RETIRED = ("rejected", "deprecated", "superseded")
 
+
+def not_copy(alias: str = "a", source: str = "s") -> str:
+    """SQL: the card {alias} is not the cloud copy of a live own card that holds the same file (read-5 pages-2).
+    Publishing a record with its card (publish_copy) or «Ещё файл» leaves two cards on one file; the own card is the
+    holder for every crystal — sync_ids.held translates it on sending. A copy with its own changes (different) counts."""
+    retired = ", ".join(f"'{r}'" for r in RETIRED)
+    return (f"NOT EXISTS (SELECT 1 FROM version_pair vp JOIN atom m ON m.id = vp.mine "
+            f"JOIN atom_current mr ON mr.atom_id = m.id JOIN source ms ON ms.atom_revision_id = mr.id "
+            f"WHERE vp.cloud = {alias}.id AND vp.different IS NULL AND m.status <> ALL(ARRAY[{retired}]) "
+            f"AND ms.object_id = {source}.object_id AND ms.quote IS NULL)")
+
 BIB_FIELDS = ("bib", "bib_en", "bib_by")
 SERVICE = ("zotero", "import", "service")       # доверенные машины: Zotero, файл ссылок, ответ сети после «Верно»
 RANKS = {**{o: 1 for o in SERVICE}, "agent": 2, "pattern": 3, "file": 4}
@@ -32,6 +43,17 @@ def types() -> list[dict]:
 def designated() -> frozenset[str]:
     """Типы CSL с обозначением: стандарт, закон, патент."""
     return frozenset(t["csl"] for t in types() if t.get("designation"))
+
+
+_TAG = re.compile(r"^(?![^\s:]+:).+$")                   # the rule of tags in the model (amemo_v1.yaml)
+
+
+def tag(value) -> str | None:
+    """A tag from another program as the record keeps it (cards-zotero-3): trimmed, without a leading «#», a «:» in
+    its first word as «/» («status:read» → «status/read»); one the rule still refuses — None."""
+    text = str(value or "").strip().lstrip("#").strip()
+    text = re.sub(r"^\S+", lambda m: m.group(0).replace(":", "/"), text)
+    return text if text and _TAG.match(text) else None
 
 
 def is_card(kind: str | None, payload: dict | None) -> bool:
@@ -166,7 +188,7 @@ def _year(bib: dict) -> str:
     issued = bib.get("issued")
     if isinstance(issued, dict):
         parts = issued.get("date-parts") or []
-        if parts and parts[0]:
+        if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:   # a wrong shape: raw
             return str(parts[0][0])
         return _text(issued.get("raw"))[:4]
     return _text(issued)[:4]
@@ -299,6 +321,36 @@ def wire(payload: dict) -> dict:
     return out
 
 
+def keep_home(own: dict, taken: dict) -> dict:
+    """Тело taken (облачная карточка, взятая в свою) с полями своей карточки, которых wire не отправляет: аннотация,
+    заметка, ключевые слова, дата визита, ключ цитаты, закрытый URL (export-lists-0). Поля из WIRE_FIELDS и
+    открытый URL — как у taken; их происхождение — taken, у неизменённого поля — своё."""
+    if not (is_card(own.get("kind"), own) and is_card(taken.get("kind"), taken)):
+        return taken
+    out = dict(taken)
+    own_by = own.get("bib_by") if isinstance(own.get("bib_by"), dict) else {}
+    by = {}
+    for name in ("bib", "bib_en"):
+        mine = own.get(name) if isinstance(own.get(name), dict) else {}
+        theirs = taken.get(name) if isinstance(taken.get(name), dict) else {}
+        block = {k: v for k, v in mine.items() if k not in WIRE_FIELDS and not (k == "URL" and open_url(v))}
+        block.update(_wire_block(theirs) or {})
+        if name == "bib" or block:
+            out[name] = block
+        else:
+            out.pop(name, None)
+        for k in block:
+            if k in mine and mine[k] == block[k] and k in own_by:
+                by[k] = own_by[k]
+    taken_by = taken.get("bib_by") if isinstance(taken.get("bib_by"), dict) else {}
+    by.update({k: v for k, v in taken_by.items() if k in (out.get("bib") or {}) or k in (out.get("bib_en") or {})})
+    if by:
+        out["bib_by"] = by
+    else:
+        out.pop("bib_by", None)
+    return out
+
+
 # --- роль ревизии (10.4, пункт 7) ---
 
 MACHINE = ("file", "pattern", "import", "service", "zotero")      # роль sender: ни одно поле не писал человек
@@ -368,7 +420,8 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
     cards = conn.execute(
         "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' "
-        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL", (retired, object_id)).fetchall()
+        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL AND " + not_copy(),
+        (retired, object_id)).fetchall()
     if page is not None:
         inside = []
         for atom_id, payload in cards:
@@ -414,7 +467,7 @@ def file_cards(conn, object_id: uuid.UUID) -> list[dict]:
     rows = conn.execute(
         "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' "
-        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL ORDER BY a.id",
+        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL AND " + not_copy() + " ORDER BY a.id",
         (list(RETIRED), object_id)).fetchall()
     out = []
     for atom_id, payload in rows:

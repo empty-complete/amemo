@@ -397,9 +397,20 @@ or one of the `snapshot …` lines of `backup list`; write it down before the da
 restores the same way without the two middle lines about the volume: `amemo backup restore
 /var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
 
-**After a restore every member's app shows "Access is revoked" («Доступ отозван») on purpose: the administrator makes a device invitation
-for each member on the server (`amemo team invite --member <uid>`), and each member connects the crystal again with
-it, keeping their copy and unsent records.**
+**After a restore every token is revoked and the login by key is held: members' apps show "The server was restored
+and waits for the administrator." («Сервер восстановлен, ждёт администратора.»). The administrator signs in with a
+device invitation from the command line, checks the members (Team shows "Copy of …: check the members." — «Копия от
+…: проверьте участников.»), removes or demotes anyone removed or demoted since the copy, and presses "Let in"
+(«Впустить») or runs `amemo team admit`. Then every member whose computer holds their key comes back by itself, under
+the same id, with their copy and unsent records. A member without a key on that computer needs a device invitation
+(`amemo team invite --member <uid>`) as before.**
+
+The login by key needs `AMEMO_PUBLIC_URL`: the proof of a member is signed for that address and no other.
+
+A restored server holds the login by key until an administrator checks the members: the crystal page shows
+«Копия от …: проверьте участников.» (Copy of …: check the members) with «Впустить» (Let in), or run `amemo team admit`
+in the `exec amemo` form (`POST /api/v1/team/admit`). Until then a member's press of «Подключить» waits; afterwards it
+makes them a member again under the same id (`POST /api/v1/join` with a proof and no code).
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
@@ -586,6 +597,26 @@ Servers never talk to each other: «Посмотреть» in a member's amemo a
 that goes down cuts nobody off from the others. «Назначить владельцем» makes an acting administrator the owner; the
 owner cannot be removed until another owner is named.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/en/crystal-page-dark.png">
+  <img alt="The page About of a cloud crystal: what it is about, the number of records, the owner, topics and a neighbour" src="assets/readme/en/crystal-page-light.png" width="100%">
+</picture>
+
+### Requests for access
+
+A person from outside asks only through a crystal link: they paste it into «Подключить кристалл» (Connect a crystal),
+see the crystal's page and press «Попросить» (Ask) with a name and an optional message. Their amemo makes the
+invitation code itself and sends only its hash (`POST /api/v1/asks` without a sign-in). An administrator sees
+«Заявки: N» (Requests) in «Команда» (`GET /api/v1/team/asks`) with the name, the message and the label of the link,
+and answers «Принять» with a role (reader by default) or «Отклонить» (`POST /api/v1/team/asks/{id}`). Accepting turns
+the hash into an ordinary invitation for 30 days; the asker's amemo learns the answer by itself (`POST
+/api/v1/asks/look`, every five minutes the first day, then hourly) and joins with the code it kept. «Отозвать»
+withdraws a request (`POST /api/v1/asks/withdraw`). Closing a link closes its waiting requests.
+
+Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
+100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
+closed link and an unknown hash all answer `404`. Every request and answer is in the access log (`ask`).
+
 ### Moving the server to another address
 
 Before the old address goes away, the owner opens «О кристалле» in their own amemo, presses «Новый адрес», types the
@@ -665,6 +696,21 @@ shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable 
 after a closed tab, a restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить». The
 draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a closed
 record), the text stays on the screen with «Скопировать» and «Скачать».
+
+## Documents in a cloud crystal
+
+A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
+fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить
+файл» tick (Send file), off by default; pictures of notes go as before. The text of pages and the places of files
+never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
+`403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
+and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared
+by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and «Нужно посмотреть: N».
+
+Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server (the
+first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
+сервер.» (Update the server), and nothing is sent to it.
 
 ## Known limits
 

@@ -20,6 +20,16 @@ information into a document or a report: first what memory already holds with a 
 3. **Answer.** Cite the `atm:…` reference. For a claim from a document, include the document and the cited page,
    sheet or section. For a person's own thought, attribute the words to the author and link the original note.
 
+**Documents and reference lists.** A document (an article, a book, a standard, a report, a letter) is a card: a
+record of kind `document` with a block `bib`. Find it with `amemo_search` by its kind, title, DOI, ISBN or
+designation. `amemo_document(ref)` shows the card, where each field came from, the open proposals and the facts of
+its file; it gives page text only for a file under the documents folder or one the person ticked "For AI", at most
+5 pages a call. For the list at the end of an answer or a report call `amemo_references` with the `refs` you cited
+(or `keys`, or a `text` with `[@a]` and `\cite{a}`); without `style` it uses the person's last choice, and an
+unknown style is refused with `style_unknown` and the names that exist. `format: bibtex`, `ris` or `csl` gives the
+same cards as a file. Do not look a reference up on the web for amemo and do not press the person's buttons: lookups,
+Zotero, styles, copies and sending to a cloud crystal are theirs.
+
 **Show the status.** "verified by a human", "auto-verified", "under review", "not verified" — say so when a
 record is not verified by a human. Records disagree — show both with sources; do not pick one silently.
 

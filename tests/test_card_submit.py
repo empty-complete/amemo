@@ -91,3 +91,48 @@ def test_a_program_changes_nothing_outside_bib_of_a_checked_card(kb, store, docs
     [owned] = [i for i in result.report["issues"] if i["code"] == "card_field_owned"]
     assert owned["details"]["fields"] == ["bib_en", "summary_plain"]
     assert _now(kb, card) == (before, n)
+
+
+def test_a_patch_without_base_revision_is_pinned_to_the_revision_it_was_built_from(kb, store, docs):
+    """programs-4: a person's save while the patch was checked was overwritten by the body built before it."""
+    card = _card(kb, store, docs, agent=BOT)
+    _, n = _now(kb, card)
+    patch = Proposal("atom", {"kind": "document", "bib": {"edition": "2"}}, card)
+    [pinned] = check._card_patches(kb, [patch], [])
+    assert pinned.base_revision == n
+    [loose] = check._card_patches(kb, [patch], [], pin=False)        # a team server: a stale edit diverges
+    assert loose.base_revision is None
+
+
+def test_a_date_of_a_wrong_shape_from_a_program_is_refused_with_the_right_form(kb, store, docs):
+    """programs-5: the check names the CSL form instead of storing a date the list cannot read."""
+    card = _card(kb, store, docs, {"type": "document"}, agent=BOT)
+    _, n = _now(kb, card)
+    result = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "bib": {
+        "issued": {"date-parts": [2019]}}}, card, base_revision=n)], agent=BOT)
+    assert result.state == "rejected"
+    assert [i["details"]["field"] for i in result.report["issues"] if i["code"] == "schema"] == ["bib.issued"]
+
+
+def test_a_program_making_a_card_of_a_checked_record_waits_for_the_person(kb, store, docs):
+    """witness-programs-0: a body with bib over a checked record that is no card replaced it at once, «Проверено»."""
+    made = check.submit(kb, store, docs, [Proposal("atom", {"kind": "note", "label": {"ru": "Метеостанции"},
+                                                            "basis": "author", "body": {"ru": "Своё."},
+                                                            "summary_plain": {"ru": "Кратко."}})], agent=PERSON)
+    assert made.state == "approved", made.report["issues"]
+    note = uuid.UUID(made.records[0]["record_id"])
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (note,)).fetchone()[0] == "verified"
+    _, n = _now(kb, note)
+    result = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "label": {"ru": "x"},
+                                                              "bib": {"type": "document", "title": "Метеостанции"}},
+                                                     note, base_revision=n)], agent=BOT)
+    assert result.state == "approved", result.report["issues"]
+    current, now = _now(kb, note)
+    assert now == n and current["kind"] == "note" and "bib" not in current         # the current text stays
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (note,)).fetchone()[0] == "verified"
+    waiting = kb.execute("SELECT r.payload FROM review_item i JOIN atom_revision r ON r.id = i.atom_revision_id "
+                         "WHERE i.record_id = %s AND i.reason = 'edit' AND i.state = 'queued'", (note,)).fetchone()
+    assert waiting is not None
+    body = waiting[0]
+    assert body["kind"] == "document" and body["bib"]["title"] == "Метеостанции"
+    assert body["body"] == {"ru": "Своё."} and body["summary_plain"] == {"ru": "Кратко."} and body["basis"] == "author"

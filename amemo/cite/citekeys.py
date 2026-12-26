@@ -38,7 +38,8 @@ def _base(bib: dict) -> str:
     year = ""
     if isinstance(issued, dict):
         parts = issued.get("date-parts") or []
-        year = str(parts[0][0]) if parts and parts[0] else str(issued.get("raw") or "")[:4]
+        good = isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]
+        year = str(parts[0][0]) if good else str(issued.get("raw") or "")[:4]
     elif issued:
         year = str(issued)[:4]
     return stem + (year if re.fullmatch(r"\d{4}", year) else "")
@@ -66,6 +67,27 @@ def make(bib: dict, taken) -> str:
 
 def valid(key) -> bool:
     return isinstance(key, str) and 0 < len(key) <= MAX and re.fullmatch(r"[^\s{}%#\\,~]+", key) is not None
+
+
+def names_of(cards: list[dict]) -> list[tuple[dict, list[str]]]:
+    """The labels a written file gives each card (reference_list.collect: key, keys): the main ones of all cards are
+    reserved first, a taken or invalid one gets a tail; then each valid other name not taken yet (files-lists-6)."""
+    taken: set[str] = set()
+    mains = []
+    for card in cards:
+        key = card.get("key") if valid(card.get("key")) else None
+        key = key if key and key not in taken else make(card.get("bib") or {}, taken)
+        taken.add(key)
+        mains.append(key)
+    out = []
+    for card, key in zip(cards, mains):
+        names = [key]
+        for other in card.get("keys") or []:
+            if valid(other) and other not in taken:
+                taken.add(other)
+                names.append(other)
+        out.append((card, names))
+    return out
 
 
 def _taken(conn, reserved=()):
@@ -108,11 +130,19 @@ def sync(conn, atom_id: uuid.UUID, payload: dict | None) -> None:
         return
     if main(conn, atom_id) == key:
         return
-    conn.execute("UPDATE cite_key SET main = false WHERE atom_id = %s AND main", (atom_id,))
-    free = conn.execute("SELECT 1 FROM cite_key WHERE key = %s AND main", (key,)).fetchone() is None
-    conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, %s, %s) "
-                 "ON CONFLICT (key, atom_id) DO UPDATE SET main = EXCLUDED.main",
-                 (key, atom_id, free, _origin((payload.get("bib_by") or {}).get("citation-key"))))
+    origin = _origin((payload.get("bib_by") or {}).get("citation-key"))
+    if conn.execute("SELECT 1 FROM cite_key WHERE key = %s AND main", (key,)).fetchone() is None:
+        conn.execute("UPDATE cite_key SET main = false WHERE atom_id = %s AND main", (atom_id,))
+        conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, true, %s) "
+                     "ON CONFLICT (key, atom_id) DO UPDATE SET main = true", (key, atom_id, origin))
+        return
+    # the label of the body is another card's: it stays as a name of this card, and the card keeps (or gets) a main
+    # label of its own with a tail, so two works never print under one \bibitem; the next save changes nothing
+    conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, false, %s) "
+                 "ON CONFLICT (key, atom_id) DO NOTHING", (key, atom_id, origin))
+    if main(conn, atom_id) is None:
+        conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, true, 'made')",
+                     (make(bib, _taken(conn)), atom_id))
 
 
 def carry(conn, survivor: uuid.UUID, retired: uuid.UUID) -> None:

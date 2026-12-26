@@ -43,6 +43,20 @@ describe("DocumentLines", () => {
     expect(await screen.findByText("Обновлено: 12.")).toBeInTheDocument();
   });
 
+  it("lists the cards to look at, each opening its versions", async () => {
+    await renderWithApp(
+      <DocumentLines
+        crystal="c1"
+        documents={{ changed: 0, newer: 0, look: 1, look_cards: [{ ref: "atm:k1", label: "Wind loads" }] }}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Показать" }));
+    expect(screen.getByRole("link", { name: "Wind loads" })).toHaveAttribute(
+      "href",
+      `/atom/${encodeURIComponent("atm:k1")}?view=versions`,
+    );
+  });
+
   it("shows nothing without differing cards", async () => {
     await renderWithApp(<DocumentLines crystal="c1" documents={{ changed: 0, newer: 0, look: 0 }} />);
     expect(screen.queryByTestId("document-lines")).toBeNull();

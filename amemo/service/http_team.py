@@ -23,7 +23,7 @@ from . import access, problems
 from .app import API, connection
 from .http_v1 import _body, _call
 
-REFUSED = ("invitation_invalid", "identity_taken", "identity_mismatch")
+REFUSED = ("invitation_invalid", "identity_taken", "identity_mismatch", "key_refused", "proof_invalid")
 JOIN_FLOOR = 0.5          # с: отказ в приглашении не отвечает раньше — неверный и использованный код неотличимы
 
 
@@ -75,12 +75,14 @@ async def _refused(request: Request, e: team.TeamError, started: float) -> Respo
     wait = limits.blocked(limited)
     if wait is None:
         limits.hit(limited)
-        if e.code == "invitation_invalid":
+        if e.code in ("invitation_invalid", "key_refused"):
             detail = request.app.state.refusals.admit(address, "join_refused")
             if detail is not None:
+                if e.code == "key_refused":       # отказы входа по ключу считаются вместе с отказами в приглашении
+                    detail = {**detail, "what": "key"}
                 await _call(request, lambda conn: team.log_refusal(conn, "join_refused", address=address,
                                                                    detail=detail))
-    if e.code == "invitation_invalid":
+    if e.code in ("invitation_invalid", "key_refused"):
         await anyio.sleep(max(0.0, JOIN_FLOOR - (time.monotonic() - started)))
     if wait is not None:
         return problems.response(429, "too_many_requests", f"too many refused attempts to accept an invitation "
@@ -92,11 +94,25 @@ async def join(request: Request) -> Response:
     started = time.monotonic()
     _team_only(request)
     body = await _body(request)
+    if body.get("code") in (None, "") and "proof" in body:
+        return await _join_key(request, body, started)
     reserved = frozenset({request.app.state.settings.agent})
     try:
         made = await _call(request, lambda conn: team.join(
             conn, body.get("code"), name=body.get("name"), uid=body.get("uid"), device=body.get("device"),
             address=_address(request), reserved=reserved, log_refused=False))
+    except team.TeamError as e:
+        return await _refused(request, e, started)
+    return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+async def _join_key(request: Request, body: dict, started: float) -> Response:
+    """Вход по ключу без кода (net-10, amemo/key_join.py); доказательство подписано для public_url этого сервера."""
+    from .. import key_join
+    server = request.app.state.settings.public_url
+    try:
+        made = await _call(request, lambda conn: key_join.join(conn, body.get("proof"), device=body.get("device"),
+                                                               server=server, address=_address(request)))
     except team.TeamError as e:
         return await _refused(request, e, started)
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
@@ -108,6 +124,12 @@ async def join_preview(request: Request) -> Response:
     started = time.monotonic()
     _team_only(request)
     body = await _body(request)
+    if body.get("key") is True and body.get("code") in (None, ""):
+        # что умеет сервер для входа по ключу — без кода и без доказательства (net-10)
+        from .. import keys, sync_docs
+        seen = await _team_call(request, lambda conn: {"crystal": team.crystal(conn), "features": list(
+            sync_docs.FEATURES), "key_sets": [keys.SET]})
+        return JSONResponse(seen, headers={"Cache-Control": "no-store"})
     try:
         seen = await _call(request, lambda conn: team.preview(conn, body.get("code"), uid=body.get("uid"),
                                                               device=body.get("device")))
@@ -224,8 +246,17 @@ async def revoke_tokens(request: Request) -> JSONResponse:
 
 
 async def get_settings(request: Request) -> JSONResponse:
-    _principal(request)
-    return JSONResponse(await _team_call(request, team.team_settings))
+    principal = _principal(request)
+    admin = principal.role == "admin"
+    return JSONResponse(await _team_call(request, lambda conn: team.team_settings(conn, admin=admin)))
+
+
+async def admit(request: Request) -> JSONResponse:
+    """POST /api/v1/team/admit: «Впустить» после восстановления из копии (net-10)."""
+    from .. import key_join
+    principal = _principal(request)
+    return JSONResponse(await _team_call(request, lambda conn: key_join.admit(
+        conn, actor=principal.person, address=_address(request), token=principal.token_id)))
 
 
 async def put_settings(request: Request) -> JSONResponse:
@@ -310,6 +341,7 @@ ROUTES = [
     Route(f"{API}/team/tokens/{{id}}", revoke_token, methods=["DELETE"]),
     Route(f"{API}/team/settings", get_settings, methods=["GET"]),
     Route(f"{API}/team/settings", put_settings, methods=["PUT"]),
+    Route(f"{API}/team/admit", admit, methods=["POST"]),
     Route(f"{API}/team/log", get_log, methods=["GET"]),
     Route(f"{API}/team/authors", list_authors, methods=["GET"]),
     Route(f"{API}/team/me", change_me, methods=["PUT"]),

@@ -66,3 +66,9 @@ def test_another_file_adds_a_known_file_to_the_card_once(start, tmp_path):
     assert len(client.get(f"{V1}/documents/{card}").json()["files"]) == 2
     assert client.post(f"{V1}/documents/{card}/files", json={"object": object_id}).json() == {"added": False}
     assert client.post(f"{V1}/documents/{card}/files", json={"path": str(other)}).status_code == 422
+    # read-5 pages-1: two files — a range without the file is refused; with it, the range is of that file
+    assert client.post(f"{V1}/documents/{card}/parts", json={"pages": "2-3"}).status_code == 422
+    made = client.post(f"{V1}/documents/{card}/parts", json={"pages": "2-3", "object": object_id})
+    assert made.status_code == 200, made.text
+    files = client.get(f"{V1}/documents/{made.json()['card']}").json()["files"]
+    assert [f["object"].removeprefix("obj:") for f in files] == [object_id.removeprefix("obj:")]

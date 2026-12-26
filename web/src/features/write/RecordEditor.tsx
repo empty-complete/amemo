@@ -23,7 +23,7 @@ import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
-import { dropDraft, saveDraft } from "./drafts";
+import { dropDraft, holdSignIn, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { fetchMentions, useMentionKind } from "./mentionKind";
@@ -80,6 +80,12 @@ export interface RecordEditorProps {
   /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
 }
+
+/** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
+const cardTitled = (base: Record<string, unknown> | undefined) => {
+  const bib = base?.bib as { title?: unknown } | undefined;
+  return base?.kind === "document" && !!bib && typeof bib === "object" && !!bib.title;
+};
 
 type Cmd = { key: string; label: string; keys?: string; run: (e: BodyEditorApi) => void };
 
@@ -488,6 +494,9 @@ export function RecordEditor(p: RecordEditorProps) {
     else p.onCancel();
   };
 
+  // while its text is unsaved, a lost sign-in does not cover this editor (SignIn)
+  useEffect(() => holdSignIn(() => dirty.current), []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]')) return;
@@ -525,6 +534,8 @@ export function RecordEditor(p: RecordEditorProps) {
       <textarea
         className="title title--edit"
         rows={1}
+        // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
+        readOnly={cardTitled(p.base)}
         aria-label={t("edit.title")}
         placeholder={t("edit.title_ph")}
         title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}

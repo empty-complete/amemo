@@ -39,7 +39,8 @@ export function Parts({ o }: { o: ObjectView }) {
       data(
         await api.POST("/documents/{id}/parts", {
           params: { path: { id: id(whole?.id ?? "") } },
-          body: { pages: pages.trim().replace(/\s|–/g, (c) => (c === "–" ? "-" : "")) },
+          // the file this block shows: a card of two files must not bind the range to the first (read-5 pages-1)
+          body: { pages: pages.trim().replace(/\s|–/g, (c) => (c === "–" ? "-" : "")), object: o.id },
         }),
       ),
     onSuccess: (got) => {

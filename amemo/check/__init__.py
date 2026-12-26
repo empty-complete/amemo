@@ -107,6 +107,7 @@ class _Plan:
     before: str | None = None          # статус записи до пачки (под блокировкой); у новой — None
     person_status: str = "verified"    # статус новой записи человека (check.submit person_status)
     card: bool = False                 # карточка документа (cards.is_card): без очереди, auto_verified
+    was_card: bool = False             # текущая ревизия существующей записи уже карточка (читается под блокировкой)
 
 
 class CheckError(ValueError):
@@ -156,7 +157,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     когда пакет записан или когда его единственная ошибка — card_field_owned."""
     owned: list[_Owned] = []
     if not received and not _is_person(agent):
-        proposals = _card_patches(conn, proposals, owned)
+        proposals = _card_patches(conn, proposals, owned, pin=kwargs.get("on_stale", "reject") == "reject")
     result = _submit(conn, store, docs, proposals, links, agent=agent, received=received, owned=owned, **kwargs)
     violations = {i["code"] for i in result.report.get("issues", []) if i["severity"] == "violation"}
     if owned and (result.state == "approved" or violations == {"card_field_owned"}):
@@ -176,7 +177,7 @@ class _Owned:
     kept: tuple = ()        # keys outside bib the program may not change (programs-2): named, never proposed
 
 
-def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
+def _card_patches(conn, proposals: Sequence[Proposal], owned: list, *, pin: bool = True) -> list:
     """Тело карточки от программы: правка существующей карточки — её прежнее тело и заплатка cards.patch (происхождение
     agent); новая карточка — как пришла. label ставит служба (cards.label); bib_by из тела не берётся."""
     from dataclasses import replace
@@ -187,17 +188,32 @@ def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
             out.append(p)
             continue
         # the old record first: an edit of a card is a patch also when it carries no bib (programs-1)
-        old, status, record_id = None, None, None
+        old, status, record_id, n = None, None, None, None
         if p.record_id is not None:
             try:
                 record_id = uuid.UUID(str(p.record_id).removeprefix("atm:"))
             except ValueError:
                 record_id = None
             if record_id is not None:
-                row = conn.execute("SELECT r.payload, a.status FROM atom a JOIN atom_current r ON r.atom_id = a.id "
-                                   "WHERE a.id = %s", (record_id,)).fetchone()
+                row = conn.execute("SELECT r.payload, a.status, r.n FROM atom a JOIN atom_current r "
+                                   "ON r.atom_id = a.id WHERE a.id = %s", (record_id,)).fetchone()
                 if row is not None and cards.is_card("document", row[0]):
-                    old, status = row
+                    old, status, n = row
+                elif row is not None and isinstance(payload.get("bib"), dict):
+                    # a record that is no card yet becomes one (programs-0): the body is a patch over the old one,
+                    # nothing of it is removed or replaced; the edit waits for the person when they wrote or checked
+                    # the record (_decide)
+                    was = {k: v for k, v in row[0].items() if k != "bib_by"}
+                    body = {**was, **{k: v for k, v in payload.items() if k != "bib_by"
+                                      and (k in ("kind", "bib") or was.get(k) in (None, "", [], {}))}}
+                    if pin and p.base_revision is None:
+                        p = replace(p, base_revision=row[2])
+                    if not isinstance(body.get("label"), dict) or not body["label"]:
+                        name = cards.label(body["bib"], body.get("bib_en"), cards.own_file(conn, body))
+                        if name:
+                            body["label"] = name
+                    out.append(replace(p, payload=body))
+                    continue
         if old is None and not isinstance(payload.get("bib"), dict):
             out.append(p)
             continue
@@ -225,6 +241,10 @@ def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
                 else:
                     rest[key] = value
             body = {**before, **rest, "bib": bib}
+            # the body is built from this revision: a newer one (the person's save meanwhile) refuses as stale
+            # (programs-4); not where a stale edit diverges instead (on_stale other than reject)
+            if pin and p.base_revision is None:
+                p = replace(p, base_revision=n)
             if offers or kept:
                 label = payload.get("ref") if isinstance(payload.get("ref"), str) else f"items[{i}]"
                 owned.append(_Owned(label, record_id, offers, body == before, tuple(kept)))
@@ -458,7 +478,10 @@ def _decide(plan: _Plan, status: str | None) -> None:
     устарел бы и правка зависла бы в pending — поэтому её правка моделью идёт обычным путём, как до 3c."""
     if status in RETIRED:
         raise _Retired(plan.item, status)
-    if plan.card:
+    by_person = plan.owner is not None and _is_person(plan.owner) and status not in review.CLOSING_STATUSES
+    # one rule for every road of a program (programs-0): its edit of a record the person wrote or checked waits for
+    # the person, also when it makes a card of it; only an edit of what already is a card is a patch by fields
+    if plan.card and (plan.person or status is None or plan.was_card or not (status == "verified" or by_person)):
         # «Проверено» ставит только человек кнопкой «Верно»; до того карточка — auto_verified, без пунктов (5.7)
         plan.status = "verified" if status == "verified" else "auto_verified"
         return
@@ -468,7 +491,6 @@ def _decide(plan: _Plan, status: str | None) -> None:
             return
         plan.status = plan.person_status if status is None else "verified"
         return
-    by_person = plan.owner is not None and _is_person(plan.owner) and status not in review.CLOSING_STATUSES
     if status == "verified" or by_person:
         plan.status, plan.pending = status, True        # статус остаётся прежним до решения человека
         return
@@ -510,6 +532,10 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                     raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
                 p.diverged = (p.item.base_revision, now[0])
         p.owner = _owner(conn, t, p.item.record_id)
+        if p.card:
+            now_body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                    (p.item.record_id,)).fetchone()
+            p.was_card = now_body is not None and cards.is_card("document", now_body[0])
         p.before = row[0]
         _decide(p, row[0])
         if p.diverged is not None:
@@ -712,7 +738,7 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
     """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов.
     duplicate — пара предупреждения same_thing: у записи модели пункт duplicate вместо warning."""
     out: list[tuple[str, dict]] = []
-    if plan.card and plan.diverged is None:
+    if plan.card and plan.diverged is None and not plan.pending:
         return out                 # карточка не получает пункта ни по одной причине (5.7)
     if plan.diverged is not None:
         out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1],
@@ -734,12 +760,7 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
         out.append(("audit", {}))
     # под разделяемой блокировкой объектов новых версий не появится: что старое сейчас — старое и при фиксации
     # details — в форме review.source_changed_details, общей с пересмотром при новой версии (разд. 8.8)
-    stale = conn.execute(
-        "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
-        "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
-        f"WHERE s.{rev.target}_revision_id = %s AND s.object_version < latest.n "
-        "GROUP BY s.object_id, latest.n ORDER BY s.object_id",
-        (rev.revision_id,)).fetchall()
+    stale = review._stale_sources(conn, rev.target, rev.revision_id)
     if stale:
         out.append(("source_changed", review.source_changed_details(stale)))
     return out

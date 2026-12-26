@@ -319,6 +319,8 @@ def present(conn, uid: uuid.UUID, proof: dict, how: str, *, crystal: uuid.UUID, 
     before = _bound(conn, uid, crystal)
     # «новый участник» с уже принятым здесь id — так не бывает: его новый id ждёт, как put
     state = "bound" if how in ("author", "device_admin") or (how == "invite" and before is None) else "waiting"
+    if state == "bound" and how == "invite" and _held_by_another(conn, uid, crystal, id_):
+        state = "waiting"                # repairs-net-2: another uid presented this id first; the administrator decides
     if state == "bound" and before is not None:   # раньше нового: принятый id у человека один (person_key_bound)
         _set_state(conn, uid, crystal, before, "barred", BY[how])
     if row is None:
@@ -556,6 +558,12 @@ def decide(conn, crystal: uuid.UUID, uid: uuid.UUID, id_: Any, accept: Any, *, a
     return waiting(conn, crystal)
 
 
+def _held_by_another(conn, uid, crystal, id_) -> bool:
+    """repairs-net-2: another uid already has this id in this crystal (not from a bundle, not declined)."""
+    return conn.execute("SELECT 1 FROM person_key WHERE id = %s AND crystal = %s AND person <> %s AND by <> 'import' "
+                        "AND state <> 'barred'", (id_, crystal, uid)).fetchone() is not None
+
+
 def accept_by_time(conn, crystal: uuid.UUID) -> int:
     """Раз в час: waiting → bound, если прошло ID_AUTO_DAYS дней, принятого id у человека не было и другого не
     предъявили. Журнал key_accept с detail.by = time."""
@@ -568,7 +576,9 @@ def accept_by_time(conn, crystal: uuid.UUID) -> int:
             "SELECT k.person, k.id FROM person_key k WHERE k.crystal = %s AND k.state = 'waiting' "
             "AND k.by <> 'import' AND k.seen < now() - make_interval(days => %s) "
             "AND NOT EXISTS (SELECT 1 FROM person_key o WHERE o.person = k.person AND o.crystal = k.crystal "
-            "AND o.id <> k.id AND o.state IN ('waiting', 'bound', 'replaced', 'barred'))",
+            "AND o.id <> k.id AND o.state IN ('waiting', 'bound', 'replaced', 'barred')) "
+            "AND NOT EXISTS (SELECT 1 FROM person_key e WHERE e.id = k.id AND e.crystal = k.crystal "   # repairs-net-2
+            "AND e.person <> k.person AND e.by <> 'import' AND e.state <> 'barred' AND e.seen < k.seen)",
             (crystal, limits.ID_AUTO_DAYS)).fetchall()
         for uid, id_ in rows:
             _set_state(conn, uid, crystal, id_, "bound", "time")
@@ -662,12 +672,12 @@ def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str, *, since: d
         if state == "bound":                       # уникальный bound на (person, crystal): прежний — replaced
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s "
                          "AND crystal = %s AND state = 'bound'", (uid, crystal))
-        # the server's since: a first full read gives every row the same time, and the holder of an id for cards
-        # is the earliest (people.holder, people._cards)
+        # the server's since orders the rows inside its crystal (people.HOLDER_ORDER); seen stays the local time
+        # this computer heard of the id, so a server cannot backdate it (repairs-net-0)
         when = min(since, _now()) if since is not None else _now()
-        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, signed, sig, seen, since) "
-                     "VALUES (%s, %s, %s, %s, 'server', %s, %s, %s, %s)", (uid, crystal, claim["id"], state,
-                                                                          env["signed"], sig, when, when))
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, signed, sig, since) "
+                     "VALUES (%s, %s, %s, %s, 'server', %s, %s, %s)", (uid, crystal, claim["id"], state,
+                                                                      env["signed"], sig, when))
     elif row[0] != state or row[1] is None:
         if state == "bound" and row[0] != "bound":
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s "
@@ -966,10 +976,10 @@ def _take_mine(conn, uid: uuid.UUID, crystal: uuid.UUID, got: dict) -> None:
             conn.execute("UPDATE person_key SET state = 'replaced', since = now() WHERE person = %s AND crystal = %s "
                          "AND state = 'bound' AND id <> %s", (uid, crystal, id_))
         when = min(_at(item.get("since")) or _now(), _now())        # people-1: the server's since
-        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, %s, "
-                     "'server', %s, %s) ON CONFLICT (person, crystal, id) DO UPDATE SET state = EXCLUDED.state, "
+        conn.execute("INSERT INTO person_key (person, crystal, id, state, by, since) VALUES (%s, %s, %s, %s, "
+                     "'server', %s) ON CONFLICT (person, crystal, id) DO UPDATE SET state = EXCLUDED.state, "
                      "since = EXCLUDED.since WHERE person_key.state IS DISTINCT FROM EXCLUDED.state",
-                     (uid, crystal, id_, state, when, when))
+                     (uid, crystal, id_, state, when))
     for env in got.get("statements") or []:
         claim = keys.parse_signed(env.get("signed")) if isinstance(env, dict) else None
         what = (claim or {}).get("what")

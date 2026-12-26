@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
-import { errorText } from "../../../api/errors";
+import { ApiError, errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import { IconButton } from "../../../ui/IconButton";
 import { InfoTip } from "../../../ui/InfoTip";
@@ -45,8 +45,11 @@ export function Identity() {
     setOpen(null);
     setNote(line);
   };
+  // repairs-net-1: a server already names an id of this person — the key is on another computer; «Сделать новый»
+  // (anyway) only for a person who has lost everything: a second id bars the real one at the server
   const make = useMutation({
-    mutationFn: () => withDoor(async () => data(await api.POST("/identity/make"))),
+    mutationFn: (anyway: boolean) =>
+      withDoor(async () => data(await api.POST("/identity/make", anyway ? { body: { anyway: true } } : {}))),
     onSuccess: (next) => settle(next, ""),
     // a key made in another tab: the row was out of date — read it again, say nothing
     onError: (e) => {
@@ -86,6 +89,9 @@ export function Identity() {
     no_work: t("identity.no_work"),
   };
   const menu = state === "open" || state === "locked" || state === "absent";
+  const elsewhere =
+    (me.data.asks ?? []).length > 0 ||
+    (make.error instanceof ApiError && make.error.code === "key_elsewhere");
   return (
     <>
       {shown && (me.data.waiting ?? []).length > 0 && (
@@ -124,13 +130,24 @@ export function Identity() {
           <span className="settings__key-state" data-state={state}>
             {words[state]}
           </span>
-          {state === "none" && (
+          {state === "none" && !elsewhere && (
             <>
-              <Button size="sm" isPending={make.isPending} onPress={() => make.mutate()}>
+              <Button size="sm" isPending={make.isPending} onPress={() => make.mutate(false)}>
                 {t("identity.make")}
               </Button>
               <Button size="sm" variant="ghost" onPress={() => setOpen("enter")}>
                 {t("identity.enter")}
+              </Button>
+            </>
+          )}
+          {state === "none" && elsewhere && (
+            <>
+              <span className="muted">{t("identity.elsewhere")}</span>
+              <Button size="sm" onPress={() => setOpen("enter")}>
+                {t("identity.enter")}
+              </Button>
+              <Button size="sm" variant="ghost" isPending={make.isPending} onPress={() => make.mutate(true)}>
+                {t("identity.make_new")}
               </Button>
             </>
           )}

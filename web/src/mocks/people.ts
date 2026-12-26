@@ -178,8 +178,11 @@ export const peopleHandlers = [
     o.claims = 0;
     return HttpResponse.json(ownView());
   }),
-  http.post("/api/v1/people/me/remove", () => {
+  http.post("/api/v1/people/me/remove", async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { opener?: { password?: string } };
     const o = peopleMock.own;
+    // a server kept the card: the revocation signed with the password goes to it again
+    for (const c of o.crystals) if (c.result === "held" && body.opener?.password) c.result = "remove";
     if (o.card) o.card = { ...o.card, gone: true };
     for (const c of o.crystals) c.want = false;
     return HttpResponse.json(ownView());
