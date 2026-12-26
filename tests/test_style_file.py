@@ -67,3 +67,12 @@ def test_a_dependent_style_names_its_parent_and_is_tried_on_the_parent_file():
         style_file.check(child)
     parent = styles.path(styles.BY_ID["elsevier-with-titles"]).read_text(encoding="utf-8")
     assert style_file.check(child, parent_body=parent).title == "Acta Materialia"
+
+
+@pytest.mark.parametrize("given, kept", [("infinity", None), ("-infinity", None), ("20022-01-12", None),
+                                         ("2024-02-30T10:00:00+00:00", None), ("2024-05-01T10:00:00+00:00", "2024-05-01")])
+def test_styles_0_an_updated_that_is_not_a_date_is_dropped_and_the_style_stays_good(given, kept):
+    # «infinity» or a year 20022 went into `updated date` and broke every later read of the table
+    info = f"<info><title>T</title><id>http://www.zotero.org/styles/t</id><updated>{given}</updated></info>"
+    data = style().replace(INFO.encode(), info.encode())
+    assert style_file.read(data).updated == kept

@@ -37,6 +37,9 @@ defaults:
 
 env:
   CLOUD_DOMAIN: team.amemo.test
+  # the second server of the network scenario (s28, tests/cloud/live.py SecondServer) on its own loopback address
+  CLOUD_SECOND_DOMAIN: team2.amemo.test
+  CLOUD_SECOND_ADDRESS: 127.0.0.5
   CLOUD_MEMBERS_PG: postgresql://members:members@127.0.0.1:5434
 
 jobs:
@@ -61,6 +64,7 @@ jobs:
       - name: The test domain points at this machine (the DNS record of a VPS)
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "$CLOUD_SECOND_ADDRESS $CLOUD_SECOND_DOMAIN" | sudo tee -a /etc/hosts
           # docs/team-server.md, Requirements: nothing else may listen on 80 and 443 (a runner image, like a VPS image,
           # sometimes has a web server running)
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
@@ -166,6 +170,7 @@ jobs:
       - name: The test domain points at this machine; 80 and 443 are free
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "$CLOUD_SECOND_ADDRESS $CLOUD_SECOND_DOMAIN" | sudo tee -a /etc/hosts
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
           if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
             echo "::error::80 or 443 is taken"; exit 1; fi
@@ -212,6 +217,7 @@ jobs:
       - name: The test domain points at this machine; 80 and 443 are free
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "$CLOUD_SECOND_ADDRESS $CLOUD_SECOND_DOMAIN" | sudo tee -a /etc/hosts
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
           if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
             echo "::error::80 or 443 is taken"; exit 1; fi
@@ -280,6 +286,7 @@ jobs:
       - name: The test domain, the server checkout of the release, members of the release from PyPI
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "$CLOUD_SECOND_ADDRESS $CLOUD_SECOND_DOMAIN" | sudo tee -a /etc/hosts
           # docs/team-server.md, Requirements: nothing else may listen on 80 and 443 (a runner image, like a VPS image,
           # sometimes has a web server running)
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
@@ -338,6 +345,7 @@ jobs:
       - name: The test domain points at this machine; 80 and 443 are free
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "$CLOUD_SECOND_ADDRESS $CLOUD_SECOND_DOMAIN" | sudo tee -a /etc/hosts
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
           if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
             echo "::error::80 or 443 is taken"; exit 1; fi
@@ -388,6 +396,7 @@ jobs:
       - name: The test domain, the older main checked out, the wheels of both
         run: |
           echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          echo "$CLOUD_SECOND_ADDRESS $CLOUD_SECOND_DOMAIN" | sudo tee -a /etc/hosts
           for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
           if sudo ss -Hltnp '( sport = :80 or sport = :443 )' | grep -vE ' 127\.0\.0\.([2-9]|[1-9][0-9]+):' | grep .; then
             echo "::error::80 or 443 is taken"; exit 1; fi

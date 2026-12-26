@@ -15,6 +15,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
 import { FileBlock } from "../documents/FileBlock";
+import { Highlights } from "../documents/Highlights";
 import { Body } from "../record/Body";
 import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
@@ -25,6 +26,7 @@ import { fileKind, useSheetNames } from "./kind";
 import { type CitedRange, SheetPreview } from "./SheetPreview";
 import { fileType, placeText, VerdictText } from "./SourcePanel";
 import { TextFragment } from "./TextFragment";
+import { quoteDraft } from "./toRecord";
 import "./source.css";
 
 const PdfPage = lazy(() => import("./PdfPage"));
@@ -126,6 +128,7 @@ function ObjectView_({ o }: { o: Obj }) {
   const session = useQuery(q.session());
   const own = !!session.data?.owner && !session.data?.role;
   const { copy, message } = useCopy(t("record.copy_failed"));
+  const navigate = useNavigate();
   const last = o.versions[o.versions.length - 1];
   // the file itself is not here: no preview reads its bytes (a text preview still serves from the stored text)
   const file = last && last.state !== "not_found" ? last : undefined;
@@ -234,13 +237,22 @@ function ObjectView_({ o }: { o: Obj }) {
 
       <FileBlock o={o} type={fileType(o, lang)} owner={own} />
 
+      {own && <Highlights id={o.id} />}
+
       <section className="widget" aria-label={t("source.preview")}>
         <h2>{t("source.preview")}</h2>
         {last && !file && <p className="muted">{t("source.state.not_here")}</p>}
         {file && kind === "pdf" ? (
           <Suspense fallback={<RegionState state="loading" />}>
             <div className="objpdf">
-              <PdfPage url={contentUrl(o.id, file.n)} page={pageQuotes.page} quotes={pageQuotes.quotes} />
+              <PdfPage
+                url={contentUrl(o.id, file.n)}
+                page={pageQuotes.page}
+                quotes={pageQuotes.quotes}
+                onQuote={(p) =>
+                  void navigate({ to: "/new", search: { draft: quoteDraft(o, file, p) } as never })
+                }
+              />
             </div>
           </Suspense>
         ) : file && kind === "sheet" ? (

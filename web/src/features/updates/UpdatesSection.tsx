@@ -1,5 +1,5 @@
 import { Button } from "@heroui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { ApiError, problemTitle } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -27,7 +27,11 @@ export function UpdatesSection() {
   const act = useUpdateActions();
   // the Windows app updates itself: «Обновить» asks it to check and install now, whatever its tray switch says
   const app = !!desktop();
-  const appUpdate = useMutation({ mutationFn: updateNow });
+  const qc = useQueryClient();
+  const appUpdate = useMutation({
+    mutationFn: updateNow,
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["updates"] }),
+  });
   const s = u.data;
   if (!s) return null; // служба без /updates: версия — в строке «Версия amemo» ниже
   const write = session.data?.can_write !== false;

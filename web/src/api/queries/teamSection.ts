@@ -38,6 +38,9 @@ export function teamApi(place: TeamPlace) {
       ids: async () => data(await api.GET("/team/ids")),
       decideId: async (uid: string, id: string, accept: boolean) =>
         data(await api.POST("/team/ids/{uid}", { params: { path: { uid } }, body: { id, accept } })),
+      /** «Чужие визитки: N» (net-13) and its switch. */
+      people: async () => data(await api.GET("/team/people")),
+      setPeople: async (brought: boolean) => data(await api.PUT("/team/people", { body: { brought } })),
     };
   const id = place.crystal;
   return {
@@ -86,7 +89,11 @@ export function teamApi(place: TeamPlace) {
           body: { id: pid, accept },
         }),
       ) as unknown as TeamIds,
+    people: async () => data(await api.GET("/crystals/{id}/team/people", path(id))) as TeamPeople,
+    setPeople: async (brought: boolean) =>
+      data(await api.PUT("/crystals/{id}/team/people", { ...path(id), body: { brought } })) as TeamPeople,
   };
 }
 export type TeamApi = ReturnType<typeof teamApi>;
 export type TeamIds = components["schemas"]["TeamIds"];
+export type TeamPeople = components["schemas"]["TeamPeople"];

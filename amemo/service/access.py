@@ -197,6 +197,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN,
     # файлы без пути (lit-8): «Указать папку», «Сохранить», «Удалить»; на сервере команды нет
     ("POST", f"{V}/documents/find"): OWN, ("GET", f"{V}/documents/held"): OWN,
+    ("GET", f"{V}/documents/requests"): OWN, ("POST", f"{V}/documents/requests/{{id:uuid}}/accept"): OWN,
+    ("POST", f"{V}/documents/requests/{{id:uuid}}/decline"): OWN,
     ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,
     # список литературы (литература 8.4): вещь своего amemo, на сервере команды литература выключена
     ("POST", f"{V}/references/list"): LOC, ("GET", f"{V}/references/styles"): LOC,
@@ -212,7 +214,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,
     ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
-    **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
+    **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",
+                                                                      "parts", "files")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
     ("POST", f"{V}/catalyst/dialogue/preview"): CAT, ("GET", f"{V}/catalyst/dialogue/mentions"): CAT,
     ("GET", f"{V}/catalyst/dialogue/badge"): CAT,
@@ -330,6 +333,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
     ("POST", f"{V}/zotero/read-files"): OWN, ("POST", f"{V}/zotero/send/preview"): OWN,
     ("POST", f"{V}/zotero/send"): OWN, ("POST", f"{V}/zotero/send/files"): OWN,
+    # выделения (литература 9.5, lit-36): выбор человека его amemo, инструментам программ не отдаются
+    ("GET", f"{V}/documents/{{id:uuid}}/highlights"): OWN, ("POST", f"{V}/highlights/{{id}}/record"): OWN,
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
@@ -373,6 +378,7 @@ def off_features(principal: team.Principal | None, *, model: bool) -> list[str]:
 
 TOOLS: dict[str, Rule] = {
     "amemo_references": LOC,        # список литературы: литература — вещь своего amemo (литература 8.4)
+    "amemo_document": LOC,          # карточка и текст документа (литература 11.1): только своему amemo
     **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
                             "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
                             "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks",
@@ -450,6 +456,7 @@ CLOUD_NEVER = frozenset({
     "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
     "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
     "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_document",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })

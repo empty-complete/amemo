@@ -140,7 +140,13 @@ test("zoomed desktop header keeps search, Write, update and window controls reac
   // 750 physical pixels at 200% zoom give the webview 375 CSS pixels.
   await page.setViewportSize({ width: 375, height: 450 });
   await page.addInitScript(() => {
-    Object.assign(window, { __TAURI__: { window: { getCurrentWindow: () => ({}) } } });
+    // the app installs the new version itself; here the service of the sample does it and says it is ready
+    const invoke = async (op: string) => {
+      if (op !== "update_now") return null;
+      const answer = await fetch("/api/v1/updates/install", { method: "POST" });
+      return ((await answer.json()) as { latest: { version: string } }).latest.version;
+    };
+    Object.assign(window, { __TAURI__: { core: { invoke }, window: { getCurrentWindow: () => ({}) } } });
   });
   await page.goto("./settings");
   await page.getByRole("button", { name: "Обновить сейчас" }).click();
