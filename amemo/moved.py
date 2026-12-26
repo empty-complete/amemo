@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import copies, held, objects, places, review, same_text
+from . import cards, copies, held, objects, places, review, same_text
 from .ocfl_store import ObjectStore
 
 
