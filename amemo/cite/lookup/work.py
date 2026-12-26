@@ -153,9 +153,16 @@ def _job(conn, job_id) -> tuple[dict, dict]:
 
 
 def results(conn, job_id) -> dict:
-    """Итоги работы lookup: счёт и строки по карточкам (уже сделанные)."""
+    """Итоги работы lookup: счёт и строки по карточкам (уже сделанные). The cards dealt with at an earlier «Принять»
+    of the set come without a sure match (read-11 live-documents-3): a match the person unticked is never ticked again;
+    the rows stay and can be ticked by hand."""
     job, cursor = _job(conn, job_id)
-    return {"job": job, "results": cursor.get("results") or []}
+    row = conn.execute("SELECT params->'dealt' FROM doc_job WHERE id = %s", (_uuid(job_id),)).fetchone()
+    dealt = set(row[0]) if row and isinstance(row[0], list) else set()
+    rows = [r if not isinstance(r, dict) or r.get("card") not in dealt else
+            {**r, "candidates": [{**c, "sure": False} for c in r.get("candidates") or []]}
+            for r in cursor.get("results") or []]
+    return {"job": job, "results": rows}
 
 
 def close(conn, job_id) -> dict:
@@ -241,6 +248,15 @@ def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
     # for the cards not asked yet (documents-lookup-2)
     if (job.get("total") or 0) > 1 and job["state"] in ("done", "failed") and not refused:
         close(conn, job_id)
+    elif (job.get("total") or 0) > 1:
+        # the set stays (stopped, or a card refused): the answers shown at this press are dealt with, accepted or
+        # unticked as wrong, and never come ticked again (read-11 live-documents-3); a refused card may be tried again.
+        # In params, as close() does: a step still running writes its cursor, never these
+        dealt = [card for card in by_card if card not in refused]
+        conn.execute("UPDATE doc_job SET params = jsonb_set(coalesce(params, '{}'::jsonb), '{dealt}', "
+                     "(SELECT coalesce(jsonb_agg(DISTINCT x), '[]'::jsonb) FROM jsonb_array_elements("
+                     "coalesce(params->'dealt', '[]'::jsonb) || %s::jsonb) AS v(x))) WHERE id = %s AND kind = %s",
+                     (Jsonb(dealt), _uuid(job_id), KIND))
     return {"written": written, "proposals": proposals, "skipped": skipped, "cards": done, "refused": refused}
 
 

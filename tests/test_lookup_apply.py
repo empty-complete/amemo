@@ -149,3 +149,22 @@ def test_a_set_with_a_card_that_is_gone_is_written_for_the_other_cards(kb, store
     assert titles == ["Deep learning", None, "Deep learning"]
     with pytest.raises(work.Refusal):                       # «Верно» on the one card that is gone still says so
         work.apply(kb, store, job, [{"card": ids[1], "candidate": 0}], agent=PERSON)
+
+
+def test_matches_unticked_at_accept_on_a_stopped_set_are_not_ticked_again_after_go_on(kb, store, docs, net):
+    """read-11 live-documents-3: a set stopped after 2 of 3 cards, «Принять» with one of the two; after «Продолжить»
+    only the third card has a sure match, and the two earlier rows are still there."""
+    from psycopg.types.json import Jsonb
+    ids, job = _answered_set(kb, store, docs)
+    cursor = kb.execute("SELECT cursor FROM doc_job WHERE id = %s", (job,)).fetchone()[0]
+    for r in cursor["results"]:                        # each card has one sure match, as a first page gives it
+        r["candidates"] = [{**c, "sure": i == 0} for i, c in enumerate(r["candidates"])]
+    asked = {"i": 2, "results": cursor["results"][:2]}
+    kb.execute("UPDATE doc_job SET state = 'stopped', done = 2, finished_at = NULL, stopped_at = now(), cursor = %s "
+               "WHERE id = %s", (Jsonb(asked), job))
+    work.apply(kb, store, job, [{"card": ids[0], "candidate": 0}], agent=PERSON)      # the second one unticked
+    kb.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job))   # «Продолжить» asked the third
+    rows = work.results(kb, job)["results"]
+    assert [r["card"] for r in rows] == ids
+    assert [any(c["sure"] for c in r["candidates"]) for r in rows] == [False, False, True]
+    assert rows[1]["candidates"] and rows[1]["candidates"][0]["csl"] == cursor["results"][1]["candidates"][0]["csl"]
