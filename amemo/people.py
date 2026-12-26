@@ -800,7 +800,11 @@ def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
     """PUT /people/me: черновик {about, where, was}; не подписывает и не шлёт."""
     about = body.get("about", "")
     where = body.get("where", [])
-    was = body.get("was", [])
+    if "was" in body:
+        was = body["was"]
+    else:                               # people-2: a body without was keeps the answer «Да» already given
+        row = conn.execute("SELECT draft->'was' FROM people_note WHERE who = %s", (uid,)).fetchone()
+        was = row[0] if row and isinstance(row[0], list) else []
     if not isinstance(about, str) or len(about) > 4 * ABOUT_MAX:
         raise PeopleError("about: a text")
     if not isinstance(where, list) or not all(isinstance(w, str) and UID.match(w) for w in where):

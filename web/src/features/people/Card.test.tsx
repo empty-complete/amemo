@@ -79,3 +79,16 @@ test("«Назвались вами» · «Это я» opens «Ввести кл
   await user.click(await screen.findByRole("button", { name: w.me }));
   expect(await screen.findByRole("dialog", { name: "Ввести ключ" })).toBeInTheDocument();
 });
+
+test("«Раньше вы были» · «Да», then «Показать»: the window keeps the former id in the draft it signs", async () => {
+  const user = userEvent.setup();
+  const before = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ";
+  peopleMock.own.draft = { about: "", where: [], was: [before] };
+  await renderWithApp(<Card name="Анна Петрова" />);
+  await user.click(await screen.findByRole("button", { name: w.show }));
+  const dialog = await screen.findByRole("dialog", { name: w.title });
+  await user.click(within(dialog).getByRole("checkbox", { name: "Кухня" }));
+  await user.click(within(dialog).getByRole("button", { name: w.show }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: w.title })).toBeNull());
+  expect(peopleMock.own.draft.was).toEqual([before]);
+});

@@ -30,6 +30,9 @@ ROOT = Path(os.environ.get("CLOUD_REPO", Path(__file__).resolve().parents[2]))
 WORK = Path(os.environ.get("CLOUD_WORK", "/tmp/amemo-cloud"))
 DOMAIN = os.environ.get("CLOUD_DOMAIN", "team.amemo.test")
 URL = f"https://{DOMAIN}"
+# the second server of the stand (SecondServer, the network of crystals): its own name on its own loopback address
+SECOND_DOMAIN = os.environ.get("CLOUD_SECOND_DOMAIN", "team2.amemo.test")
+SECOND_ADDRESS = os.environ.get("CLOUD_SECOND_ADDRESS", "127.0.0.5")
 PG = os.environ.get("CLOUD_MEMBERS_PG", "postgresql://members:members@127.0.0.1:5434")
 LINK = re.compile(r"(https?://[^/\s#?]+)/join/?#(\S+)")       # web/src/features/team/ConnectDialog.tsx, LINK
 
@@ -303,9 +306,103 @@ class Server:
         sh(*self.compose, "down", "-v", check_=False, cwd=self.repo)
 
 
-def health() -> bool:
-    with urllib.request.urlopen(f"{URL}/health", timeout=10) as r:      # SSL_CERT_FILE: the test authority only
+def health(url: str = URL) -> bool:
+    with urllib.request.urlopen(f"{url}/health", timeout=10) as r:      # SSL_CERT_FILE: the test authority only
         return r.read() == b"ok"
+
+
+SECOND_COMPOSE = f"""# The second team server of the stand (tests/cloud/live.py, SecondServer): the shipped compose file has fixed
+# names, a fixed network and ports 80 and 443; here they are its own, beside the first server.
+services:
+  amemo:
+    environment:
+      AMEMO_TRUSTED_PROXIES: 172.31.0.2
+    networks: !override
+      team: {{ipv4_address: 172.31.0.3}}
+  db:
+    networks: !override
+      team: {{ipv4_address: 172.31.0.4}}
+  caddy:
+    ports: !override
+      - "{SECOND_ADDRESS}:80:80"
+      - "{SECOND_ADDRESS}:443:443"
+      - "{SECOND_ADDRESS}:443:443/udp"
+    networks: !override
+      team: {{ipv4_address: 172.31.0.2}}
+networks:
+  team:
+    ipam: !override
+      config:
+        - subnet: 172.31.0.0/24
+volumes:
+  team-pg: {{name: amemo-team2-pg}}
+  team-objects: {{name: amemo-team2-objects}}
+  team-state: {{name: amemo-team2-state}}
+  team-backups: {{name: amemo-team2-backups}}
+  team-docs: {{name: amemo-team2-docs}}
+  team-caddy-data: {{name: amemo-team2-caddy-data}}
+  team-caddy-config: {{name: amemo-team2-caddy-config}}
+"""
+
+
+class SecondServer(Server):
+    """A second team server of the same image beside the first (the network of crystals): its own compose project,
+    network, volumes, domain (SECOND_DOMAIN on SECOND_ADDRESS, /etc/hosts) and Caddy authority. The clients trust both
+    authorities: SSL_CERT_FILE becomes one file with both roots. The two servers know nothing of each other."""
+
+    def __init__(self, first: Server):
+        super().__init__(first.repo)
+        self.first = first
+        self.domain, self.url = SECOND_DOMAIN, f"https://{SECOND_DOMAIN}"
+        self.work = WORK / "second"
+        self.override = self.work / "compose.ci.yml"
+        self.own = self.work / "compose.second.yml"
+        self.env_file = self.work / ".env.team"
+        self.ca = self.work / "ca.pem"
+
+    @property
+    def compose(self) -> list[str]:
+        return ["docker", "compose", "-p", "amemo-team2", "-f", "docker-compose.team.yml", "-f", str(self.override),
+                "-f", str(self.own), "--env-file", str(self.env_file)]
+
+    def prepare(self, *, keep_env: bool = False) -> None:
+        self.work.mkdir(parents=True, exist_ok=True)
+        env = (self.repo / ".env.team.example").read_text()
+        env = re.sub(r"(?m)^AMEMO_DOMAIN=.*$", f"AMEMO_DOMAIN={self.domain}", env)
+        env = re.sub(r"(?m)^AMEMO_PG_PASSWORD=.*$", f"AMEMO_PG_PASSWORD={secrets.token_hex(24)}", env)
+        self.env_file.write_text(env)
+        shutil.copy(Path(__file__).with_name("compose.ci.yml"), self.override)
+        self.own.write_text(SECOND_COMPOSE)
+        check(os.environ.get("CLOUD_CADDYFILE"), "the first server was not prepared: no test Caddyfile")
+
+    def init(self) -> str:
+        out = self.run("run", "--rm", "amemo", "sh", "-c", "amemo init && amemo team init").stdout
+        found = LINK.search(out)
+        check(found and found.group(1) == self.url, f"the second server printed no invitation link of {self.url}",
+              out)
+        return found.group(0)
+
+    def up(self) -> None:
+        self.run("up", "-d", "--wait", "--wait-timeout", "240")
+        self.trust()
+        wait("the second server answers over HTTPS", lambda: health(self.url), timeout=90)
+
+    def trust(self) -> None:
+        def root():
+            done = self.run("exec", "-T", "caddy", "cat", "/data/caddy/pki/authorities/local/root.crt",
+                            check_=False, quiet=True)
+            return done.stdout if done.returncode == 0 and "BEGIN CERTIFICATE" in done.stdout else None
+        self.ca.write_text(wait("Caddy of the second server made its authority", root, timeout=60))
+        both = WORK / "both-ca.pem"
+        both.write_text(self.first.ca.read_text() + "\n" + self.ca.read_text())
+        os.environ["SSL_CERT_FILE"] = str(both)
+
+    def check_memory(self, when: str) -> None:       # the limits of the stand count the first server only
+        return None
+
+    def down(self) -> None:
+        sh(*self.compose, "down", "-v", check_=False, cwd=self.repo)
+        os.environ["SSL_CERT_FILE"] = str(self.first.ca)
 
 
 # --- the members ---
@@ -352,7 +449,7 @@ class Member:
                 "AMEMO_BACKEND": "none", "AMEMO_AUTO_UPDATE": "false", "AMEMO_TEST": "1",
                 **({"AMEMO_LIVE_TIMES": os.environ["AMEMO_LIVE_TIMES"]} if os.environ.get("AMEMO_LIVE_TIMES") else {}),
                 # the test domain points at 127.0.0.1: remote.outside() may ask it only by name
-                "AMEMO_OUTSIDE_PRIVATE": DOMAIN, "SSL_CERT_FILE": os.environ.get(
+                "AMEMO_OUTSIDE_PRIVATE": f"{DOMAIN},{SECOND_DOMAIN}", "SSL_CERT_FILE": os.environ.get(
                     "SSL_CERT_FILE", ""), "PATH": f"{self.venv / 'bin'}:{os.environ['PATH']}",
                 **(self.wire.env() if self.wire else {}), **self._delay_env()}
 
@@ -978,7 +1075,22 @@ class World:
         reading = [person(len(names) + i + 1, n, "reader") for i, n in enumerate(readers)]
         return Team(admin, people, reading)
 
+    def second(self) -> SecondServer:
+        """The second team server, started on first use and stopped by close(): init, up, its first administrator
+        invitation in notes["second_admin_link"]."""
+        if getattr(self, "_second", None) is None:
+            second = SecondServer(self.server)
+            second.prepare()
+            with step("a second team server beside the first: init, up, its own authority"):
+                self.notes["second_admin_link"] = second.init()
+                second.up()
+            self._second = second
+        return self._second
+
     def close(self) -> None:
+        if getattr(self, "_second", None) is not None:
+            self._second.down()
+            self._second = None
         for m in self.members.values():
             m.stop()
             if m.wire:

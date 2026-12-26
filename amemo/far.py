@@ -25,6 +25,9 @@ from . import canon, limits, private
 # versions»)
 PAGE_DROPS = ("open_items", "usefulness", "merge", "distinct", "versions")
 LIST_LIMIT = 50
+# «кратко» in SQL (alias r): connected without a copy. A disconnected crystal (remote.remove, adopt: token '',
+# sync_state detached) is not brief: nothing is asked of its server any more (far-2)
+BRIEF = "NOT r.sync AND r.token <> '' AND r.sync_state IS DISTINCT FROM 'detached'"
 
 
 class FarError(ValueError):
@@ -48,6 +51,8 @@ def brief(conn: psycopg.Connection, crystal_id):
         raise FarError("this crystal is not connected to a cloud server", code="crystal_not_found", status=404)
     if remote.sync:
         raise FarError("this crystal is kept in full: its records are here", code="kept_in_full", status=409)
+    if not conn.execute(f"SELECT {BRIEF} FROM remote r WHERE r.id = %s", (remote.id,)).fetchone()[0]:
+        raise FarError("this crystal is disconnected from its cloud server", code="crystal_not_found", status=404)
     return remote
 
 
@@ -156,10 +161,14 @@ def _safe_uuid(value):
 def record(conn: psycopg.Connection, crystal_id, wire, *, agent: str, kept_only: bool = False) -> dict:
     """A record of a crystal in brief: from the server, its page kept; kept_only — only the kept page. A failed
     request shows the kept page with its state (no_connection, gone, closed) or, never opened, the state alone."""
-    from . import sync
+    from . import crystals, sync
+    from .versions import view
     remote = brief(conn, crystal_id)
     wire = _uuid(wire, "wire")
     own = _own_of(conn, remote.crystal, wire)
+    main = crystals.main_id(conn)
+    # «Своя версия» writes into the main personal crystal: who reads it and not this crystal is named first (far-4)
+    exposes = view.exposure(conn, main, remote.crystal, agent=agent) if main else {"chats": [], "catalyst": False}
     state = "kept"
     if not kept_only:
         try:
@@ -170,10 +179,11 @@ def record(conn: psycopg.Connection, crystal_id, wire, *, agent: str, kept_only:
             page = {k: v for k, v in page.items() if k not in PAGE_DROPS}
             kept = keep_page(conn, remote.crystal, wire, page)
             return {"crystal": _crystal(conn, remote), "wire": str(wire), "page": page, "state": "fresh",
-                    "kept": kept, "opened_at": datetime.now(timezone.utc).isoformat(), "own": own}
+                    "kept": kept, "opened_at": datetime.now(timezone.utc).isoformat(), "own": own, "exposes": exposes}
     row = _kept(conn, remote.crystal, wire)
     return {"crystal": _crystal(conn, remote), "wire": str(wire), "page": row[0] if row else None, "state": state,
-            "kept": row is not None, "opened_at": row[1].isoformat() if row else None, "own": own}
+            "kept": row is not None, "opened_at": row[1].isoformat() if row else None, "own": own,
+            "exposes": exposes}
 
 
 def _crystal(conn, remote) -> dict:
@@ -195,13 +205,19 @@ def forget(conn: psycopg.Connection, crystal) -> int:
 
 
 def object_answer(conn: psycopg.Connection, crystal_id, digest: str):
-    """A file of a source, from the server and not kept here: (bytes, content type). The digest is hex."""
+    """A file of a source, from the server and not kept here: (bytes, content type, inline). The digest is 64 hex or
+    sha256:<64 hex>; a body whose sha256 is another is refused. A type outside api.INLINE_TYPES is
+    application/octet-stream (to download): a file of a foreign server never runs as a page of this service."""
+    import hashlib
+
+    from .api import INLINE_TYPES
     remote = brief(conn, crystal_id)
-    if not isinstance(digest, str) or not 16 <= len(digest) <= 128 or any(c not in "0123456789abcdef" for c in digest):
-        raise FarError("digest: the hex digest of a file is required")
+    hexed = digest[7:] if isinstance(digest, str) and digest.startswith("sha256:") else digest
+    if not isinstance(hexed, str) or len(hexed) != 64 or any(c not in "0123456789abcdef" for c in hexed):
+        raise FarError("digest: sha256:<64 hex> is required")
     transport = _way(conn, remote, limits.FAR_DEADLINE)
     try:
-        answer = transport.request("GET", f"/api/v1/sync/objects/{digest}",
+        answer = transport.request("GET", f"/api/v1/sync/objects/sha256:{hexed}",
                                    headers={"Accept": "application/octet-stream"})
     except Exception as e:                       # noqa: BLE001 — any failure of the way is «Нет связи»
         raise FarError(f"no connection: {e}", code="needs_connection", status=409) from None
@@ -209,7 +225,11 @@ def object_answer(conn: psycopg.Connection, crystal_id, digest: str):
         raise FarError("the server does not give this file", code="not_found", status=404)
     if len(answer.body) > limits.FAR_ANSWER_MAX:
         raise FarError("the file is too large to open from here", code="too_large", status=413)
-    return answer.body, answer.content_type or "application/octet-stream"
+    if hashlib.sha256(answer.body).hexdigest() != hexed:
+        raise FarError("the server gave another file", code="not_found", status=404)
+    media = (answer.content_type or "").partition(";")[0].strip().lower()
+    inline = media in INLINE_TYPES
+    return answer.body, media if inline else "application/octet-stream", inline
 
 
 # --- the own version from a page ---
@@ -329,9 +349,10 @@ def own(conn: psycopg.Connection, crystal_id, wire, *, agent: str, target=None, 
 
 # --- «Искать в других» ---
 
-def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
+def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
     """The query, without its <private> parts, to every crystal in brief at once (at most FAR_SEARCH_AT_ONCE
-    together, each waits FAR_SEARCH_WAIT seconds), with quiet=1. A record that is here already is not repeated."""
+    together, each waits FAR_SEARCH_WAIT seconds), with quiet=1. A record that is here already is not repeated.
+    crystals — the ids the hint named («Запрос увидят: …»): only those that are still in brief are asked."""
     from concurrent.futures import ThreadPoolExecutor
 
     from . import sync
@@ -341,8 +362,14 @@ def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
     query = private.strip(q).strip()
     if not query:
         raise FarError("q: the text of the query is required")
-    remotes = [sync.get(conn, n) for (n,) in conn.execute(
-        "SELECT name FROM remote WHERE NOT sync AND crystal IS NOT NULL ORDER BY name").fetchall()]
+    named = None
+    if crystals is not None:
+        if not isinstance(crystals, list) or len(crystals) > 200:
+            raise FarError("crystals: a list of at most 200 crystal ids")
+        named = {str(_uuid(c, "crystals")) for c in crystals}
+    remotes = [sync.get(conn, n) for (n, cid) in conn.execute(
+        f"SELECT r.name, r.crystal FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} "
+        "ORDER BY r.name").fetchall() if named is None or str(cid) in named]
     ways = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes]
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
 
@@ -351,13 +378,17 @@ def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
         try:
             answer = transport.request("GET", "/api/v1/search", headers=headers,
                                        params={"q": query, "quiet": "1", "limit": limits.FAR_FOUND})
-        except Exception as e:                   # noqa: BLE001 — any failure of the way is «Нет связи»
+            if answer.status in (401, 403):
+                return remote, "closed", None, None
+            if answer.status >= 300 or len(answer.body or b"") > limits.FAR_ANSWER_MAX:
+                return remote, "no_connection", None, None
+            found = answer.json()
+        except Exception as e:                   # noqa: BLE001 — any failure of the way or the answer is «Нет связи»
             return remote, "no_connection", None, e
-        if answer.status in (401, 403):
-            return remote, "closed", None, None
-        if answer.status >= 300 or len(answer.body or b"") > limits.FAR_ANSWER_MAX:
+        if not isinstance(found, dict) or not isinstance(found.get("items", []), list):
+            # one broken server (a parked domain, a captive network) never fails the search in the others (far-7)
             return remote, "no_connection", None, None
-        return remote, "fresh", answer.json(), None
+        return remote, "fresh", found, None
 
     with ThreadPoolExecutor(max_workers=max(1, min(limits.FAR_SEARCH_AT_ONCE, len(ways)))) as pool:
         answers = list(pool.map(one, ways))
@@ -385,7 +416,7 @@ def names(conn: psycopg.Connection) -> list[dict]:
     """The crystals in brief a search would ask («Запрос увидят: …»), and the kept topics of each (for «тема»)."""
     out = []
     for cid, name, about in conn.execute(
-            "SELECT r.crystal, cr.name, r.about FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE NOT r.sync "
+            f"SELECT r.crystal, cr.name, r.about FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} "
             "ORDER BY cr.name").fetchall():
         topics = [t.get("name") for t in ((about or {}).get("topics") or []) if isinstance(t, dict)]
         out.append({"id": str(cid), "name": name, "topics": [t for t in topics if isinstance(t, str)]})

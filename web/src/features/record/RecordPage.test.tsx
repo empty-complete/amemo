@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import views from "../../mocks/fixtures/records-b.json";
+import session from "../../mocks/fixtures/session.json";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "./RecordPage";
@@ -208,4 +210,90 @@ test("the property «Кристалл» names the record's crystal", async () =>
   const props = await screen.findByLabelText("Свойства");
   const row = (await within(props).findByText("Кристалл")).closest(".prop") as HTMLElement;
   expect(within(row).getByTitle("Основной")).toHaveTextContent("Основной");
+});
+
+test("a record of kind document with a text of its own keeps the text, and its card is drawn under it", async () => {
+  const record = views[A3];
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...record,
+        payload: {
+          kind: "document",
+          label: { ru: "Отчёт об обследовании" },
+          body: { ru: "Две страницы текста обследования." },
+        },
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об обследовании" })).toBeInTheDocument();
+  expect(screen.getByText("Две страницы текста обследования.")).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Ссылка" })).toBeInTheDocument();
+});
+
+test("on the page of a team server a record of kind document opens as a note: the card addresses are off there", async () => {
+  const record = views[A3];
+  let asked = false;
+  server.use(
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false, role: "member" })),
+    http.get("*/api/v1/documents/types", () => {
+      asked = true;
+      return problem(403, "off_in_team");
+    }),
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...record,
+        sources: [],
+        payload: { kind: "document", label: { ru: "Отчёт об испытаниях" } },
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об испытаниях" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+  expect(asked).toBe(false);
+});
+
+test("what is typed in the form of a card stays when the card gets a new revision", async () => {
+  const user = userEvent.setup();
+  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
+  let revision = 1;
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        ref: CARD,
+        revision,
+        sources: [],
+        payload: { kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } },
+      }),
+    ),
+  );
+  const { client } = await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.clear(screen.getByLabelText("Название"));
+  await user.type(screen.getByLabelText("Название"), "Ветер и снег");
+  revision = 2;
+  await client.invalidateQueries({ queryKey: ["record", CARD] });
+  await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
+  expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
+});
+
+test("an old document record without bib opens its form with the title from label and offers no «Верно»", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        status: "verified",
+        sources: [],
+        payload: { kind: "document", label: { ru: "Отчёт об испытаниях кронштейнов" } },
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  expect(screen.getByLabelText("Название")).toHaveValue("Отчёт об испытаниях кронштейнов");
+  expect(screen.queryByRole("button", { name: "Верно" })).not.toBeInTheDocument();
 });

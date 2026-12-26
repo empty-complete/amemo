@@ -103,3 +103,28 @@ def test_declined_and_withdrawn(kb, server):
     assert asks.look(kb, team.digest(code))["state"] == "no"
     asks.withdraw(kb, team.digest(other))
     assert asks.look(kb, team.digest(other))["state"] == "closed"
+
+
+def test_connect_asks_the_server_once_at_the_click_and_keeps_the_code_at_home(kb, monkeypatch):
+    """«Попросить» from the own amemo: only the hash leaves; «Подключить» on a waiting request asks POST /asks/look
+    once and joins with the kept code when the answer is yes."""
+    from amemo import remote
+    sent = []
+
+    def outside(method, url, body=None):
+        sent.append((url.rsplit("/api/v1/", 1)[1], body))
+        if url.endswith("/about/look"):
+            return {"crystal": {"id": "0193b7c2-0000-7000-8000-0000000000b1", "name": "Кухня"}, "features": ["ask"]}
+        if url.endswith("/asks/look"):
+            return {"state": "yes", "role": "member"}
+        return {"state": "waiting"}
+    monkeypatch.setattr(remote, "outside", outside)
+    made = asks.mine_ask(kb, "https://team2.example.org/about#abcdefgh123", agent="person:test", name="Вера")
+    assert made["state"] == "waiting"
+    code = kb.execute("SELECT code FROM asked").fetchone()[0]
+    assert all(code not in str(body) for _, body in sent)
+    joined = []
+    asks.mine_connect(kb, made["id"], agent="person:test",
+                      connect=lambda url, c: joined.append((url, c)) or {"name": "team2", "crystal": {}})
+    assert joined == [("https://team2.example.org", code)] and [p for p, _ in sent][-1] == "asks/look"
+    assert kb.execute("SELECT count(*) FROM asked").fetchone()[0] == 0

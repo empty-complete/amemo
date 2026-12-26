@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from amemo import identity, ids, pair, remote
+from amemo import identity, ids, pair, remote, sync
 
 pytest_plugins = ["test_service_write"]       # фикстура kb
 
@@ -80,7 +80,7 @@ def test_the_second_computer_joins_each_crystal_and_one_refusal_does_not_stop_th
                 {"url": "https://here.example", "crystal": str(here), "name": "H", "code": "ch"}]
     joined = []
 
-    def one(url, code):
+    def one(url, code, uid):
         joined.append(code)
         if url == "https://b.example":
             raise remote.RemoteError("spent", code="invitation_invalid", status=403)
@@ -93,3 +93,37 @@ def test_the_second_computer_joins_each_crystal_and_one_refusal_does_not_stop_th
     assert [r["state"] for r in done["crystals"]] == ["connected", "refused", "waits", "connected"]
     assert done["remotes"] == ["a"]
     assert identity.show(kb, PERSON)["name"] == "Анна Новая"      # the uid of the link is this one: its name too
+
+
+def test_a_fresh_second_computer_takes_the_id_of_the_link_and_a_server_naming_another_person_is_refused(
+        kb, monkeypatch):
+    """The real api.remote_connect: the base here has its own fresh id, the device invitation names the id of the
+    link (asks-pair-0); a server whose preview names somebody else is refused before the code is spent."""
+    anna, boris = str(uuid.uuid4()), str(uuid.uuid4())
+    crystals = {"https://b.example": (str(uuid.uuid4()), boris), "https://a.example": (str(uuid.uuid4()), anna)}
+    joins = []
+
+    def answer(method, url, *, body=None, token=None, opener=None, **kw):
+        base = url.split("/api/")[0]
+        crystal, uid = crystals[base]
+        seen = {"crystal": {"id": crystal, "name": base[8:9].upper()}, "role": "member", "format": sync.FORMAT,
+                "device": True, "member": {"uid": uid, "name": "Анна" if uid == anna else "Борис"}}
+        if url.endswith("/join/preview"):
+            return seen
+        joins.append((base, body["uid"]))
+        return {**seen, "token": f"amt_{base[8]}", "token_id": str(uuid.uuid4()),
+                "member": {"uid": body["uid"], "name": "Анна", "role": "member"}}
+
+    monkeypatch.setattr(remote, "_request", answer)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    mine = identity.show(kb, PERSON)["uid"]
+    assert mine != anna
+    link = _link({"v": 1, "uid": anna, "name": "Анна", "crystals": [
+        {"url": url, "crystal": crystal, "name": "X", "code": f"code-{url[8]}"}
+        for url, (crystal, _) in crystals.items()]})
+    done = pair.connect(kb, link, agent=PERSON)
+    assert [(r["state"], r.get("code")) for r in done["crystals"]] == [("refused", "identity_mismatch"),
+                                                                        ("connected", None)]
+    assert joins == [("https://a.example", anna)]                    # no join where another person was named
+    me = identity.show(kb, PERSON)
+    assert me["uid"] == anna and me["name"] == "Анна"

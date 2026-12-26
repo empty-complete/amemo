@@ -42,6 +42,30 @@ test("a record just read has no strip; a kept one without connection says the da
   expect(await screen.findByText("от 21 декабря · Нет связи")).toBeInTheDocument();
 });
 
+test("the page shows the text of the record once, its sources and its files", async () => {
+  const D = `sha256:${"ab".repeat(32)}`;
+  const note = shown("fresh");
+  note.page = {
+    payload: {
+      kind: "note",
+      label: { ru: "Нож из стекла" },
+      summary_plain: { ru: "Нож из стекла" },
+      body: { ru: "Режет хлеб и не тупится." },
+    },
+    sources: [{ object: "x", object_name: "Каталог ножей.pdf" }],
+    attachments: [{ object: "obj:y", object_version: 1, digest: D, label: "чертёж.png" }],
+  } as never;
+  server.use(record(note));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  expect(await screen.findByText("Режет хлеб и не тупится.")).toBeInTheDocument();
+  expect(screen.getAllByText("Нож из стекла")).toHaveLength(1);
+  expect(screen.getByText("Каталог ножей.pdf")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "чертёж.png" })).toHaveAttribute(
+    "href",
+    `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`,
+  );
+});
+
 test("gone, closed and never opened say so", async () => {
   server.use(record(shown("gone")));
   const a = await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
@@ -87,6 +111,28 @@ test("«Своя версия» names what is left out first, then takes the tex
   expect(await screen.findByText("Не войдут: ссылки 3, источники 2")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: F.own }));
   await waitFor(() => expect(sent).toEqual([{ sure: false }, { sure: true }]));
+});
+
+test("«Своя версия» names the chats that read the personal crystal before it takes the text", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    record({
+      ...shown("fresh"),
+      exposes: { chats: [{ id: "g", name: "Claude" }], catalyst: false },
+    } as never),
+    http.post(`/api/v1/crystals/${ID}/far/records/${WIRE}/own`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ ref: MINE, created: true }, { status: 201 });
+    }),
+  );
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  await userEvent.click(await screen.findByRole("button", { name: F.own }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Текст увидят и те, кому «Кухня» закрыт: Claude.",
+  );
+  expect(sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Взять" }));
+  await waitFor(() => expect(sent).toEqual([{ sure: false }]));
 });
 
 test("an own version that exists opens with «Открыть мою»", async () => {

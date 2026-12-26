@@ -637,10 +637,13 @@ def _check_store(root: Path, versions: list[dict], what: str) -> None:
     store = ObjectStore(long_path(Path(root)))
     for version in versions:
         object_id, n, digest = version["object"], version["n"], version["digest"]
-        try:
-            path = store.content(object_id, n)
-        except (StoreError, OSError, ValueError, KeyError, TypeError) as e:
-            raise BackupError(f"{what}: no version {n} of the object obj:{object_id} ({e})") from None
+        # one store object per digest (lit-10a, «Хранить копию»): the version's bytes are that object's
+        path = store.digest_content(digest) if store.version_digest(object_id, n) != digest else None
+        if path is None:
+            try:
+                path = store.content(object_id, n)
+            except (StoreError, OSError, ValueError, KeyError, TypeError) as e:
+                raise BackupError(f"{what}: no version {n} of the object obj:{object_id} ({e})") from None
         if not path.is_file() or "sha256:" + _sha256(path) != digest:
             raise BackupError(f"{what}: version {n} of the object obj:{object_id} does not match the digest")
 
