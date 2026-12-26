@@ -23,7 +23,11 @@ def not_copy(alias: str = "a", source: str = "s") -> str:
     Publishing a record with its card (publish_copy) or «Ещё файл» leaves two cards on one file; the own card is the
     holder for every crystal — sync_ids.held translates it on sending. A copy with its own changes (different) counts."""
     retired = ", ".join(f"'{r}'" for r in RETIRED)
-    return (f"NOT EXISTS (SELECT 1 FROM version_pair vp JOIN atom m ON m.id = vp.mine "
+    # the own card joined into another one is that card now (documents-pages-5): it took the file with its sources
+    mine = ("coalesce((SELECT l.dst_atom FROM link l JOIN atom j ON j.id = l.src_atom AND j.status = 'superseded' "
+            "WHERE l.src_atom = vp.mine AND l.rel = 'merged_into' AND l.retired_at IS NULL "
+            "ORDER BY l.created_at DESC LIMIT 1), vp.mine)")
+    return (f"NOT EXISTS (SELECT 1 FROM version_pair vp JOIN atom m ON m.id = {mine} "
             f"JOIN atom_current mr ON mr.atom_id = m.id JOIN source ms ON ms.atom_revision_id = mr.id "
             f"WHERE vp.cloud = {alias}.id AND vp.different IS NULL AND m.status <> ALL(ARRAY[{retired}]) "
             f"AND ms.object_id = {source}.object_id AND ms.quote IS NULL)")
