@@ -112,6 +112,36 @@ def test_the_preview_counts_named_files_by_a_look_at_the_name_only(tmp_path, mon
     assert exchange._found([str(here), str(tmp_path / "gone.pdf")]) == 1
 
 
+def test_read9_files_import_1_a_network_path_of_a_list_is_not_looked_at_before_a_press(monkeypatch):
+    """amemo on Windows: a share named by a list (three spellings) or a drive mapped to one is neither stat-ed nor
+    resolved, by the preview or by «Привязать файлы»: no connection to a host the author of the list chose."""
+    import uuid
+    from amemo import places
+    monkeypatch.setattr(places, "this_side", lambda: "win")
+    monkeypatch.setattr(places, "_mapped", lambda letter, side: letter.upper() == "Z")
+
+    def touched(self, *args, **kwargs):
+        raise AssertionError(f"{self} was looked at")
+    for name in ("is_file", "exists", "stat", "resolve"):
+        monkeypatch.setattr(Path, name, touched)
+
+    class Conn:
+        def execute(self, *args, **kwargs):
+            return self
+
+        def fetchone(self):
+            return (1,)
+    paths = ["\\\\evil.example\\share\\a.pdf", "//evil.example/share/a.pdf",
+             "\\\\?\\UNC\\evil.example\\share\\a.pdf", "Z:\\Docs\\a.pdf"]
+    monkeypatch.setattr(exchange, "_import_cards", lambda conn, import_id: [(uuid.uuid4(), paths)])
+    try:
+        found = exchange._found(paths)
+        linked = exchange.link_files(Conn(), None, uuid.uuid4(), agent="person:a")
+    finally:
+        monkeypatch.undo()                     # pytest itself stats files when it reports
+    assert found == 0 and linked == {"linked": 0, "missing": 4, "count": 4}
+
+
 def test_a_broken_entry_is_named_by_its_line_and_the_others_are_read():
     text = "@article{ok1, title={One}}\n\n@article{bad, title={Two\n\n@book{ok2, title={Three}}\n"
     got = exchange.parse(text.encode(), "list.bib")
