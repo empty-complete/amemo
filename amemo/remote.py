@@ -308,8 +308,8 @@ _NAT64_LOCAL = ipaddress.IPv6Network("64:ff9b:1::/48")
 
 def public_address(address: str) -> bool:
     """Адрес в общей сети: is_global после того, как IPv4 внутри IPv6 (::ffff:a.b.c.d, 6to4, Teredo, NAT64
-    64:ff9b::/96) развёрнут; местный NAT64 64:ff9b:1::/48, многоадресный, зарезервированный, loopback и link-local —
-    нет."""
+    64:ff9b::/96) развёрнут; местный NAT64 64:ff9b:1::/48, многоадресный, зарезервированный, loopback, link-local и
+    site-local fec0::/10 (Python считает его is_global) — нет."""
     ip = ipaddress.ip_address(address.split("%")[0])
     if ip.version == 6:
         if ip in _NAT64_LOCAL:
@@ -319,6 +319,8 @@ def public_address(address: str) -> bool:
             inner = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
         if inner is not None:
             ip = inner
+    if ip.version == 6 and ip.is_site_local:
+        return False
     return ip.is_global and not (ip.is_multicast or ip.is_reserved or ip.is_loopback or ip.is_link_local)
 
 
