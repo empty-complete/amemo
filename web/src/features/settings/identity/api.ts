@@ -2,7 +2,7 @@
 // Every address with the secret takes `window` and answers no-store; only the person of their own app reaches them.
 import type { TFunction } from "i18next";
 import { saveFile } from "../../../api/auth";
-import { api, data } from "../../../api/client";
+import { api, data, readDoor } from "../../../api/client";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 
@@ -51,14 +51,16 @@ export const fileName = (shown: string) => `amemo-key-${shown.slice(0, 4)}.json`
 export const length = (password: string) => [...password.normalize("NFC")].length;
 
 /** The key file into the place the person picks; false — the save window was cancelled. */
-export function saveKeyFile(win: string, shown: string, password?: string): Promise<boolean> {
+export async function saveKeyFile(win: string, shown: string, password?: string): Promise<boolean> {
   const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
+  // saveFile goes past the client: the door of the keys folder is added here, as keyDoor does for `api`
+  const door = await readDoor();
   return saveFile(
     `${origin}/api/v1/identity/save`,
     fileName(shown),
     {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(door ? { "X-Amemo-Door": door } : {}) },
       body: JSON.stringify(password === undefined ? { window: win } : { window: win, password }),
     },
     true, // the service judges the password first: the system save window opens only with the file in hand

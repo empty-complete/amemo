@@ -37,7 +37,7 @@ const problems: Middleware = {
 // system user reads it (key_door). A plain browser has none: the service answers 403 door, nothing else breaks.
 let door: Promise<string | null> | null = null;
 type Invoke = { core?: { invoke<T>(cmd: string): Promise<T> } };
-function readDoor(): Promise<string | null> {
+export function readDoor(): Promise<string | null> {
   if (!door) {
     const t =
       typeof window === "undefined" ? undefined : (window as unknown as { __TAURI__?: Invoke }).__TAURI__;
