@@ -212,8 +212,8 @@ async def cards_put(request: Request) -> JSONResponse:
 async def cards_delete_mine(request: Request) -> JSONResponse:
     """DELETE /api/v1/people/cards/me: визитки своих id убираются токеном, остаётся порог."""
     from .. import people_net
-    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.delete_mine(c, p.person,
-                                                                                            crystal=crystal)))
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.delete_mine(
+        c, p.person, crystal=crystal, token_id=getattr(p, "token_id", None))))
 
 
 async def team_people(request: Request) -> JSONResponse:

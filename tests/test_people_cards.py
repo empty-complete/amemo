@@ -441,3 +441,23 @@ def test_a_server_that_backdates_an_id_does_not_take_a_card_known_from_another_c
     assert people.holder(kb, real.id) == str(anna) and people._uid_of(kb, real.id) == str(anna)
     assert people.person(kb, str(anna), None)["card"]["about"] == "настоящая"
     assert people.person(kb, str(eve), None).get("card") is None
+
+
+def test_a_member_who_names_another_s_id_cannot_put_the_removed_card_back(kb, world):
+    """repairs-net-3: Борис убрал визитку токеном (порог, той же версии). Вера назвала его id своим позже и кладёт
+    старую подписанную визитку: older — та же версия проходит порог только у того, кто держит id."""
+    import dataclasses
+
+    from amemo import people_net, sync_docs
+    from test_person_keys import principal
+    crystal = sync_docs.team_crystal(kb)
+    boris, member = _member(kb, world)
+    env = _own(boris)
+    people_net.take(kb, member, {"cards": [env], "mine": [boris.id]}, crystal=crystal)
+    assert people_net.delete_mine(kb, member.person, crystal=crystal) == {"removed": 1}
+    vera = dataclasses.replace(principal(kb, world["reader"]), role="reader")
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, 'waiting', "
+               "'put', now() + interval '1 second', now() + interval '1 second')", (vera.person, crystal, boris.id))
+    assert people_net.take(kb, vera, {"cards": [env], "mine": [boris.id]}, crystal=crystal)["results"] == ["older"]
+    assert kb.execute("SELECT signed FROM people_card WHERE id = %s", (boris.id,)).fetchone()[0] is None
+    assert people_net.take(kb, member, {"cards": [env], "mine": [boris.id]}, crystal=crystal)["results"] == ["kept"]

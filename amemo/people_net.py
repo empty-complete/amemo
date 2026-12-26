@@ -26,7 +26,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import keys, limits, people
+from . import keys, limits, people, person_keys
 
 log = logging.getLogger("amemo.people")
 
@@ -163,11 +163,25 @@ def take(conn: psycopg.Connection, principal, body: Any, *, crystal: uuid.UUID,
         raise CardsRefused("a reader brings no cards of others", code="forbidden", status=403)
     words = []
     for env, claim in zip(cards, claims):
-        words.append(_take_one(conn, env, claim, ids, mine, today, principal.person))
+        words.append(_take_one(conn, env, claim, ids, mine, today, principal.person, crystal=crystal,
+                               token_id=getattr(principal, "token_id", None)))
     return {"results": words}
 
 
-def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UUID) -> str:
+def _acts_for(conn, kid: str, uid, crystal, token_id=None) -> bool:
+    """repairs-net-3: this uid may act for the id's card without a new signature (put the same version through a
+    threshold, remove by the token): it holds the id here (people.holder), or the key of its token is vouched by the
+    id. One rule for PUT and DELETE."""
+    if people.holder(conn, kid, crystal) == str(uid):
+        return True
+    if token_id is None:
+        return False
+    row = conn.execute("SELECT key FROM access_token WHERE id = %s", (token_id,)).fetchone()
+    return bool(row and row[0]) and person_keys.vouched(conn, kid, row[0])
+
+
+def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UUID, *, crystal=None,
+              token_id=None) -> str:
     if claim is None:
         return "bad"
     kid = claim["id"]
@@ -187,9 +201,10 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     row = conn.execute("SELECT n, signed FROM people_card WHERE id = %s", (kid,)).fetchone()
     if row is not None and row[1] == env.get("signed"):
         return "same"
+    acts = _acts_for(conn, kid, uid, crystal, token_id)
     if row is not None and not people.newer(fields["n"], env["signed"], row[0], row[1]) and not (
-            row[1] is None and fields["n"] >= row[0]):
-        return "older"
+            acts and row[1] is None and fields["n"] >= row[0]):
+        return "older"                      # the same version through a threshold: only for the holder
     if not fields["gone"] and _day_count(conn, kid, today) >= limits.CARD_VERSIONS_A_DAY:
         return "later"                      # a revocation is taken at once, whatever the count of the day
     public = _public_of(env, kid)
@@ -199,7 +214,7 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     if verdict != "fits" or checked["at"] < today - timedelta(days=people.YEAR):
         return "bad"                      # отложенного сервер не хранит: день впереди — тоже bad
     with conn.transaction():
-        got = people.keep_card(conn, env, public, checked, own=True)
+        got = people.keep_card(conn, env, public, checked, own=acts)
         if got == "kept":
             _count_put(conn, kid, today)
     return got
@@ -318,12 +333,12 @@ def set_team_people(conn: psycopg.Connection, body: Any, *, actor: uuid.UUID) ->
     return team_people(conn)
 
 
-def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID) -> dict:
+def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID, token_id=None) -> dict:
     """DELETE /people/cards/me: визитки id этого человека убираются токеном, остаётся порог."""
     gone = 0
     with conn.transaction():
         for kid in _ids_here(conn, uid, crystal):
-            if people.holder(conn, kid, crystal) != str(uid):
+            if not _acts_for(conn, kid, uid, crystal, token_id):
                 continue                                # this id was presented here first by another uid
             if conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
                 people.threshold(conn, kid)
