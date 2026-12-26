@@ -107,6 +107,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # канал «сейчас» («Сейчас», «Адреса»): поток, посылки и список «кто правит» — только человек; читателю — beat
     ("GET", f"{V}/live"): _r(READER, person=True), ("POST", f"{V}/live"): _r(READER, person=True),
     ("GET", f"{V}/live/editing"): _r(READER, person=True),
+    ("GET", f"{V}/live/drafts"): DEV, ("GET", f"{V}/live/drafts/{{ref}}"): DEV,
+    ("PUT", f"{V}/live/drafts/{{ref}}"): DEV, ("DELETE", f"{V}/live/drafts/{{ref}}"): DEV,
     # синхронизация: журнал, состояние и файлы командного кристалла — читателю (то же, что /records и /history)
     ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)

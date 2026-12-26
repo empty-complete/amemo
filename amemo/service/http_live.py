@@ -95,11 +95,25 @@ async def message(request: Request) -> Response:
         return await _tab_message(request)
     principal = _principal(request)
     body = await _json(request)
+    base = None
+    if body.get("type") in ("answer", "room.resume") and isinstance(body.get("share"), dict):
+        try:
+            record = str(live.uuid.UUID(str(body.get("record"))))
+        except ValueError:
+            raise problems.Problem(400, "bad_message", "record: the id of a record is required") from None
+        base = await anyio.to_thread.run_sync(_base, request.app, record, body["share"].get("base"))
     try:
-        status = request.app.state.live.message(body.get("conn"), principal, body)
+        out = request.app.state.live.message(body.get("conn"), principal, body, base)
     except live.Refused as e:
         raise _refused(e) from None
-    return Response(status_code=status)
+    if isinstance(out, dict):
+        return JSONResponse(out)
+    return Response(status_code=out)
+
+
+def _base(app, record: str, share_base):
+    with app.state.pool.connection() as conn:
+        return live.base_rows(conn, record, share_base)
 
 
 async def editing(request: Request) -> JSONResponse:
@@ -143,10 +157,12 @@ async def _tab_message(request: Request) -> Response:
     body = await _json(request)
     relay = request.app.state.relay
     try:
-        status = await anyio.to_thread.run_sync(relay.post, body)
+        out = await anyio.to_thread.run_sync(relay.post, body)
     except live.Refused as e:
         raise _refused(e) from None
-    return Response(status_code=status)
+    if isinstance(out, dict):
+        return JSONResponse(out)
+    return Response(status_code=out)
 
 
 async def _tab_editing(request: Request) -> JSONResponse:
@@ -164,9 +180,10 @@ async def _tab_editing(request: Request) -> JSONResponse:
 
 # --- the check of the server: silence, tokens and roles, look ---
 
-def _check(app, tokens: list[str]):
+def _check(app, tokens: list[str], bases: dict[str, str]):
     with app.state.pool.connection() as conn:
-        return live.check_rows(conn, tokens)
+        rows, seq = live.check_rows(conn, tokens)
+        return rows, seq, live.moved_rows(conn, bases)
 
 
 async def watch(app) -> None:
@@ -181,11 +198,13 @@ async def watch(app) -> None:
         if not hub.streams:
             continue
         try:
-            rows, seq = await anyio.to_thread.run_sync(_check, app, hub.tokens())
+            rows, seq, moved = await anyio.to_thread.run_sync(_check, app, hub.tokens(), hub.bases())
         except Exception as e:                    # noqa: BLE001 — the check does not stop the service
             log.warning("live check failed: %s: %s", type(e).__name__, e)
             continue
         hub.apply_check(rows, seq)
+        for record, current in moved.items():      # a revision written from outside a room («Правка со стороны»)
+            hub.revision(record, current, by=current.pop("by", None))
 
 
 class QuietLive(logging.Filter):
@@ -217,8 +236,134 @@ def poke(app) -> None:
         hub.wake.set()
 
 
+# --- the unsaved shared text on this computer (own service only; off on a team server) ---
+
+def _drafts_state(request: Request):
+    session.person_only(request, "the drafts of shared texts")
+    return request.app.state.settings.state
+
+
+def _draft_refused(e) -> problems.Problem:
+    return problems.Problem(e.status, e.code, str(e))
+
+
+async def list_drafts(request: Request) -> JSONResponse:
+    from .. import live_drafts
+    state = _drafts_state(request)
+
+    def run():
+        with request.app.state.pool.connection() as conn:
+            return live_drafts.listing(conn, state)
+    return JSONResponse({"drafts": await anyio.to_thread.run_sync(run)})
+
+
+async def get_draft(request: Request) -> JSONResponse:
+    from .. import live_drafts
+    state = _drafts_state(request)
+    try:
+        draft = live_drafts.load(state, request.path_params["ref"])
+    except live_drafts.DraftError as e:
+        raise _draft_refused(e) from None
+    if draft is None:
+        raise problems.Problem(404, "not_found", "no unsaved shared text of this record here")
+    return JSONResponse(draft)
+
+
+async def put_draft(request: Request) -> JSONResponse:
+    from .. import live_drafts
+    state = _drafts_state(request)
+    raw = await request.body()
+    if len(raw) > live_drafts.MAX:
+        raise problems.Problem(413, "too_large", f"a draft of at most {live_drafts.MAX} bytes")
+    try:
+        body = json.loads(raw or b"null")
+        saved = await anyio.to_thread.run_sync(live_drafts.save, state, request.path_params["ref"], body)
+    except ValueError:
+        raise problems.Problem(400, "bad_request", "a JSON body is required") from None
+    except live_drafts.DraftError as e:
+        raise _draft_refused(e) from None
+    return JSONResponse({"ref": saved["ref"], "saved": "device"})
+
+
+async def delete_draft(request: Request) -> Response:
+    from .. import live_drafts
+    state = _drafts_state(request)
+    try:
+        live_drafts.delete(state, request.path_params["ref"])
+    except live_drafts.DraftError as e:
+        raise _draft_refused(e) from None
+    return Response(status_code=204)
+
+
 ROUTES = [
     Route(f"{API}/live", stream, methods=["GET"]),
     Route(f"{API}/live", message, methods=["POST"]),
     Route(f"{API}/live/editing", editing, methods=["GET"]),
+    Route(f"{API}/live/drafts", list_drafts, methods=["GET"]),
+    Route(f"{API}/live/drafts/{{ref}}", get_draft, methods=["GET"]),
+    Route(f"{API}/live/drafts/{{ref}}", put_draft, methods=["PUT"]),
+    Route(f"{API}/live/drafts/{{ref}}", delete_draft, methods=["DELETE"]),
 ]
+
+
+# --- the shared text: saving («Запись общего текста», step 5) ---
+
+def save(request: Request, body: dict):
+    """POST /submit on the team server with a proposal carrying together {room, version}: the checks of the room
+    before the write. Returns None (no shared text in the batch), or (room, snapshot, together value, same) with the
+    proposal rewritten in place: the record and the base are the room's, together is taken out. same — the body
+    equals the base: nothing is written («same: main»)."""
+    from ..versions import content
+    proposals = body.get("proposals")
+    if not isinstance(proposals, list):
+        return None
+    marked = [i for i, p in enumerate(proposals) if isinstance(p, dict) and "together" in p]
+    if not marked:
+        return None
+    if len(marked) > 1 or len(proposals) != 1:
+        raise problems.Problem(400, "bad_request", "together: one proposal alone in its batch")
+    proposal = dict(proposals[0])
+    together = proposal.pop("together")
+    agent = str(getattr(request.state, "agent", ""))
+    principal = getattr(request.state, "team", None)
+    if principal is None or not agent.startswith("person:") or getattr(principal, "agent_token", False):
+        raise problems.Problem(403, "person_required", "a shared text is written by a person, not a model")
+    if not isinstance(together, dict) or not isinstance(together.get("version"), int):
+        raise problems.Problem(400, "bad_request", "together: {room, version} is required")
+    try:
+        record = str(live.uuid.UUID(str(proposal.get("record_id", "")).split(":")[-1]))
+    except ValueError:
+        raise problems.Problem(400, "bad_request", "record_id: the record of the shared text is required") from None
+    hub: live.Hub = request.app.state.live
+    try:
+        room, snap = hub.for_save(record, together.get("room"), together["version"])
+    except live.Refused as e:
+        raise _refused(e) from None
+    if snap.by != str(principal.person):
+        raise problems.Problem(409, "room_moved", "this version was frozen by another person: freeze it yourself")
+    payload = proposal.get("payload")
+    if not isinstance(payload, dict) or content.version_key(payload) != content.version_key(snap.payload):
+        raise problems.Problem(409, "room_text", "the text differs from the frozen version: freeze and write again")
+    proposal["record_id"] = record
+    proposal["base_revision"] = room.base.get("n")
+    proposal.pop("room", None)
+    body["proposals"] = [proposal]
+    same = content.version_key(payload) == content.version_key(room.base.get("payload") or {})
+    value = None
+    if snap.touched or snap.unknown:
+        names = {p.uid: p.name for p in room.people.values()}
+        value = {"room": room.id, "version": snap.version,
+                 "with": [{"uid": uid, "name": names.get(uid)} for uid in snap.with_], "more": snap.unknown}
+    return room, snap, value, same
+
+
+def saved(request: Request, held, result: dict) -> None:
+    """After the commit: the new revision is the base of the room; everyone in it gets room.saved."""
+    room, snap, _, _ = held
+    rec = next(iter(result.get("records") or []), None)
+    if not rec or not rec.get("revision_id"):
+        return
+    with request.app.state.pool.connection() as conn:
+        row = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()
+    if row:
+        request.app.state.live.saved(room, {"id": str(rec["revision_id"]), "n": row[0], "payload": snap.payload})

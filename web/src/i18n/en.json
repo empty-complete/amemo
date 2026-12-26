@@ -1743,7 +1743,16 @@
       "path_not_found": "No such file.",
       "path_not_document": "Not a document.",
       "path_in_amemo": "This is an amemo folder.",
-      "not_readable": "The file cannot be read."
+      "not_readable": "The file cannot be read.",
+      "held": "Another person is editing this field.",
+      "room_moved": "The record has changed: write again.",
+      "room_text": "The text has changed: write again.",
+      "not_in_room": "You are not in the shared text.",
+      "client_taken": "This editor is taken.",
+      "bad_key": "The key of the shared text does not fit.",
+      "nobody": "Nobody else edits this record now.",
+      "no_question": "The question is gone.",
+      "base_unknown": "The server does not know this version of the record."
     }
   },
   "roles": {

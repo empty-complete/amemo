@@ -241,6 +241,8 @@
       }
     },
     "not_here": "This revision is not here.",
-    "whole": "The whole text"
+    "whole": "The whole text",
+    "with": "{{who}}, with: {{names}}",
+    "with_others": "{{who}}, with: others"
   }
 }

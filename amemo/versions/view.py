@@ -726,12 +726,22 @@ def _values(conn, items: list, back: Mapping[str, str]) -> list[dict]:
 
 def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
     return [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload",
-                      "person"), r))
+                      "person", "together"), r))
             for r in conn.execute(
                 "SELECT r.id, r.atom_id, coalesce(r.origin, r.id), r.n, r.parents, r.recorded_at, cs.agent, "
-                "r.review_state, r.payload, cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+                "r.review_state, r.payload, cs.person, r.together FROM atom_revision r "
+                "JOIN changeset cs ON cs.id = r.changeset_id "
                 f"WHERE r.atom_id = ANY(%s::uuid[]) AND {visibility.revision_sql('r')} ORDER BY r.atom_id, r.n",
                 (list(atoms),))]
+
+
+def _together(value) -> dict | None:
+    """The together of a revision as the screen shows it: names as the server set them, «другие» when more."""
+    if not isinstance(value, dict):
+        return None
+    names = [w.get("name") for w in value.get("with") or [] if isinstance(w, dict)][:10]
+    return {"with": [n for n in names if isinstance(n, str)], "more": bool(value.get("more"))
+            or any(not isinstance(n, str) for n in names)}
 
 
 def _lost(conn, atoms: Sequence[uuid.UUID]) -> set[uuid.UUID]:
@@ -990,6 +1000,8 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                 can.append("restore")
         nodes.append({"id": str(r["id"]), "line": line, "n": r["n"], "parents": [str(p) for p in parents],
                       "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"]))), "current": current,
+                      # a revision of a shared text: «Борис, вместе: Анна» (0065); an old client reads it as Boris's
+                      **({"together": _together(r["together"])} if r.get("together") else {}),
                       "shared": r["wire"] in bases or (is_own and r["id"] in bases),
                       "merge": len(r["parents"] or []) > 1,
                       "sent": (is_own and r["id"] in sent_own) or (not is_own and r["wire"] in sent_cloud),

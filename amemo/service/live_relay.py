@@ -24,11 +24,17 @@ import threading
 import time
 import uuid
 
-from .. import limits, live, remote, sync, sync_ids
+from .. import limits, live, private, remote, sync, sync_ids
 
 log = logging.getLogger("amemo.service.live")
 RETRY = (1.0, 2.0, 4.0, 8.0, 15.0)
-EVENTS = frozenset({"hello", "editing", "look", "end"})     # the kinds the relay knows; room.* comes with together
+# the kinds the relay knows; the room events go to the one tab that opened the room (ask and answer: every tab of the
+# crystal), with the record in the local id
+ROOM_EVENTS = frozenset({"ask", "answer", "room.open", "room.change", "room.set", "room.people", "room.aware",
+                         "room.saved", "room.revision"})
+EVENTS = frozenset({"hello", "editing", "look", "end"}) | ROOM_EVENTS
+ROOM_MESSAGES = frozenset({"ask", "answer", "room.join", "room.resume", "room.change", "room.at", "room.set",
+                           "room.aware", "room.freeze", "room.leave"})
 
 
 class Tab:
@@ -168,18 +174,23 @@ class Reader:
                 sync.look(self.name)
         elif event == "end":
             self.reason = data.get("reason") if data.get("reason") in ("revoked", "behind", "stopped") else "stopped"
+        elif event in ROOM_EVENTS:
+            self.relay.room_event(self, event, data)
 
     # --- for the relay ---
 
     def send(self, body: dict) -> int:
+        return self.ask(body)[0]
+
+    def ask(self, body: dict) -> tuple[int, object]:
+        """A message to the server: (status, its JSON answer or None)."""
         if not self.conn:
-            return 503
+            return 503, None
         try:
-            status, _ = remote.send(self.url, self.token, "/api/v1/live", {"conn": self.conn, **body})
+            return remote.send(self.url, self.token, "/api/v1/live", {"conn": self.conn, **body})
         except OSError as e:
             log.info("live %s: a message did not go: %s", self.name, e)
-            return 503
-        return status
+            return 503, None
 
     def hello(self) -> dict:
         people = self.relay.local(self, list(self.editing)) if self.editing else {}
@@ -210,6 +221,8 @@ class Relay:
         self.times = table or live.times()
         self.clock = clock
         self.tabs: dict[str, Tab] = {}
+        self.room_tabs: dict[str, str] = {}               # local record of an open room → the tab that has it
+        self.room_ids: dict[str, str] = {}                # room id → local record (room.open names both)
         self.readers: dict[str, Reader] = {}             # connection name → reader
         self.lock = threading.Lock()
         self._wire: dict[tuple[str, str], str] = {}      # (crystal, local) → wire
@@ -240,6 +253,7 @@ class Relay:
     def close_tab(self, tab: Tab) -> None:
         with self.lock:
             self.tabs.pop(tab.id, None)
+            self.room_tabs = {r: t for r, t in self.room_tabs.items() if t != tab.id}
         for name, wire in sorted(tab.marks):
             reader = self.readers.get(name)
             if reader is not None and wire in reader.marks and not self._marked_elsewhere(name, wire):
@@ -343,13 +357,15 @@ class Relay:
 
     # --- messages and the list ---
 
-    def post(self, body: dict) -> int:
+    def post(self, body: dict) -> int | dict:
         """POST /live of a tab: {crystal, tab, type, …}. Only editing goes on to the server, and only the id."""
         crystal, kind = body.get("crystal"), body.get("type")
         if not isinstance(crystal, str):
             raise live.Refused(400, "bad_message", "crystal: the id of a crystal")
         if kind == "beat":
             return 204
+        if kind in ROOM_MESSAGES:
+            return self.room(body)
         if kind != "editing":
             raise live.Refused(400, "bad_message", f"unknown message type {kind!r}")
         on, local = body.get("on"), body.get("record")
@@ -380,6 +396,65 @@ class Relay:
         if status == 429:
             raise live.Refused(429, "too_many", "the server takes no more marks of this person")
         return 204
+
+    # --- the shared text: messages of a tab, events of the server ---
+
+    def room(self, body: dict):
+        """A room message of a tab: the record goes out in the server's id; a share is checked for a private mark
+        here, before anything leaves this computer. One room is open in one tab (409 open_elsewhere). The answer
+        of the server comes back as it is (freeze, answer)."""
+        crystal, kind = body.get("crystal"), body.get("type")
+        row = self._remote(crystal) if isinstance(crystal, str) else None
+        reader = self.readers.get(row[0]) if row is not None else None
+        if reader is None or not reader.open:
+            raise live.Refused(503, "live_off", "the channel of this crystal is not open")
+        out = {k: v for k, v in body.items() if k not in ("crystal", "tab", "conn")}
+        local = None
+        if isinstance(body.get("record"), str):
+            local = body["record"].split(":", 1)[-1]
+            wire = self.wire(reader, local)
+            if wire is None:
+                raise live.Refused(409, "base_unknown", "the server does not know this record yet")
+            out["record"] = wire
+        share = body.get("share")
+        if isinstance(share, dict) and private.marked_fields(share.get("payload")):
+            raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        if kind in ("room.set",) and private.marked_fields(body.get("value")):
+            raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        tab = body.get("tab") if isinstance(body.get("tab"), str) else None
+        if local is not None and kind in ("answer", "room.resume", "room.join"):
+            holder = self.room_tabs.get(local)
+            if holder is not None and holder != tab and holder in self.tabs:
+                raise live.Refused(409, "open_elsewhere", "this shared text is open in another tab")
+        status, answer = reader.ask(out)
+        if status >= 400:
+            code = answer.get("code") if isinstance(answer, dict) else None
+            raise live.Refused(status, code if isinstance(code, str) else "live_failed",
+                               (answer or {}).get("detail", "the server refused") if isinstance(answer, dict)
+                               else "the server refused")
+        if local is not None and tab is not None and kind in ("answer", "room.resume", "room.join"):
+            self.room_tabs[local] = tab
+        return answer if isinstance(answer, dict) else status
+
+    def room_event(self, reader: Reader, event: str, data: dict) -> None:
+        wire = data.get("record")
+        local = None
+        if isinstance(wire, str):
+            local = self.local(reader, [wire]).get(wire)
+            if local is None:
+                return                                    # a record this computer does not have: not shown
+            data = {**data, "record": local}
+        room = data.get("room") if isinstance(data.get("room"), str) else None
+        if event == "room.open" and room and local:
+            if len(self.room_ids) > 1000:
+                self.room_ids.clear()
+            self.room_ids[room] = local
+        if local is None and room:
+            local = self.room_ids.get(room)
+        holder = self.room_tabs.get(local) if local else None
+        for tab in list(self.tabs.values()):
+            if reader.crystal in tab.crystals and (holder is None or tab.id == holder):
+                tab.push(event, {"crystal": reader.crystal, **data})
 
     def editing(self, crystal: str) -> list[dict]:
         """GET /live/editing of a tab: from the reader's memory, else one read of the server's list."""

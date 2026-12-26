@@ -28,7 +28,9 @@ FORMAT = "amem.sync/1"
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
 # live — канал «сейчас» GET/POST /api/v1/live и GET /api/v1/live/editing («Сейчас», «Канал»); поле together у ревизии
-FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "live")
+# together — один текст двоих: room.* в POST /api/v1/live и together {room, version} у предложения POST /submit
+# («Общий текст», «Запись общего текста»); объявлена последней, когда запись общего текста работает целиком
+FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "live", "together")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
