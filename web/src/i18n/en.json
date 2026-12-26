@@ -522,7 +522,7 @@
       "by_locator": "Place not confirmed by a quote",
       "unresolved": "Place not found",
       "not_found": "Quote is not in the file",
-      "no_file": "File is not in the crystal",
+      "no_file": "File is not here",
       "no_text": "File has no text",
       "external": "External source, not checked",
       "error": "Check failed",
@@ -581,7 +581,12 @@
     "state": {
       "in_place": "In place",
       "copy": "Copy",
-      "not_found": "Not found"
+      "not_found": "Not found",
+      "not_here": "File is not here",
+      "only_in_file": "Only in file"
+    },
+    "check": {
+      "unchecked": "Not checked"
     }
   },
   "card": {

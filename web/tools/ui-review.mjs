@@ -3874,6 +3874,33 @@ const scenes = {
   // 53. «Документы и поиск» в настройках (G25): папка документов, смысловой поиск, распознавание сканов. У службы
   // образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан; второй —
   // те же строки, когда окружение их не задаёт (ответ подменён)
+  // lit-5: a source without a file is quiet: a dash, «Файла здесь нет», «Не сверено», the quote stays
+  async "lit05-source-not-here"(page) {
+    const ref = await find("Ниже −40 °C показания Т-1");
+    const id = ref.split(":")[1];
+    await page.route(
+      (url) =>
+        url.pathname.endsWith(`/api/v1/records/${ref}`) || url.pathname.endsWith(`/api/v1/records/${id}`),
+      async (route) => {
+        if (route.request().method() !== "GET") return route.continue();
+        const res = await route.fetch();
+        const body = await res.json();
+        body.sources = body.sources.map((x) => ({ ...x, verdict: "no_file" }));
+        return route.fulfill({ response: res, json: body });
+      },
+    );
+    await open(page, `/ui/atom/${ref}`, 2500);
+    await page.locator("main h1").first().waitFor();
+    const panel = page.locator(".srcpanel");
+    if (await panel.count()) {
+      await panel.first().scrollIntoViewIfNeeded();
+      await panel.getByText(t("source.state.not_here")).first().waitFor();
+    }
+    await shot(page, "lit05-source-not-here", {
+      panel: await panel.count(),
+      red: await page.locator('.srcpanel .status[data-tone="bad"]').count(),
+    });
+  },
   // lit-1: the page of a file says where each version lies; «Не найден» in the waiting tone, not red (П3.2)
   async "lit01-file-state"(page) {
     const { items } = await (await page.request.get(`${base}/api/v1/objects?limit=50`)).json();
