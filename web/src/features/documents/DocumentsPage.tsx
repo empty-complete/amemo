@@ -1,6 +1,6 @@
-// The page «Документы» (literature, lit-6): the files amemo knows, where each lies, and «Добавить». The rows come from
-// GET /documents (documents.catalog) with the state of the latest version's file. The side panel of documents
-// (DocumentsPanel) still lives beside it; lit-17b takes it away.
+// The page «Документы» (literature, lit-6): the documents amemo knows, where each file lies, and «Добавить». The rows
+// come from GET /documents without offset (lit-15): a card by its title, or a file without a card by its name, a page
+// at a time by a cursor. The side panel of documents (DocumentsPanel) still lives beside it; lit-17b takes it away.
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
@@ -16,7 +16,7 @@ import { AddDocument } from "./AddDocument";
 import "./i18n/load";
 import "./documents.css";
 
-type DocumentList = components["schemas"]["DocumentList"];
+type DocumentRows = components["schemas"]["DocumentRows"];
 
 export function DocumentsPage() {
   const { t, i18n } = useTranslation();
@@ -25,10 +25,12 @@ export function DocumentsPage() {
   const docs = useInfiniteQuery({
     queryKey: ["documents", owner],
     enabled: !!owner,
-    initialPageParam: 0,
+    initialPageParam: "",
     queryFn: async ({ pageParam }) =>
-      data(await api.GET("/documents", { params: { query: { offset: pageParam } } })) as DocumentList,
-    getNextPageParam: (last) => last.next ?? undefined,
+      data(
+        await api.GET("/documents", { params: { query: pageParam ? { cursor: pageParam } : {} } }),
+      ) as DocumentRows,
+    getNextPageParam: (last) => last.cursor ?? undefined,
   });
   const rows = docs.data?.pages.flatMap((p) => p.items) ?? [];
   return (
@@ -44,10 +46,17 @@ export function DocumentsPage() {
         <ul className="docs-list">
           {rows.map((doc) => (
             <li key={doc.id} className="docs-row">
-              <Link to="/object/$id" params={{ id: doc.id }} className="docs-row__name">
-                <Icon name={doc.kind === "file" ? "file" : "link"} size={14} />
-                <span>{doc.name}</span>
-              </Link>
+              {doc.object ? (
+                <Link to="/object/$id" params={{ id: doc.object }} className="docs-row__name">
+                  <Icon name={doc.kind === "web" ? "link" : "file"} size={14} />
+                  <span>{doc.label}</span>
+                </Link>
+              ) : (
+                <span className="docs-row__name">
+                  <Icon name="file" size={14} />
+                  <span>{doc.label}</span>
+                </span>
+              )}
               <FileState state={doc.state} />
               <span className="muted docs-row__size">{formatSize(doc.size, i18n.language)}</span>
             </li>

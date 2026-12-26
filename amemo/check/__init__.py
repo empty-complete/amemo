@@ -145,7 +145,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
-           quotes: str = "strict", received: bool = False) -> Submitted:
+           quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -164,7 +164,11 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     предупреждение (личная копия: цитату уже сверил сервер, а на этом устройстве, например, нет распознавания, M19).
 
     received — тело получено (обмен, пересланная правка; правило 6 литературы): edition, печатная страница, название
-    и происхождение карточки не дописываются — хэш полученного тела не меняется."""
+    и происхождение карточки не дописываются — хэш полученного тела не меняется.
+
+    origins — происхождение изменённых полей bib, которое ставит сама служба, а не тот, кто пишет (lit-15): шаг 0
+    из файла — file, «Принять» без правки — происхождение предложения. Поле вне словаря — того, кто пишет. Из тела
+    запроса происхождение не берётся никогда."""
     if on_stale not in ("reject", "diverge"):
         raise CheckError(f"on_stale {on_stale!r}: reject or diverge")
     if person_status not in ("verified", "needs_review") or quotes not in ("strict", "soft"):
@@ -237,7 +241,7 @@ def _card_gate(batch: Batch, report: Report, *, agent: str, received: bool) -> N
                            f"{name}: a program does not write a document card yet — a person does")
 
 
-def _card_body(conn, plan: _Plan, agent: str) -> None:
+def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = None) -> None:
     """Тело карточки, где начинается ревизия (4.6): bib_by пишет служба — изменённое поле человека, прежнее со своим
     происхождением; label ставит правило cards.label."""
     payload = dict(plan.item.payload)
@@ -248,6 +252,9 @@ def _card_body(conn, plan: _Plan, agent: str) -> None:
     old = old if isinstance(old, dict) else {}
     old_bib = old.get("bib") if isinstance(old.get("bib"), dict) else None
     payload["bib_by"] = cards.written_by(old_bib, old.get("bib_by"), payload["bib"], agent)
+    for name, origin in (origins or {}).items():
+        if name in payload["bib_by"] and (old_bib or {}).get(name) != payload["bib"].get(name):
+            payload["bib_by"][name] = origin
     name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
     if name:
         payload["label"] = name
@@ -377,7 +384,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             _decide(p, None)
     for p in plans:
         if p.card and not received and p.same is None:
-            _card_body(conn, p, agent)
+            _card_body(conn, p, agent, origins)
     planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk),
                 **({"same": "main", "record_id": str(p.item.record_id), "revision_id": str(p.same)}
                    if p.same is not None else {})} for p in plans]

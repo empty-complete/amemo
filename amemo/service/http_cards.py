@@ -53,7 +53,7 @@ async def endpoint(request):
             if path.endswith("/proposals/decline"):
                 return card_proposals.decline(conn, _ids(body, "ids"), agent=agent)
             if path.endswith("/documents/status"):
-                return cards_fill.check(conn, store, _ids(body, "cards"), agent=agent)
+                return cards_fill.mark_checked(conn, store, _ids(body, "cards"), agent=agent)
             if path.endswith("/documents/cards"):
                 limit = body.get("limit", cards_fill.CREATE_STEP)
                 if set(body) - {"limit"} or type(limit) is not int or not 1 <= limit <= 1000:

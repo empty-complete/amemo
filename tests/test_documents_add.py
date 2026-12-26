@@ -115,6 +115,6 @@ def test_p2_1_p2_3_adding_by_path_copies_nothing_and_asks_no_network(serve, pg, 
     assert second["id"] == oid and second["version"] == 1 and second["created"] is False
     assert pg.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
                       (oid,)).fetchone()[0] == 2
-    row = next(i for i in client.get("/api/v1/documents").json()["items"] if i["id"] == oid)
+    row = next(i for i in client.get("/api/v1/documents").json()["items"] if i["object"] == oid)
     assert row["state"] == "in_place"
     assert calls == []                                       # П2.3: no request to the network without a press
