@@ -2498,7 +2498,7 @@
       "format_newer": "The server is newer than this amemo. The exchange stopped.",
       "conflict": "The exchange stopped: the answer of the server did not fit.",
       "detached": "The crystal is disconnected. The copy is kept.",
-      "off": "Sync is off. No records here.",
+      "off": "In brief.",
       "ontology_changed": "The server's schema changed while changes are unsent here. Exchange stopped."
     },
     "do": {

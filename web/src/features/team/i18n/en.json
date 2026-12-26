@@ -31,7 +31,7 @@
     "disconnect_unsent": "Not on the server ({{count}}). They go when you connect again:",
     "disconnect_do": "Disconnect",
     "disconnected": "The crystal “{{name}}” is disconnected.",
-    "sync_off_done": "Synchronisation of “{{name}}” is off.",
+    "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {
       "mark": "Mark: also in crystal “{{crystal}}”",
       "title": "Publish to a cloud crystal",
