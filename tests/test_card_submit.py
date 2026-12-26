@@ -102,3 +102,13 @@ def test_a_patch_without_base_revision_is_pinned_to_the_revision_it_was_built_fr
     assert pinned.base_revision == n
     [loose] = check._card_patches(kb, [patch], [], pin=False)        # a team server: a stale edit diverges
     assert loose.base_revision is None
+
+
+def test_a_date_of_a_wrong_shape_from_a_program_is_refused_with_the_right_form(kb, store, docs):
+    """programs-5: the check names the CSL form instead of storing a date the list cannot read."""
+    card = _card(kb, store, docs, {"type": "document"}, agent=BOT)
+    _, n = _now(kb, card)
+    result = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "bib": {
+        "issued": {"date-parts": [2019]}}}, card, base_revision=n)], agent=BOT)
+    assert result.state == "rejected"
+    assert [i["details"]["field"] for i in result.report["issues"] if i["code"] == "schema"] == ["bib.issued"]
