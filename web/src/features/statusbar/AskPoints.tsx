@@ -45,7 +45,8 @@ export function AcceptedPoint() {
   useEffect(() => {
     if (!asks) return;
     const seen = read<string[]>(ACCEPTED, []);
-    const kept = seen.filter((id) => asks.some((a) => a.id === id));
+    // an id is kept only while its request is accepted: one that went back to waiting points again at the next yes
+    const kept = seen.filter((id) => asks.some((a) => a.id === id && a.state === "yes"));
     if (kept.length !== seen.length) write(ACCEPTED, kept);
     for (const a of asks) {
       const id = `accepted:${a.id}`;

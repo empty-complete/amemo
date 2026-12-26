@@ -158,7 +158,6 @@ function useAskActions() {
         });
         if (r.error !== undefined) throw r.error;
       }
-      void qc.invalidateQueries({ queryKey: ["asks"] });
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
       if (code === "rebuilt_question" && e instanceof ApiError)
@@ -167,12 +166,21 @@ function useAskActions() {
           name: String(e.extra.name ?? a.name ?? a.url),
         });
       else if (code === "identity_taken" && e instanceof ApiError)
-        // the server knows this id (an author of records, a removed member): only the administrator can let it in
+        // the server knows this id (an author of records, a removed member): only the administrator can let it in;
+        // asked — the refusal waits as a request again, and the row says so after the refetch
         setFailure(
-          t(e.extra.reason === "member" ? "team.error.identity_taken_member" : "team.error.identity_taken"),
+          t(
+            e.extra.reason === "member"
+              ? "team.error.identity_taken_member"
+              : e.extra.asked === true
+                ? "team.error.identity_taken_asked"
+                : "team.error.identity_taken",
+          ),
         );
       else setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     } finally {
+      // after a refusal too: the row may have gone back to waiting
+      void qc.invalidateQueries({ queryKey: ["asks"] });
       setBusy("");
     }
   };
