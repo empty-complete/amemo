@@ -707,8 +707,22 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
             raise ObjectError("a team server adds no file from a path", code="unavailable")
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
                            f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
+        try:
+            key = places.form(file).key
+        except places.NoDistro:
+            key = None
+        # the same path with new bytes (edited in place) is a new version of its own object, as in ingest (6.6)
+        same = conn.execute("SELECT p.object_id FROM object_place p WHERE p.kind = 'path' AND p.key = %s "
+                            "AND p.gone_at IS NULL AND NOT EXISTS (SELECT 1 FROM sync_object s "
+                            "WHERE s.object_id = p.object_id)", (key,)).fetchone() if key and row is None else None
         if row is not None:
             version = Version(row[0], row[1], digest, "file", created=False)
+        elif same is not None:
+            n = conn.execute("SELECT max(n) + 1 FROM object_version WHERE object_id = %s", (same[0],)).fetchone()[0]
+            conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                         "VALUES (%s, 'file', %s, %s, %s, %s)", (same[0], n, digest, st.st_size, at))
+            review.on_new_version(conn, same[0], n, agent=agent, at=at)
+            version = Version(same[0], n, digest, "file", created=True)
         else:
             object_id = uuid7()
             conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) "

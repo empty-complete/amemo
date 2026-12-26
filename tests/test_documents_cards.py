@@ -77,6 +77,16 @@ def test_p5_19_a_file_held_by_an_old_edition_gets_no_second_record(kb, store, do
     assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == before and cards_count(kb) == 0
 
 
+def test_a_file_edited_in_place_and_added_again_is_the_next_version_of_its_document(kb, store, docs, tmp_path):
+    file = pdf(tmp_path / "a.pdf", text="Первая редакция документа.")
+    first = objects.add_file(kb, store, file, agent=PERSON).version
+    card = cards_fill.from_file(kb, store, first.object_id, first.n, agent=PERSON, file=file)
+    pdf(file, text="Вторая редакция документа, исправленная.")
+    again = objects.add_file(kb, store, file, agent=PERSON).version
+    assert (again.object_id, again.n) == (first.object_id, 2)
+    assert str(cards_fill.from_file(kb, store, again.object_id, again.n, agent=PERSON, file=file)) == str(card)
+    assert cards_count(kb) == 1
+
 def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and_held_bytes(kb, store, docs,
                                                                                             tmp_path):
     text = "Ветровая нагрузка на фасад определяется по своду правил."
