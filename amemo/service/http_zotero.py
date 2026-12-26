@@ -113,10 +113,27 @@ async def read_now(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: read.settings(conn)), status_code=202)
 
 
+async def read_files(request: Request) -> JSONResponse:
+    """«Прочитать файлы» (lit-35): the work zotero_files, one attachment a step, with «Стоп» and «Продолжить» on the
+    page «Документы» (/documents/jobs); the text of a file stays in Zotero."""
+    session.person_only(request, PERSON)
+    from .. import doc_jobs
+    from ..zotero import files
+    agent = request.state.agent
+
+    def call(conn):
+        try:
+            return files.start(conn, agent=agent, base=BASE)
+        except doc_jobs.JobError as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+    return JSONResponse(await _call(request, _guard(call)), status_code=202)
+
+
 ROUTES = [
     Route(f"{API}/zotero", get_zotero, methods=["GET"]),
     Route(f"{API}/zotero", put_zotero, methods=["PUT"]),
     Route(f"{API}/zotero/collections", get_collections, methods=["GET"]),
     Route(f"{API}/zotero/pick", pick, methods=["POST"]),
     Route(f"{API}/zotero/read", read_now, methods=["POST"]),
+    Route(f"{API}/zotero/read-files", read_files, methods=["POST"]),
 ]

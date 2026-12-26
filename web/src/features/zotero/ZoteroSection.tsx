@@ -60,6 +60,11 @@ export function ZoteroSection() {
     mutationFn: async () => data(await api.POST("/zotero/read")),
     onSuccess: set,
   });
+  // lit-35: the files of the attachments, one a step; the count, «Стоп» and «Продолжить» are on the page «Документы»
+  const files = useMutation({
+    mutationFn: async () => data(await api.POST("/zotero/read-files")),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["doc-jobs"] }),
+  });
   if (view.error)
     return (
       <RegionState
@@ -102,6 +107,17 @@ export function ZoteroSection() {
             >
               {v.read_at ? t("zotero.do.refresh") : t("zotero.do.read")}
             </Button>
+            {v.read_at && (
+              <Button
+                size="sm"
+                variant="ghost"
+                isDisabled={running || files.isPending || v.zotero?.state !== "ready"}
+                isPending={files.isPending}
+                onPress={() => files.mutate()}
+              >
+                {t("zotero.do.read_files")}
+              </Button>
+            )}
             {job?.state === "done" && job.result && (
               <span className="zotero__result" role="status">
                 {result(job.result, t)}
@@ -111,6 +127,7 @@ export function ZoteroSection() {
           {read.error && !refused && (
             <p className="zotero__state">{errorText(read.error, t("region.offline"))}</p>
           )}
+          {files.error && <p className="zotero__state">{errorText(files.error, t("region.offline"))}</p>}
         </>
       )}
     </div>

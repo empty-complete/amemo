@@ -12,7 +12,9 @@
     "new": "New: {{count}}",
     "do": {
       "read": "Read",
-      "refresh": "Refresh"
+      "refresh": "Refresh",
+      "open": "In Zotero",
+      "read_files": "Read files"
     },
     "changed": "Changed: {{count}}",
     "gone": "Gone: {{count}}",

@@ -1221,6 +1221,11 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
         extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+        last = versions[-1]["n"] if versions else None
+        if last is not None and conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is not None:
+            from .zotero import files as zotero_files
+            if (where := zotero_files.where(conn, objects.object_uuid(view["id"]), last)) is not None:
+                extra["zotero"] = where                     # «В Zotero» и «В корзине Zotero.» (lit-35)
     return {**view, **extra, "media_type": view.get("media_type"), "url": view.get("url"),
             "logical_paths": view.get("logical_paths", []), "versions": versions, "cited_by": citations}
 

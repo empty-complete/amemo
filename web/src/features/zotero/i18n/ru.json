@@ -12,7 +12,9 @@
     "new": "Новых: {{count}}",
     "do": {
       "read": "Прочитать",
-      "refresh": "Обновить"
+      "refresh": "Обновить",
+      "open": "В Zotero",
+      "read_files": "Прочитать файлы"
     },
     "changed": "Изменено: {{count}}",
     "gone": "Ушло: {{count}}",

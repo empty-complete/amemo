@@ -1,0 +1,83 @@
+// Zotero's files against the real service and the fake local Zotero on Zotero's own port (literature, lit-35): after
+// a reading, «Прочитать файлы» starts the work zotero_files, its count goes to the page «Документы», and the block
+// «Файл» of a document from Zotero has «В Zotero» (zotero://select of its item). The text stays in Zotero.
+import { type ChildProcess, spawn } from "node:child_process";
+import { join } from "node:path";
+import { expect, type Page, test } from "@playwright/test";
+
+const python = process.env.AMEMO_PYTHON ?? "python";
+let fake: ChildProcess | null = null;
+
+test.beforeAll(async () => {
+  fake = spawn(python, [join(process.cwd(), "..", "tests", "fake_zotero.py"), "--port", "23119"], {
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  await new Promise<void>((resolve, reject) => {
+    fake?.stdout?.on("data", (chunk: Buffer) => {
+      if (chunk.toString().includes("fake Zotero on")) resolve();
+    });
+    fake?.on("exit", (code) => reject(new Error(`the fake Zotero stopped: ${code}`)));
+  });
+});
+
+test.afterAll(() => {
+  fake?.kill("SIGINT");
+});
+
+async function section(page: Page) {
+  await page.goto("./settings");
+  await page
+    .getByRole("navigation", { name: "Разделы настроек" })
+    .getByRole("button", { name: "Zotero", exact: true })
+    .click();
+  return page.locator(".zotero");
+}
+
+type Job = { kind: string; state: string; total: number | null; done: number; failed: number };
+
+test("the files of Zotero are read by one press and the file block opens the item in Zotero", async ({
+  page,
+}) => {
+  const zotero = await section(page);
+  const toggle = zotero.getByRole("switch", { name: "Zotero" });
+  if (!(await toggle.isChecked())) await toggle.click();
+  const whole = zotero.getByText("Вся библиотека", { exact: true });
+  await expect(whole).toBeVisible();
+  const box = zotero.getByRole("checkbox", { name: "Вся библиотека" });
+  if (!(await box.isChecked())) await whole.click();
+  // a first reading or a refresh: either way the cards are there before the files
+  await zotero.getByRole("button", { name: /^(Прочитать|Обновить)$/ }).click();
+  await expect(zotero.getByRole("status")).toBeVisible({ timeout: 30_000 });
+
+  await zotero.getByRole("button", { name: "Прочитать файлы", exact: true }).click();
+  await expect
+    .poll(
+      async () => {
+        const jobs = (await (await page.request.get("/api/v1/documents/jobs")).json()) as { items: Job[] };
+        return jobs.items.find((j) => j.kind === "zotero_files")?.state;
+      },
+      { timeout: 60_000 },
+    )
+    .toBe("done");
+  const jobs = (await (await page.request.get("/api/v1/documents/jobs")).json()) as { items: Job[] };
+  const job = jobs.items.find((j) => j.kind === "zotero_files");
+  expect(job && job.done + job.failed).toBe(job?.total);
+
+  const list = (await (await page.request.get("/api/v1/records?kind=document&limit=100")).json()) as {
+    items: { ref: string; label: Record<string, string> }[];
+  };
+  const report = list.items.find((r) =>
+    Object.values(r.label).some((l) => l.startsWith("Отчёт об испытаниях")),
+  );
+  expect(report).toBeTruthy();
+  const card = (await (
+    await page.request.get(`/api/v1/records/${encodeURIComponent(report?.ref ?? "")}`)
+  ).json()) as { sources?: { object?: string }[] };
+  const file = card.sources?.find((s) => s.object?.startsWith("obj:"))?.object;
+  expect(file).toBeTruthy();
+  await page.goto(`./object/${(file ?? "").replace(/^obj:/, "")}`);
+  const link = page.locator(".file-block").getByRole("link", { name: "В Zotero" });
+  await expect(link).toHaveAttribute("href", "zotero://select/library/items/R2S3T4U5");
+
+  await (await section(page)).getByRole("switch", { name: "Zotero" }).click();
+});

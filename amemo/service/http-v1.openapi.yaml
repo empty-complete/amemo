@@ -920,6 +920,14 @@ paths:
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
+  /zotero/read-files:
+    post:
+      tags: [zotero]
+      operationId: readZoteroFiles
+      summary: "«Прочитать файлы»: the work zotero_files reads the file of each attachment that has no version yet, one a step, for its fingerprints (SHA-256 and md5) and makes it the source of the item's card; the text stays in Zotero. «Стоп» and «Продолжить» go through /documents/jobs. The address Zotero gives is checked like a path a person adds (file:/// of this machine, a document, not a folder of amemo). 409 zotero_off, job_running. Only the person of the app; off on a team server"
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/DocJob" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /speech/models:
     post:
       tags: [speech]
@@ -8312,6 +8320,16 @@ components:
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
         cited_by: { type: array, items: { $ref: "#/components/schemas/ObjectCitation" } }
         agents: { type: boolean, description: "У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки" }
+        zotero:
+          type: object
+          description: "У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API"
+          additionalProperties: false
+          required: [library, item, attachment, trash]
+          properties:
+            library: { type: string }
+            item: { type: string }
+            attachment: { type: string }
+            trash: { type: boolean }
 
     ObjectCitation:
       type: object
