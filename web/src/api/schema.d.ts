@@ -4933,7 +4933,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** «Закрыть»: the link shows nothing from now on. An administrator, a person */
+        /** «Закрыть»: the link shows nothing from now on; its waiting requests close too unless keep=1. An administrator, a person */
         delete: operations["closeAboutLink"];
         options?: never;
         head?: never;
@@ -5227,7 +5227,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** DELETE /about/links/{lid} of the server. Only a person */
+        /** DELETE /about/links/{lid} of the server (keep=1 goes with it). Only a person */
         delete: operations["closeCrystalAboutLink"];
         options?: never;
         head?: never;
@@ -8362,6 +8362,8 @@ export interface components {
             label: string | null;
             created_at: string;
             closed_at: string | null;
+            /** @description Requests by this link that wait (feature ask, net-14): closing it asks «Оставить» or «Закрыть» */
+            asks?: number;
         };
         Neighbour: {
             /** Format: uuid */
@@ -22041,7 +22043,10 @@ export interface operations {
     };
     closeAboutLink: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description «Оставить»: the waiting requests by the link stay (net-14) */
+                keep?: "1";
+            };
             header?: never;
             path: {
                 lid: string;
@@ -22641,7 +22646,10 @@ export interface operations {
     };
     closeCrystalAboutLink: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description «Оставить»: the waiting requests by the link stay (net-14) */
+                keep?: "1";
+            };
             header?: never;
             path: {
                 id: string;

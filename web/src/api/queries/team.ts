@@ -133,8 +133,13 @@ export const aboutApi = {
   links: async (crystal: string) => data(await api.GET("/crystals/{id}/about/links", path(crystal))),
   makeLink: async (crystal: string, label: string | null) =>
     data(await api.POST("/crystals/{id}/about/links", { ...path(crystal), body: { label } })),
-  closeLink: async (crystal: string, lid: string) =>
-    done(await api.DELETE("/crystals/{id}/about/links/{lid}", { params: { path: { id: crystal, lid } } })),
+  /** keep — «Оставить»: the waiting requests by the link stay (net-14) */
+  closeLink: async (crystal: string, lid: string, keep = false) =>
+    done(
+      await api.DELETE("/crystals/{id}/about/links/{lid}", {
+        params: { path: { id: crystal, lid }, ...(keep ? { query: { keep: "1" as const } } : {}) },
+      }),
+    ),
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
   look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),

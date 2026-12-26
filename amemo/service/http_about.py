@@ -54,8 +54,9 @@ async def create_link(request: Request) -> JSONResponse:
 
 async def close_link(request: Request) -> Response:
     principal = _principal(request)
+    keep = request.query_params.get("keep") == "1"        # «Оставить»: the waiting requests by it stay (net-14)
     await _about_call(request, lambda conn: about.link_close(conn, request.path_params["lid"], actor=principal.person,
-                                                            address=_address(request)))
+                                                            address=_address(request), keep=keep))
     return Response(status_code=204)
 
 
@@ -151,8 +152,9 @@ def _forward(method: str, tail: str):
         body = await _body(request) if method in ("POST", "PUT") else None
         path = tail.format(**request.path_params)
         agent = request.state.agent
+        keep = method == "DELETE" and request.query_params.get("keep") == "1"
         out = await _about_call(request, lambda conn: api.crystal_about_forward(
-            conn, request.path_params["id"], agent=agent, method=method, path=path, body=body))
+            conn, request.path_params["id"], agent=agent, method=method, path=path, body=body, keep=keep))
         if out is None:
             return Response(status_code=204)
         return JSONResponse(out, status_code=201 if method == "POST" else 200, headers={"Cache-Control": "no-store"})

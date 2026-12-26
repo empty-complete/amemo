@@ -2340,9 +2340,11 @@ ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links")
                ("PUT", "about/owner"), ("PUT", "about/moved"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
 
 
-def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
+def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
+                          keep: bool = False):
     """An administrator's change of the page of a connected crystal (net-8): the same path of its server, with the
-    token of this computer; the server decides the rights. A changed page is kept here at once."""
+    token of this computer; the server decides the rights. A changed page is kept here at once. keep — «Оставить»
+    when a link with waiting requests closes (net-14): its requests stay."""
     from . import about, sync
 
     _person_crystals(agent, "changes the page of a crystal")
@@ -2359,6 +2361,8 @@ def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, m
             raise BadRequest(f"{method} {path}: the id must be a UUID") from None
     remote = _remote_of(conn, crystal_id)
     target = f"/api/v1/{head}" + (f"/{tail}" if tail else "")
+    if keep and method == "DELETE" and head == "about/links":
+        target += "?keep=1"
     out = sync.forward(conn, remote, method, target, body, agent=agent)
     if method == "PUT" and isinstance(out, dict) and "hash" in out:
         about.store(conn, remote.crystal, out)

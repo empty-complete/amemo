@@ -357,6 +357,18 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
   const [whom, setWhom] = useState("");
   const [made, setMade] = useState<string | null>(null);
   const [failure, setFailure] = useState("");
+  // a link with waiting requests asks first: «Заявки по ней: N» · «Оставить» · «Закрыть»
+  const [asking, setAsking] = useState<string | null>(null);
+  const close = async (lid: string, keep: boolean) => {
+    setFailure("");
+    setAsking(null);
+    try {
+      await aboutApi.closeLink(crystal, lid, keep);
+      await qc.invalidateQueries({ queryKey: ["crystal-about-links", crystal] });
+    } catch (err) {
+      setFailure(errorText(err, t("about.no_link")));
+    }
+  };
   return (
     <div className="about__links">
       <h2>{t("about.links")}</h2>
@@ -403,23 +415,25 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
           .map((l) => (
             <li key={l.id}>
               <span>{l.label ?? new Date(l.created_at).toLocaleDateString()}</span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onPress={async () => {
-                  setFailure("");
-                  try {
-                    await aboutApi.closeLink(crystal, l.id);
-                    await qc.invalidateQueries({
-                      queryKey: ["crystal-about-links", crystal],
-                    });
-                  } catch (err) {
-                    setFailure(errorText(err, t("about.no_link")));
-                  }
-                }}
-              >
-                {t("about.close")}
-              </Button>
+              {asking === l.id ? (
+                <span className="about__ask">
+                  <span>{t("about.close_asks", { count: l.asks })}</span>
+                  <Button size="sm" variant="ghost" onPress={() => void close(l.id, true)}>
+                    {t("about.keep")}
+                  </Button>
+                  <Button size="sm" variant="secondary" onPress={() => void close(l.id, false)}>
+                    {t("about.close")}
+                  </Button>
+                </span>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => ((l.asks ?? 0) > 0 ? setAsking(l.id) : void close(l.id, false))}
+                >
+                  {t("about.close")}
+                </Button>
+              )}
             </li>
           ))}
       </ul>

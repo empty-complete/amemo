@@ -69,6 +69,20 @@ def test_an_answer_names_only_the_known_ways_before_it_touches_the_base():
         assert e.value.code == "bad_request", body
 
 
+def test_keep_goes_to_the_server_only_with_closing_a_link(monkeypatch):
+    from types import SimpleNamespace
+
+    from amemo import api, sync
+    sent = []
+    monkeypatch.setattr(api, "_remote_of", lambda conn, cid: SimpleNamespace(crystal=cid))
+    monkeypatch.setattr(sync, "forward", lambda conn, remote, method, target, body, agent: sent.append(target))
+    lid = "0193b7c2-0000-7000-8000-00000000f00a"
+    api.crystal_about_forward(None, "c", agent="person:a", method="DELETE", path=f"about/links/{lid}", keep=True)
+    api.crystal_about_forward(None, "c", agent="person:a", method="DELETE", path=f"about/links/{lid}")
+    api.crystal_about_forward(None, "c", agent="person:a", method="DELETE", path=f"neighbours/{lid}", keep=True)
+    assert sent == [f"/api/v1/about/links/{lid}?keep=1", f"/api/v1/about/links/{lid}", f"/api/v1/neighbours/{lid}"]
+
+
 def test_a_code_made_here_leaves_only_as_its_hash():
     code, hashed = asks.new_code()
     assert len(code) >= 43 and hashed == team.digest(code) and code not in hashed
@@ -140,6 +154,14 @@ def test_closing_a_link_closes_its_waiting_requests(kb, server):
     lid = kb.execute("SELECT link FROM access_ask").fetchone()[0]
     about.link_close(kb, lid, actor=server["admin"])
     assert asks.look(kb, team.digest(code)) == {"state": "closed"} and asks.listing(kb) == {"asks": []}
+
+
+def test_keep_leaves_the_requests_of_a_closed_link_waiting_and_the_list_counts_them(kb, server):
+    code, _ = _ask(kb, server, 1)
+    (link,) = about.links(kb)
+    assert link["asks"] == 1
+    about.link_close(kb, link["id"], actor=server["admin"], keep=True)
+    assert asks.look(kb, team.digest(code)) == {"state": "waiting"} and len(asks.listing(kb)["asks"]) == 1
 
 
 def test_a_wrong_link_and_a_bad_hash_answer_alike(kb, server):
