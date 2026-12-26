@@ -104,6 +104,7 @@
       "many_title_many": "{{count}} titles go to Crossref.",
       "many_title_other": "{{count}} titles go to Crossref.",
       "container": "The document is part of this publication.",
+      "asked": "Asked {{done}} of {{total}}",
       "nothing": "Nothing found.",
       "busy": "The service is busy.",
       "offline": "No connection."

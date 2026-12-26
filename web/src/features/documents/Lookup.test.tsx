@@ -112,3 +112,30 @@ test("one card with one sure match shows the reference line with Correct and Not
   expect(screen.getByRole("button", { name: "Не то" })).toBeInTheDocument();
   expect(screen.getByText("Отозвана")).toBeInTheDocument();
 });
+
+test("a running set opened by its job shows the count and «Стоп» in the window, and a press outside keeps it", async () => {
+  // text-lookup-2: the count and «Стоп» were only in the job bar behind the window; a press there closed the
+  // window, and the answers of the job could be reached no more
+  let state = "running";
+  const stopped: string[] = [];
+  server.use(
+    http.post("/api/v1/documents/lookup", () =>
+      HttpResponse.json({ job: { ...job(state), done: 12 }, results: [] }),
+    ),
+    http.post("/api/v1/documents/jobs/:id/stop", ({ params }) => {
+      stopped.push(String(params.id));
+      state = "stopped";
+      return HttpResponse.json({ ...job("stopped"), done: 12 });
+    }),
+  );
+  const closed = vi.fn();
+  renderWithApp(<Lookup cards={[]} job={JOB} onClose={closed} />);
+  expect(await screen.findByText("Спрошено 12 из 40")).toBeInTheDocument();
+  await userEvent.click(document.body);
+  expect(closed).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Стоп" }));
+  await waitFor(() => expect(stopped).toEqual([JOB]));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Стоп" })).toBeNull());
+  await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(closed).toHaveBeenCalled();
+});
