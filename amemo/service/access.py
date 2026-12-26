@@ -104,6 +104,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
     # только сам человек: модель (X-Amemo-Agent) — 403
     ("GET", f"{V}/crystals/{{id}}/news"): R, ("POST", f"{V}/crystals/{{id}}/read"): _r(READER, person=True),
+    # канал «сейчас» («Сейчас», «Адреса»): поток, посылки и список «кто правит» — только человек; читателю — beat
+    ("GET", f"{V}/live"): _r(READER, person=True), ("POST", f"{V}/live"): _r(READER, person=True),
+    ("GET", f"{V}/live/editing"): _r(READER, person=True),
+    ("GET", f"{V}/live/drafts"): DEV, ("GET", f"{V}/live/drafts/{{ref}}"): DEV,
+    ("PUT", f"{V}/live/drafts/{{ref}}"): DEV, ("DELETE", f"{V}/live/drafts/{{ref}}"): DEV,
     # синхронизация: журнал, состояние и файлы командного кристалла — читателю (то же, что /records и /history)
     ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)
@@ -164,6 +169,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
     # ключи людей (net-6): свои id и компьютеры — сам человек любой роли, токеном человека; «Новые id» — администратор
     ("GET", f"{V}/sync/keys"): _r(READER, person=True), ("PUT", f"{V}/sync/keys"): _r(READER, person=True),
+    # визитки (net-12, amemo/service/http_people.py): список и своя визитка — человеку, не агенту
+    ("GET", f"{V}/people/cards"): _r(READER, person=True), ("PUT", f"{V}/people/cards"): _r(READER, person=True),
+    ("DELETE", f"{V}/people/cards/me"): _r(READER, person=True),
+    ("DELETE", f"{V}/team/people/{{id}}"): A, ("PUT", f"{V}/team/people/{{id}}"): A,
     ("GET", f"{V}/team/ids"): A, ("POST", f"{V}/team/ids/{{uid}}"): A,
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
@@ -272,6 +281,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
+    ("PUT", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,
@@ -286,7 +297,14 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/people/{{who}}"): LOC, ("POST", f"{V}/people/{{who}}/return"): LOC,
     ("POST", f"{V}/people/{{who}}/one"): LOC, ("DELETE", f"{V}/people/{{who}}/one"): LOC,
     ("POST", f"{V}/people/{{who}}/apart"): LOC,
+    # своя визитка (net-12): черновик, «Показать», «Убрать»
+    ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
+    ("POST", f"{V}/people/me/remove"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
+    # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
+    ("GET", f"{V}/zotero"): OWN, ("PUT", f"{V}/zotero"): OWN, ("GET", f"{V}/zotero/collections"): OWN,
+    ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
+    ("POST", f"{V}/zotero/read-files"): OWN,
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
@@ -319,6 +337,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "team_log": ("GET", f"{V}/team/log"),
     "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
     "publish": ("POST", f"{V}/crystals/{{id}}/publish"), "documents": ("GET", f"{V}/settings/documents"),
+    "live": ("GET", f"{V}/live"),
 }
 
 

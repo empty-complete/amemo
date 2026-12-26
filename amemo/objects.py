@@ -292,8 +292,10 @@ def _in_docs(conn, docs: Path | None, digest: str, size: int | None, among: list
 
 
 def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list | None = None,
-          ) -> tuple[Path | None, str | None]:
-    """(байты версии, откуда: copy или in_place) или (None, None); версии без файла — ObjectError."""
+          ask_zotero: bool = False) -> tuple[Path | None, str | None]:
+    """(байты версии, откуда: copy или in_place) или (None, None); версии без файла — ObjectError. Место Zotero
+    (lit-35): ask_zotero — спросить Zotero, где файл (только locate: дело человека); иначе только последний виденный
+    путь, без запроса — обходы всех версий (had_copies, not_here, file_state) Zotero не зовут."""
     row = conn.execute("SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s",
                        (object_id, n)).fetchone()
     if row is None:
@@ -320,6 +322,10 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
                 found = places.reach(place, digest_of=_file_digest)
                 if found is not None:
                     return found, "in_place"
+            from .zotero import files as zotero_files
+            found = zotero_files.reach(conn, digest, among=kin, ask=ask_zotero, forbidden=(store.root,))
+            if found is not None:
+                return found, "in_place"
         # сервер команды читает папку документов только для версий, записанных до режима команды, и только по
         # известному пути (object_path), никогда по пути из запроса (рецензия lost-3)
         found = _in_docs(conn, store.docs, digest, size, kin)
@@ -356,7 +362,7 @@ def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | 
     among — объекты, у которых можно взять те же байты (None — любые с этим digest); сама версия — всегда. Нет
     версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere."""
     object_id = object_uuid(object_id)
-    found, _ = _find(conn, store, object_id, n, among=among)
+    found, _ = _find(conn, store, object_id, n, among=among, ask_zotero=True)
     if found is None:
         raise NotHere(f"obj:{object_id}: no copy of version {n} and no file with its content in the documents folder")
     return found
@@ -383,6 +389,10 @@ def had_copies(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = T
         return False
     skip = "" if pulled else ("AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id "
                               "AND so.origin = 'pulled')")
+    # версия из Zotero (lit-35) копии не имела никогда: её файл в хранилище Zotero, а не потерянная копия
+    if conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is not None:
+        skip += (" AND NOT EXISTS (SELECT 1 FROM object_place zp WHERE zp.object_id = v.object_id AND zp.n = v.n "
+                 "AND zp.kind = 'zotero' AND zp.gone_at IS NULL)")
     for object_id, n in conn.execute(f"SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL {skip} "
                                      "ORDER BY v.object_id, v.n").fetchall():
         found, _ = _find(conn, store, object_id, n)
@@ -653,6 +663,8 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
     заменяется), и число страниц → object_facts. Число прочитанных страниц или None."""
     if conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (digest,)).fetchone() is not None:
         return None
+    if _zotero_held(conn, digest):          # документ из Zotero: его текст в Zotero, второй копии нет (6.8)
+        return None
     from . import page_text
     if page_text.forgotten(conn, digest):
         return got.total if got.numbers is not None else (len(got.pages) if got.pages is not None else None)
@@ -736,6 +748,49 @@ def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, pla
             places.note(conn, version.object_id, version.n, place, added_by=agent, at=at)
         pages = _keep_text(conn, digest, got, at) if got is not None else None
     return AddedFile(version, got is None, pages)
+
+
+def add_zotero_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent: str, library: str,
+                    key: str) -> Version:
+    """«Прочитать файлы» (lit-35): файл вложения Zotero (путь уже прошёл zotero.files.resolve) → объект и версия без
+    текста и без места пути: место — Zotero (library, key), отпечатки — SHA-256 и md5 (сравнение с Zotero).
+    Те же байты уже есть — их версия получает место Zotero."""
+    _require_autocommit(conn)
+    _check_agent(agent)
+    file = Path(file)
+    name = _nfc(file.name)
+    sha, md5 = hashlib.sha256(), hashlib.md5()      # noqa: S324 — md5 только для сравнения с md5 Zotero
+    try:
+        with open(file, "rb") as f:
+            st = os.fstat(f.fileno())
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                sha.update(chunk)
+                md5.update(chunk)
+    except OSError as e:
+        raise ObjectError(f"{file.name}: the file is not readable ({e.strerror or e})", code="not_readable") from e
+    digest = "sha256:" + sha.hexdigest()
+    with conn.transaction():
+        conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+        at = _lock(conn)
+        if _team_server(conn):
+            raise ObjectError("a team server reads no file of Zotero", code="unavailable")
+        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                           f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
+        if row is not None:
+            version = Version(row[0], row[1], digest, "file", created=False)
+        else:
+            object_id = uuid7()
+            conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) "
+                         "VALUES (%s, 'file', %s, %s, %s)", (object_id, name, mimetypes.guess_type(name)[0], at))
+            conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                         "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, st.st_size, at))
+            version = Version(object_id, 1, digest, "file", created=True)
+        place = places.note_zotero(conn, version.object_id, version.n, library, key, at=at)
+        conn.execute("UPDATE object_place SET size = %s, mtime_ns = %s WHERE id = %s",
+                     (st.st_size, st.st_mtime_ns if st.st_mtime_ns > 0 else None, place))
+        conn.execute("INSERT INTO object_facts (digest, md5) VALUES (%s, %s) ON CONFLICT (digest) DO UPDATE "
+                     "SET md5 = EXCLUDED.md5", (digest, md5.hexdigest()))
+    return version
 
 
 def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
@@ -1245,12 +1300,21 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
     partial = bool(cached) and cached[0][0] != 0 and total is not None and read is not None and len(read) < total
     if cached and not partial and not (any(src == "image" for _, _, src in cached) and sources.ocr_languages()):
         return _from_cache(cached, total)
+    held = _zotero_held(conn, digest)
+    if held and not cached:
+        # документ из Zotero (6.8): текст берётся для дела и не пишется — сначала текст Zotero, если он целый
+        from .zotero import text as zotero_text
+        whole = zotero_text.pages(conn, object_id, n)
+        if whole is not None:
+            return sources.Extracted(whole)
     try:
         file = locate(conn, store, object_id, n)
     except NotHere:
         if cached:                  # байтов здесь нет, а текст прочитан раньше: он и служит, распознавать нечего
             return _from_cache(cached, total)
         raise
+    if held:
+        return _read_only(file, digest, name, object_id, n, cached, total)
     if partial:
         return _read_rest(conn, digest, name, file, cached, total)
     # чтение выбирается по имени версии, а не по имени пути, который нашёл locate: те же байты под «a.pdf.bak»
@@ -1298,6 +1362,35 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
     return got
+
+
+def _zotero_held(conn, digest: str) -> bool:
+    if conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:          # база до 0073
+        return False
+    from .zotero import files as zotero_files
+    return zotero_files.held_digest(conn, digest)
+
+
+def _read_only(file: Path, digest: str, name: str | None, object_id, n: int, cached: list,
+               total: int | None) -> sources.Extracted:
+    """Текст документа из Zotero из его файла — только в память (6.8): object_text не пишется. Текст, сохранённый
+    раньше, чем документ попал в Zotero, остаётся и служит, где он есть."""
+    got = sources.extract_text(file, PurePosixPath(name).suffix if name else None)
+    try:
+        same = _digest(file) == digest
+    except OSError:
+        same = False
+    if not same:
+        if cached:
+            return _from_cache(cached, total)
+        raise NotHere(f"obj:{object_id} v{n}: the file found has other bytes")
+    if got.pages is None:
+        return _from_cache(cached, total) if cached else got
+    pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
+    if cached:
+        by_page = {page: text for page, text, _ in cached}
+        pages = [by_page.get(i + 1, t) for i, t in enumerate(pages)]
+    return sources.Extracted(pages, got.ocr, got.image, got.ocr_unavailable)
 
 
 def _read_rest(conn, digest: str, name: str | None, file: Path, cached: list, total: int) -> sources.Extracted:

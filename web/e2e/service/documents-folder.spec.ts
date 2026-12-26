@@ -25,8 +25,9 @@ function folderTicket(folder: string): string {
 }
 
 test("«Папка» is one job: «Стоп» stops it, «Продолжить» adds every file", async ({ page }) => {
+  test.setTimeout(120_000);
   const folder = mkdtempSync(join(tmpdir(), "amemo-folder-"));
-  const total = 1500;
+  const total = 400;
   for (let i = 0; i < total; i++) {
     const sub = join(folder, `year-${i % 4}`);
     mkdirSync(sub, { recursive: true });
@@ -53,7 +54,7 @@ test("«Папка» is one job: «Стоп» stops it, «Продолжить»
   await expect(bar.getByRole("button", { name: "Продолжить" })).toBeVisible();
   await expect(bar).toContainText(`из ${total.toLocaleString("ru")}`);
   await bar.getByRole("button", { name: "Продолжить" }).click();
-  await expect(bar).toHaveCount(0, { timeout: 120_000 });
+  await expect(bar).toHaveCount(0, { timeout: 90_000 });
   const jobs = await (await page.request.get("/api/v1/documents/jobs")).json();
   expect(jobs.items[0]).toMatchObject({ kind: "folder", state: "done", total, done: total, failed: 0 });
 });

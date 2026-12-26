@@ -616,7 +616,8 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
         found = None
         if finder is not None:
             try:
-                found, _ = _find(conn, finder, uuid.UUID(v["object"]), v["n"])
+                # «С файлами» — нажатие человека: файл из Zotero (lit-35) ищется и спросом у Zotero
+                found, _ = _find(conn, finder, uuid.UUID(v["object"]), v["n"], ask_zotero=True)
             except (StoreError, OSError, ValueError):
                 found = None
         if found is None:

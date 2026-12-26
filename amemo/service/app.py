@@ -113,6 +113,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                 capture_work.start()
             async with endpoint.run(app), anyio.create_task_group() as tasks:
                 tasks.start_soon(_sweeper, app, pool if app.state.team else None)
+                # the channel of who edits («Сейчас»): the check of the server's hub, or the readers of the relay
+                tasks.start_soon(http_live.watch if app.state.team else http_live.relay_sweeper, app)
                 if update_loop:
                     tasks.start_soon(_updates, updater)
                 if embed_loop:
@@ -139,6 +141,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.cancel_scope.cancel()
         finally:
             app.state.closing = True                  # выход помощника при остановке службы — не отказ: доступ остаётся
+            app.state.live.stop()                     # streams end with end: stopped before the pool closes
+            await anyio.to_thread.run_sync(app.state.relay.stop)
             if app.state.gate is not None:
                 await anyio.to_thread.run_sync(app.state.gate.stop)
             if not app.state.team and app.state.tokens is None:
@@ -148,15 +152,17 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_add, http_cards, http_documents, http_held, http_jobs, http_page_text, http_research
+    from . import http_add, http_cards, http_documents, http_held, http_jobs, http_page_text, http_research, http_zotero
     from . import http_identity, http_people
     from . import http_catalyst_team
     from . import http_catalyst_jobs, http_catalyst_memory, http_catalyst_policy, http_dialogue, http_ontology, http_revision
     from . import http_about, http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, http_versions, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
+    from . import http_live, live_relay
+    from .. import live as live_
 
     app = Starlette(
         routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_dialogue.ROUTES, *http_ontology.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_versions.ROUTES, *http_cloud.ROUTES, *http_about.ROUTES,
-                *http_add.ROUTES, *http_held.ROUTES, *http_jobs.ROUTES, *http_page_text.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_people.ROUTES, *http_cards.ROUTES,
+                *http_add.ROUTES, *http_held.ROUTES, *http_jobs.ROUTES, *http_page_text.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_people.ROUTES, *http_cards.ROUTES, *http_live.ROUTES, *http_zotero.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -188,6 +194,9 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.cloud = None                            # lifespan: настройка доступа из облака у личной службы (_cloud)
     app.state.cloud_limits = http_cloud.limits()
     http_cloud.redact_access_log()                    # ручка страницы ожидания входа — не в журнал обращений
+    http_live.quiet_access_log()                      # строки канала /api/v1/live — не в журнал обращений
+    app.state.live = live_.Hub()                      # сервер команды: память канала «сейчас» (amemo/live.py)
+    app.state.relay = live_relay.Relay(app)           # своя служба: читатели серверов и вкладки канала
     app.state.cloud_listener = None                   # server.listen: облачный порт (CloudListener), в тестах — нет
     app.state.gate = None                             # lifespan: помощник публичного адреса (gate.Gate) у личной службы
     app.state.cloud_failure = None                    # почему доступ из облака не включился или выключился (одна фраза)
@@ -435,11 +444,14 @@ async def _doc_jobs(app: Starlette) -> None:
 
 async def _sync_loop(app: Starlette) -> None:
     """Обмен при запуске и затем каждые SYNC_EVERY секунд; сбой — пауза растёт (sync_delay). Остановка службы
-    отменяет паузу; начатый обмен (в потоке) доводится до конца своей транзакции."""
+    отменяет паузу; начатый обмен (в потоке) доводится до конца своей транзакции. Своя запись (sync.WAKE) и look
+    канала «сейчас» (sync.LOOK, «Сейчас») будят паузу раньше."""
     failures = 0
     while True:
         from .. import sync
         sync.WAKE.clear()              # a write during this exchange wakes the next one
+        for event in list(sync.LOOK.values()):
+            event.clear()              # so does a look of the channel
         try:
             ok = await anyio.to_thread.run_sync(_sync_once, app)
         except Exception as e:                            # noqa: BLE001 — обмен не роняет службу
@@ -450,15 +462,15 @@ async def _sync_loop(app: Starlette) -> None:
 
 
 async def sync_pause(delay: float) -> None:
-    """The pause between exchanges: delay, or less when an own write woke it (sync.WAKE) — never before
-    SYNC_WAKE_GAP after the last exchange."""
+    """The pause between exchanges: delay, or less when an own write (sync.WAKE) or a look of the channel of a
+    server (sync.LOOK) woke it — never before SYNC_WAKE_GAP after the last exchange."""
     from .. import sync
     waited = 0.0
     while waited < delay:
         step = min(SYNC_WAKE_STEP, delay - waited)
         await anyio.sleep(step)
         waited += step
-        if waited >= SYNC_WAKE_GAP and sync.WAKE.is_set():
+        if waited >= SYNC_WAKE_GAP and (sync.WAKE.is_set() or any(e.is_set() for e in list(sync.LOOK.values()))):
             return
 
 

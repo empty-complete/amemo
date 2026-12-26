@@ -46,6 +46,12 @@ def _forget_digests(conn, digests: list[str]) -> int:
         gone = conn.execute("SELECT count(DISTINCT digest) FROM object_text WHERE digest = ANY(%s)",
                             (digests,)).fetchone()[0]
         conn.execute("DELETE FROM object_text WHERE digest = ANY(%s)", (digests,))
+        if conn.execute("SELECT to_regclass('quote_around')").fetchone()[0] is not None:
+            # a document from Zotero keeps only the text around its quotes: it goes with «Забыть текст» too (6.8)
+            gone += conn.execute("SELECT count(DISTINCT digest) FROM quote_around WHERE digest = ANY(%s) AND NOT "
+                                 "EXISTS (SELECT 1 FROM object_text t WHERE t.digest = quote_around.digest)",
+                                 (digests,)).fetchone()[0]
+            conn.execute("DELETE FROM quote_around WHERE digest = ANY(%s)", (digests,))
         conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
         conn.execute("INSERT INTO object_facts (digest, forgotten_at) SELECT d, %s FROM unnest(%s::text[]) AS d "
                      "ON CONFLICT (digest) DO UPDATE SET forgotten_at = EXCLUDED.forgotten_at, read_pages = NULL",
@@ -110,6 +116,14 @@ def around(conn: psycopg.Connection, object_id: uuid.UUID | str, n: int, page: i
                        (str(object_id), n)).fetchone()
     if row is None or row[0] is None or forgotten(conn, row[0]):
         return None
+    if conn.execute("SELECT to_regclass('quote_around')").fetchone()[0] is not None:
+        # a document from Zotero: the text around was written by its check, the page text is not kept (7.3)
+        from .zotero.text import quote_hash
+        kept = conn.execute("SELECT page, before, after FROM quote_around WHERE digest = %s AND quote_hash = %s "
+                            "ORDER BY page <> coalesce(%s, page), page LIMIT 1",
+                            (row[0], quote_hash(quote), page)).fetchone()
+        if kept is not None:
+            return {"page": kept[0], "before": kept[1], "after": kept[2]}
     rows = conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND page > 0 ORDER BY page",
                         (row[0],)).fetchall()
     order = sorted(rows, key=lambda r: (r[0] != page, abs(r[0] - (page or r[0]))))

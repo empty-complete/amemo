@@ -602,7 +602,8 @@ def test_a_model_an_agent_header_and_a_token_get_403_on_every_identity_address(s
             refused = client.post(f"{V1}/identity/{end}", json={"for": "save", "window": "x"}, headers=headers)
             assert refused.status_code == 403, (end, refused.text)
             assert refused.json()["code"] == "person_required"
-    assert not (tmp_path / "home" / ".local" / "state" / "amemo" / "keys").exists()
+    kept = tmp_path / "home" / ".local" / "state" / "amemo" / "keys"
+    assert {p.name for p in kept.glob("*")} <= {"door"}                  # no key: only the door the app reads
 
 
 def test_amemo_mcp_has_no_key_tool(env, kb):

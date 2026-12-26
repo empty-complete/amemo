@@ -10,7 +10,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from .. import identity, people
+from .. import identity, keyfile, people
 from . import problems, session
 from .app import API, connection
 from .http_v1 import _body
@@ -28,6 +28,8 @@ async def _run(request: Request, what: str, operation):
                 return operation(conn, me)
             except people.PeopleError as e:
                 raise problems.Problem(e.status, e.code, str(e)) from None
+            except people.CardError as e:
+                raise problems.Problem(429 if e.code == "later" else 400, e.code, str(e)) from None
     return await run_in_threadpool(run)
 
 
@@ -86,7 +88,108 @@ async def apart(request: Request) -> Response:
     return Response(status_code=204)
 
 
+async def me(request: Request) -> JSONResponse:
+    agent = request.app.state.settings.agent
+    return JSONResponse(await _run(request, "reading the own card", lambda c, uid: people.mine(
+        c, uid, (identity.find(c, agent) or {}).get("name"))), headers=NO_STORE)
+
+
+async def draft(request: Request) -> JSONResponse:
+    body = await _body(request)
+    return JSONResponse(await _run(request, "keeping the card draft", lambda c, uid: people.save_draft(c, uid, body)))
+
+
+async def show(request: Request) -> JSONResponse:
+    """«Показать» и «Готово»: тело — пароль, слова или файл ({opener}), если секрет не `open`. Секрета нет и ничего
+    не введено — 409 key_needed, текст остаётся черновиком. Ответ no-store, секрет не попадает в журнал и ошибку."""
+    body = await _body(request)
+    opener = body.get("opener") if isinstance(body.get("opener"), dict) else None
+    agent = request.app.state.settings.agent
+    state = request.app.state.settings.state
+
+    def run(c, uid):
+        try:
+            return people.show(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener)
+        except keyfile.KeyfileError as e:
+            if opener is None and e.code in ("bad_request", "no_key"):
+                raise problems.Problem(409, "key_needed", "the private key is needed to sign the card") from None
+            raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
+    return JSONResponse(await _run(request, "showing the own card", run), headers=NO_STORE)
+
+
+async def remove_own(request: Request) -> JSONResponse:
+    agent = request.app.state.settings.agent
+    state = request.app.state.settings.state
+    return JSONResponse(await _run(request, "removing the own card", lambda c, uid: people.remove_own(
+        c, state, uid, (identity.find(c, agent) or {}).get("name"))), headers=NO_STORE)
+
+
+NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
+
+
+# --- сервер команды: визитки (net-12; «Адреса», «Сервер»). В своей службе — 404, как остальные адреса команды ---
+
+async def _server(request: Request, operation):
+    """operation(conn, principal, crystal) на сервере команды; отказы people_net — problem+json."""
+    from .. import people_net, sync_docs
+    from .http_sync import _team
+    from .http_v1 import _call
+    principal = _team(request)
+
+    def run(conn):
+        try:
+            return operation(conn, principal, sync_docs.team_crystal(conn))
+        except people_net.CardsRefused as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+    return await _call(request, run)
+
+
+async def cards(request: Request) -> JSONResponse:
+    """GET /api/v1/people/cards?after=&limit=: до 100 визиток по seq."""
+    from .. import people_net
+    from .http_sync import _int
+    after, limit = _int(request, "after", 0), _int(request, "limit", people_net.PAGE)
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.listing(c, after=after, limit=limit)))
+
+
+async def cards_put(request: Request) -> JSONResponse:
+    """PUT /api/v1/people/cards {cards, mine}: по слову на визитку; 10 запросов в минуту."""
+    from .. import people_net
+    from .http_sync import _team
+    principal = _team(request)
+    body = await _body(request)
+    if not people_net.allow_put(principal.person):
+        raise problems.Problem(429, "too_many", "cards: up to 10 requests a minute", headers={"Retry-After": "60"})
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.take(c, p, body, crystal=crystal)),
+                        headers=NO_STORE)
+
+
+async def cards_delete_mine(request: Request) -> JSONResponse:
+    """DELETE /api/v1/people/cards/me: визитки своих id убираются токеном, остаётся порог."""
+    from .. import people_net
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.delete_mine(c, p.person,
+                                                                                            crystal=crystal)))
+
+
+async def team_close(request: Request) -> JSONResponse:
+    """DELETE /api/v1/team/people/{id}: «Убрать с сервера»; PUT — открыть id снова. Только администратор."""
+    from .. import people_net
+    kid = request.path_params["id"]
+    close = request.method == "DELETE"
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.close_id(c, kid, actor=p.person,
+                                                                                         close=close)))
+
 ROUTES = [
+    # адреса сервера — раньше {who}: «cards» не id человека
+    Route(f"{API}/people/cards", cards, methods=["GET"]),
+    Route(f"{API}/people/cards", cards_put, methods=["PUT"]),
+    Route(f"{API}/people/cards/me", cards_delete_mine, methods=["DELETE"]),
+    Route(f"{API}/team/people/{{id}}", team_close, methods=["DELETE", "PUT"]),
+    # me — раньше {who}: иначе «me» читался бы как id человека
+    Route(f"{API}/people/me", me, methods=["GET"]),
+    Route(f"{API}/people/me", draft, methods=["PUT"]),
+    Route(f"{API}/people/me/show", show, methods=["POST"]),
+    Route(f"{API}/people/me/remove", remove_own, methods=["POST"]),
     Route(f"{API}/people", listing, methods=["GET"]),
     Route(f"{API}/people/{{who}}", one_person, methods=["GET"]),
     Route(f"{API}/people/{{who}}", label, methods=["PATCH"]),

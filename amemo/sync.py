@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, private, records
+from . import authorship, canon, cards, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -299,7 +299,8 @@ def local_writes(conn: psycopg.Connection, remote: "Remote | None" = None) -> It
         with conn.transaction():
             conn.execute("SELECT set_config('amemo.sync', 'local', true)")
             yield
-        WAKE.set()                 # an own write waits for the exchange: the loop of the service goes soon
+        # an own write waits for the exchange: the task of that connection goes soon (all of them without a remote)
+        look(remote.name) if remote is not None else WAKE.set()
     finally:
         if token is not None:
             objects.TEAM_OBJECTS.reset(token)
@@ -966,6 +967,12 @@ class _Apply:
             writer = self._local_agent(writer, uid)
         credits.save(self.conn, local, {**credit, "writer": writer})
 
+    def _signatures(self, d: dict, local) -> None:
+        """net-11: подписи текста из документа ревизии хранятся как пришли (проверка — вторая половина части)."""
+        if d.get("signatures"):
+            from . import text_signatures
+            text_signatures.take(self.conn, local, d["signatures"])
+
     def revision(self, d: dict) -> None:
         wire = _uuid(d["id"], "revision.id")
         record_id = self.ids.record(d["record"])
@@ -993,6 +1000,7 @@ class _Apply:
                                                     d["reviewed_at"], local))
                 self.project(record_id)
             self._credit(d, local)
+            self._signatures(d, local)
             self.known(local, "revision")
             page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
             return
@@ -1022,19 +1030,23 @@ class _Apply:
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
         parents = d.get("parents")
         parents = [_uuid(p, "revision.parents") for p in parents] if isinstance(parents, list) else None
+        # together («Сейчас», «Данные»): a wrong form is dropped, the revision is applied
+        together = live.together_ok(d.get("together")) if "together" in d else None
         self.conn.execute(
             "INSERT INTO atom_revision (id, atom_id, n, schema_version, payload, content_hash, changeset_id, "
             "valid_from, valid_to, recorded_at, review_state, reviewed_by, reviewed_at, origin, origin_hash, parents, "
-            "origin_n) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            "origin_n, together) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
             (local, record_id, n, d["schema_version"], Jsonb(body), content_hash, d["changeset"],
              d.get("valid_from"), d.get("valid_to"), d["recorded_at"], d["review_state"],
              self.agent(d.get("reviewed_by")), d.get("reviewed_at"), origin,
-             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n))
+             d["content_hash"] if content_hash != d["content_hash"] else None, parents, origin_n,
+             Jsonb(together) if together is not None else None))
         if d.get('ontology') is None:
             self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (local,))
         else:
             self.conn.execute('UPDATE revision_ontology SET snapshot=%s WHERE revision=%s', (d['ontology'], local))
         self._credit(d, local, new=True)
+        self._signatures(d, local)
         if d.get("verbatim"):
             self.conn.execute("INSERT INTO revision_verbatim (revision_id, target, strings) VALUES (%s, 'atom', %s)",
                               (local, Jsonb(d["verbatim"])))
@@ -1377,6 +1389,8 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false, "
                      "journal_end = NULL WHERE id = %s", (remote.id,))
+        from . import people_net                     # список визиток этого сервера — тоже с начала
+        people_net.forget(conn, remote.id)
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -1429,6 +1443,24 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
     return state
 
 
+SEEN: dict[str, frozenset] = {}     # crystal → the features of its server from the last state (memory; «Сейчас»)
+LOOK: dict[str, threading.Event] = {}   # connection name → «exchange now» (look of the channel, own write)
+
+
+def look(name: str) -> None:
+    """Wake the exchange task of this connection now (the event look of the channel, «Сейчас», «Вход и проверки»)."""
+    LOOK.setdefault(name, threading.Event()).set()
+
+
+def seen(conn: psycopg.Connection, crystal) -> frozenset:
+    """The features of the crystal's server: from memory after an exchange, else as the last exchange stored them."""
+    key = str(crystal)
+    if key not in SEEN:
+        row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+        SEEN[key] = frozenset(row[0] if row and isinstance(row[0], list) else [])
+    return SEEN[key]
+
+
 def cloud_names(conn: psycopg.Connection) -> dict:
     """The cloud crystals here: id → name (the box of the mark names them)."""
     from .versions import store as vstore
@@ -1465,8 +1497,10 @@ def server_has(conn: psycopg.Connection, crystal, feature: str) -> bool:
 def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
     """What the server of the crystal can do (the features of its GET /sync/state), for the versions view
     (view.server_ok): written by every exchange and by the send preview, which both read the state here; only when it
-    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list."""
+    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list.
+    The same list stays in memory (SEEN) for the channel of who edits."""
     features = sorted({str(f) for f in state.get("features") or []})
+    SEEN[str(crystal)] = frozenset(features)
     key = f"versions_features:{crystal}"
     row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
     if row is None or row[0] != features:
@@ -1917,15 +1951,17 @@ def resend(conn: psycopg.Connection, name: str, atom_id) -> uuid.UUID:
     return unit
 
 
-def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.UUID, int, str]],
-                                                         tuple[str, str] | None]:
+def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
+               ) -> tuple[dict, list[tuple[uuid.UUID, int, str]], tuple[str, str] | None]:
     """Тело единицы push, файлы для загрузки и отказ (код, текст), если единицу нельзя отправить. Тело каждой
     записи, связи и файла — то, что строит amemo.outgoing для предпросмотра (wire, link_wire, object_wire): поля
     импорта и происхождения не уходят; личная запись, метка <private> (в тексте, заметке связи, имени файла),
     структурная ссылка на личную запись и запись о человеке, перенесённая из личного кристалла, — отказ, и ничего не
     уходит. Уходят только объекты копии командного кристалла (sync_object) и только версии, на которые ссылаются
     источники и вложения ревизий единицы: другие версии и черновики личного объекта с тем же содержимым — никогда.
-    wire_hashes — хэш тела на проводе у ревизий, чьё тело отличается от своего (push пишет его в origin_hash)."""
+    wire_hashes — хэш тела на проводе у ревизий, чьё тело отличается от своего (push пишет его в origin_hash).
+    signing — ответ GET /sync/state: сервер с signatures получает у каждой записи подпись текста (net-11), над
+    готовым телом на проводе; без подписи (нечем, не та роль) запись уходит как прежде."""
     from . import outgoing
     from .sync_ids import Ids, held
     ids = Ids(conn, remote.id, remote.crystal)
@@ -1955,10 +1991,18 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
             wire_hash = canon.content_hash(on_wire)
             if wire_hash not in (content_hash, origin_hash):
                 hashes[rev_id] = wire_hash
-        out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
-                            "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {}),
-                            # the person marked the card as right (literature 5.7): the server gives it verified
-                            **({"checked": True} if cards.is_card(kind, payload) and status == "verified" else {})})
+        record_out = {"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
+                      "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {}),
+                      # the person marked the card as right (literature 5.7): the server gives it verified
+                      **({"checked": True} if cards.is_card(kind, payload) and status == "verified" else {})}
+        if signing is not None:
+            from . import person_keys, text_signatures
+            signature = text_signatures.sign_revision(
+                conn, person_keys.HOME[0], signing, revision=rev_id, record_wire=record_out["id"], base_wire=None,
+                wire_body=on_wire, ids=ids, crystal=remote.crystal)
+            if signature is not None:
+                record_out["signature"] = signature
+        out_records.append(record_out)
     out_links = []
     there = held(conn, remote.crystal, {dst for _, _, _, dst, _, _, _ in links} - inside)
     for i, rel, src, dst, note, q, c in links:
@@ -2092,7 +2136,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             _retry_after_answer(conn, remote)
             continue
         unit = {"id": unit_id, "revisions": list(revs), "links": list(links)}
-        body, files, problem = _unit_body(conn, remote, unit)
+        body, files, problem = _unit_body(conn, remote, unit, signing=state)
         if problem is None and "cards" not in (state.get("features") or []) and any(
                 cards.is_card(r["payload"].get("kind"), r["payload"]) for r in body["records"]):
             # a new amemo, an older server (literature 10.5): the card does not leave, and the person reads «Обновите
@@ -2180,6 +2224,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                         for ref in refs:
                             conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, %s) "
                                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, remote.id, kind))
+                    _signed_here(conn, ids, unit_id, revs, body, got)
                     _retry_after_answer(conn, remote)
                 else:
                     rejected += 1
@@ -2189,6 +2234,19 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     blocked |= _split_refused(conn, remote, unit_id, body, recs, revs, links, report)
                     _retry_after_answer(conn, remote)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+def _signed_here(conn, ids, unit_id, revs, body: dict, got: dict) -> None:
+    """net-11: единица принята — пакет сервера ушёл отсюда (written_here sent, его id и есть id единицы); подписи,
+    которые сервер сохранил (kept), хранятся и у своей ревизии: потерянная правка уйдёт с той же ролью."""
+    from . import text_signatures
+    text_signatures.written(conn, unit_id, "sent")
+    kept = got.get("signatures") if isinstance(got.get("signatures"), dict) else {}
+    by_wire = {str(ids.revision_wire(r)): r for r in revs}
+    for record in body.get("records") or []:
+        local = by_wire.get(str(record.get("revision")))
+        if local is not None and record.get("signature") and kept.get(str(record.get("revision"))) == "kept":
+            text_signatures.take(conn, local, [record["signature"]])
 
 
 def _split_refused(conn, remote: Remote, unit_id, body: dict, recs, revs, links, report) -> set:
@@ -2272,6 +2330,9 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
     from . import person_keys
     person_keys.retry_closing(conn, remote, transport)
     person_keys.send(conn, remote, transport, state)
+    # визитки (net-12): после ключей — сервер знает id, своя визитка ложится; без отметки people запросов нет
+    from . import people_net
+    people_net.exchange(conn, remote, transport, state)
     failed = None
     if remote.cursor == 0 or conn.execute("SELECT 1 FROM sync_known WHERE remote = %s AND NOT confirmed LIMIT 1",
                                           (remote.id,)).fetchone():
@@ -2397,7 +2458,7 @@ def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | N
 
 
 def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, body, *, agent: str,
-            transport: Transport | None = None, params: dict | None = None) -> dict:
+            transport: Transport | None = None, params: dict | None = None, sign_as: str | None = None) -> dict:
     """Действие над записью, которую знает сервер, — на адрес API сервера от имени владельца токена (модель — по
     X-Amemo-Agent). Тело уходит через outgoing.forwarded (без частей <private>, без полей импорта в тексте правки;
     личная запись — отказ private_record); вырезанное — предупреждения private_removed в ответе. Ответ сервера
@@ -2416,6 +2477,11 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     # local ids of rows that got one on collision go out as the server's ids, and come back as local ids
     ids = Ids(conn, remote.id, remote.crystal)
     path, body, params = ids.outward(path), ids.outward(body), ids.outward(params)
+    if sign_as is not None and path == "/api/v1/submit" and isinstance(body, dict):
+        try:
+            body = _sign_forwarded(conn, remote, transport, ids, body, sign_as)
+        except Exception:                               # noqa: BLE001 — подпись не останавливает правку
+            logging.getLogger("amemo.keys").info("the edit leaves without a signature", exc_info=True)
     try:
         answer = transport.request(method, path, json_body=body, headers=headers, params=params)
     except TransportError as e:
@@ -2711,7 +2777,11 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         if problem is not None:
             skipped.append(f"atm:{atom_id}")
             continue
-        unit = {"id": str(uuid7()), "records": [{**built["records"][0], "base": base}], "links": []}
+        record_out = {**built["records"][0], "base": base}
+        signed = _sign_lost(conn, remote, transport, rev_id, atom_id, base, record_out)
+        if signed is not None:
+            record_out["signature"] = signed
+        unit = {"id": str(uuid7()), "records": [record_out], "links": []}
         same = False
         if server_max is not None and server_max == base and base < n:
             _keep_wire_hashes(conn, remote, probe["wire_hashes"])
@@ -2734,6 +2804,56 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         sent.append(f"atm:{atom_id}")
     pull(conn, name, transport)
     return {"name": name, "resent": sent, "skipped": skipped, "failed": failed}
+
+
+def _sign_forwarded(conn, remote: Remote, transport, ids, body: dict, sign_as: str) -> dict:
+    """net-11: правка облачной записи уходит подписанной — над телом после outgoing.forwarded и Ids.outward, после
+    них тело не меняет ничто. Роль передаёт api.submit (author — набрал человек, agent — модель, иначе sender);
+    основа — ревизия сервера с номером base_revision. Сервер без signatures — тело как есть."""
+    from . import person_keys, text_signatures
+    try:
+        signing = server_state(transport)
+    except SyncError:
+        return body
+    if not text_signatures.can_sign(signing) or not isinstance(body.get("proposals"), list):
+        return body
+    out = []
+    for p in body["proposals"]:
+        if isinstance(p, dict) and isinstance(p.get("record_id"), str) and isinstance(p.get("payload"), dict) \
+                and not p.get("restore_revision") and type(p.get("base_revision")) is int:
+            local = ids.record(p["record_id"])
+            row = conn.execute("SELECT r.id FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+                               "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s LIMIT 1",
+                               (local or p["record_id"], p["base_revision"])).fetchone()
+            envelope = text_signatures.sign(
+                conn, person_keys.HOME[0], record=p["record_id"],
+                base=str(ids.revision_wire(row[0])) if row else None, as_=sign_as,
+                text=text_signatures.text_key(conn, remote.crystal, p["payload"], ids)) if row else None
+            if envelope is not None:
+                p = {**p, "signature": envelope}
+        out.append(p)
+    return {**body, "proposals": out}
+
+
+def _sign_lost(conn, remote: Remote, transport, rev_id, atom_id, base: int, record_out: dict) -> dict | None:
+    """Подпись потерянной сервером ревизии (net-11, строка 11): роль — моей прежней подписи, основа — ревизия
+    сервера с номером base. Сервер без signatures — None."""
+    from . import person_keys, text_signatures
+    from .sync_ids import Ids
+    try:
+        signing = server_state(transport)
+    except SyncError:
+        return None
+    if not text_signatures.can_sign(signing):
+        return None
+    row = conn.execute("SELECT r.id FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
+                       "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s LIMIT 1", (atom_id, base)).fetchone()
+    if row is None:
+        return None
+    ids = Ids(conn, remote.id, remote.crystal)
+    return text_signatures.sign_revision(conn, person_keys.HOME[0], signing, revision=rev_id,
+                                         record_wire=record_out["id"], base_wire=str(ids.revision_wire(row[0])),
+                                         wire_body=record_out["payload"], ids=ids, crystal=remote.crystal)
 
 
 def _drop_if_held(conn, remote: Remote, atom_id, rev_id) -> bool:

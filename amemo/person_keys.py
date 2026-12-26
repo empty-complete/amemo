@@ -114,7 +114,7 @@ def checked(conn, envelope: Any, what: str) -> dict | None:
     if claim is None or claim.get("what") != what:
         return None
     signer = {"person": claim.get("key"), "computer": claim.get("id"), "cancel": claim.get("id"),
-              "replace": claim.get("from")}.get(what)
+              "replace": claim.get("from"), "text": claim.get("key")}.get(what)   # text — ключом компьютера (net-11)
     if not keys.valid_id(signer):
         return None
     pk = public(conn, signer)
@@ -301,6 +301,8 @@ def present(conn, uid: uuid.UUID, proof: dict, how: str, *, crystal: uuid.UUID, 
     before = _bound(conn, uid, crystal)
     # «новый участник» с уже принятым здесь id — так не бывает: его новый id ждёт, как put
     state = "bound" if how in ("author", "device_admin") or (how == "invite" and before is None) else "waiting"
+    if state == "bound" and before is not None:   # раньше нового: принятый id у человека один (person_key_bound)
+        _set_state(conn, uid, crystal, before, "barred", BY[how])
     if row is None:
         conn.execute("INSERT INTO person_key (person, crystal, id, state, by, stolen, signed, sig) "
                      "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
@@ -313,8 +315,7 @@ def present(conn, uid: uuid.UUID, proof: dict, how: str, *, crystal: uuid.UUID, 
             _set_state(conn, uid, crystal, id_, "bound", BY[how])
     _computer(conn, uid, id_, key, label=label, computer_env=computer)
     if state == "bound":
-        if before is not None and before != id_:
-            _set_state(conn, uid, crystal, before, "barred", BY[how])
+        if before is not None:
             _bind_people(conn, uid, before, "barred")
             _log(conn, "key_replace", actor=actor, person=uid, detail={"from": before, "to": id_, "how": how})
         _bind_people(conn, uid, id_, "bound")

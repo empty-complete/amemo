@@ -433,7 +433,7 @@ def _deliver_claim(conn, store, docs, state, claim: Path, *, agent: str, vault: 
         explicit = draft.get("crystal")
         target = destinations.for_submit(conn, proposals, explicit, owner=agent, external=False)
         api.submit(conn, store, docs, agent=agent, proposals=proposals, links=[], client_key=client_key,
-                   crystal=target, inferred_destination=explicit is None)
+                   crystal=target, inferred_destination=explicit is None, typed=True)   # быстрая запись — строка 1
     except api.ReceiptConflict:
         if not _same_thought(conn, client_key, agent, draft):
             row = _receipt(conn, client_key)

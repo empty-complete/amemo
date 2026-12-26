@@ -86,3 +86,19 @@ def test_p6_19_a_scan_gets_its_text_when_recognition_appears_and_no_text_page_ch
     assert rows[0] == before
     assert rows[1][1:] == ("Распознанный скан.", "ocr")
     assert got.pages == [before[1], "Распознанный скан."]
+
+
+def test_p7_3_a_document_from_zotero_shows_its_kept_around_until_forget(pg, store, tmp_path):
+    from amemo.zotero import text as zotero_text
+    version, digest = _add(pg, store, tmp_path, "zotero.pdf", ("<p>Только для окружения.</p>",))
+    pg.execute("SELECT set_config('amemo.text_forget', 'on', false)")
+    pg.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
+    pg.execute("SELECT set_config('amemo.text_forget', 'off', false)")
+    assert zotero_text.around(pg, digest, QUOTE, 3, TEXT, origin="zotero")
+    got = page_text.around(pg, version.object_id, version.n, 3, QUOTE)
+    assert got is not None and got["page"] == 3 and got["after"].startswith(" Порывы")
+    assert page_text.forget(pg, version.object_id) == 1
+    assert page_text.around(pg, version.object_id, version.n, 3, QUOTE) is None
+    assert pg.execute("SELECT count(*) FROM quote_around WHERE digest = %s", (digest,)).fetchone()[0] == 0
+    # forgotten: the text around is not written again
+    assert not zotero_text.around(pg, digest, QUOTE, 3, TEXT, origin="zotero")

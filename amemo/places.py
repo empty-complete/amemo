@@ -352,6 +352,27 @@ def _insert(conn, object_id, n: int, where: Form, size: int, mtime: int | None, 
     return place_id
 
 
+def note_zotero(conn: psycopg.Connection, object_id: uuid.UUID, n: int, library: str, attachment_key: str, *,
+                at: datetime) -> uuid.UUID:
+    """Место Zotero версии (object_id, n): вложение attachment_key библиотеки library («user», «group:<id>»), вид
+    места zotero (литература 9.3, lit-34a). Пишется без чтения файла, когда md5 вложения от Zotero совпал с
+    object_facts.md5 известного файла. Живое место с тем же ключом у другой версии уходит (gone_at): файл вложения
+    сменился. Путь к файлу здесь не хранится: его каждый раз называет Zotero (lit-35)."""
+    key = f"{library}/{attachment_key}"
+    row = conn.execute("SELECT id, object_id, n FROM object_place WHERE kind = 'zotero' AND key = %s "
+                       "AND gone_at IS NULL FOR UPDATE", (key,)).fetchone()
+    if row is not None:
+        if (row[1], row[2]) == (object_id, n):
+            conn.execute("UPDATE object_place SET seen_at = %s WHERE id = %s", (at, row[0]))
+            return row[0]
+        conn.execute("UPDATE object_place SET gone_at = %s WHERE id = %s", (at, row[0]))
+    place_id = uuid7()
+    conn.execute("INSERT INTO object_place (id, object_id, n, kind, value, key, added_by, added_at, seen_at) "
+                 "VALUES (%s, %s, %s, 'zotero', %s, %s, 'zotero', %s, %s)",
+                 (place_id, object_id, n, key, key, at, at))
+    return place_id
+
+
 def _inside(path: Path, root: Path | None) -> bool:
     if root is None:
         return False
