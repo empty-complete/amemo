@@ -199,6 +199,23 @@ class Server:
         check(found, f"amemo {' '.join(args)} printed no invitation link", out)
         return found.group(0)
 
+    def snapshot(self) -> str:
+        """docs, Backups: amemo backup create --snapshot — the path of the copy, as the restore command it prints."""
+        printed = self.amemo("backup", "create", "--snapshot").stdout
+        found = re.search(r"amemo backup restore (\S+)", printed)
+        check(found, "amemo backup create --snapshot printed no restore command", printed)
+        return found.group(1)
+
+    def restore(self, path: str) -> None:
+        """docs, Backups: the server restored from a copy on an empty database and file store, then started."""
+        self.run("stop", "amemo", "caddy")
+        self.run("rm", "-f", "amemo")
+        sh("docker", "volume", "rm", "amemo-team-objects")
+        self.run("exec", "-T", "db", "dropdb", "-U", "amemo", "amemo")
+        self.run("exec", "-T", "db", "createdb", "-U", "amemo", "amemo")
+        self.run("run", "--rm", "amemo", "amemo", "backup", "restore", path)
+        self.up()
+
     def limits(self) -> dict[str, int]:
         """The memory limit of each running container of the server (compose.ci.yml): 1 GB for all together."""
         ids = self.run("ps", "-q", quiet=True).stdout.split()
@@ -535,6 +552,8 @@ class Wire:
         self.server_ca = Path(server_ca)
         self.port = free_port()
         self.streams: list[dict] = []            # {"at", "sent": bytearray, "received": bytearray}
+        self.offline = False                     # no connection: every tunnel is refused (502)
+        self.lose = 0                            # the next N answers of the server are dropped (a lost answer)
         self._lock = threading.Lock()
         self._certificates()
         self._listener = socket.create_server(("127.0.0.1", self.port))
@@ -584,6 +603,9 @@ class Wire:
             if host != DOMAIN:
                 client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 return
+            if self.offline:
+                client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                return
             client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
             inner = self.serving.wrap_socket(client, server_side=True)
             upstream_ctx = ssl.create_default_context(cafile=str(self.server_ca))
@@ -600,6 +622,11 @@ class Wire:
                 upstream.sendall(request)
                 answer = _read_message(upstream, response=True)
                 stream["received"].extend(answer)
+                with self._lock:
+                    dropped, self.lose = self.lose > 0, max(0, self.lose - 1)
+                if dropped:                               # the server did it, the answer never arrives
+                    stream["lost"] = stream.get("lost", 0) + 1
+                    break
                 inner.sendall(answer)
                 if not answer or b"\r\nconnection: close" in answer.split(b"\r\n\r\n", 1)[0].lower() + b"\r\n" \
                         or b"\r\nconnection: close" in request.split(b"\r\n\r\n", 1)[0].lower():
@@ -756,8 +783,13 @@ def main(scenarios: list[str], *, setup, teardown=None) -> int:
                 failed = "memory"
                 log(f"::error title=memory::{str(e).splitlines()[0] if str(e) else type(e).__name__}")
     finally:
+        extra = 0
         if teardown:
-            teardown(world)
+            try:
+                extra = teardown(world) or 0
+            except Exception as e:                                  # noqa: BLE001 — reported, the run fails
+                log(f"::error title=teardown::{type(e).__name__}: {e}")
+                extra = 1
         for line in world.report:
             log(f"report: {line}")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -765,4 +797,4 @@ def main(scenarios: list[str], *, setup, teardown=None) -> int:
             with open(summary, "a") as f:
                 f.write("\n".join(world.report) + "\n")
         world.close()
-    return 1 if failed else 0
+    return 1 if failed or extra else 0
