@@ -11,6 +11,9 @@ function together(over: Partial<Together> = {}): Together {
     tick: 0,
     question: null,
     waiting: false,
+    asked: null,
+    agreed: null,
+    failed: null,
     apart: null,
     ask: null,
     answer: vi.fn(),
@@ -103,5 +106,34 @@ describe("TogetherBar", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Оставить" }));
     fireEvent.click(await screen.findByRole("button", { name: "Продолжить" }));
     expect(goOn).toHaveBeenCalled();
+  });
+
+  it("says whom it waits for, who said yes, and why «Вместе» did not open", async () => {
+    const { unmount } = await renderWithApp(
+      <TogetherBar together={together({ waiting: true, asked: "Анна" })} />,
+    );
+    expect(await screen.findByText("Ждём ответа: Анна")).toBeTruthy();
+    unmount();
+    const second = await renderWithApp(<TogetherBar together={together({ agreed: "Анна" })} />);
+    expect(await screen.findByText("Анна: да")).toBeTruthy();
+    second.unmount();
+    const third = await renderWithApp(<TogetherBar together={together({ failed: "other_tab" })} />);
+    expect(await screen.findByText("Открыто в другой вкладке")).toBeTruthy();
+    third.unmount();
+    await renderWithApp(<TogetherBar together={together({ failed: "full" })} />);
+    expect(await screen.findByText("Мест нет")).toBeTruthy();
+  });
+
+  it("shows who saved and the places where both variants stand", async () => {
+    const at = new Date(2026, 11, 27, 14, 32).getTime();
+    vi.spyOn(Date, "now").mockReturnValue(at + 1000);
+    await renderWithApp(
+      <TogetherBar
+        together={together({ shared: room({ saved: { revision: 6, at, by: "Борис" }, variants: 2 }) })}
+      />,
+    );
+    expect(await screen.findByText(/^Записано: Борис, 14:32$/)).toBeTruthy();
+    expect(screen.getByText("Два варианта: 2")).toBeTruthy();
+    vi.restoreAllMocks();
   });
 });
