@@ -19,6 +19,7 @@ import { FileLink } from "../../ui/FileLink";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
+import { Parts } from "./card/Parts";
 import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
@@ -138,6 +139,7 @@ export function FileBlock({
           {t("docs.file.do.more")}
         </Button>
       </div>
+      {owner && <Parts o={o} />}
       {AWAY.has(last.state ?? "") && linkLine}
       {o.zotero?.trash && <p className="file-block__trash">{t("zotero.trash")}</p>}
       {more && (
