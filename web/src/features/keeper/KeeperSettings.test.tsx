@@ -315,7 +315,7 @@ test("модель, которую служба не смогла запусти
   const box = alert.closest("[role='alert']") as HTMLElement;
   // выбор не сброшен к «Выберите модель»
   expect(screen.getByRole("button", { name: /Модель/ })).toHaveTextContent("claude-opus-5-5");
-  expect(box).toHaveTextContent("Агент не вошёл на компьютере службы.");
+  expect(box).toHaveTextContent("Агент не вошёл. Войдите на этом компьютере");
   expect(box).toHaveTextContent("не в WSL");
   expect(within(box).getByText("Not logged in · Please run /login")).toBeInTheDocument();
   expect(box).toHaveTextContent("код выхода 1");
@@ -421,7 +421,7 @@ test("после обрыва платного вызова можно оста�
     }),
   );
   await renderWithApp(<KeeperSettings />);
-  const warning = await screen.findByText(/fixture-model.+Каталист не отправит запрос повторно/);
+  const warning = await screen.findByText(/fixture-model.+Повтора не будет/);
   if (!warning.parentElement) throw new Error("Missing decision controls");
   const controls = within(warning.parentElement);
   expect(controls.getAllByRole("button")).toHaveLength(1);

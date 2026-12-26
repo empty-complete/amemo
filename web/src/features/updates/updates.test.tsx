@@ -82,13 +82,13 @@ test.each([
     "ru",
     "Обновление сейчас не выполняется",
     "обновлений нет",
-    "Не удалось проверить обновления (GitHub: HTTP 403 (rate limit)). Служба повторит при следующей плановой проверке",
+    "Обновления не проверены (GitHub: HTTP 403 (rate limit)). Служба повторит позже",
   ],
   [
     "en",
     "No update in progress",
     "no updates",
-    "Update check failed (GitHub: HTTP 403 (rate limit)). The service will retry at the next scheduled check",
+    "Update check failed (GitHub: HTTP 403 (rate limit)). The service retries later",
   ],
 ] as const)(
   "idle in %s with a past check shows the failed check in the interface language",

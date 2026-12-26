@@ -415,6 +415,8 @@ class Guard:
         refusal = access.decide(rule, principal, model=model is not None, what=what)
         if refusal is None and rule.scope == "own_changeset":
             refusal = await anyio.to_thread.run_sync(_own_changeset, app, principal, params.get("id"))
+        if refusal is None and rule.scope == "own_proposal":
+            refusal = await anyio.to_thread.run_sync(_own_proposal, app, principal, params.get("id"))
         if refusal is None and rule.scope == "own_merge":
             refusal = await anyio.to_thread.run_sync(_own_merge, app, principal, params.get("id"))
         if refusal is None and rule.scope == "own_merge_record":
@@ -525,6 +527,11 @@ def _own_merge_record(app, principal, ref):
 def _own_merge(app, principal, merge_id):
     with app.state.pool.connection() as conn:
         return access.own_merge(conn, principal, merge_id)
+
+
+def _own_proposal(app, principal, item_id):
+    with app.state.pool.connection() as conn:
+        return access.own_proposal(conn, principal, item_id)
 
 
 def _own_changeset(app, principal, changeset_id):

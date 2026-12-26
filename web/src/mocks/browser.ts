@@ -17,6 +17,10 @@ import { handlersU } from "./handlers-u";
 import { handlersTags } from "./tags";
 import { handlersTeam } from "./team";
 import { handlersTeamWork } from "./teamWork";
+import { handlersVersions, versionsMock } from "./versions";
+
+// the sample record shows a newer version in the cloud crystal «Лаборатория»
+versionsMock.state = "newer";
 
 const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
 
@@ -24,6 +28,7 @@ export const worker = setupWorker(
   ...handlersF(async () => (await fetch(bundleZipUrl)).arrayBuffer()),
   ...handlersU,
   ...handlersConnections,
+  ...handlersVersions,
   ...handlersTeam,
   ...handlersTeamWork,
   ...handlersCrystals,

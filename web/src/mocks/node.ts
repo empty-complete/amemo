@@ -17,6 +17,7 @@ import { handlersU } from "./handlers-u";
 import { handlersTags } from "./tags";
 import { handlersTeam } from "./team";
 import { handlersTeamWork } from "./teamWork";
+import { handlersVersions } from "./versions";
 
 const pdf = async () => {
   const b = readFileSync(resolve(process.cwd(), "src/mocks/fixtures/manual.pdf"));
@@ -30,6 +31,7 @@ export const server = setupServer(
   }),
   ...handlersU,
   ...handlersConnections,
+  ...handlersVersions,
   ...handlersTeam,
   ...handlersTeamWork,
   ...handlersCrystals,
