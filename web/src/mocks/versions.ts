@@ -113,7 +113,6 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       exposes: m.exposes,
       can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
       send_off: null,
-      exposes: m.exposes,
     };
   if (m.state === null || (ref !== VERSIONED && ref !== CLOUD_REF)) return undefined;
   const member = m.role !== "reader";
