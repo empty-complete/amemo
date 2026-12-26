@@ -21,33 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 63eebe5e13cb938696d33f68557a7f13e7f2c4e7
+          ref: fc648fcf8addf9bcbd3a3596504e15a99acba992
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_round3.py tests/test_versions_life.py tests/test_versions_rebuild.py tests/test_versions_outgoing.py tests/test_versions_round5_send.py tests/test_versions_round4_send.py tests/test_versions_round3_send.py tests/test_versions_exchange.py tests/test_versions_view_exchange.py
-  sendbefore:
-    runs-on: ubuntu-latest
-    env:
-      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
-    services:
-      db-test:
-        image: pgvector/pgvector:0.8.1-pg18
-        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
-        ports: ["5433:5432"]
-        options: >-
-          --health-cmd "pg_isready -U test -d test"
-          --health-interval 2s --health-timeout 3s --health-retries 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: 6831b32cfb654357a118ee1ae1d1aafd1e7daeda
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -e ".[dev]"
-      - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py
   scale:
     runs-on: ubuntu-latest
     env:
@@ -63,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 63eebe5e13cb938696d33f68557a7f13e7f2c4e7
+          ref: fc648fcf8addf9bcbd3a3596504e15a99acba992
           path: after
       - uses: actions/checkout@v4
         with:
@@ -72,21 +51,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: base (PR 253) with the new scale test
+      - name: two rounds, base and after alternating
         run: |
           cp after/tests/test_versions_scale.py base/tests/
-          pip install -e "base[dev]"
-          cd base && pytest -q -p no:cacheprovider -s tests/test_versions_scale.py -k twenty 2>&1 | grep -E "^  |passed|failed|Error" || true
-      - name: after
-        run: |
-          pip install -e "after[dev]"
-          # probe only: a profile of the full map, printed after its time
-          python3 - <<'PY'
-          p = "after/tests/test_versions_scale.py"
-          s = open(p).read()
-          old = '    times["  full map (limit all, with links and folders)"] = time.perf_counter() - start\n'
-          assert old in s
-          s = s.replace(old, old + '    import cProfile, pstats\n    prof = cProfile.Profile()\n    prof.runcall(api.graph, kb, limit="all")\n    pstats.Stats(prof).sort_stats("cumulative").print_stats(25)\n')
-          open(p, "w").write(s)
-          PY
-          cd after && pytest -q -p no:cacheprovider -s tests/test_versions_scale.py 2>&1 | grep -E "^  |passed|failed|Error|first read|cumtime|recipes.py|view.py|api.py|psycopg|cursor"
+          python3 -m venv vb && vb/bin/pip install -q -e "base[dev]"
+          python3 -m venv va && va/bin/pip install -q -e "after[dev]"
+          for round in 1 2; do
+            echo "=== round $round base"
+            (cd base && ../vb/bin/pytest -q -p no:cacheprovider -s tests/test_versions_scale.py -k twenty 2>&1 | grep -E "full map|  map:|folder tree|passed|failed" || true)
+            echo "=== round $round after"
+            (cd after && ../va/bin/pytest -q -p no:cacheprovider -s tests/test_versions_scale.py -k twenty 2>&1 | grep -E "full map|  map:|folder tree|  summary|row «equal»|passed|failed" || true)
+          done
