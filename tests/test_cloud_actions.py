@@ -265,7 +265,7 @@ WRITES = re.compile(
     r"merges\.(merge|undo)|duplicates\.(mark_distinct|merge_clear|withdraw_distinct|propose|scan)|"
     r"crystals\.(move|merge|create|rename)|check\.submit|_submit|submit|sync\.(forward|publish|exchange|disable)|"
     r"tags\.rename|bundle\.import_|objects\.(ingest|mark|upload|accept)|enrichment\.(propose|review|queue)|"
-    r"memory\.write|lessons\.add|tasks\.create|migrate\w*\.(start|run)|mine\.\w+|versions_actions\.\w+)\(")
+    r"memory\.write|lessons\.add|tasks\.create|migrate\w*\.(start|run)|mine\.(?!format)\w+|versions_actions\.\w+)\(")
 
 
 def test_every_function_of_the_api_that_writes_records_is_in_a_column():
