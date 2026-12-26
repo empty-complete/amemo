@@ -933,12 +933,15 @@ def execute(connect, registry, ticket, live):
         elif (candidate.client not in adapters.PROVIDERS or candidate.calls != 1 or not candidate.tokens
               or candidate.id == "system"):
             raise Refused("adapter_unavailable")
+        if not signin and adapters.room(candidate, prompt, snapshot["inputs"], ticket["parents"]) < 16:
+            # the request cannot hold the input: nothing is sent, nothing is owed, the step fails plainly (raised
+            # after the commit: inside it the refusal would take the settlement back and the reservation would stay)
+            with connect() as conn, conn.transaction():
+                fenced(conn, registry, ticket, live)
+                resources.record(conn, attempt, "settled", candidate, (0, 0, 0))
+            raise Refused("input_limit")
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
-            if not signin and adapters.room(candidate, prompt, snapshot["inputs"], ticket["parents"]) < 16:
-                # the request cannot hold the input: nothing is sent, nothing is owed, the step fails plainly
-                resources.record(conn, attempt, "settled", candidate, (0, 0, 0))
-                raise Refused("input_limit")
             keys = {} if signin else accounts.for_attempt(conn, provider=adapters.PROVIDERS[candidate.client],
                                                            account=candidate.id)
             if not conn.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true WHERE attempt_id=%s AND NOT dispatched "
