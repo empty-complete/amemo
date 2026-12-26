@@ -372,8 +372,9 @@ def after_update(conn: psycopg.Connection) -> int:
 
 
 def set_state(conn: psycopg.Connection, remote_id: uuid.UUID, state: str, error: str | None = None) -> None:
-    conn.execute("UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s",
-                 (state, (error or "")[:2000] or None, remote_id))
+    # a disconnected crystal stays detached: a 401 of its server (its token is gone) does not make it «revoked»
+    conn.execute("UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s AND NOT (%s = 'revoked' AND "
+                 "sync_state IS NOT DISTINCT FROM 'detached')", (state, (error or "")[:2000] or None, remote_id, state))
     if state in ("revoked", "detached"):
         # доступа больше нет: кэш «Нового» (подписи, полученные, пока он был) не показывается и не хранится
         conn.execute("UPDATE remote SET news = NULL WHERE id = %s", (remote_id,))

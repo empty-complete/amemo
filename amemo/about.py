@@ -299,12 +299,12 @@ def kept(conn: psycopg.Connection, crystal_id) -> dict:
     """The page of a crystal as it is kept here: the page of a connected crystal from remote.about, or one built
     from the copy (name, number of records, frequent tags) when the server has no about."""
     cid = _uuid(crystal_id, "crystal")
-    row = conn.execute("SELECT r.about, r.url, cr.name, r.role, r.sync FROM crystal cr LEFT JOIN remote r "
-                       "ON r.crystal = cr.id WHERE cr.id = %s", (cid,)).fetchone()
+    from .far import BRIEF
+    row = conn.execute(f"SELECT r.about, r.url, cr.name, r.role, r.id IS NOT NULL AND {BRIEF} FROM crystal cr "
+                       "LEFT JOIN remote r ON r.crystal = cr.id WHERE cr.id = %s", (cid,)).fetchone()
     if row is None:
         raise AboutError(f"no crystal {cid}", code="crystal_not_found", status=404)
-    stored, url, name, role, synced = row
-    brief = synced is False                          # «кратко» (net-9): connected, no copy here
+    stored, url, name, role, brief = row         # «кратко» (net-9): connected, no copy here; disconnected is not
     if stored:
         return {**stored, "role": role, "url": url, "kept": True, "brief": brief}
     records = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status NOT IN "

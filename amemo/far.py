@@ -25,6 +25,9 @@ from . import canon, limits, private
 # versions»)
 PAGE_DROPS = ("open_items", "usefulness", "merge", "distinct", "versions")
 LIST_LIMIT = 50
+# «кратко» in SQL (alias r): connected without a copy. A disconnected crystal (remote.remove, adopt: token '',
+# sync_state detached) is not brief: nothing is asked of its server any more (far-2)
+BRIEF = "NOT r.sync AND r.token <> '' AND r.sync_state IS DISTINCT FROM 'detached'"
 
 
 class FarError(ValueError):
@@ -48,6 +51,8 @@ def brief(conn: psycopg.Connection, crystal_id):
         raise FarError("this crystal is not connected to a cloud server", code="crystal_not_found", status=404)
     if remote.sync:
         raise FarError("this crystal is kept in full: its records are here", code="kept_in_full", status=409)
+    if not conn.execute(f"SELECT {BRIEF} FROM remote r WHERE r.id = %s", (remote.id,)).fetchone()[0]:
+        raise FarError("this crystal is disconnected from its cloud server", code="crystal_not_found", status=404)
     return remote
 
 
@@ -352,7 +357,7 @@ def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
     if not query:
         raise FarError("q: the text of the query is required")
     remotes = [sync.get(conn, n) for (n,) in conn.execute(
-        "SELECT name FROM remote WHERE NOT sync AND crystal IS NOT NULL ORDER BY name").fetchall()]
+        f"SELECT r.name FROM remote r WHERE {BRIEF} AND r.crystal IS NOT NULL ORDER BY r.name").fetchall()]
     ways = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes]
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
 
@@ -395,7 +400,7 @@ def names(conn: psycopg.Connection) -> list[dict]:
     """The crystals in brief a search would ask («Запрос увидят: …»), and the kept topics of each (for «тема»)."""
     out = []
     for cid, name, about in conn.execute(
-            "SELECT r.crystal, cr.name, r.about FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE NOT r.sync "
+            f"SELECT r.crystal, cr.name, r.about FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} "
             "ORDER BY cr.name").fetchall():
         topics = [t.get("name") for t in ((about or {}).get("topics") or []) if isinstance(t, dict)]
         out.append({"id": str(cid), "name": name, "topics": [t for t in topics if isinstance(t, str)]})

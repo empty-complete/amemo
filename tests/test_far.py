@@ -146,6 +146,21 @@ def test_the_own_version_names_what_it_leaves_out_and_pairs_without_a_cloud_row(
     assert far.own(kb, lab, wire, agent=PERSON)["created"] is False
 
 
+def test_a_disconnected_crystal_is_not_brief_and_gets_no_words(kb, monkeypatch):
+    from amemo import about
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/": (401, {"code": "unauthorized"})})
+    kb.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
+               "state = 'removed' WHERE crystal = %s", (lab,))     # what remote.remove keeps after «Отключить»
+    assert far.names(kb) == [] and far.search(kb, "ножи", agent=PERSON)["groups"] == []
+    assert about.kept(kb, lab)["brief"] is False
+    with pytest.raises(far.FarError):
+        far.records(kb, lab, agent=PERSON, tag="ножи")
+    with pytest.raises(sync.SyncError):                # a request of the copy kept here meets 401: still detached
+        sync.forward(kb, sync.by_crystal(kb, lab), "GET", "/api/v1/records", None, agent=PERSON)
+    assert wire.requests and kb.execute("SELECT sync_state FROM remote WHERE crystal = %s",
+                                        (lab,)).fetchone()[0] == "detached"
+
+
 def test_a_model_or_an_agent_gets_403_on_every_far_route(start):
     from test_service_write import V1
     some = uuid.uuid4()
