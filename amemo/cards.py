@@ -587,8 +587,10 @@ def publish_copy(conn, crystal, card, *, agent: str) -> uuid.UUID:
         return row[0] if row and row[0] else there[card]
     status, payload = conn.execute("SELECT a.status, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
                                    "WHERE a.id = %s", (card,)).fetchone()
-    copy = records.commit(conn, [records.Item("atom", wire(payload),
+    made = records.commit(conn, [records.Item("atom", wire(payload),
                                               status="verified" if status == "verified" else "auto_verified")],
-                          agent=agent, crystal=crystal).revisions[0].record_id
-    store.make_pair(conn, card, crystal, copy, copy, "publish")
+                          agent=agent, crystal=crystal).revisions[0]
+    copy = made.record_id
+    pair = store.make_pair(conn, card, crystal, copy, copy, "publish")
+    store.answer(conn, pair, "same", agent=store.SILENT, seen_revision=made.revision_id)   # documents-pages-0
     return copy

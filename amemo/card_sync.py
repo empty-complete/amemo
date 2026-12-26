@@ -139,7 +139,9 @@ def meet(conn, crystal, card, cloud=None) -> uuid.UUID | None:
         return None
     if pair is not None and pair[0] is not None:
         return pair[0]
-    store.make_pair(conn, card, crystal, row[0], other, "publish")
+    pair = store.make_pair(conn, card, crystal, row[0], other, "publish")
+    if same(_current(conn, card), _current(conn, other)):
+        shared(conn, pair.id, _cloud_head(conn, other))
     return other
 
 
@@ -198,16 +200,40 @@ def rows(conn, crystal) -> list[dict]:
     for atom_id, payload in conn.execute("SELECT atom_id, payload FROM atom_revision WHERE atom_id = ANY(%s)",
                                          ([r[1] for r in found],)).fetchall():
         mine_keys.setdefault(atom_id, set()).add(_key(payload))
-    history: dict[uuid.UUID, list[dict]] = {}
-    for atom_id, payload in conn.execute("SELECT atom_id, payload FROM atom_revision WHERE atom_id = ANY(%s) "
-                                         "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
-        history.setdefault(atom_id, []).append(payload)
+    history: dict[uuid.UUID, list[tuple[uuid.UUID, dict]]] = {}
+    for atom_id, wire, payload in conn.execute(
+            "SELECT atom_id, coalesce(origin, id), payload FROM atom_revision WHERE atom_id = ANY(%s) "
+            "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
+        history.setdefault(atom_id, []).append((wire, payload))
+    # the last text both sides shared, as written when it was shared (documents-pages-0): an older text of my card
+    # that a colleague put back in the cloud is no common text
+    common = dict(conn.execute(
+        "SELECT DISTINCT ON (pair) pair, seen_revision FROM version_answer WHERE pair = ANY(%s) "
+        "AND undone_at IS NULL AND seen_revision IS NOT NULL ORDER BY pair, at DESC, id DESC",
+        ([r[0] for r in found],)).fetchall())
     out = []
     for pair, mine, cloud, own, cloud_body, n, own_status in found:
-        base = next((p for p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
+        base = next((p for w, p in history.get(cloud, []) if common.get(pair) is not None and w == common[pair]),
+                    None) or \
+            next((p for _, p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
                     "base": base, "what": classify(base, own, cloud_body), "own_status": own_status})
     return out
+
+
+def shared(conn, pair_id, cloud_revision) -> None:
+    """The cloud revision (its wire id) whose text both cards of the pair now have: the base of the next comparison
+    (documents-pages-0). A silent answer «same», as the versions of a record keep it."""
+    from .versions import store
+    pair = store.pair_by_id(conn, pair_id)
+    if pair is not None and cloud_revision is not None:
+        store.answer(conn, pair, "same", agent=store.SILENT, seen_revision=uuid.UUID(str(cloud_revision)))
+
+
+def _cloud_head(conn, cloud) -> uuid.UUID | None:
+    row = conn.execute("SELECT coalesce(r.origin, r.id) FROM atom_current c JOIN atom_revision r ON r.id = c.id "
+                       "WHERE c.atom_id = %s", (cloud,)).fetchone()
+    return row[0] if row else None
 
 
 def pair_ids(conn, crystal) -> set[uuid.UUID]:
@@ -243,6 +269,11 @@ def _origins(old: dict, new: dict, by: dict) -> dict[str, str]:
     return out
 
 
+def _current(conn, atom_id) -> dict | None:
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+    return row[0] if row else None
+
+
 def _take_home(conn, store, row: dict, body: dict, *, agent: str) -> bool:
     """Своя карточка получает поля облачной (объединение по полям): одна ревизия; поля вне bib и bib_en — свои."""
     from . import check
@@ -272,6 +303,8 @@ def update(conn, store, crystal, *, agent: str) -> dict:
         try:
             with conn.transaction():
                 taken = _take_home(conn, store, row, merged(row["base"], row["own"], row["cloud_body"]), agent=agent)
+                if same(_current(conn, row["mine"]), row["cloud_body"]):
+                    shared(conn, row["pair"], _cloud_head(conn, row["cloud"]))
             if taken:
                 done += 1
             else:
@@ -369,10 +402,12 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         text_signatures.written(conn, unit["id"], "sent")
         text_signatures.reclaim(conn)
         # the own card gains the cloud card's fields of a merge by fields: both are one text again
-        for row, body in by_wire.values():
+        for wire_revision, (row, body) in by_wire.items():
             try:
                 with conn.transaction():
                     _take_home(conn, store, row, body, agent=agent)
+                    if same(_current(conn, row["mine"]), body):
+                        shared(conn, row["pair"], wire_revision)
             except Exception:                      # noqa: BLE001 — the cloud card is sent; the own one waits
                 pass
     if accepted:

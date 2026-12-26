@@ -240,6 +240,33 @@ def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_update
     assert store.summary(b.conn, b_cloud, agent=b.agent)["documents"] == {"changed": 0, "newer": 0, "look": 0}
 
 
+def test_documents_pages_0_a_colleague_putting_an_earlier_value_back_is_newer_not_overwritten(two):
+    """The base was the newest cloud text equal to ANY text my card ever had: a value put back read as my change."""
+    from sync_support import publish
+    from amemo.versions import actions, store
+    a, b = two["a"], two["b"]
+    card_a, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    card_b, note_b = _card_and_note(b)
+    b.exchange()
+    publish(b, [note_b])
+    b.exchange()
+    _person_edit(a, card_a, volume="11")
+    assert _send_cards(a)["done"] == 1
+    _person_edit(a, card_a, volume="12")
+    assert _send_cards(a)["done"] == 1
+    b.exchange()
+    b_cloud = b.conn.execute("SELECT crystal FROM remote WHERE name = %s", (b.name,)).fetchone()[0]
+    actions.crystal_apply(b.conn, b_cloud, {"action": "update_cards"}, agent=b.agent, objects=b.store)
+    _person_edit(b, card_b, volume="11")                     # the colleague puts the earlier value back
+    assert _send_cards(b)["done"] == 1
+    a.exchange()
+    a_cloud = a.conn.execute("SELECT crystal FROM remote WHERE name = %s", (a.name,)).fetchone()[0]
+    assert store.summary(a.conn, a_cloud, agent=a.agent)["documents"] == {"changed": 0, "newer": 1, "look": 0}
+    assert _send_cards(a)["done"] == 0
+
+
 def _person_edit(member, card_id, **bib):
     from amemo import records
     body = member.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]
@@ -306,3 +333,4 @@ def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
     a.exchange()
     digest = files[0]["digests"][0]
     assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchone() == (None,)
+
