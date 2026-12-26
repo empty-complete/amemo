@@ -9228,6 +9228,14 @@ components:
         label: { type: string }
         media_type: { type: [string, "null"] }
 
+    AuthorCheck:
+      type: object
+      required: [mark, why, date]
+      description: "net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый id · date». The text is shown either way"
+      properties:
+        mark: { type: string, enum: [unconfirmed, new_id] }
+        why: { type: string, enum: [bad, other_id, revoked, not_yours, waiting] }
+        date: { type: [string, "null"], format: date }
     RecordView:
       type: object
       required: [ref, target, revision, payload, status, review_state, recorded_at, agent, sources, open_items]
@@ -9237,6 +9245,7 @@ components:
         revision: { type: integer }
         revision_id: { type: string, format: uuid }
         credit: { $ref: "#/components/schemas/RevisionCredit" }
+        check: { $ref: "#/components/schemas/AuthorCheck" }
         payload: { type: object, description: "тело amem.atom/1 или сущности как есть" }
         status: { $ref: "#/components/schemas/Status" }
         review_state: { $ref: "#/components/schemas/ReviewState" }
@@ -11017,6 +11026,7 @@ components:
         parents: { type: array, items: { type: string, format: uuid }, description: "Two for a merge; a parent this login cannot read is left out" }
         at: { type: string, format: date-time }
         who: { $ref: "#/components/schemas/VersionPerson" }
+        sign: { type: object, required: [state, date], properties: { state: { type: string, enum: [on, none, bad, other_id, revoked, not_yours] }, date: { type: [string, "null"], format: date } }, description: "net-11: «подписано 3 марта» (on, the signature is more than a day older or newer than the record), «без подписи» (none) or the reason of the mark at the name; absent — nothing to say" }
         current: { type: boolean }
         shared: { type: boolean, description: "The shared revision: the versions went apart here" }
         merge: { type: boolean }

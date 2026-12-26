@@ -2955,5 +2955,9 @@
     "exposes_catalyst": "Каталист",
     "exposes_ok": "Взять",
     "cancel": "Отмена"
+  },
+  "author": {
+    "unconfirmed": "Автор не подтверждён",
+    "new_id": "Новый id · {{date}}"
   }
 }

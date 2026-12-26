@@ -264,6 +264,14 @@ def _who(conn, agent: str | None, person=None, credit: Mapping | None = None) ->
             "effort": credit.get("effort") if shown else None}
 
 
+def _sign(conn, revision, recorded_at) -> dict:
+    """net-11: {"sign": {state, date}} точки «Версий» — «без подписи», «подписано 3 марта» или причина пометки
+    у имени; ничего, когда сказать нечего (верная подпись ничего не показывает)."""
+    from .. import text_signatures
+    got = text_signatures.sign_line(conn, revision, recorded_at)
+    return {"sign": got} if got is not None else {}
+
+
 def _credits(conn, revisions) -> dict[str, dict]:
     from ..catalyst import credits
     wanted = [r for r in revisions if r is not None]
@@ -1055,6 +1063,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                 can.append("restore")
         nodes.append({"id": str(r["id"]), "line": line, "n": r["n"], "parents": [str(p) for p in parents],
                       "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"]))), "current": current,
+                      **_sign(conn, r["id"], r["recorded_at"]),
                       # a revision of a shared text: «Борис, вместе: Анна» (0065); an old client reads it as Boris's
                       **({"together": _together(r["together"])} if r.get("together") else {}),
                       "shared": r["wire"] in bases or (is_own and r["id"] in bases),
