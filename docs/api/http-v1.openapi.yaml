@@ -736,10 +736,10 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/retractions/check:
     post:
-      summary: "«Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline)"
+      summary: "«Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline, with dois: how many DOIs the fallback would send). via crossref — the fallback: the DOIs of own cards not yet retracted go to Crossref on this press"
       operationId: documentRetractionsCheck
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"via": {"type": "string", "enum": ["crossref"]}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RetractionsChecked"}}}}
         default: { $ref: "#/components/responses/Problem" }
@@ -9683,7 +9683,7 @@ components:
                     name: { type: [string, "null"] }
                     num: { type: [integer, "null"] }
                     crystal: { type: [string, "null"] }
-                    why: { type: string, enum: [name] }
+                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)" }
                     since: { type: [string, "null"], format: date }
             same_id: { type: "null", description: "Comes with the ids of people (net-6)" }
             signed:

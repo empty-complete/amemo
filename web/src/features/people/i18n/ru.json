@@ -10,6 +10,7 @@
     "my_name": "Имя у меня",
     "similar": "Похожее имя: {{name}} · {{crystal}} · с {{date}}",
     "different": "Разные люди",
+    "same_address": "Тот же адрес: {{name}} · {{crystal}}",
     "one": "Один человек с…",
     "separate": "Разделить",
     "remove": "Убрать",

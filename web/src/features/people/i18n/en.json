@@ -10,6 +10,7 @@
     "my_name": "My name for them",
     "similar": "Similar name: {{name}} · {{crystal}} · since {{date}}",
     "different": "Different people",
+    "same_address": "Same address: {{name}} · {{crystal}}",
     "one": "Same person as…",
     "separate": "Separate",
     "remove": "Remove",

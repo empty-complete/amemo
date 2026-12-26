@@ -39,9 +39,9 @@ async def endpoint(request):
         every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
         with visibility.using(every):
             if path.endswith("/retractions/check"):
-                if body:
+                if body and body != {"via": "crossref"}:
                     raise Refused("invalid_request", 422)
-                return work.check_retractions(conn, store, state, agent=agent)
+                return work.check_retractions(conn, store, state, agent=agent, via=(body or {}).get("via"))
             if path.endswith("/lookup/apply"):
                 picks = body.get("picks")
                 if set(body) != {"job", "picks"} or not isinstance(picks, list) or not picks \
@@ -62,7 +62,7 @@ async def endpoint(request):
     try:
         result = await _call(request, call)
     except work.Refusal as exc:
-        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+        raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " "), **exc.extra) from None
     except doc_jobs.JobError as exc:
         raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
     except Refused as exc:

@@ -1,5 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { SourcePicker } from "./SourcePicker";
 import { uploadObject } from "./uploadObject";
@@ -30,7 +32,7 @@ test("PDF: найти файл, выделить цитату на страни�
   const user = userEvent.setup();
   const pick = vi.fn();
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
-  await user.type(screen.getByRole("searchbox", { name: "Найти файл по имени или пути" }), "Руковод");
+  await user.type(screen.getByRole("searchbox", { name: "Найти файл по имени, названию или автору" }), "Руковод");
   await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
   await user.click(screen.getByRole("button", { name: "Следующая страница" }));
   await user.click(await screen.findByRole("button", { name: "выделить на странице 2" }));
@@ -104,4 +106,21 @@ test("род файла: «PDF» оставляет в списке только
   expect(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Наблюдения_ноябрь.xlsx/ })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "PDF" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("поиск файла спрашивает службу словами о карточке: название, автор, год", async () => {
+  const user = userEvent.setup();
+  const asked: string[] = [];
+  server.use(
+    http.get("/api/v1/objects", ({ request }) => {
+      asked.push(new URL(request.url).searchParams.get("q") ?? "");
+      return HttpResponse.json({ items: [], next_cursor: null });
+    }),
+  );
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={() => {}} />);
+  await user.type(
+    screen.getByRole("searchbox", { name: "Найти файл по имени, названию или автору" }),
+    "Петров 2019",
+  );
+  await vi.waitFor(() => expect(asked.at(-1)).toBe("Петров 2019"));
 });

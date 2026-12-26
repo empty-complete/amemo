@@ -155,7 +155,11 @@
       },
       "list": "Список скачается с GitLab.",
       "found": "Отозвано: {{count}}",
-      "source": "Источник: {{source}}"
+      "source": "Источник: {{source}}",
+      "selected_one": "{{count}} DOI уйдёт в Crossref.",
+      "selected_few": "{{count}} DOI уйдут в Crossref.",
+      "selected_many": "{{count}} DOI уйдут в Crossref.",
+      "selected_other": "{{count}} DOI уйдут в Crossref."
     },
     "proposal": {
       "title": "Предложение",

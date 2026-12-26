@@ -264,11 +264,13 @@ function Body({ who }: { who: string }) {
               className="people__link"
               onClick={() => p.like && personPage.open(p.like.who)}
             >
-              {t("people.similar", {
-                name: nameOf(p.like),
-                crystal: p.like.crystal ?? "",
-                date: day(p.like.since, i18n.language),
-              })}
+              {p.like.why === "address"
+                ? t("people.same_address", { name: nameOf(p.like), crystal: p.like.crystal ?? "" })
+                : t("people.similar", {
+                    name: nameOf(p.like),
+                    crystal: p.like.crystal ?? "",
+                    date: day(p.like.since, i18n.language),
+                  })}
             </button>{" "}
             <Button
               size="sm"
