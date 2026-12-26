@@ -720,6 +720,21 @@ def _lost(conn, atoms: Sequence[uuid.UUID]) -> set[uuid.UUID]:
         "AND k2.confirmed WHERE r2.atom_id = a.id AND r2.origin_n IS NULL), 0)", (list(atoms),)).fetchall()}
 
 
+def server_head(conn, atom: uuid.UUID) -> tuple[set[str], tuple[uuid.UUID, dict] | None]:
+    """For a cloud row whose server lost revisions (_lost): the wire ids of the lost ones, and (wire id, body) of
+    the newest revision the server confirmed — what a sent version must name as its base. Nothing lost: (set(),
+    None)."""
+    lost = _lost(conn, [atom])
+    if not lost:
+        return set(), None
+    wires = {str(r[0]) for r in conn.execute("SELECT coalesce(origin, id) FROM atom_revision WHERE id = ANY(%s)",
+                                             (list(lost),)).fetchall()}
+    row = conn.execute("SELECT coalesce(origin, id), payload FROM atom_revision WHERE atom_id = %s "
+                       "AND review_state IN ('none', 'accepted') AND NOT (id = ANY(%s)) ORDER BY n DESC LIMIT 1",
+                       (atom, list(lost))).fetchone()
+    return wires, (row[0], row[1]) if row else None
+
+
 def point(conn, revision: uuid.UUID | None) -> dict | None:
     """VersionPoint of a revision (local or wire id)."""
     if revision is None:
