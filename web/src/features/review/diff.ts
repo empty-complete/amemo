@@ -108,7 +108,7 @@ export function fullItem(v: unknown): string {
   if (empty(v)) return "";
   if (typeof v !== "object") return String(v);
   if (Array.isArray(v)) return v.map(fullItem).filter(Boolean).join(", ");
-  const lang = langText(v, false);
+  const lang = langText(v as object, false);
   if (lang !== null) return lang;
   const o = v as Record<string, unknown>;
   const value = valueItem(o);
@@ -139,7 +139,7 @@ export function readable(v: unknown): string {
   if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
   if (Array.isArray(v)) return v.map(fullItem).filter(Boolean).join("\n");
   if (typeof v === "object") {
-    const t = langText(v, false);
+    const t = langText(v as object, false);
     if (t !== null) return t;
     const o = v as Record<string, unknown>;
     if (valueItem(o) !== null) return fullItem(o);

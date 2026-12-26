@@ -217,6 +217,7 @@
       "failed": "It did not work. Try again.",
       "own_retired": "Your record is archived.",
       "nothing_new": "Nothing to send."
-    }
+    },
+    "not_here": "This revision is not here."
   }
 }

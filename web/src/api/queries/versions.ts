@@ -28,11 +28,16 @@ export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept"
 const rec = (ref: string) => ({ params: { path: { ref } } });
 
 export const versionsQ = {
-  graph: (ref: string) =>
+  /** revision: a dot the answer must hold (an address or ?revision=n); wanted says whether it was found. */
+  graph: (ref: string, revision?: string) =>
     queryOptions({
-      queryKey: ["versions", ref],
+      queryKey: ["versions", ref, "graph", revision ?? null],
       queryFn: async () =>
-        data(await api.GET("/records/{ref}/versions", { params: { path: { ref }, query: { limit: 200 } } })),
+        data(
+          await api.GET("/records/{ref}/versions", {
+            params: { path: { ref }, query: { limit: 200, ...(revision ? { revision } : {}) } },
+          }),
+        ),
     }),
   compare: (ref: string, from: string, to: string) =>
     queryOptions({

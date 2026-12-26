@@ -6,8 +6,11 @@ import type { VersionLine, VersionNode } from "../../api/queries/versions";
 
 /** A row of the list: a dot, or an event of the old history (a check, a status, a folder, a link) without a dot. */
 export type Row =
-  | { kind: "node"; node: VersionNode }
-  | { kind: "event"; id: string; at: string; text: string };
+  /** folded: dots hidden right below this one; its edge to the next shown dot is dotted */
+  | { kind: "node"; node: VersionNode; folded?: number }
+  | { kind: "event"; id: string; at: string; text: string }
+  /** «ещё N»: the hidden dots of a run, by the id of its newest dot */
+  | { kind: "fold"; id: string; line: string; count: number };
 
 export interface Lane {
   line: string;
@@ -65,7 +68,7 @@ export function layout(lines: VersionLine[], rows: Row[], maxLanes: number): Lay
   }));
   const colOf = new Map(lanes.map((l) => [l.line, l.col]));
   // the dots of hidden lines are left out; the events stay
-  const kept = rows.filter((r) => r.kind === "event" || colOf.has(r.node.line));
+  const kept = rows.filter((r) => r.kind === "event" || colOf.has(r.kind === "fold" ? r.line : r.node.line));
   const rowOf = new Map<string, number>();
   kept.forEach((r, i) => {
     if (r.kind === "node") rowOf.set(r.node.id, i);
@@ -94,7 +97,7 @@ export function layout(lines: VersionLine[], rows: Row[], maxLanes: number): Lay
     if (r.kind !== "node") return;
     const n = r.node;
     const cc = colOf.get(n.line) ?? 0;
-    const folded = n.folded > 0;
+    const folded = (r.folded ?? 0) > 0;
     n.parents.forEach((pid, i) => {
       const rp = rowOf.get(pid);
       const parentRow = rp === undefined ? undefined : kept[rp];

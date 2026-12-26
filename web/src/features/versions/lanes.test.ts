@@ -1,4 +1,5 @@
 import type { VersionLine, VersionNode } from "../../api/queries/versions";
+import { foldRows } from "./fold";
 import { layout, type Row } from "./lanes";
 
 const line = (id: string, kind: VersionLine["kind"] = "cloud"): VersionLine =>
@@ -19,7 +20,6 @@ const node = (id: string, lineId: string, parents: string[], over: Partial<Versi
     only_yours: false,
     kept: false,
     has_text: true,
-    folded: 0,
     can: [],
     ...over,
   } as VersionNode,
@@ -106,7 +106,7 @@ test("two servers are two lines of their own", () => {
 test("a folded run draws its line dotted", () => {
   const L = layout(
     [line("mine", "own")],
-    [node("b", "mine", ["a"], { folded: 4 }), node("a", "mine", [])],
+    [{ ...node("b", "mine", ["a"]), folded: 4 } as Row, node("a", "mine", [])],
     5,
   );
   expect(L.graph[0]?.segs).toEqual([{ col: 0, part: "bottom", dotted: true }]);
@@ -137,4 +137,42 @@ test("500 dots lay out at once", () => {
   const L = layout([line("mine", "own")], rows, 5);
   expect(L.graph).toHaveLength(500);
   expect(performance.now() - t0).toBeLessThan(500);
+});
+
+// --- the fold, made in the browser ---
+
+const plain = (id: string, parent: string | null, extra: Partial<VersionNode> = {}) =>
+  (node(id, "mine", parent ? [parent] : [], extra) as { node: VersionNode }).node;
+
+test("a run of more than three ordinary dots shows its newest and «ещё N», which opens it", () => {
+  const nodes = [
+    plain("r6", "r5", { current: true }),
+    plain("r5", "r4"),
+    plain("r4", "r3"),
+    plain("r3", "r2"),
+    plain("r2", "r1"),
+    plain("r1", null),
+  ];
+  const rows = foldRows(nodes, new Set(), new Set());
+  expect(rows.map((r) => (r.kind === "node" ? r.node.id : r.kind))).toEqual(["r6", "r5", "fold"]);
+  // the shown dot points past the hidden ones, so its line stays whole
+  const head = rows[1] as { node: VersionNode };
+  expect(head.node.parents).toEqual(["r1"]);
+  expect(rows.find((r) => r.kind === "fold")).toMatchObject({ count: 4 });
+  const open = foldRows(nodes, new Set(), new Set(["r5"]));
+  expect(open.filter((r) => r.kind === "node")).toHaveLength(6);
+});
+
+test("a dot the address names is never folded", () => {
+  const nodes = [
+    plain("r6", "r5", { current: true }),
+    plain("r5", "r4"),
+    plain("r4", "r3"),
+    plain("r3", "r2"),
+    plain("r2", "r1"),
+    plain("r1", null),
+  ];
+  const rows = foldRows(nodes, new Set(["r2"]), new Set());
+  expect(rows.some((r) => r.kind === "node" && r.node.id === "r2")).toBe(true);
+  expect(rows.some((r) => r.kind === "fold")).toBe(false);
 });

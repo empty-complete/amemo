@@ -37,11 +37,11 @@ export function legacyGraph(
       only_yours: false,
       kept: false,
       has_text: true,
-      folded: 0,
       can: n === view.revision ? [] : ["take"],
     };
   });
   return {
+    wanted: null,
     shown: legacyId(view.revision),
     versions: [
       {
@@ -57,6 +57,7 @@ export function legacyGraph(
         synced_at: null,
         connection: null,
         answer: null,
+        retired: false,
         can: [],
       },
     ],

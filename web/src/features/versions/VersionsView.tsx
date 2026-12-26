@@ -23,6 +23,7 @@ import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { eventText } from "../changes/event";
+import { foldRows } from "./fold";
 import { RowPicture, Swatch } from "./Graph";
 import { layout, type Row } from "./lanes";
 import { legacyGraph, legacyId } from "./legacy";
@@ -128,7 +129,10 @@ export function VersionsView({
   const qc = useQueryClient();
   const narrow = useNarrow();
   const rec = useQuery(q.record(recordRef));
-  const graphQ = useQuery(versionsQ.graph(recordRef));
+  // the dot of the address must be in the answer, even when it is old: asked once, by the first address
+  const [wantedAt] = useState(() => at ?? (atN ? String(atN) : undefined));
+  const graphQ = useQuery(versionsQ.graph(recordRef, wantedAt));
+  const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const legacy = codeOf(graphQ.error) === "not_ready";
   const [events, setEvents] = useState(readEvents);
   const hist = useQuery({ ...q.history(recordRef), enabled: legacy || events });
@@ -150,15 +154,20 @@ export function VersionsView({
 
   const rows: Row[] = useMemo(() => {
     if (!graph) return [];
-    const nodes: Row[] = graph.nodes.map((node) => ({ kind: "node", node }));
+    const keep = new Set([at, graph.wanted?.id].filter((x): x is string => !!x));
+    const nodes: Row[] = foldRows(graph.nodes, keep, opened);
     if (!events || !hist.data) return nodes;
     const extra: Row[] = hist.data.events
       .filter((e) => e.type !== "revision")
       .map((e) => ({ kind: "event", id: e.id, at: e.at, text: eventText(e, t, lang, me) }));
-    // the events stand between the dots by time, newest first
-    const at = (r: Row) => (r.kind === "node" ? r.node.at : r.at);
-    return [...nodes, ...extra].sort((a, b) => at(b).localeCompare(at(a)));
-  }, [graph, events, hist.data, t, lang, me]);
+    // the events stand between the dots by time, newest first; a fold row stays under its dot
+    const when = new Map(graph.nodes.map((n) => [n.id, n.at]));
+    const time = (r: Row) =>
+      r.kind === "node" ? r.node.at : r.kind === "fold" ? (when.get(r.id) ?? "") : r.at;
+    return [...nodes, ...extra].sort(
+      (a, b) => time(b).localeCompare(time(a)) || (a.kind === "fold" ? 1 : b.kind === "fold" ? -1 : 0),
+    );
+  }, [graph, events, hist.data, t, lang, me, at, opened]);
 
   const maxLanes = allLines ? 99 : narrow ? 3 : 5;
   const L = useMemo(() => (graph ? layout(graph.versions, rows, maxLanes) : null), [graph, rows, maxLanes]);
@@ -177,8 +186,13 @@ export function VersionsView({
   }, [graph, t]);
 
   // the chosen dot: the address, an old revision number, or what the service shows first (my current one)
+  // a revision by number is looked for on the line of the opened record (a cloud record has its own line)
+  const recordLine = graph?.versions.find((l) => l.ref === recordRef) ?? graph?.versions[0];
   const fromN =
-    atN && graph ? graph.nodes.find((n) => n.line === graph.versions[0]?.id && n.n === atN)?.id : undefined;
+    atN && graph
+      ? (graph.wanted?.id ?? graph.nodes.find((n) => n.line === recordLine?.id && n.n === atN)?.id)
+      : undefined;
+  const missing = !legacy && !!graph && (graph.wanted?.found === false || (!!atN && !fromN));
   const start =
     at ?? fromN ?? (legacy && atN ? legacyId(atN) : undefined) ?? graph?.shown ?? graph?.nodes[0]?.id;
   const [chosen, setChosen] = useState<string | undefined>(start);
@@ -308,6 +322,11 @@ export function VersionsView({
       </div>
       {graph.server === "old" && <p className="versions__note">{t("versions.old_server")}</p>}
       {graph.shortened && <p className="versions__note">{t("versions.shortened")}</p>}
+      {missing && (
+        <p className="versions__note" role="status">
+          {t("versions.not_here")}
+        </p>
+      )}
       <div className="versions__body">
         {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter and Esc of the list, which keeps its own keys */}
         <div className="vlist-wrap" ref={listRef} onKeyDown={onKey}>
@@ -321,6 +340,11 @@ export function VersionsView({
             onSelectionChange={(keys) => {
               const id = [...keys][0];
               if (typeof id !== "string") return;
+              // «ещё N» opens its run; the choice stays where it was
+              if (id.startsWith("fold:")) {
+                setOpened((x) => new Set(x).add(id.slice(5)));
+                return;
+              }
               setChosen(id);
               if (narrow)
                 navigate({
@@ -333,6 +357,20 @@ export function VersionsView({
             {L.rows.map((r, i) => {
               const g = L.graph[i];
               if (!g) return null;
+              if (r.kind === "fold")
+                return (
+                  <ListBoxItem
+                    key={`fold:${r.id}`}
+                    id={`fold:${r.id}`}
+                    textValue={t("versions.folded", { count: r.count })}
+                    className="vrow vrow--fold"
+                  >
+                    <RowPicture g={g} lanes={L.lanes} width={L.width} />
+                    <span className="vrow__text">
+                      <span className="vrow__fold">{t("versions.folded", { count: r.count })}</span>
+                    </span>
+                  </ListBoxItem>
+                );
               if (r.kind === "event")
                 return (
                   <ListBoxItem
@@ -376,9 +414,6 @@ export function VersionsView({
                     <span className="vrow__meta">
                       <Who who={n.who} />, {shortDate(n.at, lang)}
                     </span>
-                    {n.folded > 0 && (
-                      <span className="vrow__fold">{t("versions.folded", { count: n.folded })}</span>
-                    )}
                   </span>
                 </ListBoxItem>
               );
