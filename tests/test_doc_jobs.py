@@ -129,3 +129,42 @@ def test_a_reading_of_zotero_in_its_own_thread_is_not_ended_stopped_or_listed_by
     assert pg.execute("SELECT state FROM doc_job WHERE id = %s", (job,)).fetchone()[0] == "running"
     assert doc_jobs.stop(pg, job)["state"] == "running"
     assert all(j["kind"] != "zotero" for j in doc_jobs.view(pg))
+
+
+def test_running_jobs_are_stepped_in_turn_so_a_young_list_job_is_not_starved(monkeypatch):
+    # lists-6: an older folder job used to take every step of a tick; a list started later got none
+    import time
+    import uuid as _uuid
+
+    from amemo import doc_jobs as jobs
+
+    old, young = _uuid.uuid4(), _uuid.uuid4()
+    calls: list[str] = []
+
+    class Rows:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Conn:
+        def execute(self, sql, params=()):
+            if sql.startswith("SELECT id, kind"):
+                skip = set(params[1])
+                for job_id, kind in ((old, "fake-folder"), (young, "fake-list")):
+                    if job_id not in skip:
+                        return Rows((job_id, kind, 0, {}))
+                return Rows(None)
+            return Rows(None)
+
+    def step(name):
+        def run(conn, ctx, params, cursor):
+            calls.append(name)
+            return cursor + 1, True
+        return run
+    monkeypatch.setattr(jobs, "STEPS", {"fake-folder": step("folder"), "fake-list": step("list")})
+    ticks = iter([0.0] * 4 + [10.0] * 10)
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
+    jobs._steps(Conn(), None, deadline=1.0)
+    assert calls[:2] == ["folder", "list"] and calls.count("list") >= 1
