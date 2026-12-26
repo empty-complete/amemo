@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { ApiError } from "../../api/errors";
 import { denyClaims, keepDraft, notBefore, type OwnCard, ownCard, PEOPLE, removeCard } from "./api";
 import { CardWindow } from "./CardWindow";
 import "./i18n/load";
@@ -37,14 +38,20 @@ export default function Card({ name }: { name: string }) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState("");
   if (!own.data) return null;
   const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
   const remove = async () => {
     setBusy(true);
+    setFailed("");
     try {
       await removeCard();
       await qc.invalidateQueries({ queryKey: PEOPLE });
       setAsking(false);
+    } catch (e) {
+      // the window stays open and says why: the card is still where it was
+      const code = e instanceof ApiError ? e.code : "";
+      setFailed(code === "later" ? t("people.card.tomorrow") : t("people.failed"));
     } finally {
       setBusy(false);
     }
@@ -101,7 +108,14 @@ export default function Card({ name }: { name: string }) {
           <Button size="sm" variant="ghost" onPress={() => setEditing(true)}>
             {own.data.name_changed ? t("people.card.update") : t("people.card.edit")}
           </Button>
-          <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => {
+              setFailed("");
+              setAsking(true);
+            }}
+          >
             {t("people.card.remove")}
           </Button>
         </>
@@ -124,6 +138,11 @@ export default function Card({ name }: { name: string }) {
           <Dialog className="modal__in">
             <Heading slot="title">{t("people.card.remove_title")}</Heading>
             <p>{t("people.card.remove_line")}</p>
+            {failed && (
+              <p className="fielderr" role="alert">
+                {failed}
+              </p>
+            )}
             <div className="crymerge__actions">
               <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
                 {t("people.card.cancel")}
