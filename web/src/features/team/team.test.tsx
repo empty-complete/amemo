@@ -200,7 +200,7 @@ test("connect: a pasted link fills both fields, the server names the crystal and
   await user.paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
   expect(address).toHaveValue("https://team.example.org");
   expect(within(dialog).getByLabelText("Код приглашения")).toHaveValue("m3f9a1c0e5b7d2a4c");
-  expect(within(dialog).getByRole("link", { name: /Как поднять сервер команды/ })).toHaveAttribute(
+  expect(within(dialog).getByRole("link", { name: /Как поставить сервер/ })).toHaveAttribute(
     "href",
     expect.stringContaining("docs/team-server.md"),
   );
