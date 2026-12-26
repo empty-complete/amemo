@@ -247,6 +247,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Ещё документ»: a card for a range of pages of the card's file; its own source cites the file with {type: part, value: "120-131"} in pages of the file, container-title from the card of the whole file. The same range again gives the same card */
+        post: operations["documentPart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Ещё файл»: the card cites one more file amemo already knows (a scan and a text PDF, the author's and the publisher's copy). No path is taken here */
+        post: operations["documentFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/proposals/accept": {
         parameters: {
             query?: never;
@@ -9342,6 +9376,13 @@ export interface components {
             cited_by?: components["schemas"]["ObjectCitation"][];
             /** @description У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки */
             agents?: boolean;
+            /** @description У файла (lit-19): карточки, которые держат его своим источником; part — диапазон страниц файла («Ещё документ»), short — короткая ссылка */
+            cards?: {
+                id: string;
+                label: string;
+                part: string | null;
+                short: string;
+            }[];
             /** @description У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API */
             zotero?: {
                 library: string;
@@ -11769,6 +11810,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CardProposals"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Pages of the file: 120-131 */
+                    pages: string;
+                    /** @description The file, when the card has several */
+                    object?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        card: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    object: string;
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description false — the card already had this file */
+                        added: boolean;
+                    };
                 };
             };
             default: components["responses"]["Problem"];

@@ -593,7 +593,9 @@
     },
     "check": {
       "unchecked": "Не сверено"
-    }
+    },
+    "page_printed": "с. {{n}}",
+    "page_file": "стр. файла {{n}}"
   },
   "card": {
     "tab_card": "Карточка",

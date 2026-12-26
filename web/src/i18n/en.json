@@ -593,7 +593,9 @@
     },
     "check": {
       "unchecked": "Not checked"
-    }
+    },
+    "page_printed": "p. {{n}}",
+    "page_file": "file page {{n}}"
   },
   "card": {
     "tab_card": "Card",

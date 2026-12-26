@@ -180,6 +180,7 @@ class _Level2:
         self.paths: dict[str, dict | str] = {}
         self.soft_quotes = False       # цитата уже сверена в другом месте (личная копия): несовпадение — предупреждение
         self.received = False          # тело получено (обмен): держатель файла не дописывается
+        self.labels: dict[tuple, list[str] | None] = {}     # подписи страниц PDF по (объект, версия)
 
     def add(self, severity: str, code: str, where: str, message: str, **details) -> None:
         self.report.add(LEVEL, severity, code, where, message, **details)
@@ -199,6 +200,9 @@ class _Level2:
             # держатель файла — для любого вида, чей источник файл, и только там, где начинается ревизия (5.9)
             if info[0] in FILE_KINDS and not src.get("edition") and not self.received and src.get("quote"):
                 self.fill_edition(src, where)
+            # печатная страница — в selectors[].label страницы, там же, где начинается ревизия (7.2)
+            if info[0] in FILE_KINDS and not self.received:
+                self.fill_printed(src, info)
             resolved.append(src)
             out.append(self.judge(i, src, info, where, is_atom))
         item.payload = {**item.payload, "sources": resolved}
@@ -292,6 +296,39 @@ class _Level2:
             src["edition"] = held
             self.add("info", "edition_filled", f"{where}.edition",
                      f"The edition is filled in from the file: {held}", edition=held)
+
+    def fill_printed(self, src: dict, info) -> None:
+        """Подпись страницы файла: из подписей PDF, иначе из поля page карточки-держателя (cards.printed). Сверка
+        по-прежнему читает страницу файла; подпись уже данная не меняется."""
+        _, name, media_type = info
+        if not (media_type == "application/pdf" or (name or "").lower().endswith(".pdf")):
+            return
+        selectors = src.get("selectors") or []
+        at = next((i for i, s in enumerate(selectors) if isinstance(s, dict) and s.get("type") == "page"
+                   and str(s.get("value", "")).isdigit()), None)
+        if at is None or selectors[at].get("label"):
+            return
+        page = int(selectors[at]["value"])
+        object_id = objects.object_uuid(src["object"])
+        key = (src["object"], src["object_version"])
+        if key not in self.labels:
+            try:
+                file = objects.locate(self.conn, self.store, object_id, src["object_version"])
+            except (objects.ObjectError, OSError):
+                file = None
+            self.labels[key] = cards.pdf_labels(file) if file is not None else None
+        bib, span = None, None
+        if isinstance(src.get("edition"), str) and src["edition"].startswith("atm:"):
+            row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                    (src["edition"][4:],)).fetchone()
+            if row is not None and isinstance(row[0], dict) and isinstance(row[0].get("bib"), dict):
+                bib, span = row[0]["bib"], cards.part_of(row[0], object_id)
+        total = self.conn.execute("SELECT f.pages FROM object_version v JOIN object_facts f ON f.digest = v.digest "
+                                  "WHERE v.object_id = %s AND v.n = %s",
+                                  (object_id, src["object_version"])).fetchone()
+        label = cards.printed(page, self.labels[key], bib, span, total[0] if total else None)
+        if label:
+            src["selectors"] = [*selectors[:at], {**selectors[at], "label": label}, *selectors[at + 1:]]
 
     # --- место ---
 

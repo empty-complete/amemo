@@ -58,7 +58,9 @@ export function fileType(
 export function placeText(selectors: unknown[] | undefined, t: TFunction) {
   const parts: string[] = [];
   for (const s of (selectors ?? []) as Selector[]) {
-    if (s.type === "page") parts.push(t("source.page", { n: s.label ?? s.value }));
+    // печатная страница — «с. 114», без подписи — «стр. файла 3» (7.2): сверка читает страницу файла
+    if (s.type === "page")
+      parts.push(s.label ? t("source.page_printed", { n: s.label }) : t("source.page_file", { n: s.value }));
     else if (s.type === "slide") parts.push(t("source.slide", { n: s.label ?? s.value }));
     else if (s.type === "sheet") parts.push(t("source.sheet", { name: s.value }));
     else if (s.type === "range") parts.push(String(s.value));

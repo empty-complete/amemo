@@ -10,7 +10,8 @@
       "folder": "Folder",
       "create": "Create",
       "more": "More",
-      "choose": "Choose"
+      "choose": "Choose",
+      "to_record": "To record"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -24,7 +25,9 @@
         "open": "Open",
         "reveal": "In folder",
         "ai": "For AI",
-        "forget": "Forget text"
+        "forget": "Forget text",
+        "another_document": "Another document",
+        "another_file": "Another file"
       },
       "fingerprint": "Fingerprint"
     },
@@ -213,6 +216,9 @@
       "keyword": "Keywords",
       "family": "Family name",
       "given": "Given name"
+    },
+    "parts": {
+      "pages": "Pages"
     }
   }
 }
