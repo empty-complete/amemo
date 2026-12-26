@@ -3211,6 +3211,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                             "instead of publishing", code="version_there", status=409)
         chosen, frontier = set(start), list(start)
         chain: set[uuid.UUID] = set()
+        documents: set[uuid.UUID] = set()           # own cards the records cite: they leave as copies (10.8)
         while frontier:
             atom_id = frontier.pop()
             targets = {r[0] for r in conn.execute(
@@ -3220,10 +3221,14 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                 if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
                     targets.add(_safe_uuid(ref[4:]))
             published = held(conn, remote.crystal, targets - chosen)
+            cited_cards = cards.card_ids(conn, targets - chosen - set(published))
             for t in targets:
                 home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
                 if home is None or t in chosen or t in published:
                     continue                  # in the cloud crystal or its version is there: counts as published
+                if t in cited_cards:
+                    documents.add(t)          # a copy leaves, the own card stays at home
+                    continue
                 if not with_links:
                     chain.add(t)
                     continue
@@ -3238,12 +3243,14 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
         _refuse_paired_elsewhere(conn, remote.crystal, chosen)
-        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
+        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal, documents=documents)
         try:
             outgoing.require_allowed(leaving["items"])
             outgoing.require_digest(digest, leaving["items"])
         except outgoing.Refused as e:
             raise SyncError(str(e), code=e.code, status=409) from None
+        # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
+        copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
         # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
@@ -3257,7 +3264,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # everything the sending checks, before anything is final (review outgoing-8): a unit that would be refused
         # later refuses the publishing now, and the transaction leaves all as it was
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
-                                                (sorted(chosen),)).fetchall()]
+                                                (sorted(chosen | set(copies)),)).fetchall()]
         links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
                                             "ORDER BY id", (sorted(chosen),)).fetchall()]
         body, files, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
@@ -3271,7 +3278,8 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         if differs:
             raise SyncError(f"what would leave differs from the preview ({differs}): look at it again before "
                             "sending", code=outgoing.MOVED, status=409)
-    return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
+    return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")],
+            "documents": [f"atm:{c}" for c in copies]}
 
 
 def _shown(conn, remote: Remote, items: list[dict]) -> dict:
@@ -3509,7 +3517,10 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
             if home is not None and t != atom_id and t not in published:
                 personal.add(t)
-        return personal
+        cited[atom_id] = cards.card_ids(conn, personal)       # own cards leave as copies, not as a chain (10.8)
+        return personal - cited[atom_id]
+
+    cited: dict[uuid.UUID, set] = {}
 
     chosen = set(start)
     missing = set()
@@ -3533,9 +3544,19 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
     # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
     from . import outgoing
-    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal)
-    alone = [i for i in leaving["items"] if i["record"] in set(start)]
+    docs_alone = set().union(*(cited.get(a, set()) for a in start))
+    docs_chain = set().union(*(cited.get(a, set()) for a in chain))
+    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain)
+    alone = [i for i in leaving["items"]
+             if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
+    doc_labels = _labels(conn, list(docs_chain))
+    server = conn.execute("SELECT value FROM meta WHERE key = %s",
+                          (f"versions_features:{remote.crystal}",)).fetchone()
     return {"name": name, "records": [row(a) for a in start],
+            "documents": [{"ref": f"atm:{i['record']}", "label": doc_labels.get(i["record"], ""),
+                           "stays": i["stays"], "chain": i["record"] not in docs_alone}
+                          for i in leaving["items"] if i.get("document")],
+            "server_cards": ("cards" in server[0]) if server else None,
             "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
             "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)],
             "outgoing": [outgoing.as_json(i) for i in leaving["items"]],

@@ -20,8 +20,6 @@ RETIRED = ("rejected", "deprecated", "superseded")
 BIB_FIELDS = ("bib", "bib_en", "bib_by")
 SERVICE = ("zotero", "import", "service")       # доверенные машины: Zotero, файл ссылок, ответ сети после «Верно»
 RANKS = {**{o: 1 for o in SERVICE}, "agent": 2, "pattern": 3, "file": 4}
-# Временно, до lit-14b: карточка держателем не ставится — иначе запись с ней не ушла бы в облачный кристалл
-CARD_HOLDS = False
 
 
 @lru_cache(maxsize=1)
@@ -357,8 +355,7 @@ def _pages(value) -> tuple[int, int] | None:
 def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) -> str | None:
     """Держатель файла для цитаты (5.9), первое подходящее: карточка с диапазоном part, в который попадает страница;
     текущая запись вида edition (или со строкой edition), которая цитирует объект, — сначала ту же версию, потом
-    любую; единственная текущая карточка объекта. Два кандидата на одном шаге — None. До lit-14b карточка
-    держателем не ставится (CARD_HOLDS)."""
+    любую; единственная текущая карточка объекта. Два кандидата на одном шаге — None."""
     retired = list(RETIRED)
     cards = conn.execute(
         "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
@@ -375,7 +372,7 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
         if len(set(inside)) > 1:
             return None
         if inside:
-            return f"atm:{inside[0]}" if CARD_HOLDS else None
+            return f"atm:{inside[0]}"
     for same in (True, False):
         rows = conn.execute(
             "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
@@ -388,7 +385,7 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
         if rows:
             return f"atm:{rows[0][0]}"
     if len(cards) == 1:
-        return f"atm:{cards[0][0]}" if CARD_HOLDS else None
+        return f"atm:{cards[0][0]}"
     return None
 
 
@@ -403,3 +400,51 @@ def own_file(conn, payload: dict) -> str | None:
             if row:
                 return row[0]
     return None
+
+
+# --- публикация копией (10.8) ---
+
+# поля, которые остаются дома, в порядке строки «Остаются дома: …» (docs_cloud.stay); URL — только закрытый адрес
+STAY = ("abstract", "note", "keyword", "accessed", "citation-key", "URL", "call-number")
+
+
+def card_ids(conn, ids) -> set[uuid.UUID]:
+    """Те из ids, что сейчас карточки (вид document с bib)."""
+    ids = sorted({uuid.UUID(str(i)) for i in ids}, key=str)
+    if not ids:
+        return set()
+    return {r[0] for r in conn.execute(
+        "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.id = ANY(%s) "
+        "AND a.kind = 'document' AND c.payload ? 'bib'", (ids,)).fetchall()}
+
+
+def stays(payload: dict) -> list[str]:
+    """Поля карточки, которые есть у неё и не уходят в облачный кристалл (по STAY)."""
+    if not is_card(payload):
+        return []
+    sent = (wire(payload).get("bib") or {})
+    own = payload.get("bib") or {}
+    return [f for f in STAY if own.get(f) not in (None, "", [], {}) and f not in sent]
+
+
+def publish_copy(conn, crystal, card, *, agent: str) -> uuid.UUID:
+    """Копия своей карточки в облачном кристалле crystal (10.8): новая строка со своим id, тело — wire, первая
+    ревизия, пара version_pair с found = 'publish'. Своя карточка не меняется. Кристалл уже держит версию карточки —
+    ничего нового, ответ — та строка. Вернуть id строки кристалла."""
+    from . import records
+    from .sync_ids import held
+    from .versions import store
+
+    crystal, card = uuid.UUID(str(crystal)), uuid.UUID(str(card))
+    there = held(conn, crystal, [card])
+    if card in there:
+        row = conn.execute("SELECT cloud FROM version_pair WHERE mine = %s AND crystal = %s AND different IS NULL",
+                           (card, crystal)).fetchone()
+        return row[0] if row and row[0] else there[card]
+    status, payload = conn.execute("SELECT a.status, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                                   "WHERE a.id = %s", (card,)).fetchone()
+    copy = records.commit(conn, [records.Item("atom", wire(payload),
+                                              status="verified" if status == "verified" else "auto_verified")],
+                          agent=agent, crystal=crystal).revisions[0].record_id
+    store.make_pair(conn, card, crystal, copy, copy, "publish")
+    return copy

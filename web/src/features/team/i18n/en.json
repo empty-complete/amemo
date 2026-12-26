@@ -226,6 +226,21 @@
     "already": "Already connected",
     "open": "Open",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "docs_cloud": {
+      "count": "Documents: {{count}}",
+      "stay": "Stay at home: {{fields}}.",
+      "need": "Members need amemo 0.1.0a19.",
+      "update": "Update the server.",
+      "field": {
+        "abstract": "abstract",
+        "note": "note",
+        "keyword": "keywords",
+        "accessed": "access date",
+        "citation-key": "cite label",
+        "URL": "address",
+        "call-number": "call number"
+      }
+    }
   }
 }

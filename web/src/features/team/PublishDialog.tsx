@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Outgoing } from "./Outgoing";
+import { PublishDocuments } from "./PublishDocuments";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -87,8 +88,15 @@ function Publish({
         ? (check.data?.outgoing ?? [])
         : (p?.outgoing ?? []).filter((o) => refs.includes(o.record))
       : effective === "chain"
-        ? (p?.outgoing ?? [])
+        ? (p?.outgoing ?? []).filter((o) => !o.document)
         : (p?.outgoing ?? []).filter((o) => refs.includes(o.record));
+  // cited cards leave as copies: the same choice of preview as the digest
+  const documents =
+    effective === "hand" && hand.size
+      ? (check.data?.documents ?? [])
+      : effective === "chain"
+        ? (p?.documents ?? [])
+        : (p?.documents ?? []).filter((d) => !d.chain);
   const refused = outgoing.some((o) => o.refused.length > 0);
   const ready =
     !!crystal &&
@@ -179,7 +187,8 @@ function Publish({
                 <Icon name="warn" />
                 <span>{t("team.publish.final")}</span>
               </p>
-              <Outgoing items={outgoing} />
+              <Outgoing items={outgoing.filter((o) => !o.document)} />
+              <PublishDocuments documents={documents} server={p.server_cards} />
             </div>
           ) : p.missing.length === 0 ? (
             <p id={`${ids}-text`} className="teamdlg__muted">

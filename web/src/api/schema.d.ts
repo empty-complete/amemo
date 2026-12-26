@@ -6451,6 +6451,16 @@ export interface components {
             digest?: string;
             /** @description The digest of the sending of refs with the chain */
             digest_with_links?: string;
+            /** @description Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true */
+            documents?: {
+                ref: string;
+                label: string;
+                /** @description Fields of the card that stay at home */
+                stays: ("abstract" | "note" | "keyword" | "accessed" | "citation-key" | "URL" | "call-number")[];
+                chain: boolean;
+            }[];
+            /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
+            server_cards?: boolean | null;
         };
         OutgoingRecord: {
             record: string;
@@ -6499,6 +6509,10 @@ export interface components {
                 label: string;
             }[];
             digest: string;
+            /** @description A cited own card that leaves as a copy (literature 10.8) */
+            document?: boolean;
+            /** @description document: the fields that stay at home */
+            stays?: string[];
         };
         PublishRecord: {
             ref: string;
@@ -16238,6 +16252,8 @@ export interface operations {
                     "application/json": {
                         name: string;
                         published: string[];
+                        /** @description The copies of the cited own cards made in the cloud crystal (literature 10.8): the own cards stay at home, whole */
+                        documents?: string[];
                     };
                 };
             };

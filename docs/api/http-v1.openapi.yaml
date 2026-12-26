@@ -4244,7 +4244,7 @@ paths:
                 with_links: { type: boolean, default: false }
                 digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } }, documents: { type: array, items: { type: string }, description: "The copies of the cited own cards made in the cloud crystal (literature 10.8): the own cards stay at home, whole" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /records/{ref}/personal-copy:
@@ -7383,6 +7383,11 @@ components:
         outgoing: { type: array, items: { $ref: "#/components/schemas/OutgoingRecord" }, description: "What would leave for the server, record by record (refs and the chain): the same function builds the sending" }
         digest: { type: string, description: "The digest of the sending of refs alone; publish carries it" }
         digest_with_links: { type: string, description: "The digest of the sending of refs with the chain" }
+        documents:
+          type: array
+          description: "Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true"
+          items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
+        server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
 
     OutgoingRecord:
       type: object
@@ -7400,6 +7405,8 @@ components:
         mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
         references: { type: array, items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }, description: "Structured references to personal records that do not leave with it" }
         digest: { type: string }
+        document: { type: boolean, description: "A cited own card that leaves as a copy (literature 10.8)" }
+        stays: { type: array, items: { type: string }, description: "document: the fields that stay at home" }
 
     PublishRecord:
       type: object
