@@ -5,7 +5,8 @@ export default ({ t, open, shot }) => ({
     const boxes = page.locator(".docs-row").getByRole("checkbox");
     await boxes.first().waitFor();
     const n = Math.min(await boxes.count(), 2);
-    for (let i = 0; i < n; i++) await boxes.nth(i).check();
+    // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
+    for (let i = 0; i < n; i++) await boxes.nth(i).locator("xpath=ancestor::label[1]").click();
     await page.locator(".docs-select").waitFor();
     await shot(page, "lit17b-selection", {
       chosen: n,
