@@ -154,7 +154,12 @@
         "admit": "members let in",
         "name_change": "name changed",
         "pass_on_change": "who invites",
-        "token_agent": "token for AI"
+        "token_agent": "token for AI",
+        "key_accept": "id accepted",
+        "key_replace": "id replaced",
+        "key_refuse": "id declined",
+        "key_cancel": "computer revoked",
+        "key_add": "computer added"
       },
       "confirm": "Confirm",
       "failed": "That did not work. {{error}}",

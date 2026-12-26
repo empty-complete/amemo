@@ -352,7 +352,14 @@ def view(conn, state: Path | str, uid: uuid.UUID) -> dict:
     return {"id": id_, "shown": keys.shown(id_) if id_ else None,
             "key": {"state": found["state"], "saved": found["saved"]},
             "was": [{"id": w, "shown": keys.shown(w)} for w in was if w != id_],
-            "waiting": [], "computers": [], "asks": [], "personal": personal_records(conn)}
+            "personal": personal_records(conn), **_computers(conn, state, uid, id_)}
+
+
+def _computers(conn, state, uid: uuid.UUID, id_: str | None) -> dict:
+    """waiting, computers и asks (net-6, person_keys.computers)."""
+    from . import person_keys
+
+    return person_keys.computers(conn, state, uid, id_)
 
 
 # --- сделать ---

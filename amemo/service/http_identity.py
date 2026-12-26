@@ -21,7 +21,7 @@ from .http_v1 import _body
 from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-PURPOSES = ("save", "words", "enter", "new")
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine")
 
 
 def _windows(request: Request) -> keyfile.Windows:
@@ -189,6 +189,65 @@ async def new(request: Request) -> JSONResponse:
     return JSONResponse(result, headers=NO_STORE)
 
 
+def _secret(state, opener, *, required: bool):
+    """Секрет своего ключа на одно действие (keyfile.opened): у `open` opener не нужен; нет opener у `locked` —
+    None, если required ложно («Без пароля закроется только доступ.»)."""
+    from .. import keyfile as kf
+    doc = kf.read(state)
+    person = (doc or {}).get("person")
+    if person is None:
+        if required:
+            raise kf.KeyfileError("no_key", "there is no key here")
+        return None
+    if person["state"] != "open" and not isinstance(opener, dict) and not required:
+        return None
+    return kf.opened(state, opener)
+
+
+async def revoke_computer(request: Request) -> JSONResponse:
+    """«Отозвать»: {window, crystals?, opener?} — доступ закрывается сразу; с секретом ещё и cancel. Тратит окно."""
+    _person(request, "revoking a computer")
+    body = await _body(request)
+    windows = _windows(request)
+    _window(request, body, "revoke")
+    key = request.path_params["key"]
+
+    def operation(conn, state, agent, uid, name):
+        from .. import person_keys
+        secret = _secret(state, body.get("opener"), required=False)
+        try:
+            return person_keys.revoke(conn, state, uid, key, crystals=body.get("crystals"), secret=secret)
+        except person_keys.KeysRefused as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+    result = await _run(request, "revoking a computer", operation)
+    windows.spend(body["window"])
+    return JSONResponse(result, headers=NO_STORE)
+
+
+async def mine_computer(request: Request) -> JSONResponse:
+    """«Ноутбук ваш?»: {window, yes, opener?} — «Да» подписывает computer; «Нет» ничего не пишет (окно открывает
+    «Отозвать»). Тратит окно."""
+    _person(request, "confirming a computer")
+    body = await _body(request)
+    windows = _windows(request)
+    _window(request, body, "mine")
+    if body.get("yes") is not True:
+        windows.spend(body["window"])
+        return JSONResponse({"vouched": False}, headers=NO_STORE)
+    key = request.path_params["key"]
+
+    def operation(conn, state, agent, uid, name):
+        from .. import person_keys
+        secret = _secret(state, body.get("opener"), required=True)
+        try:
+            return person_keys.vouch(conn, state, uid, key, secret)
+        except person_keys.KeysRefused as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+    result = await _run(request, "confirming a computer", operation)
+    windows.spend(body["window"])
+    return JSONResponse(result, headers=NO_STORE)
+
+
 ROUTES = [
     Route(f"{API}/identity/window", open_window, methods=["POST"]),
     Route(f"{API}/identity/make", make, methods=["POST"]),
@@ -198,4 +257,6 @@ ROUTES = [
     Route(f"{API}/identity/words/check", words_check, methods=["POST"]),
     Route(f"{API}/identity/enter", enter, methods=["POST"]),
     Route(f"{API}/identity/new", new, methods=["POST"]),
+    Route(f"{API}/identity/computers/{{key}}/revoke", revoke_computer, methods=["POST"]),
+    Route(f"{API}/identity/computers/{{key}}/mine", mine_computer, methods=["POST"]),
 ]

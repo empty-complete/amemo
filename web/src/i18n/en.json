@@ -1570,6 +1570,7 @@
       "507": "No space left"
     },
     "code": {
+      "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
       "bad_request": "Bad request",
       "bad_agent": "Bad program name",

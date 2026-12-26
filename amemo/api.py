@@ -2117,7 +2117,9 @@ TEAM_PATHS_BASE = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "member
 # «Токены» и «Кто приглашает» (net-3): токен для AI, отзыв списком, настройка «Приглашают»
 TEAM_INVITE_PATHS = {("POST", "tokens"), ("POST", "tokens/revoke"), ("GET", "settings"), ("PUT", "settings")}
 TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а не UUID, во второй части
-TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS
+# «Новые id» (net-6): администратор принимает и отклоняет id участников
+TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,

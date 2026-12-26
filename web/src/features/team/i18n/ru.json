@@ -154,7 +154,12 @@
         "admit": "участники впущены",
         "name_change": "новое имя",
         "pass_on_change": "кто приглашает",
-        "token_agent": "токен для AI"
+        "token_agent": "токен для AI",
+        "key_accept": "id принят",
+        "key_replace": "id заменён",
+        "key_refuse": "id отклонён",
+        "key_cancel": "компьютер отозван",
+        "key_add": "компьютер добавлен"
       },
       "confirm": "Подтвердить",
       "failed": "Не получилось. {{error}}",
