@@ -154,3 +154,20 @@ def test_a_held_file_deleted_later_does_not_stop_the_snapshot(serve, pg, dsn, tm
     made = backup.snapshot(dsn, tmp_path / "objects", tmp_path / "snapshots", docs=tmp_path / "docs",
                            held=tmp_path / "state")
     assert made["held"] == [] and len(made["objects"]["missing"]) == 1
+
+
+def test_a_dropped_file_goes_only_to_the_person_until_for_ai(serve, pg, tmp_path, monkeypatch):
+    """no-path-3: rule 4 of 6.2 holds for a file «Без места», also after «Удалить»."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    oid = _drop(client, "договор.pdf", _pdf("contract"))["id"]
+    model = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})   # no cookie
+    urls = (f"/api/v1/objects/{oid}/versions/1/content", f"/api/v1/objects/{oid}/versions/1/text")
+    for url in urls:
+        got = model.get(url)
+        assert got.status_code == 403 and got.json()["code"] == "person_required", url
+    digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    got = model.get(urls[1])
+    assert got.status_code == 403 and got.json()["code"] == "person_required"
