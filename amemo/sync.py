@@ -2565,7 +2565,8 @@ def server_numbers(conn: psycopg.Connection, proposals):
 def features(conn: psycopg.Connection, remote: Remote, *, agent: str, transport: Transport | None = None) -> dict:
     """GET /sync/state сервера — его возможности (features) перед действием, которого прежний сервер не поймёт
     (sync_docs.require_feature)."""
-    return forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent, transport=transport)
+    return forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent, transport=transport,
+                   params={"features": ",".join(CLIENT_FEATURES)})
 
 
 def installation(conn: psycopg.Connection, remote: Remote) -> str | None:

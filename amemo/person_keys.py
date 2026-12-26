@@ -775,11 +775,12 @@ def send(conn, remote, transport, server_state: dict) -> dict | None:
         return None
 
 
-def _call(transport, method: str, path: str, body=None) -> dict | None:
+def _call(transport, method: str, path: str, body=None, params=None) -> dict | None:
     from .sync import TransportError
 
     try:
         answer = transport.request(method, path, json_body=body) if body is not None \
+            else transport.request(method, path, params=params) if params \
             else transport.request(method, path)
     except TransportError:
         return None
@@ -1021,7 +1022,7 @@ def _push_all(conn, transports: dict | None = None) -> None:
     for remote in _remotes(conn, None):
         try:
             transport = (transports or {}).get(remote.name) or sync.transport_for(conn, remote.name)
-            st = _call(transport, "GET", "/api/v1/sync/state")
+            st = _call(transport, "GET", "/api/v1/sync/state", params={"features": ",".join(sync.CLIENT_FEATURES)})
             if st is not None:
                 send(conn, remote, transport, st)
         except Exception:  # noqa: BLE001 — уйдёт со следующим обменом
