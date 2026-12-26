@@ -794,7 +794,9 @@ export function RecordPage({
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <VersionsView recordRef={recordRef} at={at} atN={revision} step={step} />
+        {/* another record is another screen: nothing of the previous one stays (the revision is not in the key:
+            the first click on a dot drops ?revision from the address) */}
+        <VersionsView key={recordRef} recordRef={recordRef} at={at} atN={revision} step={step} />
       </Suspense>
     );
   if (rec.isPending) return <RegionState state="loading" />;

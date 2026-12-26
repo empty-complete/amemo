@@ -2,12 +2,13 @@
 // the merge step, sending and the crystal summary against the mocks of the contract (mocks/versions.ts).
 
 import { QueryClient } from "@tanstack/react-query";
-import { screen, waitFor, within } from "@testing-library/react";
+import { useRouterState } from "@tanstack/react-router";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import { server } from "../../mocks/node";
-import { ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
+import { CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { Author } from "../../ui/Author";
 import { RecordPage } from "../record/RecordPage";
@@ -649,4 +650,41 @@ test("in a suggestion «Сравнить» opens the suggested text and names it
   expect(strip).toHaveTextContent("Пётр");
   await user.click(within(strip).getByRole("button", { name: V.strip.compare }));
   await waitFor(() => expect(JSON.stringify(router.state.location.search)).toContain(R.proposal));
+});
+
+// --- quote links: every link opens the dot its address names ---
+
+/** The page as the route draws it: the record and ?revision= from the address. */
+function Quoted() {
+  const loc = useRouterState({ select: (s) => s.location });
+  const ref = decodeURIComponent(loc.pathname.split("/").pop() ?? "");
+  const n = Number((loc.search as { revision?: unknown }).revision) || undefined;
+  return <RecordPage recordRef={ref} view="versions" revision={n} />;
+}
+
+test("a second quote of the same record with another number opens that revision", async () => {
+  versionsMock.state = "newer";
+  const { router } = await renderWithApp(<Quoted />, `/atom/${VERSIONED}?revision=2`);
+  expect(await screen.findByRole("heading", { level: 2, name: /^Моя 2/ })).toBeInTheDocument();
+  await act(() => router.history.push(`/atom/${VERSIONED}?revision=1`));
+  expect(await screen.findByRole("heading", { level: 2, name: /^Моя 1/ })).toBeInTheDocument();
+  expect(screen.queryByText(V.not_here)).toBeNull();
+});
+
+test("a quote of another record opens its revision, nothing of the first one stays", async () => {
+  versionsMock.state = "newer";
+  // the cloud record's page, as the service answers it (the shared mock has only my record's page)
+  const mine = await (await fetch(`${location.origin}/api/v1/records/${encodeURIComponent(VERSIONED)}`)).json();
+  server.use(
+    http.get(`/api/v1/records/${encodeURIComponent(CLOUD_REF)}`, () =>
+      HttpResponse.json({ ...mine, ref: CLOUD_REF, crystal: LAB }),
+    ),
+  );
+  const { router } = await renderWithApp(<Quoted />, `/atom/${VERSIONED}?revision=1`);
+  expect(await screen.findByRole("heading", { level: 2, name: /^Моя 1/ })).toBeInTheDocument();
+  await act(() => router.history.push(`/atom/${CLOUD_REF}?revision=2`));
+  expect(
+    await screen.findByRole("heading", { level: 2, name: new RegExp(`^${LAB.name} 2`) }),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(V.not_here)).toBeNull();
 });

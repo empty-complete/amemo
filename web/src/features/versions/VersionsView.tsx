@@ -135,8 +135,9 @@ export function VersionsView({
   const qc = useQueryClient();
   const narrow = useNarrow();
   const rec = useQuery(q.record(recordRef));
-  // the dot of the address must be in the answer, even when it is old: asked once, by the first address
-  const [wantedAt] = useState(() => at ?? (atN ? String(atN) : undefined));
+  // the dot of the address must be in the answer, even when it is old: asked by the address, and again when a
+  // second quote names another number
+  const [wantedAt, setWantedAt] = useState(() => at ?? (atN ? String(atN) : undefined));
   const graphQ = useQuery(versionsQ.graph(recordRef, wantedAt));
   const [opened, setOpened] = useState<Set<string>>(() => new Set());
   const legacy = codeOf(graphQ.error) === "not_ready";
@@ -197,9 +198,13 @@ export function VersionsView({
   const recordLine = graph?.versions.find((l) => l.ref === recordRef) ?? graph?.versions[0];
   const fromN =
     atN && graph
-      ? (graph.wanted?.id ?? graph.nodes.find((n) => n.line === recordLine?.id && n.n === atN)?.id)
+      ? ((graph.wanted?.revision === String(atN) ? graph.wanted.id : undefined) ??
+        graph.nodes.find((n) => n.line === recordLine?.id && n.n === atN)?.id)
       : undefined;
-  const missing = !legacy && !!graph && (graph.wanted?.found === false || (!!atN && !fromN));
+  const missing =
+    !legacy &&
+    !!graph &&
+    ((graph.wanted?.revision === wantedAt && graph.wanted?.found === false) || (!!atN && !fromN));
   const start =
     at ?? fromN ?? (legacy && atN ? legacyId(atN) : undefined) ?? graph?.shown ?? graph?.nodes[0]?.id;
   const [chosen, setChosen] = useState<string | undefined>(start);
@@ -210,6 +215,15 @@ export function VersionsView({
       setPaneAt(start);
     }
   }, [start, chosen]);
+  // a second quote of the same record with another number: ask for that dot and choose it anew
+  const firstN = useRef(atN);
+  useEffect(() => {
+    if (!atN || atN === firstN.current) return;
+    firstN.current = atN;
+    setWantedAt(String(atN));
+    setChosen(undefined);
+    setPaneAt(undefined);
+  }, [atN]);
   // the address leads: Back on a phone, a link from the strip
   useEffect(() => {
     if (at) {
