@@ -6324,6 +6324,8 @@ export interface components {
             opened_at?: string | null;
             /** @description The own version here, atm:<UUID> */
             own?: string | null;
+            /** @description Who would read the text after «Своя версия» takes it into the main personal crystal; empty lists — no question */
+            exposes?: components["schemas"]["VersionExposure"];
         };
         FarOwn: {
             ref: string;

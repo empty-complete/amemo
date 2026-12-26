@@ -113,6 +113,23 @@ test("«Своя версия» names what is left out first, then takes the tex
   await waitFor(() => expect(sent).toEqual([{ sure: false }, { sure: true }]));
 });
 
+test("«Своя версия» names the chats that read the personal crystal before it takes the text", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    record({ ...shown("fresh"), exposes: { chats: [{ id: "g", name: "Claude" }], catalyst: false } } as never),
+    http.post(`/api/v1/crystals/${ID}/far/records/${WIRE}/own`, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({ ref: MINE, created: true }, { status: 201 });
+    }),
+  );
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  await userEvent.click(await screen.findByRole("button", { name: F.own }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Текст увидят и те, кому «Кухня» закрыт: Claude.");
+  expect(sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: "Взять" }));
+  await waitFor(() => expect(sent).toEqual([{ sure: false }]));
+});
+
 test("an own version that exists opens with «Открыть мою»", async () => {
   server.use(record(shown("fresh", true, MINE)));
   await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);

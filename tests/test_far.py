@@ -143,7 +143,8 @@ def test_the_own_version_names_what_it_leaves_out_and_pairs_without_a_cloud_row(
     pair = kb.execute("SELECT mine, cloud, found FROM version_pair WHERE crystal = %s AND wire = %s",
                       (lab, wire)).fetchone()
     assert made["created"] and f"atm:{pair[0]}" == made["ref"] and pair[1] is None and pair[2] == "own"
-    assert far.record(kb, lab, wire, agent=PERSON, kept_only=True)["own"] == made["ref"]
+    shown = far.record(kb, lab, wire, agent=PERSON, kept_only=True)
+    assert shown["own"] == made["ref"] and shown["exposes"] == {"chats": [], "catalyst": False}
     assert far.own(kb, lab, wire, agent=PERSON)["created"] is False
 
 

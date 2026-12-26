@@ -11,6 +11,7 @@ import type { components } from "../../../api/schema";
 import { RegionState } from "../../../ui/RegionState";
 import { Body } from "../../record/Body";
 import { type Content, RecordContent } from "../../record/Content";
+import { Exposure, needsExposure } from "../../versions/Exposure";
 import { farApi } from "./api";
 import "./i18n/load";
 import "./far.css";
@@ -91,6 +92,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
     sources: number;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const rec = shown.data;
   if (!rec)
@@ -114,6 +116,7 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
   const take = async (sure: boolean) => {
     setBusy(true);
     setFailed(null);
+    setAsking(false);
     try {
       const made = await farApi.own(crystal, wire, sure);
       setLeftOut(null);
@@ -199,8 +202,21 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
                   {t("far.cancel")}
                 </Button>
               </div>
+            ) : asking ? (
+              // the text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
+              <Exposure
+                exposes={rec.exposes}
+                crystal={rec.crystal.name}
+                busy={busy}
+                onOk={() => void take(false)}
+                onCancel={() => setAsking(false)}
+              />
             ) : (
-              <Button size="sm" isPending={busy} onPress={() => void take(false)}>
+              <Button
+                size="sm"
+                isPending={busy}
+                onPress={() => (needsExposure(rec.exposes) ? setAsking(true) : void take(false))}
+              >
                 {t("far.own")}
               </Button>
             )}

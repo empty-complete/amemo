@@ -6814,6 +6814,7 @@ components:
         kept: { type: boolean }
         opened_at: { type: [string, "null"], format: date-time }
         own: { type: [string, "null"], description: "The own version here, atm:<UUID>" }
+        exposes: { $ref: "#/components/schemas/VersionExposure", description: "Who would read the text after «Своя версия» takes it into the main personal crystal; empty lists — no question" }
     FarOwn:
       type: object
       required: [ref, created]

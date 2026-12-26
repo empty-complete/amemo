@@ -161,10 +161,14 @@ def _safe_uuid(value):
 def record(conn: psycopg.Connection, crystal_id, wire, *, agent: str, kept_only: bool = False) -> dict:
     """A record of a crystal in brief: from the server, its page kept; kept_only — only the kept page. A failed
     request shows the kept page with its state (no_connection, gone, closed) or, never opened, the state alone."""
-    from . import sync
+    from . import crystals, sync
+    from .versions import view
     remote = brief(conn, crystal_id)
     wire = _uuid(wire, "wire")
     own = _own_of(conn, remote.crystal, wire)
+    main = crystals.main_id(conn)
+    # «Своя версия» writes into the main personal crystal: who reads it and not this crystal is named first (far-4)
+    exposes = view.exposure(conn, main, remote.crystal, agent=agent) if main else {"chats": [], "catalyst": False}
     state = "kept"
     if not kept_only:
         try:
@@ -175,10 +179,11 @@ def record(conn: psycopg.Connection, crystal_id, wire, *, agent: str, kept_only:
             page = {k: v for k, v in page.items() if k not in PAGE_DROPS}
             kept = keep_page(conn, remote.crystal, wire, page)
             return {"crystal": _crystal(conn, remote), "wire": str(wire), "page": page, "state": "fresh",
-                    "kept": kept, "opened_at": datetime.now(timezone.utc).isoformat(), "own": own}
+                    "kept": kept, "opened_at": datetime.now(timezone.utc).isoformat(), "own": own, "exposes": exposes}
     row = _kept(conn, remote.crystal, wire)
     return {"crystal": _crystal(conn, remote), "wire": str(wire), "page": row[0] if row else None, "state": state,
-            "kept": row is not None, "opened_at": row[1].isoformat() if row else None, "own": own}
+            "kept": row is not None, "opened_at": row[1].isoformat() if row else None, "own": own,
+            "exposes": exposes}
 
 
 def _crystal(conn, remote) -> dict:
