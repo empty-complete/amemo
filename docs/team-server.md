@@ -302,8 +302,17 @@ knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and 
 signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
 lays a revocation (or removes it by the token when the key is locked); copies others hold may stay. An administrator
 removes a card from the server and closes its id with `DELETE /api/v1/team/people/{id}` and opens it with `PUT`
-(access log `people_close`, `people_open`). Readers lay their own card; nobody brings the cards of others in this
-release step, AI tokens get 403 on every card address, and cards are not in search, MCP or the Catalyst.
+(access log `people_close`, `people_open`). Readers lay their own card only; AI tokens get 403 on every card address,
+and cards are not in search, MCP or the Catalyst.
+
+Cards may also travel between crystals, but only after a member presses «Включить» under «Люди»: once a day that
+member's amemo brings up to 50 cards it has held for a week to each of its servers. On the server they lie on that
+member's shelf (200 cards, 50 new a day, 2 000 on the server; the oldest goes first); an id of a member here is never
+brought by others. Servers never talk to each other. An administrator sees «Чужие визитки: N» and switches them off
+with `PUT /api/v1/team/people {brought: false}`, which removes the brought cards (access log `people_brought`). At home
+they are «Не встречались» until the person meets them; «Очистить» removes them. A person who lost the key names the
+old id on the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить»
+with the old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right.
 
 ### Signatures of texts
 

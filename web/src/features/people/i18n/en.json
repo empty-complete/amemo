@@ -59,7 +59,38 @@
       "remove_line": "Copies others hold may stay and come back.",
       "switch": "Show business card",
       "password": "Password",
-      "wrong_password": "Wrong password"
+      "wrong_password": "Wrong password",
+      "year": "Card is a year old",
+      "renew": "Renew",
+      "were": "You were: {{name}} · {{id}}",
+      "yes": "Yes",
+      "no": "No",
+      "claims": "Claim to be you: {{count}}",
+      "not_me": "Not me",
+      "me": "It's me",
+      "put_id": "Put your new id on your site or channel"
+    },
+    "not_met_n": "Not met: {{count}}",
+    "clear": "Clear",
+    "get": "Receive",
+    "pass": "Pass cards between crystals",
+    "on": "Turn on",
+    "passing": "Cards are passed on",
+    "off": "Turn off",
+    "my_old_id": "My old id",
+    "claim": {
+      "says": "Says: before {{id}} · {{name}} · {{crystal}}",
+      "check": "Check",
+      "unknown": "Says: before {{id}} · Not met",
+      "no_old": "No old card",
+      "denied": "The old id answers: no · {{date}}",
+      "writes": "The old id still writes · {{date}}",
+      "count": "Claim to be this person: {{count}}",
+      "before": "{{name}} before, of {{date}}:",
+      "new_id": "New id: {{id}}",
+      "find": "Find this id there or ask in person.",
+      "same": "Same person",
+      "no": "No"
     }
   }
 }

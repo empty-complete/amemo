@@ -159,6 +159,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/styles/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Ещё стили»: styles of the index of the package (the CSL repository at a pinned commit) whose name or title has every word of q; no network. here — the style is in the table already. Off on a team server */
+        get: operations["findReferenceStyles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/styles/fetch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Скачать»: one request a file to raw.githubusercontent.com (citation-style-language/styles), no redirects, at most 1 MB; a dependent style without its parent brings the parent too. The file passes the checks of «Из файла». 404 style_not_found, 503 style_offline, 422 style_broken. Only the person of this amemo */
+        post: operations["fetchReferenceStyle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/styles/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Вернуть исходные»: every removed shipped style is back; a person's styles are not touched. Only the person of this amemo */
+        post: operations["restoreReferenceStyles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/styles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Убрать»: the style leaves the table at once; lists made with it stay as they are. 409 style_last — the last style stays. Only the person of this amemo */
+        delete: operations["removeReferenceStyle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/styles/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Вернуть» after «Стиль убран.»: the removed style is back. Only the person of this amemo */
+        post: operations["undoReferenceStyle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/styles": {
         parameters: {
             query?: never;
@@ -169,7 +254,8 @@ export interface paths {
         /** The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server */
         get: operations["listReferenceStyles"];
         put?: never;
-        post?: never;
+        /** «Из файла»: a .csl file passes five checks (1 MB, no DOCTYPE, CSL 1.0 with a bibliography or an independent parent, no macro loop, a trial list of five cards in its own process within 10 seconds) and joins the table under its own name. 409 style_known — the same file is here; style_replace — another file with this name (send replace: true); style_parent — a dependent style whose parent is not here (parent, name). 422 style_broken. Only the person of this amemo */
+        post: operations["addReferenceStyle"];
         delete?: never;
         options?: never;
         head?: never;
@@ -395,6 +481,23 @@ export interface paths {
         post?: never;
         /** «Удалить»: erase the held bytes of a file without a place; a file records cite is kept (409 records with their count) */
         delete: operations["documentHeldDelete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Проверить файлы»: every place, a quick check by size and time, the fingerprint again only for changed files; a changed file becomes a new version (lit-9) */
+        post: operations["documentCheck"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1634,6 +1737,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people/me/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server */
+        post: operations["denyClaims"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/me/before": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «No» at «You were»: the old id is kept apart and not asked again. Only the person of the app; off on a team server */
+        delete: operations["notBefore"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Clear»: every «Not met» without a mark goes; a threshold stays. Only the person of the app; off on a team server */
+        post: operations["clearPeopleNotMet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** «Pass cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server */
+        put: operations["changePeopleSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cards from outside on this server: the switch and their number. Administrator */
+        get: operations["getTeamPeople"];
+        /** Switch cards from outside {brought}; off removes the brought cards (thresholds stay); access log people_brought. Administrator */
+        put: operations["changeTeamPeople"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/people of the team server. Only a person. Off on a team server */
+        get: operations["getRemoteTeamPeople"];
+        /** PUT /team/people of the team server. Only a person. Off on a team server */
+        put: operations["changeRemoteTeamPeople"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people/me": {
         parameters: {
             query?: never;
@@ -2633,6 +2842,23 @@ export interface paths {
         get: operations["getObject"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/versions/{n}/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9) */
+        post: operations["objectVersionPlace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4855,6 +5081,40 @@ export interface paths {
         put?: never;
         /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
         post: operations["connectRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remotes/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server */
+        post: operations["pairRemotes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/computers/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The answer is not kept (no-store). 409 nothing_connected. Only the person signed in to the app. Off on a team server */
+        post: operations["computersLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8089,6 +8349,21 @@ export interface components {
                 older?: boolean;
             }[];
             name_changed: boolean;
+            /** @description Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF» */
+            before?: {
+                id: string;
+                name: string | null;
+            }[];
+            /** @description Cards that name the own id as former: «Claim to be you: 2» */
+            claims?: number;
+        };
+        PeopleSettings: {
+            pass?: boolean;
+            get?: boolean;
+        };
+        TeamPeople: {
+            brought: boolean;
+            count: number;
         };
         /** @description A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer */
         CardEnvelope: {
@@ -8131,6 +8406,13 @@ export interface components {
             met_count: number;
             removed: number;
             removed_rows?: components["schemas"]["PersonRow"][];
+            /** @description Cards whose id belongs to nobody met here (net-13) */
+            not_met?: components["schemas"]["PersonRow"][];
+            not_met_count?: number;
+            pass?: boolean;
+            get?: boolean;
+            /** @description Connected servers with business cards: «Pass cards» shows from two */
+            servers?: number;
         };
         PersonPage: components["schemas"]["PersonRow"] & {
             me: boolean;
@@ -8166,6 +8448,27 @@ export interface components {
                 at: string | null;
                 gone: boolean;
             };
+            /** @description «Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here */
+            claim: null | {
+                was: string;
+                who: string | null;
+                name: string | null;
+                met: components["schemas"]["PersonMet"][];
+                check: boolean;
+                old: boolean;
+                before: null | {
+                    name: string | null;
+                    about: string | null;
+                    /** Format: date */
+                    at: string;
+                };
+                /** Format: date */
+                denied: string | null;
+                /** Format: date */
+                writes: string | null;
+            };
+            /** @description «Claim to be this person: 2» */
+            claims: number;
         };
         /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
         Identity: {
@@ -11038,6 +11341,20 @@ export interface components {
             /** @description The style prints in its own language: the window offers no language */
             own_locale: boolean;
         };
+        StyleIndexEntry: {
+            id: string;
+            title: string;
+            updated: string | null;
+            /** @description The independent parent of a dependent style */
+            parent: string | null;
+            here: boolean;
+        };
+        StyleTableChange: {
+            styles: components["schemas"]["ReferenceStyle"][];
+            last: string;
+            added?: components["schemas"]["ReferenceStyle"][];
+            removed?: components["schemas"]["ReferenceStyle"];
+        };
         ReferenceStyles: {
             styles: components["schemas"]["ReferenceStyle"][];
             last: string;
@@ -11651,6 +11968,131 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    findReferenceStyles: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["StyleIndexEntry"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    fetchReferenceStyle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleTableChange"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    restoreReferenceStyles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceStyles"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeReferenceStyle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleTableChange"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoReferenceStyle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceStyles"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listReferenceStyles: {
         parameters: {
             query?: never;
@@ -11669,6 +12111,38 @@ export interface operations {
                     "application/json": components["schemas"]["ReferenceStyles"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addReferenceStyle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The text of the .csl file */
+                    body: string;
+                    /** @default false */
+                    replace?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StyleTableChange"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -11945,6 +12419,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         bound: number;
+                        /** @description Documents not found before, found now by fingerprint (lit-9) */
+                        found?: number;
+                        /** @description Documents that were not found (lit-9) */
+                        total?: number;
                     };
                 };
             };
@@ -12023,6 +12501,30 @@ export interface operations {
                 content: {
                     "application/json": {
                         deleted: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        not_found: number;
+                        changed: number;
                     };
                 };
             };
@@ -14299,6 +14801,209 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    denyClaims: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCard"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    notBefore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Kept apart */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearPeopleNotMet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cleared: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changePeopleSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleSettings"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brought: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRemoteTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeRemoteTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brought: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getOwnCard: {
         parameters: {
             query?: never;
@@ -16387,6 +17092,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObjectView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectVersionPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    ticket?: string;
+                    paths?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "in_place";
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -20776,6 +21516,74 @@ export interface operations {
                         crystal: components["schemas"]["CrystalRef"];
                         /** @enum {string|null} */
                         role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    pairRemotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name?: string | null;
+                        crystals: {
+                            crystal: string;
+                            name?: string | null;
+                            /** @enum {string} */
+                            state: "connected" | "unreachable" | "waits" | "refused";
+                            remote?: string;
+                            code?: string | null;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    computersLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        link: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                        crystals: {
+                            crystal: string;
+                            name: string | null;
+                            /** @enum {string} */
+                            state: "ready" | "unreachable" | "closed";
+                        }[];
                     };
                 };
             };

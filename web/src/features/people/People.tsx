@@ -1,12 +1,14 @@
 // Настройки → «Люди» (net-4): своя строка, «Знакомы» — люди облачных кристаллов, «Убраны: N». Строка открывает
 // страницу человека. Поиск — по имени и «Имени у меня»; список работает без связи: он читает только свою базу.
-// «Не встречались», «Очистить», «Получать» и передача визиток приходят с визитками (net-12, net-13).
+// «Не встречались: N» (визитки, чей id здесь никому не принадлежит) с «Очистить» и «Получать»; при двух серверах с
+// визитками — «Передавать визитки между кристаллами» · «Включить» (net-13). Передача выключена, пока её не включили.
 import { Button } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
-import { crystalsOf, nameOf, type PersonRow, people } from "./api";
+import { clearNotMet, crystalsOf, nameOf, PEOPLE, type PersonRow, people, peopleSettings } from "./api";
 import { personPage } from "./store";
 import "./i18n/load";
 import "./people.css";
@@ -28,13 +30,19 @@ export default function People() {
   const list = useQuery(people.list());
   const [q, setQ] = useState("");
   const [showRemoved, setShowRemoved] = useState(false);
+  const [showStrangers, setShowStrangers] = useState(false);
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
   if (!list.data) return null;
+
   const needle = q.trim().toLocaleLowerCase();
   const hit = (r: PersonRow) =>
     !needle || `${r.name ?? ""} ${r.label ?? ""}`.toLocaleLowerCase().includes(needle);
   const met = list.data.met.filter(hit);
   const removed = (list.data.removed_rows ?? []).filter(hit);
-  const empty = !list.data.met.length && !list.data.removed;
+  const strangers = (list.data.not_met ?? []).filter(hit);
+  const strangerCount = list.data.not_met_count ?? 0;
+  const empty = !list.data.met.length && !list.data.removed && !strangerCount;
   return (
     <div className="people">
       {list.data.me && <Row row={list.data.me} you />}
@@ -56,6 +64,42 @@ export default function People() {
             <Row key={r.who} row={r} />
           ))}
         </section>
+      )}
+      {strangerCount > 0 && (
+        <section aria-label={t("people.not_met_n", { count: strangerCount })}>
+          <div className="people__groupbar">
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => setShowStrangers((v) => !v)}
+              aria-expanded={showStrangers}
+            >
+              {t("people.not_met_n", { count: strangerCount })}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => void clearNotMet().then(refresh)}>
+              {t("people.clear")}
+            </Button>
+            <Check
+              checked={list.data.get !== false}
+              onChange={(on) => void peopleSettings({ get: on }).then(refresh)}
+            >
+              {t("people.get")}
+            </Check>
+          </div>
+          {showStrangers && strangers.map((r) => <Row key={r.who} row={r} />)}
+        </section>
+      )}
+      {(list.data.servers ?? 0) >= 2 && (
+        <p className="people__pass">
+          <span>{list.data.pass ? t("people.passing") : t("people.pass")}</span>
+          <Button
+            size="sm"
+            variant={list.data.pass ? "ghost" : "outline"}
+            onPress={() => void peopleSettings({ pass: !list.data?.pass }).then(refresh)}
+          >
+            {list.data.pass ? t("people.off") : t("people.on")}
+          </Button>
+        </p>
       )}
       {list.data.removed > 0 && (
         <section aria-label={t("people.removed_n", { count: list.data.removed })}>

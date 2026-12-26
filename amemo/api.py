@@ -2160,7 +2160,7 @@ TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а 
 # «Новые id» (net-6): администратор принимает и отклоняет id участников
 TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
 # «Люди» (net-12): администратор убирает визитку с сервера и закрывает id, открывает снова; хвост — id из 43 знаков
-TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/")}
+TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/"), ("GET", "people"), ("PUT", "people")}
 TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS
 
 

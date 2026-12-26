@@ -276,6 +276,58 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceListJob" } } } }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/styles/find:
+    get:
+      summary: "«Ещё стили»: styles of the index of the package (the CSL repository at a pinned commit) whose name or title has every word of q; no network. here — the style is in the table already. Off on a team server"
+      operationId: findReferenceStyles
+      tags: [references]
+      parameters: [{ name: q, in: query, schema: { type: string, maxLength: 200 } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/StyleIndexEntry" } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/styles/fetch:
+    post:
+      summary: "«Скачать»: one request a file to raw.githubusercontent.com (citation-style-language/styles), no redirects, at most 1 MB; a dependent style without its parent brings the parent too. The file passes the checks of «Из файла». 404 style_not_found, 503 style_offline, 422 style_broken. Only the person of this amemo"
+      operationId: fetchReferenceStyle
+      tags: [references]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string, maxLength: 200 } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StyleTableChange" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/styles/restore:
+    post:
+      summary: "«Вернуть исходные»: every removed shipped style is back; a person's styles are not touched. Only the person of this amemo"
+      operationId: restoreReferenceStyles
+      tags: [references]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/styles/{id}:
+    delete:
+      summary: "«Убрать»: the style leaves the table at once; lists made with it stay as they are. 409 style_last — the last style stays. Only the person of this amemo"
+      operationId: removeReferenceStyle
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StyleTableChange" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/styles/{id}/undo:
+    post:
+      summary: "«Вернуть» after «Стиль убран.»: the removed style is back. Only the person of this amemo"
+      operationId: undoReferenceStyle
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles:
     get:
       summary: "The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server"
@@ -283,6 +335,18 @@ paths:
       tags: [references]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      summary: "«Из файла»: a .csl file passes five checks (1 MB, no DOCTYPE, CSL 1.0 with a bibliography or an independent parent, no macro loop, a trial list of five cards in its own process within 10 seconds) and joins the table under its own name. 409 style_known — the same file is here; style_replace — another file with this name (send replace: true); style_parent — a dependent style whose parent is not here (parent, name). 422 style_broken. Only the person of this amemo"
+      operationId: addReferenceStyle
+      tags: [references]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [body], properties: { body: { type: string, description: "The text of the .csl file" }, replace: { type: boolean, default: false } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/StyleTableChange" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /documents:
     get:
@@ -372,7 +436,7 @@ paths:
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/held:
     get:
@@ -399,6 +463,14 @@ paths:
       parameters: [{"name": "digest", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/check:
+    post:
+      summary: "«Проверить файлы»: every place, a quick check by size and time, the fingerprint again only for changed files; a changed file becomes a new version (lit-9)"
+      operationId: documentCheck
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/text:
     get:
@@ -1650,6 +1722,93 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /people/me/deny:
+    post:
+      tags: [session]
+      operationId: denyClaims
+      summary: "«It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server"
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/before:
+    delete:
+      tags: [session]
+      operationId: notBefore
+      summary: "«No» at «You were»: the old id is kept apart and not asked again. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } }
+      responses:
+        "204": { description: Kept apart }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/clear:
+    post:
+      tags: [session]
+      operationId: clearPeopleNotMet
+      summary: "«Clear»: every «Not met» without a mark goes; a threshold stays. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [cleared], properties: { cleared: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/settings:
+    put:
+      tags: [session]
+      operationId: changePeopleSettings
+      summary: "«Pass cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PeopleSettings" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PeopleSettings" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/people:
+    get:
+      tags: [team]
+      operationId: getTeamPeople
+      summary: "Cards from outside on this server: the switch and their number. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: changeTeamPeople
+      summary: "Switch cards from outside {brought}; off removes the brought cards (thresholds stay); access log people_brought. Administrator"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [brought], properties: { brought: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/people:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: getRemoteTeamPeople
+      summary: "GET /team/people of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: changeRemoteTeamPeople
+      summary: "PUT /team/people of the team server. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [brought], properties: { brought: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /people/me:
     get:
       tags: [session]
@@ -2871,6 +3030,16 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /objects/{id}/versions/{n}/place:
+    post:
+      summary: "«Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9)"
+      operationId: objectVersionPlace
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"type": "string", "enum": ["in_place"]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/forget-text:
     post:
       summary: "«Забыть текст»: the text of pages of every version of the object goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11)"
@@ -5311,6 +5480,64 @@ paths:
                   name: { type: string, description: "The connection name (amemo remote list)" }
                   crystal: { $ref: "#/components/schemas/CrystalRef" }
                   role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /remotes/pair:
+    post:
+      tags: [sync]
+      operationId: pairRemotes
+      summary: "«Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [link], properties: { link: { type: string, maxLength: 9000 } } } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [crystals]
+                properties:
+                  name: { type: [string, "null"] }
+                  crystals:
+                    type: array
+                    items:
+                      type: object
+                      required: [crystal, state]
+                      properties:
+                        crystal: { type: string }
+                        name: { type: [string, "null"] }
+                        state: { type: string, enum: [connected, unreachable, waits, refused] }
+                        remote: { type: string }
+                        code: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/computers/link:
+    post:
+      tags: [session]
+      operationId: computersLink
+      summary: "«Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The answer is not kept (no-store). 409 nothing_connected. Only the person signed in to the app. Off on a team server"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [link, expires_at, crystals]
+                properties:
+                  link: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  crystals:
+                    type: array
+                    items:
+                      type: object
+                      required: [crystal, name, state]
+                      properties:
+                        crystal: { type: string }
+                        name: { type: [string, "null"] }
+                        state: { type: string, enum: [ready, unreachable, closed] }
         default: { $ref: "#/components/responses/Problem" }
 
   /remotes/finish:
@@ -8711,6 +8938,24 @@ components:
               result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection" }
               older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
         name_changed: { type: boolean }
+        before:
+          type: array
+          description: "Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF»"
+          items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: [string, "null"] } } }
+        claims: { type: integer, description: "Cards that name the own id as former: «Claim to be you: 2»" }
+
+    PeopleSettings:
+      type: object
+      properties:
+        pass: { type: boolean }
+        get: { type: boolean }
+
+    TeamPeople:
+      type: object
+      required: [brought, count]
+      properties:
+        brought: { type: boolean }
+        count: { type: integer }
 
     CardEnvelope:
       type: object
@@ -8767,12 +9012,17 @@ components:
         met_count: { type: integer }
         removed: { type: integer }
         removed_rows: { type: array, items: { $ref: "#/components/schemas/PersonRow" } }
+        not_met: { type: array, items: { $ref: "#/components/schemas/PersonRow" }, description: "Cards whose id belongs to nobody met here (net-13)" }
+        not_met_count: { type: integer }
+        pass: { type: boolean }
+        get: { type: boolean }
+        servers: { type: integer, description: "Connected servers with business cards: «Pass cards» shows from two" }
 
     PersonPage:
       allOf:
         - { $ref: "#/components/schemas/PersonRow" }
         - type: object
-          required: [me, ids, like, same_id, card]
+          required: [me, ids, like, same_id, card, claim, claims]
           properties:
             me: { type: boolean }
             ids:
@@ -8814,6 +9064,31 @@ components:
                     about: { type: [string, "null"] }
                     at: { type: [string, "null"], format: date }
                     gone: { type: boolean }
+            claim:
+              description: "«Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here"
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [was, who, name, met, check, old, before, denied, writes]
+                  properties:
+                    was: { type: string }
+                    who: { type: [string, "null"] }
+                    name: { type: [string, "null"] }
+                    met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }
+                    check: { type: boolean }
+                    old: { type: boolean }
+                    before:
+                      oneOf:
+                        - type: "null"
+                        - type: object
+                          required: [name, about, at]
+                          properties:
+                            name: { type: [string, "null"] }
+                            about: { type: [string, "null"] }
+                            at: { type: string, format: date }
+                    denied: { type: [string, "null"], format: date }
+                    writes: { type: [string, "null"], format: date }
+            claims: { type: integer, description: "«Claim to be this person: 2»" }
 
     Identity:
       type: object
@@ -11351,6 +11626,23 @@ components:
         purpose: { type: [string, "null"], enum: [list, thesis, article, null], description: "What a GOST edition is for" }
         sorts: { type: boolean }
         own_locale: { type: boolean, description: "The style prints in its own language: the window offers no language" }
+    StyleIndexEntry:
+      type: object
+      required: [id, title, updated, parent, here]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        updated: { type: [string, "null"] }
+        parent: { type: [string, "null"], description: "The independent parent of a dependent style" }
+        here: { type: boolean }
+    StyleTableChange:
+      type: object
+      required: [styles, last]
+      properties:
+        styles: { type: array, items: { $ref: "#/components/schemas/ReferenceStyle" } }
+        last: { type: string }
+        added: { type: array, items: { $ref: "#/components/schemas/ReferenceStyle" } }
+        removed: { $ref: "#/components/schemas/ReferenceStyle" }
     ReferenceStyles:
       type: object
       required: [styles, last]

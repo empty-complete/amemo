@@ -69,7 +69,8 @@ def path(style: Style):
 def _rows(conn) -> list[tuple]:
     if conn is None:
         return []
-    return conn.execute("SELECT id, origin, name, updated, body, removed_at, used_at, locale FROM bib_style").fetchall()
+    return conn.execute("SELECT id, origin, name, updated, body, removed_at, used_at, locale, parent "
+                        "FROM bib_style").fetchall()
 
 
 def choices(conn=None) -> list[dict]:
@@ -86,7 +87,8 @@ def choices(conn=None) -> list[dict]:
     for style_id, r in sorted(added.items(), key=lambda kv: (kv[1][2] or kv[0]).casefold()):
         out.append({"id": style_id, "origin": "added", "name": r[2] or style_id, "name_en": r[2] or style_id,
                     "updated": r[3].isoformat() if r[3] else None, "purpose": None,
-                    "sorts": _sorts(r[4]), "own_locale": bool(r[7] or csl.default_locale(r[4] or ""))})
+                    "sorts": _sorts(_parent_body(rows, r[8]) if r[8] else r[4]),
+                    "own_locale": bool(r[7] or csl.default_locale(r[4] or ""))})
     return out
 
 
@@ -116,6 +118,117 @@ def use(conn, style_id: str) -> None:
     conn.execute("INSERT INTO bib_style (id, origin, name, updated, used_at) VALUES (%s, %s, %s, %s, now()) "
                  "ON CONFLICT (id, origin) DO UPDATE SET used_at = now()",
                  (style_id, found["origin"], found["name"], found["updated"]))
+
+
+# --- таблица «Стили» (литература 8.7, lit-25): убрать, вернуть, вернуть исходные, добавить ---
+
+class StyleRefused(Exception):
+    """Отказ таблицы: style_last (последний стиль не убрать), style_known (такой файл уже есть), style_replace (другой
+    файл с тем же именем — нужен replace), style_parent (родителя нет; parent — его имя)."""
+
+    def __init__(self, code: str, message: str, **details):
+        super().__init__(message)
+        self.code, self.details = code, details
+
+
+def _parent_body(rows, parent: str | None) -> str | None:
+    """Файл родителя зависимого стиля: добавленный (и убранный тоже), иначе из коробки, иначе по прежнему имени."""
+    if not parent:
+        return None
+    parent = _renamed().get(parent, ALIASES.get(parent, parent))
+    for r in rows:
+        if r[0] == parent and r[1] == "added" and r[4]:
+            return r[4]
+    shipped = BY_ID.get(parent)
+    if shipped and shipped.file:
+        return path(shipped).read_text(encoding="utf-8")
+    return None
+
+
+def has_parent(conn, parent: str) -> bool:
+    """Родитель зависимого стиля есть: добавлен (хоть и убран) или в коробке."""
+    return _parent_body(_rows(conn), parent) is not None
+
+
+def _renamed() -> dict[str, str]:
+    import json
+    return json.loads(files("amemo").joinpath("packs/csl/index.json").read_text(encoding="utf-8"))["renamed"]
+
+
+def source_of(conn, style_id: str) -> dict:
+    """{id, body, locale} для печати добавленного стиля: зависимый печатает файл родителя со своим языком."""
+    rows = _rows(conn)
+    row = next((r for r in rows if r[0] == style_id and r[1] == "added" and r[4]), None)
+    if row is None:
+        raise StyleUnknown(style_id, [c["id"] for c in choices(conn)])
+    body = _parent_body(rows, row[8]) if row[8] else row[4]
+    if body is None:
+        raise StyleBroken(f"needs the style {row[8]}")
+    return {"id": style_id, "body": body, "locale": row[7] or csl.default_locale(row[4])}
+
+
+def remove(conn, style_id: str) -> dict:
+    """«Убрать»: строки в таблице больше нет; последний стиль не убрать."""
+    table = choices(conn)
+    found = next((c for c in table if c["id"] == style_id), None)
+    if found is None:
+        raise StyleUnknown(style_id, [c["id"] for c in table])
+    if len(table) == 1:
+        raise StyleRefused("style_last", "the last style stays")
+    conn.execute("INSERT INTO bib_style (id, origin, name, updated, removed_at) VALUES (%s, %s, %s, %s, now()) "
+                 "ON CONFLICT (id, origin) DO UPDATE SET removed_at = now()",
+                 (style_id, found["origin"], found["name"], found["updated"]))
+    return found
+
+
+def undo(conn, style_id: str) -> None:
+    """«Вернуть» после «Стиль убран.»: последний убранный стиль с этим именем снова в таблице."""
+    row = conn.execute("SELECT origin FROM bib_style WHERE id = %s AND removed_at IS NOT NULL "
+                       "ORDER BY removed_at DESC LIMIT 1", (style_id,)).fetchone()
+    if row is None:
+        raise StyleUnknown(style_id, [c["id"] for c in choices(conn)])
+    conn.execute("UPDATE bib_style SET removed_at = NULL WHERE id = %s AND origin = %s", (style_id, row[0]))
+
+
+def restore(conn) -> None:
+    """«Вернуть исходные»: все убранные стили из коробки снова в таблице; добавленные человеком не трогаются."""
+    conn.execute("UPDATE bib_style SET removed_at = NULL WHERE origin = 'shipped' AND removed_at IS NOT NULL")
+
+
+def add(conn, data: bytes, *, replace: bool = False, timeout: float | None = None) -> dict:
+    """«Из файла» и «Скачать»: файл проходит пять шагов (style_file.check) и встаёт в таблицу под своим именем.
+    Тот же файл уже есть — style_known; другой файл с тем же именем — style_replace, пока не replace; зависимый без
+    родителя — style_parent. Ответ — строка таблицы."""
+    from . import style_file
+    found = style_file.read(data)
+    rows = _rows(conn)
+    same = next((r for r in rows if r[0] == found.id and r[1] == "added"), None)
+    if same is not None and same[5] is None:
+        old_hash = conn.execute("SELECT file_hash FROM bib_style WHERE id = %s AND origin = 'added'",
+                                (found.id,)).fetchone()[0]
+        if old_hash == found.file_hash:
+            raise StyleRefused("style_known", "this style is here already", style=found.id)
+        if not replace:
+            raise StyleRefused("style_replace", "another file with this name is here", style=found.id)
+    parent_body = _parent_body(rows, found.parent) if found.parent else None
+    if found.parent and parent_body is None:
+        raise StyleRefused("style_parent", f"needs the style {found.parent}", parent=found.parent,
+                           name=_title(found.parent))
+    style_file.check(data, parent_body=parent_body, **({"timeout": timeout} if timeout else {}))
+    conn.execute(
+        "INSERT INTO bib_style (id, origin, name, updated, body, file_hash, parent, locale, added_at) "
+        "VALUES (%s, 'added', %s, %s, %s, %s, %s, %s, now()) ON CONFLICT (id, origin) DO UPDATE SET name = "
+        "EXCLUDED.name, updated = EXCLUDED.updated, body = EXCLUDED.body, file_hash = EXCLUDED.file_hash, "
+        "parent = EXCLUDED.parent, locale = EXCLUDED.locale, added_at = now(), removed_at = NULL",
+        (found.id, found.title, found.updated, found.body, found.file_hash, found.parent, found.locale))
+    return next(c for c in choices(conn) if c["id"] == found.id)
+
+
+def _title(style_id: str) -> str:
+    """Название стиля по указателю («Nature») или само имя."""
+    from . import style_fetch
+    row = style_fetch.entry(style_id)
+    return row["title"] if row else style_id
 
 
 def _marks(card: dict) -> list[str]:
@@ -165,14 +278,15 @@ def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "
             entries.append((str(c["id"]), bib))
         if order == "alpha" and not picked["sorts"]:
             entries.sort(key=lambda e: gost.sort_key(_sort_text(e[1])))
+        if not added and picked["origin"] == "added":
+            added = source_of(conn, style)
         if added:
-            source, own = added["body"].encode("utf-8"), bool(csl.default_locale(added["body"]))
-        elif picked["origin"] == "shipped":
-            source, own = str(path(BY_ID[style])), BY_ID[style].own_locale
+            source = added["body"].encode("utf-8")
+            own = added.get("locale") or csl.default_locale(added["body"])
         else:
-            body = next(r[4] for r in _rows(conn) if r[0] == style and r[1] == "added")
-            source, own = body.encode("utf-8"), bool(csl.default_locale(body))
-        locale = None if own else ("ru-RU" if lang == "ru" else "en-US")
+            source, own = str(path(BY_ID[style])), BY_ID[style].own_locale
+        # a dependent style prints by its parent's file with its own default-locale
+        locale = (own if isinstance(own, str) else None) if own else ("ru-RU" if lang == "ru" else "en-US")
         lines = csl.render(entries, source, style_id=style, locale=locale)
         lines = [(key, _with_note(r, extra[key]) if key in extra else r) for key, r in lines]
     if progress:

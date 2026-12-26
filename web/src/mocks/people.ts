@@ -119,7 +119,8 @@ const notFound = () =>
   );
 
 function page(who: string) {
-  if (who === db.person.uid) return { ...me(), me: true, ids: [], like: null, same_id: null, card: null };
+  if (who === db.person.uid)
+    return { ...me(), me: true, ids: [], like: null, same_id: null, card: null, claim: null, claims: 0 };
   const r = find(who);
   if (!r) return null;
   const twin = peopleMock.rows.find((x) => x !== r && x.name === r.name && (x.num ?? 1) < (r.num ?? 1));
@@ -130,6 +131,8 @@ function page(who: string) {
     same_id: null,
     signed: { n: 40, all: 52 },
     card: null,
+    claim: null,
+    claims: 0,
     like:
       twin && !(r.one && twin.one === r.one)
         ? {

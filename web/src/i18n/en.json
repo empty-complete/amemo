@@ -1585,6 +1585,7 @@
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",
       "key_needed": "The private key is needed.",
+      "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
@@ -1604,6 +1605,12 @@
       "read_only": "Read-only token",
       "not_found": "Not found",
       "style_unknown": "No such style.",
+      "style_last": "The last style stays.",
+      "style_known": "Already here.",
+      "style_replace": "Replace the style?",
+      "style_parent": "Needs a style.",
+      "style_not_found": "Nothing found.",
+      "style_offline": "No connection.",
       "style_broken": "The style did not work.",
       "merge_self": "A record cannot merge with itself.",
       "merge_kind": "Only records of one kind merge.",
@@ -1784,7 +1791,11 @@
       "job_running": "This job is running already.",
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
-      "records": "Records cite the file."
+      "records": "Records cite the file.",
+      "personal_reference": "A link to a personal record cannot go here.",
+      "bad_link": "Paste the link again.",
+      "nothing_connected": "No cloud crystal.",
+      "other_file": "This is another file."
     }
   },
   "roles": {

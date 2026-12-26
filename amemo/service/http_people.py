@@ -119,6 +119,49 @@ async def show(request: Request) -> JSONResponse:
     return JSONResponse(await _run(request, "showing the own card", run), headers=NO_STORE)
 
 
+async def deny(request: Request) -> JSONResponse:
+    """«Это не я»: своя визитка заново с not; тело — пароль, слова или файл, как у «Показать»."""
+    body = await _body(request)
+    opener = body.get("opener") if isinstance(body.get("opener"), dict) else None
+    agent = request.app.state.settings.agent
+    state = request.app.state.settings.state
+
+    def run(c, uid):
+        try:
+            return people.deny(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener)
+        except keyfile.KeyfileError as e:
+            if opener is None and e.code in ("bad_request", "no_key"):
+                raise problems.Problem(409, "key_needed", "the private key is needed to sign the card") from None
+            raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
+    return JSONResponse(await _run(request, "answering a claim", run), headers=NO_STORE)
+
+
+async def not_before(request: Request) -> Response:
+    """«Нет» у «Раньше вы были»: {id}."""
+    body = await _body(request)
+    await _run(request, "keeping an old id apart", lambda c, uid: people.not_before(c, uid, body.get("id")))
+    return Response(status_code=204)
+
+
+async def clear(request: Request) -> JSONResponse:
+    """«Очистить»: все «Не встречались» без пометок."""
+    from .. import people_net
+    return JSONResponse(await _run(request, "clearing people not met", lambda c, me: people_net.clear(c)))
+
+
+async def put_settings(request: Request) -> JSONResponse:
+    """«Передавать» и «Получать» {pass, get}."""
+    from .. import people_net
+    body = await _body(request)
+
+    def run(c, me):
+        try:
+            return people_net.set_settings(c, body)
+        except people_net.CardsRefused as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+    return JSONResponse(await _run(request, "changing people settings", run))
+
+
 async def remove_own(request: Request) -> JSONResponse:
     agent = request.app.state.settings.agent
     state = request.app.state.settings.state
@@ -173,6 +216,16 @@ async def cards_delete_mine(request: Request) -> JSONResponse:
                                                                                             crystal=crystal)))
 
 
+async def team_people(request: Request) -> JSONResponse:
+    """GET /api/v1/team/people {brought, count}; PUT {brought} — переключатель чужих визиток. Администратор."""
+    from .. import people_net
+    if request.method == "GET":
+        return JSONResponse(await _server(request, lambda c, p, crystal: people_net.team_people(c)))
+    body = await _body(request)
+    return JSONResponse(await _server(request, lambda c, p, crystal: people_net.set_team_people(
+        c, body, actor=p.person)))
+
+
 async def team_close(request: Request) -> JSONResponse:
     """DELETE /api/v1/team/people/{id}: «Убрать с сервера»; PUT — открыть id снова. Только администратор."""
     from .. import people_net
@@ -186,12 +239,17 @@ ROUTES = [
     Route(f"{API}/people/cards", cards, methods=["GET"]),
     Route(f"{API}/people/cards", cards_put, methods=["PUT"]),
     Route(f"{API}/people/cards/me", cards_delete_mine, methods=["DELETE"]),
+    Route(f"{API}/team/people", team_people, methods=["GET", "PUT"]),
     Route(f"{API}/team/people/{{id}}", team_close, methods=["DELETE", "PUT"]),
     # me — раньше {who}: иначе «me» читался бы как id человека
     Route(f"{API}/people/me", me, methods=["GET"]),
     Route(f"{API}/people/me", draft, methods=["PUT"]),
     Route(f"{API}/people/me/show", show, methods=["POST"]),
     Route(f"{API}/people/me/remove", remove_own, methods=["POST"]),
+    Route(f"{API}/people/me/deny", deny, methods=["POST"]),
+    Route(f"{API}/people/me/before", not_before, methods=["DELETE"]),
+    Route(f"{API}/people/clear", clear, methods=["POST"]),
+    Route(f"{API}/people/settings", put_settings, methods=["PUT"]),
     Route(f"{API}/people", listing, methods=["GET"]),
     Route(f"{API}/people/{{who}}", one_person, methods=["GET"]),
     Route(f"{API}/people/{{who}}", label, methods=["PATCH"]),

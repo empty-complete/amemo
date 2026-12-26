@@ -18,3 +18,19 @@ export const referenceApi = {
   job: async (id: string) => data(await api.GET("/references/list/{id}", { params: { path: { id } } })),
   stop: async (id: string) => data(await api.POST("/documents/jobs/{id}/stop", { params: { path: { id } } })),
 };
+
+export type StyleIndexEntry = components["schemas"]["StyleIndexEntry"];
+export type StyleTable = components["schemas"]["StyleTableChange"];
+
+/** Таблица «Стили» (литература 8.7, lit-25): убрать, вернуть, вернуть исходные, из файла, ещё стили. */
+export const styleApi = {
+  find: async (q: string) => data(await api.GET("/references/styles/find", { params: { query: { q } } })),
+  add: async (body: string, replace = false) =>
+    data(await api.POST("/references/styles", { body: { body, replace } })),
+  fetch: async (id: string) => data(await api.POST("/references/styles/fetch", { body: { id } })),
+  remove: async (id: string) =>
+    data(await api.DELETE("/references/styles/{id}", { params: { path: { id } } })),
+  undo: async (id: string) =>
+    data(await api.POST("/references/styles/{id}/undo", { params: { path: { id } } })),
+  restore: async () => data(await api.POST("/references/styles/restore")),
+};

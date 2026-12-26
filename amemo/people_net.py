@@ -4,7 +4,8 @@
 Сервер: список визиток по `seq` (GET /api/v1/people/cards), своя визитка участника (PUT /api/v1/people/cards),
 «убрать токеном» (DELETE /api/v1/people/cards/me), администратор закрывает и открывает id (/api/v1/team/people/{id}).
 Своя визитка принимается, только если сервер знает её id за `uid` этого токена (`person_key`, net-6).
-Чужих визиток на сервере (полок) в этой части нет: участник, который несёт чужую, получает `off`, читатель — 403.
+Чужие визитки (net-13) лежат на полках участников, которые их принесли (`brought_by`): 200 на полке, 50 новых в
+сутки, 2 000 всего; читатель чужих не несёт — 403; администратор выключает их (GET и PUT /api/v1/team/people).
 
 Свой amemo: один обмен читает страницы списка после `remote.people_after`, кладёт свою визитку туда, где стоит
 `people_there.want` без ответа, и убирает её там, где её сняли (`result` = `remove` или `unshow`). Ничего о человеке
@@ -162,16 +163,16 @@ def take(conn: psycopg.Connection, principal, body: Any, *, crystal: uuid.UUID,
         raise CardsRefused("a reader brings no cards of others", code="forbidden", status=403)
     words = []
     for env, claim in zip(cards, claims):
-        words.append(_take_one(conn, env, claim, ids, mine, today))
+        words.append(_take_one(conn, env, claim, ids, mine, today, principal.person))
     return {"results": words}
 
 
-def _take_one(conn, env, claim, ids: dict, mine: list, today: date) -> str:
+def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UUID) -> str:
     if claim is None:
         return "bad"
     kid = claim["id"]
     if kid not in mine:
-        return "off"                      # полок чужих визиток в этой части нет (net-13)
+        return _take_brought(conn, env, claim, uid, today)
     if len(json.dumps(env).encode("utf-8")) > people.CARD_MAX:
         return "bad"
     if _closed(conn, kid):
@@ -202,6 +203,119 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date) -> str:
         if got == "kept":
             _count_put(conn, kid, today)
     return got
+
+
+def brought_on(conn) -> bool:
+    """Переключатель чужих визиток сервера: с начала включён."""
+    held = (conn.execute("SELECT value FROM meta WHERE key = 'people'").fetchone() or ({},))[0] or {}
+    return held.get("brought", True) is not False
+
+
+def _take_brought(conn, env, claim, uid: uuid.UUID, today: date) -> str:
+    """Чужая визитка от участника: правила полок, подпись — последней. Остаётся на своей полке."""
+    kid = claim["id"]
+    if not brought_on(conn):
+        return "off"
+    if len(json.dumps(env).encode("utf-8")) > people.CARD_MAX:
+        return "bad"
+    if _closed(conn, kid) or (_has(conn, "person_key") and conn.execute(
+            "SELECT 1 FROM person_key WHERE id = %s AND state = 'barred'", (kid,)).fetchone()):
+        return "removed"
+    if _has(conn, "person_key") and conn.execute(
+            "SELECT 1 FROM person_key WHERE id = %s AND state = 'bound' AND by <> 'import'", (kid,)).fetchone():
+        return "later"                    # id участника: кладёт только он сам
+    try:
+        fields = people.card_fields(claim)
+    except people.CardError:
+        return "bad"
+    row = conn.execute("SELECT n, signed, brought_by, got_at > now() - interval '7 days' FROM people_card "
+                       "WHERE id = %s", (kid,)).fetchone()
+    if row is not None and row[1] == env.get("signed"):
+        return "same"
+    if row is not None and not people.newer(fields["n"], env["signed"], row[0], row[1]):
+        return "older"
+    if fields["gone"]:
+        if row is None:
+            return "later"                # отзыв — только визитке, которая здесь есть или была
+    else:
+        if fields["at"] < today - timedelta(days=people.YEAR):
+            return "bad"
+        if row is not None and row[1] is not None and row[3]:
+            return "later"                # новая версия чужой визитки — не чаще раза в 7 дней
+        if _day_count(conn, f"shelf:{uid}", today) >= limits.SHELF_A_DAY:
+            return "later"
+    public = _public_of(env, kid)
+    if public is None:
+        return "bad"
+    verdict, checked = people.judge_card(env, public, today=today)
+    if verdict != "fits":
+        return "bad"
+    shelf = row[2] if row is not None and row[2] is not None else uid
+    with conn.transaction():
+        got = people.keep_card(conn, env, public, checked, brought_by=shelf)
+        if got == "kept" and not fields["gone"]:
+            _count_put(conn, f"shelf:{uid}", today)
+            _trim_shelves(conn, shelf)
+        elif got == "kept":
+            _trim_revocations(conn, shelf)
+    return got
+
+
+def _trim_shelves(conn, shelf) -> None:
+    """Полка полна — уходит самая старая на ней; сервер полон — самая старая самой полной полки. Остаётся порог."""
+    over = conn.execute("SELECT id FROM people_card WHERE brought_by = %s AND signed IS NOT NULL AND NOT gone "
+                        "ORDER BY got_at DESC OFFSET %s", (shelf, limits.SHELF)).fetchall()
+    for (kid,) in over:
+        people.threshold(conn, kid)
+    total = conn.execute("SELECT count(*) FROM people_card WHERE brought_by IS NOT NULL AND signed IS NOT NULL "
+                         "AND NOT gone").fetchone()[0]
+    while total > limits.SHELVES:
+        row = conn.execute("SELECT c.id FROM people_card c WHERE c.brought_by = (SELECT brought_by FROM people_card "
+                           "WHERE brought_by IS NOT NULL AND signed IS NOT NULL AND NOT gone GROUP BY brought_by "
+                           "ORDER BY count(*) DESC LIMIT 1) AND c.signed IS NOT NULL AND NOT c.gone "
+                           "ORDER BY c.got_at LIMIT 1").fetchone()
+        if row is None:
+            break
+        people.threshold(conn, row[0])
+        total -= 1
+
+
+def _trim_revocations(conn, shelf) -> None:
+    """Отзывов чужих визиток до 1 000 на полке и 5 000 на сервере: сверх этого самый старый становится порогом —
+    год его визитку не принести."""
+    over = conn.execute("SELECT id FROM people_card WHERE brought_by = %s AND gone AND signed IS NOT NULL "
+                        "ORDER BY got_at DESC, seq DESC OFFSET %s", (shelf, limits.REVOKED_SHELF)).fetchall()
+    over += conn.execute("SELECT id FROM people_card WHERE brought_by IS NOT NULL AND gone AND signed IS NOT NULL "
+                         "ORDER BY got_at DESC, seq DESC OFFSET %s", (limits.REVOKED_ALL,)).fetchall()
+    for (kid,) in dict.fromkeys(over):
+        people.threshold(conn, kid)
+
+
+def team_people(conn: psycopg.Connection) -> dict:
+    """GET /api/v1/team/people: переключатель чужих визиток и их число («Чужие визитки: 1 240»)."""
+    count = conn.execute("SELECT count(*) FROM people_card WHERE brought_by IS NOT NULL AND signed IS NOT NULL "
+                         "AND NOT gone").fetchone()[0]
+    return {"brought": brought_on(conn), "count": count}
+
+
+def set_team_people(conn: psycopg.Connection, body: Any, *, actor: uuid.UUID) -> dict:
+    """PUT /api/v1/team/people {brought}: выключено — принесённые удаляются (остаются пороги), свои остаются.
+    Журнал доступа: people_brought."""
+    from . import team
+
+    if not isinstance(body, dict) or not isinstance(body.get("brought"), bool):
+        raise CardsRefused("body: brought — true or false")
+    on = body["brought"]
+    with conn.transaction():
+        held = (conn.execute("SELECT value FROM meta WHERE key = 'people' FOR UPDATE").fetchone() or ({},))[0] or {}
+        conn.execute("INSERT INTO meta (key, value) VALUES ('people', %s) ON CONFLICT (key) DO UPDATE "
+                     "SET value = EXCLUDED.value", (Jsonb({**held, "brought": on}),))
+        if not on:
+            for (kid,) in conn.execute("SELECT id FROM people_card WHERE brought_by IS NOT NULL "
+                                       "AND signed IS NOT NULL").fetchall():
+                people.threshold(conn, kid)
+        team._log(conn, "people_brought", actor=actor, detail={"brought": on})
+    return team_people(conn)
 
 
 def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID) -> dict:
@@ -275,10 +389,11 @@ def exchange(conn: psycopg.Connection, remote, transport, state: dict) -> dict |
     _remember(conn, remote.id, has)
     if not has or not keyfile.works():
         return None                       # ключей на компьютере нет: список не читается, people_after на месте
-    out = {"read": 0, "sent": 0}
+    out = {"read": 0, "sent": 0, "brought": 0}
     try:
         out["read"] = _read(conn, remote, transport, state)
         out["sent"] = _send_own(conn, remote, transport)
+        out["brought"] = _bring(conn, remote, transport)
     except Exception as e:                # noqa: BLE001 — обмен записей важнее визиток
         log.info("cards with %s: %s", remote.name, e)
     return out
@@ -320,7 +435,41 @@ def _read(conn, remote, transport, state: dict) -> int:
             break
     if (after or 0) >= top:
         _own_seen(conn, remote)
+    if read:
+        with conn.transaction():
+            trim_home(conn)
     return read
+
+
+def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
+    """Пределы дома для «Не встречались» (визитка, чей id здесь никому не принадлежит и не назван мной): 60 дней ни
+    на одном моём сервере — уходит; от одного сервера до 2 000, всего до 5 000 — уходит самая старая от самого полного
+    источника. Остаётся порог. Знакомые, названные мной и соединённые не вытесняются и в счёт не идут."""
+    today = today or date.today()
+    conn.execute("DELETE FROM people_there WHERE NOT want AND at < %s",
+                 (today - timedelta(days=limits.NOT_MET_DAYS),))
+    own = people._own_id(conn) or ""
+    rows = conn.execute(
+        "SELECT c.id, c.source, EXISTS (SELECT 1 FROM people_there t WHERE t.id = c.id) FROM people_card c "
+        "WHERE c.signed IS NOT NULL AND c.id <> %s AND NOT EXISTS (SELECT 1 FROM person_key k WHERE k.id = c.id) "
+        "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND (n.label IS NOT NULL OR n.one IS NOT NULL "
+        "OR cardinality(coalesce(n.apart, '{}')) > 0)) ORDER BY c.got_at, c.seq", (own,)).fetchall()
+    gone = [kid for kid, _, there in rows if not there]
+    by_source: dict = {}
+    for kid, source, there in rows:
+        if there:
+            by_source.setdefault(source, []).append(kid)          # от старой к новой
+    for kids in by_source.values():
+        while len(kids) > limits.NOT_MET_FROM_ONE:
+            gone.append(kids.pop(0))
+    total = sum(len(k) for k in by_source.values())
+    while total > limits.NOT_MET_ALL:
+        fullest = max(by_source.values(), key=len)
+        gone.append(fullest.pop(0))
+        total -= 1
+    for kid in gone:
+        people.threshold(conn, kid, today=today)
+    return len(gone)
 
 
 def _take_home(conn, remote, env, *, page: int) -> int:
@@ -331,6 +480,8 @@ def _take_home(conn, remote, env, *, page: int) -> int:
     kid = claim["id"]
     if _closed(conn, kid):                # убран здесь («Убрать» у себя) — не читается
         return 0
+    if not settings(conn)["get"] and not _known(conn, kid):
+        return 0                          # «Получать» выключено: незнакомые и не названные не читаются
     public = _public_of(env, kid)
     if public is None:
         return 0
@@ -350,6 +501,13 @@ def _take_home(conn, remote, env, *, page: int) -> int:
                  "DO UPDATE SET n = EXCLUDED.n, page = EXCLUDED.page, aside = NULL, at = current_date",
                  (remote.id, kid, fields["n"], page))
     return 1
+
+
+def _known(conn, kid: str) -> bool:
+    """Знаком (id назван у uid здесь), назван мной («Имя у меня», «Один человек») или назван в чьём-то `was`."""
+    return bool(conn.execute(
+        "SELECT 1 FROM person_key WHERE id = %(k)s UNION ALL SELECT 1 FROM people_note WHERE who = %(k)s "
+        "AND (label IS NOT NULL OR one IS NOT NULL) LIMIT 1", {"k": kid}).fetchone())
 
 
 def _keep_losing_text(conn, kid: str, env: dict, fields: dict) -> None:
@@ -427,6 +585,130 @@ def _send_own(conn, remote, transport) -> int:
     except TransportError:
         return 0
     return 0
+
+
+# --- передача (net-13; «Передача», «Дома») ---
+
+def settings(conn) -> dict:
+    """«Передавать» (с начала выключено) и «Получать» (с начала включено)."""
+    held = _meta(conn)
+    return {"pass": held.get("pass") is True, "get": held.get("get") is not False}
+
+
+def set_settings(conn, body: Any) -> dict:
+    """PUT /people/settings {pass, get}: только эти два переключателя."""
+    if not isinstance(body, dict) or not body or set(body) - {"pass", "get"} or \
+            not all(isinstance(v, bool) for v in body.values()):
+        raise CardsRefused("body: pass and get — true or false")
+    with conn.transaction():
+        held = (conn.execute("SELECT value FROM meta WHERE key = 'people' FOR UPDATE").fetchone() or ({},))[0] or {}
+        conn.execute("INSERT INTO meta (key, value) VALUES ('people', %s) ON CONFLICT (key) DO UPDATE "
+                     "SET value = EXCLUDED.value", (Jsonb({**held, **body}),))
+    return settings(conn)
+
+
+def _server_note(conn, remote_id, **values) -> dict:
+    held = _meta(conn)
+    servers = held.get("servers") or {}
+    mine = {**(servers.get(str(remote_id)) or {}), **values}
+    servers[str(remote_id)] = mine
+    conn.execute("INSERT INTO meta (key, value) VALUES ('people', %s) ON CONFLICT (key) DO UPDATE "
+                 "SET value = EXCLUDED.value", (Jsonb({**held, "servers": servers}),))
+    return mine
+
+
+def candidates(conn, remote_id, own: list[str], *, today: date | None = None) -> list[dict]:
+    """Что нести на этот сервер: отзывы — первыми; дальше до 50 визиток, которых там нет, не больше 13 от одного
+    источника; только лежащие здесь 7 дней или есть на двух моих серверах, не старше 365 дней. Свою и своих прежних
+    id amemo не несёт, убранных мной — тоже."""
+    import random
+
+    today = today or date.today()
+    rows = conn.execute(
+        "SELECT c.id, c.signed, c.sig, c.public, c.proof, c.gone, c.source FROM people_card c "
+        "WHERE c.signed IS NOT NULL AND NOT (c.id = ANY(%(own)s::text[])) "
+        "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND n.removed_at IS NOT NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM people_there t WHERE t.remote = %(r)s AND t.id = c.id AND t.n >= c.n) "
+        "AND (c.gone OR (c.at >= %(year)s AND (c.got_at <= now() - make_interval(days => %(days)s) "
+        "OR (SELECT count(*) FROM people_there t WHERE t.id = c.id AND t.n = c.n AND t.aside IS NULL) >= 2)))",
+        {"own": own, "r": remote_id, "year": today - timedelta(days=people.YEAR),
+         "days": limits.BRING_AFTER_DAYS}).fetchall()
+    gone = [r for r in rows if r[5]]
+    by_source: dict = {}
+    for r in rows:
+        if not r[5]:
+            by_source.setdefault(r[6], []).append(r)
+    picked: list = []
+    taken: dict = {}
+    sources = list(by_source)
+    while sources and len(picked) < limits.BRING:
+        src = random.choice(sources)
+        pool = by_source[src]
+        if not pool or taken.get(src, 0) >= limits.BRING_FROM_ONE:
+            sources.remove(src)
+            continue
+        picked.append(pool.pop(random.randrange(len(pool))))
+        taken[src] = taken.get(src, 0) + 1
+    return [{"id": r[0], "env": envelope_of(r[1], r[2], r[3], r[0], r[4])} for r in gone + picked]
+
+
+def _bring(conn, remote, transport) -> int:
+    """Раз в сутки, после «Включить», когда списки всех серверов дочитаны: чужие визитки на этот сервер."""
+    from .sync import TransportError
+
+    if not settings(conn)["pass"]:
+        return 0
+    today = date.today().isoformat()
+    note = (_meta(conn).get("servers") or {}).get(str(remote.id)) or {}
+    if note.get("brought_day") == today or (note.get("off_until") or "") > today:
+        return 0
+    unread = conn.execute("SELECT count(*) FROM remote r WHERE r.people_after IS NULL "
+                          "AND r.id::text = ANY(%s::text[])",
+                          ([rid for rid, has in servers_with_cards(conn).items() if has],)).fetchone()[0]
+    if unread:
+        return 0
+    kid = people._own_id(conn)
+    own = _own_ids(conn, kid) if kid else []
+    items = candidates(conn, remote.id, own)
+    sent = 0
+    for start in range(0, len(items), PUT_CARDS):
+        chunk = items[start:start + PUT_CARDS]
+        try:
+            answer = transport.request("PUT", "/api/v1/people/cards",
+                                       json_body={"cards": [i["env"] for i in chunk], "mine": own})
+        except TransportError:
+            return sent
+        if answer.status != 200:
+            return sent
+        words = (answer.json() or {}).get("results") or []
+        with conn.transaction():
+            for item, word in zip(chunk, words):
+                if word in ("kept", "same", "older"):
+                    n = conn.execute("SELECT n FROM people_card WHERE id = %s", (item["id"],)).fetchone()[0]
+                    conn.execute("INSERT INTO people_there (remote, id, n, brought) VALUES (%s, %s, %s, true) "
+                                 "ON CONFLICT (remote, id) DO UPDATE SET n = EXCLUDED.n, brought = true, "
+                                 "at = current_date", (remote.id, item["id"], n))
+                    sent += word == "kept"
+            if "off" in words:            # после off сервер ждёт 7 дней
+                _server_note(conn, remote.id, off_until=(date.today() + timedelta(days=7)).isoformat())
+                return sent
+    with conn.transaction():
+        _server_note(conn, remote.id, brought_day=today)
+    return sent
+
+
+def clear(conn) -> dict:
+    """«Очистить»: все «Не встречались» без пометок уходят; остаётся порог."""
+    gone = 0
+    with conn.transaction():
+        for (kid,) in conn.execute(
+                "SELECT c.id FROM people_card c WHERE c.signed IS NOT NULL AND NOT EXISTS (SELECT 1 FROM person_key k "
+                "WHERE k.id = c.id) AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id AND "
+                "(n.label IS NOT NULL OR n.one IS NOT NULL OR cardinality(coalesce(n.apart, '{}')) > 0))").fetchall():
+            people.threshold(conn, kid)
+            conn.execute("DELETE FROM people_note WHERE who = %s", (kid,))
+            gone += 1
+    return {"cleared": gone}
 
 
 def _put(transport, env: dict, mine: list[str]) -> str | None:

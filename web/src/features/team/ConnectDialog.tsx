@@ -9,19 +9,23 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
-import { type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/team";
+import { aboutApi, type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/team";
+import type { components } from "../../api/schema";
 import { Icon } from "../../ui/icons";
 import { rememberCrystal } from "../crystals/choice";
 import { useProfileName } from "../settings/profile";
 import { settingsWindow } from "../settings/store";
 import { roleName } from "./words";
 import "./i18n/load";
+import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
 import { Radios } from "../../ui/Radios";
 import { CrystalSummary } from "../versions/lazy";
 
 // a link anywhere in the text (a whole message from a messenger); without a scheme it is https, as base_url takes it
 const LINK = /(https?:\/\/)?([^/\s#?]+)\/join\/?#(\S*)/i;
+// a link to a crystal (net-8): host/about#code; its page is shown, the code of an invitation is not asked
+const ABOUT = /(https?:\/\/)?([^/\s#?]+)\/about\/?#([A-Za-z0-9_-]+)/i;
 const ADDRESS = /^\s*(https?:\/\/)?([^/\s#?]+)\/?\s*$/i;
 // a bare host: a name with a dot, localhost or an address with a port
 const HOST = /^(\[[0-9a-f:.]+\]|localhost|[^\s:]+\.[^\s:]+)(:\d+)?$/i;
@@ -35,6 +39,38 @@ export function splitLink(text: string): { url: string; code: string } | null {
     : null;
 }
 
+/** A link to a crystal host/about#code in the text → the whole link (https:// when it has no scheme); else null. */
+export function splitAbout(text: string): string | null {
+  const m = text.match(ABOUT);
+  return m?.[2] && m[3] && HOST.test(m[2])
+    ? `${(m[1] ?? "https://").toLowerCase()}${m[2]}/about#${m[3]}`
+    : null;
+}
+
+/** The link of a second computer amemo-add:<base64url of JSON> (net-10) → its name and crystals; anything else null.
+ * It is read here only to show «Анна · кристаллов: 2»: the own service checks it again. */
+export function readPair(text: string): { link: string; name: string; crystals: number } | null {
+  const m = text.match(/amemo-add:([A-Za-z0-9_-]+)/);
+  if (!m?.[1] || m[1].length > 9000) return null;
+  try {
+    const b = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b + "=".repeat((4 - (b.length % 4)) % 4)), (c) => c.charCodeAt(0));
+    const doc = JSON.parse(new TextDecoder().decode(bytes)) as {
+      v?: unknown;
+      name?: unknown;
+      crystals?: unknown;
+    };
+    if (doc.v !== 1 || !Array.isArray(doc.crystals) || doc.crystals.length === 0) return null;
+    return {
+      link: `amemo-add:${m[1]}`,
+      name: typeof doc.name === "string" ? doc.name : "",
+      crystals: doc.crystals.length,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** A bare server address (with or without https://) → its base; anything else — "". */
 export function bareAddress(text: string): string {
   const m = text.match(ADDRESS);
@@ -44,7 +80,7 @@ export function bareAddress(text: string): string {
 /** What the field says: a link, a bare address, a link without its code, or nothing understood. */
 function readField(text: string): "link" | "address" | "incomplete" | "unknown" | "empty" {
   if (!text.trim()) return "empty";
-  if (splitLink(text)) return "link";
+  if (splitLink(text) || splitAbout(text) || readPair(text)) return "link";
   if (bareAddress(text)) return "address";
   return LINK.test(text) ? "incomplete" : "unknown";
 }
@@ -122,6 +158,10 @@ export function ConnectDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ text: string; code?: string; info?: boolean } | null>(null);
   const [unfinished, setUnfinished] = useState<string | null>(null);
+  // the page behind a pasted link to a crystal (net-8); net-14 puts «Попросить» under it
+  const [page, setPage] = useState<components["schemas"]["AboutPublic"] | null>(null);
+  // the rows of «Подключить» by the link of a second computer (net-10)
+  const [paired, setPaired] = useState<Awaited<ReturnType<typeof remoteApi.pair>> | null>(null);
   // the number of the text in the field: an answer for an older text (a slow server, a link replaced) is dropped
   const turn = useRef(0);
   const typed = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -136,7 +176,9 @@ export function ConnectDialog({
   const made = step.kind === "done" ? list.data?.crystals.find((c) => c.id === step.id) : undefined;
   const running = step.kind === "done" && (made?.remote?.busy ?? true);
   const seen = step.kind === "seen" ? step.seen : null;
-  const bare = splitLink(text) ? "" : bareAddress(text);
+  const pairing = readPair(text);
+  const bare = splitLink(text) || splitAbout(text) || pairing ? "" : bareAddress(text);
+  const here = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
   // «Вы там: Анна» — the name on the server stands in the field; otherwise the name of the Profile
   const shownName = name ?? (seen?.member?.name || profile.saved || "");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
@@ -172,6 +214,38 @@ export function ConnectDialog({
       if (mine === turn.current) setBusy(false);
     }
   };
+  /** The page behind a link to a crystal, read through the own service (remote.outside()); 404 is «Ссылка закрыта». */
+  const lookAbout = async (link: string) => {
+    later();
+    const mine = turn.current;
+    if (plainHttp(link)) return setFailure({ text: t("team.error.not_https"), code: "not_https" });
+    setBusy(true);
+    setFailure(null);
+    try {
+      const got = await aboutApi.look(link);
+      if (mine === turn.current) setPage(got);
+    } catch (e) {
+      if (mine !== turn.current) return;
+      if (e instanceof ApiError && e.status === 404) setFailure({ text: t("about.link_closed") });
+      else fail(e);
+    } finally {
+      if (mine === turn.current) setBusy(false);
+    }
+  };
+  /** «Подключить» by the link of a second computer: every crystal of it, a row for each. */
+  const pair = async (link: string) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const done = await remoteApi.pair(link);
+      setPaired(done);
+      refreshTeam(qc);
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   /** Text the field does not understand gets its line on paste, on leaving the field or on submit. */
   const explain = (value: string) => {
     const kind = readField(value);
@@ -185,9 +259,15 @@ export function ConnectDialog({
     setText(value);
     setFailure(null);
     setBusy(false);
+    setPage(null);
+    setPaired(null);
     if (step.kind === "seen") setStep({ kind: "ask" });
     const link = splitLink(value);
-    if (link) {
+    const about = link ? null : splitAbout(value);
+    if (about) {
+      if (pasted) void lookAbout(about);
+      else typed.current = setTimeout(() => void lookAbout(about), TYPED_PAUSE);
+    } else if (link) {
       setCode(link.code);
       if (pasted) void check(link.url, link.code);
       else typed.current = setTimeout(() => void check(link.url, link.code), TYPED_PAUSE);
@@ -338,7 +418,10 @@ export function ConnectDialog({
               onSubmit={(e) => {
                 e.preventDefault();
                 const { url, code: invitation } = target();
-                if (seen) void connect();
+                const about = splitAbout(text);
+                if (pairing) void pair(pairing.link);
+                else if (seen) void connect();
+                else if (about) void lookAbout(about);
                 else if (url && invitation) void check(url, invitation);
                 else explain(text);
               }}
@@ -375,6 +458,46 @@ export function ConnectDialog({
                     onChange={(e) => takeCode(e.target.value, false)}
                   />
                 </label>
+              )}
+              {pairing && !paired && (
+                <p className="teamdlg__seen">
+                  {t("team.pair.found", { name: pairing.name, count: pairing.crystals })}
+                </p>
+              )}
+              {paired && (
+                <ul className="teamdlg__seen" aria-label={t("team.connect_title")}>
+                  {paired.crystals.map((c) => (
+                    <li key={c.crystal}>
+                      {t(
+                        c.state === "connected"
+                          ? "team.pair.done"
+                          : c.state === "unreachable"
+                            ? "team.pair.no_link"
+                            : c.state === "waits"
+                              ? "team.pair.waits"
+                              : "team.pair.closed",
+                        { crystal: c.name ?? c.crystal.slice(0, 8) },
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {paired && !paired.crystals.some((c) => c.state === "connected") && (
+                <p className="teamdlg__note">{t("team.pair.new_link")}</p>
+              )}
+              {page && (
+                <section className="teamdlg__seen about" aria-label={t("about.title")}>
+                  <h3>{page.crystal.name}</h3>
+                  {page.about && <p className="about__text">{page.about}</p>}
+                  {page.topics.length > 0 && (
+                    <ul className="about__topics">
+                      {page.topics.map((topic) => (
+                        <li key={topic}>{topic}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <p>{t("about.records", { count: page.records })}</p>
+                </section>
               )}
               {seen && (
                 <dl className="teamdlg__seen">
@@ -454,6 +577,27 @@ export function ConnectDialog({
                   <Button size="sm" isPending={busy} onPress={() => void finish()}>
                     {t("team.error.finish")}
                   </Button>
+                ) : paired ? (
+                  <Button size="sm" onPress={close}>
+                    {t("team.close")}
+                  </Button>
+                ) : pairing ? (
+                  <Button size="sm" type="submit" isPending={busy}>
+                    {t("team.connect_do")}
+                  </Button>
+                ) : page ? (
+                  here && (
+                    <Button
+                      size="sm"
+                      onPress={() => {
+                        rememberCrystal(here.id);
+                        settingsWindow.close();
+                        onClose();
+                      }}
+                    >
+                      {t("about.open")}
+                    </Button>
+                  )
                 ) : seen?.connected ? (
                   <Button size="sm" onPress={open}>
                     {t("team.open")}

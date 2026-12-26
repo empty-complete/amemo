@@ -3,6 +3,10 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { ReferenceStyle } from "../../api/references";
 import { Select } from "../../ui/Select";
+import { settingsWindow } from "../settings/store";
+
+/** The last row «Стили…»: it opens Settings → «Стили», it is not a style. */
+const MANAGE = "__styles__";
 
 export function styleName(t: TFunction, s: ReferenceStyle, lang: string): string {
   if (s.origin === "shipped") return t(`refs.styles.${s.id}`, { defaultValue: s.name });
@@ -20,12 +24,17 @@ export function StyleSelect({
 }) {
   const { t, i18n } = useTranslation();
   return (
-    <Select label={t("refs.style")} value={value} onChange={onChange}>
+    <Select
+      label={t("refs.style")}
+      value={value}
+      onChange={(id) => (id === MANAGE ? settingsWindow.open("styles") : onChange(id))}
+    >
       {styles.map((s) => (
         <option key={`${s.origin}:${s.id}`} value={s.id}>
           {styleName(t, s, i18n.language)}
         </option>
       ))}
+      <option value={MANAGE}>{t("refs.do.styles")}</option>
     </Select>
   );
 }
