@@ -68,7 +68,13 @@ export async function undoMerge(id: string) {
   return data(await api.POST("/merges/{id}/undo", { params: { path: { id } } }));
 }
 
-export async function markDistinct(body: { a: string; b: string; reason?: string; review_item?: string }) {
+export async function markDistinct(body: {
+  a: string;
+  b: string;
+  reason?: string;
+  review_item?: string;
+  answer?: "edition";
+}) {
   return data(await api.POST("/duplicates/distinct", { body }));
 }
 

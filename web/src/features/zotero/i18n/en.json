@@ -10,6 +10,7 @@
     "collections": "Collections",
     "whole": "Whole library",
     "new": "New: {{count}}",
+    "failed": "Not read: {{count}}",
     "do": {
       "read": "Read",
       "refresh": "Refresh",

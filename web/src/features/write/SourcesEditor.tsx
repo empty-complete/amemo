@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
-import { DocumentActions } from "../source/DocumentsWidget";
+import { DocumentActions } from "../source/DocumentActions";
 import { fileType, placeText } from "../source/SourcePanel";
 import type { DraftSource } from "./proposal";
 

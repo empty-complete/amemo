@@ -10,7 +10,11 @@
       "folder": "Папка",
       "create": "Создать",
       "more": "Ещё",
+      "check": "Проверить файлы",
       "choose": "Выбрать",
+      "correct": "Верно",
+      "remove": "Убрать",
+      "clear": "Снять",
       "to_record": "В запись"
     },
     "empty": "Документов нет.",
@@ -26,13 +30,17 @@
         "reveal": "В папке",
         "ai": "Для AI",
         "forget": "Забыть текст",
+        "locate": "Указать",
+        "find": "Найти",
         "another_document": "Ещё документ",
         "another_file": "Ещё файл"
       },
-      "fingerprint": "Отпечаток"
+      "fingerprint": "Отпечаток",
+      "other": "Это другой файл."
     },
     "jobs": {
       "read": "Прочитано {{done}} из {{total}}",
+      "failed": "Не прочитано: {{count}}",
       "do": {
         "stop": "Стоп",
         "continue": "Продолжить"
@@ -216,6 +224,27 @@
       "keyword": "Ключевые слова",
       "family": "Фамилия",
       "given": "Имя"
+    },
+    "find": {
+      "found": "Найдено {{found}} из {{total}}"
+    },
+    "checked": "Не найдено: {{not_found}} · Изменилось: {{changed}}",
+    "pair": {
+      "do": {
+        "edition": "Другая редакция"
+      },
+      "edition_done": "Две редакции одной работы."
+    },
+    "selected_one": "Выбран {{count}}",
+    "selected_few": "Выбрано {{count}}",
+    "selected_many": "Выбрано {{count}}",
+    "selected_other": "Выбрано {{count}}",
+    "remove": {
+      "title_one": "Убрать {{count}} документ?",
+      "title_few": "Убрать {{count}} документа?",
+      "title_many": "Убрать {{count}} документов?",
+      "title_other": "Убрать {{count}} документа?",
+      "text": "Текст страниц забудется."
     },
     "parts": {
       "pages": "Страницы"

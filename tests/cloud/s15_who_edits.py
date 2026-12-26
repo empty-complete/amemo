@@ -39,7 +39,7 @@ class Tab:
                     event = line[6:].strip()
                 elif line.startswith("data:"):
                     data.append(line[5:].strip())
-        except OSError:
+        except (OSError, AttributeError, ValueError):   # the tab was closed while its thread was reading
             pass
 
     def editing(self, record: str):

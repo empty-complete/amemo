@@ -26,3 +26,18 @@ def test_p8_12_an_english_card_in_a_russian_list_gets_english_words_and_cyrillic
     assert "Vol. 171, no. 4356. – P. 737–738" in english and "Text : unmediated" in english
     assert "С. 299–303" in gost.line(CARDS["article_ru"], "2018").text()
     assert gost.order(picked, "cited") == picked
+
+
+def test_a_chapter_and_a_paper_keep_their_volume_and_issue_and_a_report_its_number():
+    # lists-2: the volume of a handbook, the volume and issue of proceedings and the number of a report are printed
+    chapter = {"type": "chapter", "language": "ru", "author": [{"family": "Иванов", "given": "Иван Иванович"}],
+               "title": "Глава", "container-title": "Справочник проектировщика", "volume": "2", "page": "10-20",
+               "publisher": "Стройиздат", "publisher-place": "Москва", "issued": {"date-parts": [[1984]]}}
+    paper = {**chapter, "type": "paper-conference", "volume": "8", "issue": "2"}
+    report = {"type": "report", "language": "ru", "title": "Отчёт", "number": "123", "publisher": "НИИ",
+              "publisher-place": "Москва", "issued": {"date-parts": [[2017]]}}
+    for edition in ("2018", "2003", "2008"):
+        assert "Т. 2" in gost.line(chapter, edition).text(), edition
+        assert "Т. 8, № 2" in gost.line(paper, edition).text(), edition
+        assert "№ 123" in gost.line(report, edition).text(), edition
+    assert "1984. – Т. 2. – С. 10–20" in gost.line(chapter, "2018").text()

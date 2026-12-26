@@ -26,7 +26,8 @@
       "save": "Сохранить",
       "from_text": "Из текста",
       "latex": "Для LaTeX",
-      "stop": "Стоп"
+      "stop": "Стоп",
+      "styles": "Стили…"
     },
     "incomplete_year": "Неполная: нет года",
     "incomplete": "Неполная",

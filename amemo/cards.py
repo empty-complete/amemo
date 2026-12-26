@@ -51,9 +51,15 @@ def _stem(name: str | None) -> str:
 
 
 def language(bib: dict) -> str:
-    """Слот языка карточки: первые две буквы bib.language; без него — ru."""
-    lang = _text(bib.get("language")).lower()[:2]
-    return lang if re.fullmatch(r"[a-z]{2}", lang) else "ru"
+    """Слот языка карточки — только слот LangString (lang.LANGS): первые две буквы bib.language, когда это ru или en;
+    другой язык (de, fr, zh) — ru у кириллического названия, en у остальных; без языка — ru. bib.language при этом
+    остаётся как был: он нужен ссылке."""
+    from .lang import LANGS
+    given = _text(bib.get("language"))
+    lang = given.lower()[:2]
+    if lang in LANGS or not given:
+        return lang or "ru"
+    return "ru" if re.search(r"[А-Яа-яЁё]", _text(bib.get("title"))) else "en"
 
 
 def label(bib: dict, bib_en: dict | None = None, file_name: str | None = None) -> dict[str, str]:

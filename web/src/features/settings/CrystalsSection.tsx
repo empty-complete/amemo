@@ -13,7 +13,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Crystal, sortCrystals } from "../crystals/choice";
 import { migrationView, useMigrationOpen } from "../crystals/migrationView";
-import { ConnectDialog } from "../team/lazy";
+import { ConnectDialog, MyAsks } from "../team/lazy";
 import { RemoteRow } from "../team/RemoteRow";
 import { UnfinishedRow } from "../team/Unfinished";
 import { KindsButton } from "../team-work/KindsButton";
@@ -318,6 +318,11 @@ function CrystalList() {
           />
         )}
       </Suspense>
+      {person && !off.has("remotes") && (
+        <Suspense fallback={null}>
+          <MyAsks />
+        </Suspense>
+      )}
       {person && <ProjectsBlock />}
       {merging && (
         <MergeDialog

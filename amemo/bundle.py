@@ -60,8 +60,8 @@ from psycopg.types.json import Jsonb
 from pydantic import ValidationError
 
 from .catalyst import credits
-from . import (__version__, authorship, canon, crystals, identity, legacy_entities, lookup, mine, model_v1, objects, packs,
-               records, review, verbatim, vocab)
+from . import (__version__, authorship, canon, crystals, identity, keys, legacy_entities, lookup, mine, model_v1, objects,
+               packs, records, review, verbatim, vocab)
 from .ids import uuid7
 from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
@@ -79,6 +79,9 @@ PARTS_V1 = ("entities.jsonl", *PARTS)
 # Optional parts (migration 0017, amemo/derived.py): owner-confirmed splits and molecules whose atoms all travel in the
 # bundle. A bundle without them (older ones) imports as before; an older reader lists them as unexpected files.
 DERIVED_PARTS = ("splits.jsonl", "molecules.jsonl")
+# net-11: keys and statements of the people who signed the shown revisions, one line per person; optional, an older
+# reader takes it as one more part and does not read it
+KEYS_PART = "keys.jsonl"
 # Agent of the changeset that writes a machine link from a bundle: no model acted in this base, and the review that
 # accepted the link elsewhere did not happen here, so the link stays an unreviewed machine link (link_review
 # review_classes: unknown) until this base's own review accepts it. The source agent stays in the changeset report.
@@ -324,7 +327,28 @@ def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_hist
         r["credit"] = signatures[r["id"]]
         if exact.get(uuid.UUID(r["id"])):
             r["verbatim"] = exact[uuid.UUID(r["id"])]
+    # net-11: the shown revision carries its signatures as in the exchange document; rows of history have none
+    from . import text_signatures
+    signed = text_signatures.of_revisions(conn, [uuid.UUID(item["revision"]["id"]) for item in out])
+    for item in out:
+        got = signed.get(uuid.UUID(item["revision"]["id"]))
+        if got:
+            item["revision"]["signatures"] = got
     return out
+
+
+def _key_rows(conn, atom_rows: list[dict]) -> list[dict]:
+    """keys.jsonl (net-11, part 8): one line per person who signed a shown revision, in the form of the field keys of
+    the person document: the person statements of the signing ids, computer and cancel of the signing keys."""
+    from . import person_keys
+
+    signers: dict[str, set[tuple[str, str]]] = {}
+    for row in atom_rows:
+        for item in row["revision"].get("signatures") or []:
+            claim = keys.parse_signed(item.get("signed")) or {}
+            if all(isinstance(claim.get(k), str) for k in ("uid", "id", "key")):
+                signers.setdefault(claim["uid"], set()).add((claim["id"], claim["key"]))
+    return person_keys.bundle_keys(conn, signers)
 
 
 def _links(conn, nodes: set[uuid.UUID]) -> list[dict]:
@@ -665,12 +689,14 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                         if body != revision["payload"]:
                             # the hash names the body that leaves, and no exact string of a field left at home
                             revision["payload"], revision["content_hash"] = body, canon.content_hash(body)
+                            revision.pop("signatures", None)    # they name the text at home, not this one
                             kept = {path: exact for path, exact in (revision.get("verbatim") or {}).items()
                                     if verbatim.apply(body, {path: exact}) != body}
                             if kept:
                                 revision["verbatim"] = kept
                             else:
                                 revision.pop("verbatim", None)
+        key_rows = _key_rows(conn, atom_rows)
         with_cards = any(isinstance(rev.get("payload"), dict) and cards.is_card(rev["payload"].get("kind"),
                                                                                  rev["payload"])
                          for row in atom_rows for rev in [row["revision"], *row.get("history", [])])
@@ -710,6 +736,8 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         for name, rows in zip(PARTS + DERIVED_PARTS, (atom_rows, link_rows, object_rows, source_rows,
                                                       concept_rows, split_rows, molecule_rows)):
             _write_jsonl(work / name, rows)
+        if key_rows:                                    # only with signatures: a bundle without them stays as it was
+            _write_jsonl(work / KEYS_PART, key_rows)
         missing = _copy_files(conn, store, object_rows, work / "objects" / "sha256") if with_files else []
         if with_packs:
             _copy_packs(conn, pack_rows, work / "packs")
@@ -2018,6 +2046,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         new_links, retire = _plan_links(conn, link_rows, warnings, collisions)
         machine = _machine_links(link_rows)
         split_rows = _optional_jsonl(root, manifest, "splits.jsonl")
+        key_rows = _optional_jsonl(root, manifest, KEYS_PART)
         molecule_rows = _optional_jsonl(root, manifest, "molecules.jsonl")
         counts = {a: sum(r.action == a for r in recs) for a in ("created", "unchanged", "pending", "skipped")}
         counts |= {"links": len(new_links), "objects": new_objects}
@@ -2088,6 +2117,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                                     agent=agent, origin_base=origin_base, reason=reason, machine=machine,
                                     crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
                 _pair_imported(conn, recs)
+                _take_signatures(conn, recs, key_rows, crystal)
                 if split_rows or molecule_rows:
                     cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
                     counts.update(derived_counts)
@@ -2114,6 +2144,21 @@ def _parents(rec: _Rec) -> list[uuid.UUID] | None:
         return [uuid.UUID(str(rec.row["revision"]["id"]))]
     except (KeyError, TypeError, ValueError):
         return None
+
+
+def _take_signatures(conn, recs: list[_Rec], key_rows: list[dict], crystal) -> None:
+    """net-11, part 8: keys.jsonl first (each statement checked here), then the signatures of each shown revision that
+    was written or matched; a signature is kept only when it fits the written body here (text_signatures.take_bundled)."""
+    signed = [r for r in recs if r.revision is not None and r.row["revision"].get("signatures")]
+    if not signed:
+        return
+    from . import person_keys, text_signatures
+    proved = person_keys.take_bundle_keys(conn, key_rows, crystal or crystals.main_id(conn))
+    for r in signed:
+        rev = r.row["revision"]
+        author = (rev.get("person") or {}).get("uid") if isinstance(rev.get("person"), dict) else None
+        text_signatures.take_bundled(conn, r.revision.revision_id, rev["signatures"], record=str(r.row["id"]),
+                                     author=author, proved=proved)
 
 
 def _pair_imported(conn, recs: list[_Rec]) -> None:

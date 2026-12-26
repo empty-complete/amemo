@@ -21,6 +21,7 @@ submit — единая точка записи знаний: уровни 1–4
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -37,6 +38,8 @@ from . import level1, level2, level3, level4, numbers
 from .level1 import Batch, Prepared
 from .level2 import SourceCheck
 from .report import Report
+
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -213,9 +216,12 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
                 if registry.state(conn, home, locked=True)['generation'] != generation:
                     report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
                     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
-            return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
-                          reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins,
-                          card_origin=card_origin)
+            written = _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
+                             reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins,
+                             card_origin=card_origin)
+        if not received and written.state == "approved":
+            _meet_cards(conn, batch, written, agent=agent)
+        return written
     except _Stale as e:
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
@@ -250,6 +256,21 @@ def _card_gate(batch: Batch, report: Report, *, agent: str, received: bool) -> N
             if isinstance(item.payload, dict) and name in item.payload:
                 report.add(1, "violation", "schema", f"{item.label}: {name}",
                            f"{name}: a program does not write a document card yet — a person does")
+
+
+def _meet_cards(conn, batch: Batch, written: Submitted, *, agent: str) -> None:
+    """Записанная карточка встречает другие по своим ключам (литература 5.8, lit-21): одна работа объединяется без
+    вопроса или становится парой. Сбой встречи записи не отменяет: карточка уже записана."""
+    from .. import card_pairs
+    ids = [r.get("record_id") for item, r in zip(batch.items, written.records)
+           if cards.is_card(item.payload.get("kind") if isinstance(item.payload, dict) else None, item.payload)]
+    for atom_id in ids:
+        if atom_id is None:
+            continue
+        try:
+            card_pairs.meet(conn, atom_id, agent=agent)
+        except Exception:                         # noqa: BLE001 — встреча не валит запись
+            log.warning("a card did not meet the others", exc_info=True)
 
 
 def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = None,

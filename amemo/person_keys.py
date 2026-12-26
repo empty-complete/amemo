@@ -23,7 +23,7 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 from psycopg.types.json import Jsonb
 
@@ -671,6 +671,83 @@ def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str) -> None:
                      "signed = coalesce(signed, %s), sig = coalesce(sig, %s) "
                      "WHERE person = %s AND crystal = %s AND id = %s",
                      (state, state, env["signed"], sig, uid, crystal, claim["id"]))
+
+
+# --- подборка: keys.jsonl (net-11, часть 8) ---
+
+def bundle_keys(conn, signers: Mapping[str, set[tuple[str, str]]]) -> list[dict]:
+    """Строки keys.jsonl: по строке на человека {uid, keys: {ids, statements, public}} в форме поля keys документа
+    person. Утверждения person подписавших id (и из former) о том uid, что стоит в подписи; computer и cancel
+    подписавших ключей. Нечем подтвердить — строки нет."""
+    out = []
+    for uid in sorted(signers):
+        pairs = signers[uid]
+        ids = sorted({i for i, _ in pairs})
+        found: dict[str, dict] = {}
+        for signed, sig, former in conn.execute(
+                "SELECT signed, sig, former FROM person_key WHERE id = ANY(%s) ORDER BY since, id", (ids,)).fetchall():
+            envs = [_envelope(signed, sig)] if signed is not None else []
+            envs += [{"signed": f["signed"], "sig": f["sig"]} for f in former or []
+                     if isinstance(f, dict) and isinstance(f.get("signed"), str) and isinstance(f.get("sig"), str)]
+            for env in envs:
+                claim = _claim(env)
+                if claim.get("what") == "person" and claim.get("uid") == uid and claim.get("id") in ids:
+                    found.setdefault(env["signed"], env)
+        for id_, key in sorted(pairs):
+            row = conn.execute("SELECT signed, sig, cancel_signed, cancel_sig FROM computer_key WHERE id = %s "
+                               "AND key = %s", (id_, key)).fetchone()
+            if row is not None and row[0] is not None:
+                found.setdefault(row[0], _envelope(row[0], row[1]))
+            if row is not None and row[2] is not None and row[3] is not None:
+                found.setdefault(row[2], _envelope(row[2], row[3]))
+        if not found:
+            continue
+        signers_ = set(ids) | {k for _, k in pairs}
+        out.append({"uid": uid, "keys": {"ids": [{"id": i} for i in ids], "statements": list(found.values()),
+                                         "public": publics(conn, signers_)}})
+    return out
+
+
+def take_bundle_keys(conn, rows: Iterable[Any], crystal: uuid.UUID | None) -> set[tuple[str, str]]:
+    """Импорт keys.jsonl: каждое утверждение проверяется здесь, как в документе person. computer и cancel хранятся;
+    person даёт id `waiting`, `by: import` в кристалле импорта (сам не принимается). Возвращает пары (uid, id), которые
+    подборка доказала верным утверждением person; битая строка пропускается."""
+    proved: set[tuple[str, str]] = set()
+    for row in rows:
+        if not isinstance(row, dict) or not isinstance(row.get("keys"), dict):
+            continue
+        try:
+            uid = uuid.UUID(str(row.get("uid")))
+            keep_public(conn, row["keys"].get("public"))
+        except (ValueError, KeysRefused):
+            continue
+        for env in row["keys"].get("statements") or []:
+            claim = keys.parse_signed(env.get("signed")) if isinstance(env, dict) else None
+            what = (claim or {}).get("what")
+            if what not in ("person", "computer", "cancel") or checked(conn, env, what) is None:
+                continue
+            sig = keys.unb64url(env["sig"])
+            if what == "person":
+                if claim.get("uid") != str(uid):
+                    continue
+                proved.add((str(uid), claim["id"]))
+                if crystal is not None:
+                    conn.execute("INSERT INTO person_key (person, crystal, id, state, by, signed, sig) "
+                                 "VALUES (%s, %s, %s, 'waiting', 'import', %s, %s) "
+                                 "ON CONFLICT (person, crystal, id) DO NOTHING",
+                                 (uid, crystal, claim["id"], env["signed"], sig))
+            elif what == "computer":
+                conn.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, %s, %s) "
+                             "ON CONFLICT (id, key) DO UPDATE SET signed = EXCLUDED.signed, sig = EXCLUDED.sig "
+                             "WHERE computer_key.signed IS NULL", (claim["id"], claim["key"], uid, env["signed"], sig))
+            else:
+                when = min(_at(claim.get("at")) or _now(), _now())
+                conn.execute("INSERT INTO computer_key (id, key, person, cancel_signed, cancel_sig, cancelled) "
+                             "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (id, key) DO UPDATE SET "
+                             "cancel_signed = EXCLUDED.cancel_signed, cancel_sig = EXCLUDED.cancel_sig, "
+                             "cancelled = EXCLUDED.cancelled WHERE computer_key.cancelled IS NULL",
+                             (claim["id"], claim["key"], uid, env["signed"], sig, when))
+    return proved
 
 
 def merge_adopt(conn, old: uuid.UUID, new: uuid.UUID) -> None:

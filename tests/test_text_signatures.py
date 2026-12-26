@@ -113,8 +113,7 @@ def signing(two, tmp_path, monkeypatch):
 def _published(member, *payloads, agent=None):
     from sync_support import publish
     written = api.submit(member.conn, member.store, member.docs, agent=agent or member.agent,
-                         proposals=[{"target": "atom", "payload": p} for p in payloads], crystal=str(member.crystal),
-                         typed=agent is None)
+                         proposals=[{"target": "atom", "payload": p} for p in payloads], typed=agent is None)
     refs = [r["ref"] for r in written["records"]]
     publish(member, refs)
     member.exchange()
@@ -195,3 +194,39 @@ def test_an_edit_sent_twice_with_one_client_key_keeps_one_revision_and_one_signa
                        typed=True)
     assert again.get("replayed") is True and first["changeset_id"] == again["changeset_id"]
     assert [r[1] for r in _server_rows(two)] == ["author", "author"]      # публикация и одна правка
+
+
+# --- подборка: подписи и keys.jsonl (часть 8) ---
+
+def test_a_bundle_carries_signatures_and_keys_and_the_import_keeps_only_a_fitting_one(signing, tmp_path):
+    import json
+
+    from amemo import bundle
+    from sync_support import doc
+    two = signing
+    a, b = two["a"], two["b"]
+    _published(a, doc("Подписанная ель"))
+    b.exchange()
+    signed, record = b.conn.execute("SELECT s.signed, r.atom_id FROM revision_signature s JOIN atom_revision r "
+                                    "ON r.id = s.revision").fetchone()
+    folder = tmp_path / "signed"
+    made = bundle.export(b.conn, store=b.store, folder=folder, selection=bundle.Selection(refs=(f"atm:{record}",)),
+                         agent=b.agent)
+    assert made["format"] == bundle.FORMAT and bundle.KEYS_PART in made["parts"]      # остаётся /3
+    row = json.loads((folder / "atoms.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert [s["signed"] for s in row["revision"]["signatures"]] == [signed]
+    lines = [json.loads(x) for x in (folder / bundle.KEYS_PART).read_text(encoding="utf-8").splitlines()]
+    assert [x["uid"] for x in lines] == [str(a.uid)]
+    whats = sorted(keys.parse_signed(s["signed"])["what"] for s in lines[0]["keys"]["statements"])
+    assert whats == ["computer", "person"]
+    # третий человек: только cloud copy holds it here, so the import makes a personal record with the signature
+    assert bundle.import_(b.conn, b.store, folder, agent=b.agent).counts["created"] == 1
+    mine = b.conn.execute("SELECT r.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.origin = %s "
+                          "AND a.crystal::text = %s", (row["id"], b.personal)).fetchone()[0]
+    kept = b.conn.execute("SELECT signed, fits FROM revision_signature WHERE revision = %s", (mine,)).fetchall()
+    assert kept == [(signed, True)] and text_signatures.check(b.conn, mine) is None
+    # a signature that names another record, or another author, is not kept
+    b.conn.execute("DELETE FROM revision_signature WHERE revision = %s", (mine,))
+    items = row["revision"]["signatures"]
+    assert text_signatures.take_bundled(b.conn, mine, items, record=str(uuid.uuid4()), author=None, proved=set()) == 0
+    assert text_signatures.take_bundled(b.conn, mine, items, record=row["id"], author=str(b.uid), proved=set()) == 0

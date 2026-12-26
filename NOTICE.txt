@@ -86,4 +86,7 @@ https://github.com/citation-style-language/styles; they are licensed under
 CC BY-SA 3.0, the text of which lies next to them (LICENSE), and their authors
 are named in each file. Reference lists are made with citeproc-py
 (BSD-2-Clause-Views, Copyright 2011-2013 Brecht Machiels)
-and lxml (BSD-3-Clause).
+and lxml (BSD-3-Clause). The index amemo/packs/csl/index.json lists the names,
+titles, dates and parents of the styles of the same repository at the same
+commit (tools/csl_styles.py --index), under the same CC BY-SA 3.0; three style
+files of it are copied unchanged as test data in tests/fixtures/csl.

@@ -10,7 +10,7 @@ import type { components } from "../../api/schema";
 import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { type Bib, names, openLink, plainText, yearOf } from "../documents/card/bib";
-import { DocumentActions } from "./DocumentsWidget";
+import { DocumentActions } from "./DocumentActions";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";

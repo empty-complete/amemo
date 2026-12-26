@@ -2166,8 +2166,9 @@ TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а 
 # «Новые id» (net-6): администратор принимает и отклоняет id участников
 TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
 # «Люди» (net-12): администратор убирает визитку с сервера и закрывает id, открывает снова; хвост — id из 43 знаков
-TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/")}
-TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS
+TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/"), ("GET", "people"), ("PUT", "people")}
+TEAM_ASK_PATHS = {("GET", "asks"), ("POST", "asks/")}                 # «Заявки» (net-14)
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS | TEAM_ASK_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
@@ -2663,6 +2664,25 @@ def merge_undo_record(conn: psycopg.Connection, ref, *, agent: str, store=None) 
     return merges.undo(conn, merges.live_merge_of(conn, record_id), agent=agent)
 
 
+def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: str, store=None) -> dict:
+    """«Другая редакция» (литература 5.9, lit-21): две карточки одной работы с разным текстом файлов — по записи-
+    редакции на файл под старшей карточкой; младшая объединяется со старшей. Только человек, свой кристалл."""
+    from . import card_pairs
+    _merge_person(agent, "makes editions of one work")
+    x = records.resolve(conn, _atm(_str(a, "a")))[1]
+    y = records.resolve(conn, _atm(_str(b, "b")))[1]
+    _one_crystal(conn, f"atm:{x}", f"atm:{y}")
+    if _team_copy_remote(conn, f"atm:{x}") is not None:
+        raise Conflict("a connected team crystal decides its pairs on the team server", code="team_remote")
+    older, newer = (r[0] for r in conn.execute(
+        "SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY created_at, id", ([str(x), str(y)],)))
+    try:
+        done = card_pairs.edition(conn, store, older, newer, agent=agent)
+    except merges.MergeError as e:
+        raise Conflict(str(e), code=e.code) from None
+    return {"a": f"atm:{older}", "b": f"atm:{newer}", "reason": "another edition", **done}
+
+
 def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=None, agent: str, store=None) -> dict:
     """«Это разные» (человек): пара больше не предлагается. Пару подключённого командного кристалла запоминает
     сервер команды."""
@@ -2851,7 +2871,7 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
-        view["proposed"] = pinned
+        view["proposed"] = {**pinned, **_signature_check(conn, row["revision_id"])}   # the one mark at the name
         if view["current"] is not None:
             view["proposed"]["changes"] = recipes.diff(view["current"]["payload"], view["proposed"]["payload"])
     elif row["reason"] == "source_changed":
