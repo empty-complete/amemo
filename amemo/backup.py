@@ -100,7 +100,9 @@ EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
 # keeper_account holds the API keys of the keeper's accounts (0030): a dump never carries a provider key.
 # remote holds the plain tokens of the team crystals this person joined (0033, kept like Catalyst keys): a copy never
 # carries them either; after a restore the person adds the crystal again (amemo remote add with a device invitation).
-# sync_known and sync_outbox describe the exchange with that server (0036) and go with remote.
+# sync_known and sync_outbox describe the exchange with that server (0036) and go with remote, and so does cloud_file
+# (0072): a table with a key to a table left out here is left out too, or restore fails on its key
+# (tests/test_backup.py::test_no_row_of_a_dump_points_at_a_table_left_out).
 # The copy itself stays in the dump with crystal.mirror (0059), origin and parents of its rows, and the local
 # version_pair and version_answer, and mirror_object (the objects of the copy with the server's ids, what
 # sync_object knew): restore adopts it again as a detached connection (remote.adopt).
@@ -109,7 +111,7 @@ NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attac
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
            "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
            "run_credential", "keeper_account", "remote", "asked", "sync_known", "sync_outbox", "sync_object", "sync_parked",
-           "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page")      # токены и коды облачных чатов в копию не идут
+           "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page", "cloud_file")      # токены и коды облачных чатов в копию не идут
 # One line for amemo backup create: the person's secret (<state>/keys) is not in a copy of the base.
 KEYS_NOTE = "The private key is not in the copy: keep the key file or the 12 words."
 RESTORED_REASON = "restored from a backup"
