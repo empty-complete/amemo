@@ -34,14 +34,33 @@ const problems: Middleware = {
 };
 
 // N5B-ACC-1 (net-6): addresses that touch the private key want the door of the keys folder; the desktop app of this
-// system user reads it (key_door). A plain browser has none: the service answers 403 door, nothing else breaks.
+// system user reads it (key_door). A plain browser asks for it once («Код», printed by `amemo identity`) and keeps it
+// for the session of the browser (keys-4).
 let door: Promise<string | null> | null = null;
+const DOOR_CODE = "amemo.door";
+const storedCode = (): string | null => {
+  try {
+    return sessionStorage.getItem(DOOR_CODE);
+  } catch {
+    return null;
+  }
+};
+/** The code the person typed in a plain browser; null forgets it. */
+export function setDoorCode(code: string | null): void {
+  try {
+    if (code) sessionStorage.setItem(DOOR_CODE, code);
+    else sessionStorage.removeItem(DOOR_CODE);
+  } catch {
+    // no session storage: the code is asked again next time
+  }
+  door = null;
+}
 type Invoke = { core?: { invoke<T>(cmd: string): Promise<T> } };
-function readDoor(): Promise<string | null> {
+export function readDoor(): Promise<string | null> {
   if (!door) {
     const t =
       typeof window === "undefined" ? undefined : (window as unknown as { __TAURI__?: Invoke }).__TAURI__;
-    door = t?.core ? t.core.invoke<string>("key_door").catch(() => null) : Promise.resolve(null);
+    door = t?.core ? t.core.invoke<string>("key_door").catch(() => null) : Promise.resolve(storedCode());
     // a refused read is tried again next time (the service may have made the file since)
     void door.then((v) => {
       if (v == null) door = null;
