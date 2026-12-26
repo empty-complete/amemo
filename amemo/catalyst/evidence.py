@@ -4,7 +4,31 @@ import json
 from .dispatch import Refused
 
 
-def checked(raw, sources):
+def _quoted(cites, pages):
+    """Quotes of the pages of attached files ({index, quote} into inputs.documents): each one must occur once on its
+    page. Returns the pinned citations, or None when one of them is not found there."""
+    if cites is None:
+        return []
+    if not isinstance(cites, list) or len(cites) > 32:
+        return None
+    from .citations import locate
+
+    out = []
+    for cite in cites:
+        if not isinstance(cite, dict) or type(cite.get("index")) is not int or not 0 <= cite["index"] < len(pages):
+            return None
+        page, quote = pages[cite["index"]], cite.get("quote")
+        if not isinstance(quote, str) or locate(page["text"], quote) is None:
+            return None
+        at = page["text"].index(quote)
+        out.append({"object": page["object"], "version": page["version"], "digest": page["digest"],
+                    "page": page["page"], "title": page.get("name") or "", "quote": quote,
+                    "prefix": page["text"][max(0, at - 40):at],
+                    "suffix": page["text"][at + len(quote):at + len(quote) + 40]})
+    return out
+
+
+def checked(raw, sources, pages=()):
     try:
         data = json.loads(raw)
     except (TypeError, ValueError):
@@ -26,15 +50,26 @@ def checked(raw, sources):
                 if any(cite.get(k) != src[k] for k in ("atom", "revision", "language", "field")):
                     continue
                 quote, offset = cite.get("quote"), cite.get("start")
-                if (not isinstance(quote, str) or not quote or type(offset) is not int
-                        or ("end" in cite and cite["end"] != offset + len(quote))):
+                if not isinstance(quote, str) or not quote:
                     continue
-                i = offset - src["start"]
-                if 0 <= i and src["quote"][i:i + len(quote)] == quote:
-                    evidence.append({**src, "quote": quote, "start": offset, "end": offset + len(quote)})
-                    break
-        insufficient = not evidence or len(evidence) != len(item["evidence"])
+                i = offset - src["start"] if type(offset) is int else -1
+                exact = (0 <= i and src["quote"][i:i + len(quote)] == quote
+                         and ("end" not in cite or cite["end"] == offset + len(quote)))
+                if not exact:
+                    # the model miscounted the place: a quote that occurs once in the issued excerpt is found by
+                    # its text (the service finds the place); a repeated one stays refused
+                    i = src["quote"].find(quote)
+                    if i < 0 or src["quote"].find(quote, i + 1) >= 0:
+                        continue
+                    offset = src["start"] + i
+                evidence.append({**src, "quote": quote, "start": offset, "end": offset + len(quote)})
+                break
+        # quotes of attached files are checked the same way: a quote that is not on its page refuses the finding
+        quoted = _quoted(item.get("citations"), pages) if pages else []
+        insufficient = (quoted is None or not (evidence or quoted)
+                        or len(evidence) != len(item["evidence"]))
         findings.append({**{k: item[k] for k in fields}, "evidence": evidence,
+                         **({"citations": quoted} if quoted else {}),
                          "status": "insufficient_evidence" if insufficient else item["status"],
                          "unverified": insufficient})
     return {"findings": findings}

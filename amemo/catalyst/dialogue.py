@@ -13,8 +13,12 @@ from .dispatch import Refused
 def start(conn, registry, owner, login, body, *, limits=None):
     if isinstance(body, dict) and isinstance(body.get("intent"), str) and body["intent"] not in registry.dialogue_intents:
         from .team.registry import config_for, role_states
+        from .builtins import ROLES
+        from .team.runtime import COMPARING, INNER
         role = body["intent"]
-        if role in config_for(conn, owner).get("roles", {}) or role_states(conn, owner).get(role, {}).get("temporary"):
+        builtin = role in ROLES and role not in COMPARING and role not in INNER
+        if (builtin or role in config_for(conn, owner).get("roles", {})
+                or role_states(conn, owner).get(role, {}).get("temporary")):
             context = body.get("context")
             if not isinstance(context, dict) or {"kind": "role", "id": role} not in (context.get("mentions") or []):
                 raise Refused("one_custom_role_required")
@@ -154,8 +158,24 @@ def selected_finding(conn, registry, owner, login, job, index):
                 "fingerprint": jobs.digest([str(job), row["version"], index, finding])}
 
 
+RECORD_KINDS = ("note", "question")
+
+
+def _record_kinds(conn, target):
+    """The kinds a new record of the chat may take in the target crystal: note always, question when the crystal has
+    it and its rules allow it."""
+    from .. import team_kinds
+    from ..ontology.registry import concept
+    allowed = team_kinds.effective(conn, target)
+    return ["note"] + [k for k in RECORD_KINDS[1:] if concept(conn, target, "kind", k)
+                       and (not allowed or allowed.allowed is None or k in allowed.allowed)]
+
+
 def propose(conn, registry, owner, login, job, body):
-    if set(body) - {"mode", "finding", "source", "text"} or body.get("mode") not in ("edit", "create"):
+    if set(body) - {"mode", "finding", "source", "text", "links", "kind"} or body.get("mode") not in ("edit", "create"):
+        raise Refused("invalid_proposal")
+    # a new record of the chat is a note, or a question when the person chooses it (catalyst-design ch. 5)
+    if "kind" in body and (body["mode"] != "create" or body["kind"] not in RECORD_KINDS):
         raise Refused("invalid_proposal")
     with conn.transaction():
         row = jobs._row(conn, owner, job, True)
@@ -166,8 +186,9 @@ def propose(conn, registry, owner, login, job, body):
         literature = row["intent"] == "research"
         if literature and body["mode"] != "create":
             raise Refused("separate_decision_required")
+        # a finding that rests only on quotes of attached files is saved as a new note with those quotes as sources
         sources = f["evidence"] or ([{"language": "ru" if any("а" <= c.lower() <= "я" for c in f["claim"]) else "en"}]
-                                    if literature else [])
+                                    if literature or f.get("citations") else [])
         source_index = body.get("source", 0)
         if type(source_index) is not int or not 0 <= source_index < len(sources):
             raise Refused("invalid_source")
@@ -190,6 +211,9 @@ def propose(conn, registry, owner, login, job, body):
             if target not in visibility.current() or conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
                 raise Refused("destination_unavailable", 403)
             rules = orchestrator.pinned_rules(conn, target)
+            kinds = _record_kinds(conn, target) if body["mode"] == "create" and not literature else []
+            if body.get("kind", "note") not in kinds and "kind" in body:
+                raise Refused("kind_not_allowed", 409)
             if literature:
                 from .. import team_kinds
                 from ..ontology.registry import concept
@@ -206,8 +230,17 @@ def propose(conn, registry, owner, login, job, body):
         if literature:
             plan.update(kind=kind, citations=f.get("citations", []), author={"role": author["role"],
                         "model": author["observed_model"]} if not plan["human"] else {"role": "person"})
-        plan["dependencies"] = ["atm:" + atom for atom in row["context"]["scope"]["atoms"]
-                                if plan["mode"] != "edit" or atom != src["atom"]]
+        elif f.get("citations"):
+            plan["citations"] = f["citations"]
+        if body.get("kind", "note") != "note":
+            plan["record_kind"] = body["kind"]
+        linked = ["atm:" + atom for atom in row["context"]["scope"]["atoms"]
+                  if plan["mode"] != "edit" or atom != src["atom"]]
+        # the person may leave out some of the linked records (check boxes of the offer); never add others
+        keep = body.get("links")
+        if keep is not None and (not isinstance(keep, list) or any(ref not in linked for ref in keep)):
+            raise Refused("invalid_proposal")
+        plan["dependencies"] = linked if keep is None else [ref for ref in linked if ref in keep]
         if plan["mode"] == "edit" and plan["before"] == plan["after"]:
             raise Refused("unchanged_text", 409)
         id_, fp = uuid7(), jobs.digest([str(job), row["version"], row["snapshot"], plan])
@@ -216,7 +249,15 @@ def propose(conn, registry, owner, login, job, body):
                             "AND catalyst_text_proposal.receipt IS NULL THEN excluded.id ELSE catalyst_text_proposal.id END, "
                             "expires_at=excluded.expires_at "
                             "RETURNING id", (id_, job, fp, Jsonb(plan))).fetchone()
-        return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("kind","citations","author") if k in plan}, **{k: plan[k] for k in ("before", "after", "destination", "dependencies")}}
+        # what the offer shows: the name of the target crystal and the linked records by their titles
+        name = conn.execute("SELECT name FROM crystal WHERE id=%s", (target,)).fetchone()
+        labels = api._labels(conn, linked) if linked else {}
+        links = [{"ref": ref, "title": (labels.get(ref) or {}).get("label") or "", "kept": ref in plan["dependencies"]}
+                 for ref in linked]
+        return {"id": str(id_), "fingerprint": fp, **{k: plan[k] for k in ("kind","citations","author") if k in plan},
+                **{k: plan[k] for k in ("before", "after", "destination", "dependencies")},
+                "destination_name": name[0] if name else "", "links": links,
+                **({"kinds": kinds, "record_kind": body.get("kind", "note")} if len(kinds) > 1 else {})}
 
 
 def confirm(conn, registry, owner, login, job, body, store, docs):
@@ -287,7 +328,7 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
                     payload["derived_from"] = list(dict.fromkeys([*payload.get("derived_from", []), *dependencies]))
                 record = {"target": "atom", "record_id": src["atom"], "base_revision": src["number"], "payload": payload}
             else:
-                record = {"target": "atom", "payload": {"kind": plan.get("kind", "note"), "label": {src["language"]: plan["after"][:120]},
+                record = {"target": "atom", "payload": {"kind": plan.get("kind") or plan.get("record_kind", "note"), "label": {src["language"]: plan["after"][:120]},
                           "summary_plain": {src["language"]: plan["after"][:500] if plan.get("kind") else plan["after"]}, "basis": "assumed",
                           "derived_from": plan["dependencies"],
                           "body": {src["language"]: plan["after"]}}}

@@ -87,6 +87,9 @@ function useWikiRefs(body: string): Record<string, string> {
   return found.data ?? EMPTY;
 }
 const EMPTY: Record<string, string> = {};
+/** Characters of an open record that go to Catalyst: as much as a selection by hand may hold (the service keeps the
+ * same limit for a whole record). */
+const WHOLE_RECORD = 4000;
 
 function Crumbs({ view }: { view: View }) {
   const { t } = useTranslation();
@@ -235,8 +238,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
-  const [rejected, setRejected] = useState<{ draft: Draft; issues: FieldIssues } | null>(null);
-  const templates = useQuery({ ...q.templates("atom", view.crystal?.id), enabled: person });
+  const [rejected, setRejected] = useState<{
+    draft: Draft;
+    issues: FieldIssues;
+  } | null>(null);
+  const templates = useQuery({
+    ...q.templates("atom", view.crystal?.id),
+    enabled: person,
+  });
   const kindCode = String((view.payload as { kind?: string }).kind ?? "");
   const tpl = templates.data?.find((x) => x.code === kindCode);
   const editKey = draftKey("edit", view.ref);
@@ -309,11 +318,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       const entry: Entry | null = unsaved
         ? { kind: "draft", quote: unsaved }
         : range && noteSource
-          ? { kind: "source", source: { ...noteSource, ...range } }
+          ? {
+              kind: "source",
+              source: { ...noteSource, ...range },
+              title: label || undefined,
+            }
           : null;
       setPicked(entry ? { key: contextKey, entry } : null);
     },
-    [contextKey, noteSource],
+    [contextKey, noteSource, label],
   );
   const onBodySelection = useCallback(
     (range: ReturnType<typeof selectionRange>, ambiguous: string) =>
@@ -323,7 +336,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const noteEntries = useMemo<Entry[]>(() => {
     if (!session.data?.owner || !noteSource) return [];
     if (picked?.key === contextKey) return [picked.entry];
-    const quote = Array.from(text).slice(0, 320).join("");
+    // as much as a selection by hand may hold (the service takes the same for a whole record)
+    const quote = Array.from(text).slice(0, WHOLE_RECORD).join("");
     return !quote
       ? []
       : queued
@@ -333,10 +347,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               kind: "source",
               wholeAtom: true,
               passive: true,
-              source: { ...noteSource, start: 0, end: Array.from(quote).length, quote },
+              title: label || undefined,
+              source: {
+                ...noteSource,
+                start: 0,
+                end: Array.from(quote).length,
+                quote,
+              },
             },
           ];
-  }, [session.data?.owner, noteSource, picked, contextKey, text, queued]);
+  }, [session.data?.owner, noteSource, picked, contextKey, text, queued, label]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
   return (
@@ -591,6 +611,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                                 kind: "document",
                                 object: file.object.replace(/^obj:/, ""),
                                 version: file.object_version,
+                                name: file.label,
                               },
                             ])
                         : undefined

@@ -3,11 +3,36 @@ import type { components } from "../../api/schema";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
-  | { kind: "source"; source: Source; wholeAtom?: boolean; passive?: boolean; pinned?: boolean }
-  | { kind: "graph"; edges: readonly { src: string; dst: string; rel: string }[]; pinned?: boolean }
+  // title, name and titles are for the chips only (titles instead of ids); they are not sent
+  | {
+      kind: "source";
+      source: Source;
+      title?: string;
+      wholeAtom?: boolean;
+      passive?: boolean;
+      pinned?: boolean;
+    }
+  | {
+      kind: "graph";
+      edges: readonly { src: string; dst: string; rel: string }[];
+      titles?: Readonly<Record<string, string>>;
+      pinned?: boolean;
+    }
   | { kind: "draft"; quote: string; pinned?: boolean }
-  | { kind: "document"; object: string; version: number; pinned?: boolean }
-  | { kind: "mention"; type: string; id: string; label: string; pinned?: boolean };
+  | {
+      kind: "document";
+      object: string;
+      version: number;
+      name?: string;
+      pinned?: boolean;
+    }
+  | {
+      kind: "mention";
+      type: string;
+      id: string;
+      label: string;
+      pinned?: boolean;
+    };
 
 export function freezeContext<T extends object>(items: readonly T[]): T[] {
   return items.map((item) => Object.freeze(structuredClone(item)));
@@ -108,8 +133,31 @@ export function attachLaunch(owner: string, key: string) {
 }
 export function writeDraft(owner: string, key: string, text: string) {
   const entries = draft(key).entries ?? (text ? freezeContext(visible(owner)) : null);
-  updateDraft(key, { text, entries, scoped: draft(key).scoped || !!entries?.length });
+  updateDraft(key, {
+    text,
+    entries,
+    scoped: draft(key).scoped || !!entries?.length,
+  });
 }
+/** Chips of a context preview of the service: each source with its record's title. */
+export function previewEntries(preview: {
+  sources: readonly Source[];
+  nodes: readonly { atom: string; title?: string }[];
+}): Entry[] {
+  const titles = new Map(preview.nodes.map((n) => [n.atom, n.title]));
+  return preview.sources.map((source) => ({
+    kind: "source" as const,
+    wholeAtom: true,
+    source,
+    title: titles.get(source.atom),
+  }));
+}
+
+/** Record titles by reference (atm:…) for the chip of selected links. */
+export function titlesOf(nodes: readonly { atom: string; title?: string }[]) {
+  return Object.fromEntries(nodes.flatMap((n) => (n.title ? [["atm:" + n.atom, n.title]] : [])));
+}
+
 export function contextPayload(
   text: string,
   entries: readonly Entry[],

@@ -93,7 +93,10 @@ test("отклонённая находка остаётся свёрнутой 
       return HttpResponse.json({ ...value, findings: value.findings.map((f) => ({ ...f, declined })) });
     }),
     http.post(`*/api/v1/catalyst/reports/${ID}/declined`, async ({ request }) => {
-      const body = (await request.json()) as { topic: string; declined: boolean };
+      const body = (await request.json()) as {
+        topic: string;
+        declined: boolean;
+      };
       sent.push(body);
       declined = body.declined;
       return HttpResponse.json(body);

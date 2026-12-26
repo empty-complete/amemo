@@ -308,6 +308,24 @@ a.chat-ref:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
+/* a chip of the message context: its title, its quote, then pin and remove as small icons */
+.chat-chips > li.chat-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2xs);
+  cursor: default;
+}
+.chat-chips > li.chat-chip q {
+  color: var(--muted);
+}
+.chat-chip__tool.iconbtn {
+  width: 24px;
+  height: 24px;
+}
+.chat-chip__tool.iconbtn[aria-pressed="true"] {
+  background: var(--surface-secondary);
+}
 .chat-start {
   padding-top: var(--s-xs);
 }

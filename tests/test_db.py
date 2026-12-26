@@ -28,7 +28,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0050_catalyst_revision.sql", "0051_crystal_ontology.sql",
               "0052_catalyst_team.sql", "0053_catalyst_research.sql", "0054_ontology_references.sql",
               "0055_chat_duplicates.sql", "0056_catalyst_switch.sql", "0057_sync_ontology_stop.sql",
-              "0058_catalyst_revision_runtime.sql", "0059_record_versions.sql", "0060_outgoing_hash.sql"]
+              "0058_catalyst_revision_runtime.sql", "0059_record_versions.sql", "0060_outgoing_hash.sql",
+              "0080_catalyst_finding_item.sql"]
 
 
 def test_migration_files_are_listed():

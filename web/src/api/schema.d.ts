@@ -4421,6 +4421,8 @@ export interface components {
             mode: "incremental" | "full";
             max_calls: number;
             max_cost: number;
+            /** @description About how many days the runs take when they are more than a day of the subscription holds */
+            days?: number;
             crystal_names: string[];
         };
         RevisionFinding: {
@@ -4769,6 +4771,21 @@ export interface components {
             after: string;
             /** Format: uuid */
             destination: string;
+            /** @description Name of the target crystal, shown in the line of the offer */
+            destination_name?: string;
+            /** @description Records the new note is linked to (derived_from), by title; kept false when left out */
+            links?: {
+                ref: string;
+                title: string;
+                kept: boolean;
+            }[];
+            /** @description Kinds the new record may take in the target crystal, when there is a choice */
+            kinds?: ("note" | "question")[];
+            /**
+             * @description Kind of the new record of this offer
+             * @enum {string}
+             */
+            record_kind?: "note" | "question";
         };
         CatalystReceipt: {
             /** Format: uuid */
@@ -9209,6 +9226,13 @@ export interface operations {
                     finding: number;
                     source?: number;
                     text?: string;
+                    /** @description The linked records to keep (atm: references from the offer's links); without it all of them */
+                    links?: string[];
+                    /**
+                     * @description Kind of the new record, one of the offer's kinds; note without it
+                     * @enum {string}
+                     */
+                    kind?: "note" | "question";
                 };
             };
         };

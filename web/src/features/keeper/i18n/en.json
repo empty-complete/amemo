@@ -2,14 +2,9 @@
   "crystalPolicy": {
     "title": "Crystal access",
     "mode": "Access",
-    "priority": "Priority",
     "deny": "Denied",
     "read": "Read only",
     "service": "Read and maintain",
-    "auto": "Automatic",
-    "low": "Low",
-    "normal": "Normal",
-    "high": "High",
     "server": "Server limit"
   },
   "keeper": {

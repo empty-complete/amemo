@@ -8,6 +8,16 @@
     "send": "Send message",
     "cancel": "Cancel",
     "empty": "Catalyst has no model yet.",
+    "effort": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "xhigh": "Extra high",
+      "max": "Max",
+      "ultra": "Ultra",
+      "minimal": "Minimal",
+      "none": "None"
+    },
     "close": "Close Catalyst",
     "errors": {
       "private_message": "Remove private spans before sending.",

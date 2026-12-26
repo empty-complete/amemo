@@ -124,6 +124,34 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 }, 15_000);
 
+test("the header names the model's effort in words of the interface", async () => {
+  await i18n.changeLanguage("ru");
+  const agent = (slot: string, on: boolean) => ({
+    slot,
+    connected: on,
+    client: on ? "codex" : "",
+    model: on ? "gpt-5.5" : "",
+    effort: on ? "high" : null,
+    source: "settings",
+    available: on,
+    reason: on ? null : "agent_not_connected",
+  });
+  server.use(
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        enabled: false,
+        paused: false,
+        independent_review: false,
+        activity: { state: "idle", reason: null },
+        agents: [agent("linker", true), agent("reviewer", false)],
+      }),
+    ),
+  );
+  await renderWithApp(<AgentChat />);
+  expect(await screen.findByText("gpt-5.5 · Высокое")).toBeInTheDocument();
+  expect(screen.queryByText(/· high$/)).toBeNull();
+});
+
 test("shows source links on replies and leaves private history hidden from other users", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
   const { unmount } = await renderWithApp(<AgentChat />);
@@ -405,11 +433,13 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   await user.click(field);
   await user.paste("[[Equal");
   await user.click(await screen.findByRole("button", { name: "Show more" }));
-  await user.click(await screen.findByRole("button", { name: "Equal label · " + atom }));
+  // the list shows titles, never ids: of two equal titles the second page's one is the later button
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Equal label" })).toHaveLength(2));
+  await user.click(screen.getAllByRole("button", { name: "Equal label" })[1] as HTMLElement);
   await waitFor(() => expect(field).toHaveValue("[[Equal label]] "));
   await user.click(field);
   await user.paste("$Диа");
-  await user.click(await screen.findByRole("button", { name: "Диалектик · dialectician" }));
+  await user.click(await screen.findByRole("button", { name: "Диалектик" }));
   await user.click(field);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(submitted).toHaveLength(1));
@@ -439,6 +469,7 @@ test("deep revision previews a bare command and submits only the confirmed snaps
         mode: "full",
         max_calls: 21,
         max_cost: 42,
+        days: 6,
       });
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
@@ -469,6 +500,8 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   expect(previews).toEqual([{ scope: null, sources: [], language: "en", mode: "full" }]);
   expect(starts).toHaveLength(0);
   expect(screen.getByText("Library")).toBeVisible();
+  // more runs than a day of the subscription holds: the estimate says the days
+  expect(screen.getByText("About 6 days")).toBeVisible();
   await user.click(confirm);
   await waitFor(() => expect(starts).toHaveLength(1));
   expect(starts[0]).toMatchObject({

@@ -12,7 +12,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { errorText, LocalError } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
@@ -34,6 +34,7 @@ import {
   freezeContext,
   mergePinned,
   pendingLaunch,
+  previewEntries,
   subscribe,
   updateDraft,
   visible,
@@ -43,6 +44,18 @@ import { findMentions, mentionAt } from "./mentions";
 import { ResearchOffer } from "./ResearchOffer";
 import { type RevisionOffer, revisionCommand, revisionRequest } from "./revision";
 import { useCatalystSession } from "./session";
+
+/** The JSON request of «/ontology &crystal {…}»; null for any other text (it is answered with a sentence). */
+function ontologyRequest(raw: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(raw);
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 export function DialogueComposer({
   owner,
@@ -102,9 +115,7 @@ export function DialogueComposer({
             body: { atoms: [item.id], language: langOf(i18n.language) },
           }),
         );
-        patch.push(
-          ...preview.sources.map((source) => ({ kind: "source" as const, wholeAtom: true, source })),
-        );
+        patch.push(...previewEntries(preview));
       }
       const prefix =
         state.text.slice(0, token.start) + token.prefix + item.label + (token.prefix === "[[" ? "]] " : " ");
@@ -119,7 +130,10 @@ export function DialogueComposer({
   });
   const request = useRef<{ fp: string; id: string } | null>(null);
   const [revisionMode, setRevisionMode] = useState<"incremental" | "full">("incremental");
-  const [offer, setOffer] = useState<{ key: string; value: RevisionOffer } | null>(null);
+  const [offer, setOffer] = useState<{
+    key: string;
+    value: RevisionOffer;
+  } | null>(null);
   const revision = revisionCommand(state.text);
   const session = useCatalystSession();
   const revisionKey = JSON.stringify([key, state.text, entries, revisionMode, i18n.language]);
@@ -151,7 +165,8 @@ export function DialogueComposer({
             .find((item) => item.job.report)?.job.report;
           selection = prior ? { prior, mode: "full" } : null;
         }
-        if (!selection || (state.explicitEmpty && !entries.length)) throw Error(t("dialogue.revision_scope"));
+        if (!selection || (state.explicitEmpty && !entries.length))
+          throw new LocalError(t("dialogue.revision_scope"));
         const value = data(await api.POST("/catalyst/revision/preview", { body: selection }));
         setOffer({ key: revisionKey, value });
         return;
@@ -164,14 +179,15 @@ export function DialogueComposer({
           crystal?.kind !== "mention" ||
           entries.some((e) => e.kind !== "mention" || e.type !== "crystal")
         )
-          throw Error(t("dialogue.crystal_only"));
+          throw new LocalError(t("dialogue.crystal_only"));
         const raw = text
           .slice("/ontology".length)
           .replace("&" + crystal.label, "")
           .trim();
-        const request: Record<string, unknown> = ["core", "research", "project"].includes(raw)
+        const request = ["core", "research", "project"].includes(raw)
           ? { builtin: raw }
-          : JSON.parse(raw);
+          : ontologyRequest(raw);
+        if (!request) throw new LocalError(t("dialogue.ontology_request"));
         const { preview } = data(
           await api.POST("/catalyst/dialogue/preview", {
             body: { command: "ontology", crystal: crystal.id, request },
@@ -179,7 +195,7 @@ export function DialogueComposer({
         );
         return { key, text, entries, impact: preview as Preview, label: crystal.label };
       }
-      if (confirmed && (!revision || !activeOffer)) throw Error(t("dialogue.revision_scope"));
+      if (confirmed && (!revision || !activeOffer)) throw new LocalError(t("dialogue.revision_scope"));
       const context =
         revision && activeOffer
           ? {
@@ -197,9 +213,15 @@ export function DialogueComposer({
           e.type === "role" &&
           !["catalyst", "dialectician", "reviewer"].includes(e.id),
       );
+      // one source: one model answers; two specialists compare two or more sources
+      const sources = new Set(
+        entries.flatMap((e) =>
+          e.kind === "source" ? [e.source.atom] : e.kind === "document" ? [`${e.object}:${e.version}`] : [],
+        ),
+      );
       const intent = revision
         ? "deep_revision"
-        : (command ?? (role?.kind === "mention" ? role.id : "compare"));
+        : (command ?? (role?.kind === "mention" ? role.id : sources.size > 1 ? "compare" : "chat"));
       const fp = JSON.stringify([thread, intent, context]);
       if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
       const result = data(
@@ -279,7 +301,7 @@ export function DialogueComposer({
               .flatMap((p) => p.items)
               .map((item) => (
                 <button type="button" className="chat-chip" key={item.id} onClick={() => pick.mutate(item)}>
-                  {item.label} · {item.id}
+                  {item.label}
                 </button>
               ))}
             {suggestions.hasNextPage && (
@@ -362,6 +384,7 @@ export function DialogueComposer({
                     cost: usd(activeOffer.max_cost, i18n.language),
                   })}
                 </p>
+                {activeOffer.days ? <p>{t("dialogue.revision_days", { count: activeOffer.days })}</p> : null}
                 <Button size="sm" isDisabled={send.isPending} onPress={() => send.mutate(true)}>
                   {t("dialogue.revision_start")}
                 </Button>

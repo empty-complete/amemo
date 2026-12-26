@@ -8,7 +8,6 @@ import { Row } from "../settings/Row";
 
 type Change = components["schemas"]["CatalystPolicyChange"];
 const modes = ["deny", "read", "service"] as const;
-const priorities = ["auto", "low", "normal", "high"] as const;
 
 export function CrystalPolicy({ scope }: { scope: unknown[] }) {
   const { t } = useTranslation();
@@ -36,6 +35,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
         <p role="alert">{errorText(query.error ?? save.error, t("chat.offline"))}</p>
       )}
       {query.isPending && <p role="status">{t("region.loading")}</p>}
+      {/* the priority is kept as it is (no queue reads it yet): there is no control for it */}
       {policy?.crystals.map(({ crystal, name, mode, priority, server }) => {
         const off = save.isPending || server === "deny";
         return (
@@ -62,25 +62,6 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
               }
             >
               {modes.map((value) => (
-                <option key={value} value={value}>
-                  {t(`crystalPolicy.${value}`)}
-                </option>
-              ))}
-            </Select>
-            <Select
-              label={`${name} · ${t("crystalPolicy.priority")}`}
-              value={priority}
-              disabled={off}
-              onChange={(value) =>
-                save.mutate({
-                  version: policy.version,
-                  crystal,
-                  mode,
-                  priority: value as Change["priority"],
-                })
-              }
-            >
-              {priorities.map((value) => (
                 <option key={value} value={value}>
                   {t(`crystalPolicy.${value}`)}
                 </option>
