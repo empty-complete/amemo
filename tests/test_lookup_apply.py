@@ -81,3 +81,30 @@ def test_p5_27_the_requests_of_a_set_match_the_lines(kb, store, docs, net):
     hosts = {"doi": "https://doi.org/", "isbn": "https://openlibrary.org/", "title": "https://api.crossref.org/"}
     assert lines == [{"to": "doi", "count": 40}, {"to": "isbn", "count": 2}, {"to": "title", "count": 1}]
     assert [sum(u.startswith(hosts[line["to"]]) for u in net) for line in lines] == [40, 2, 1] and len(net) == 43
+
+
+def test_a_set_with_a_card_that_is_gone_is_written_for_the_other_cards(kb, store, docs, net):
+    """documents-pages-7: «Принять» stopped at the first card that was gone (404 for all), every press again."""
+    import uuid
+    from datetime import datetime, timezone
+    from psycopg.types.json import Jsonb
+    from amemo.ids import uuid7
+    ids = cards_(kb, store, docs, *[{"type": "article-journal", "DOI": f"10.1038/nature{i}"} for i in range(3)])
+    found = []
+    for i in ids:
+        payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (i,)).fetchone()[0]
+        found.append(work._one(kb, uuid.UUID(i), payload))
+    assert all(r["state"] == "found" for r in found)
+    job, now = uuid7(), datetime.now(timezone.utc)
+    kb.execute("INSERT INTO doc_job (id, kind, state, total, done, failed, cursor, params, by, started_at, "
+               "finished_at) VALUES (%s, %s, 'done', 3, 3, 0, %s, %s, %s, %s, %s)",
+               (job, work.KIND, Jsonb({"i": 3, "results": found}), Jsonb({"cards": ids}), PERSON, now, now))
+    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (ids[1],))      # removed before «Принять»
+    applied = work.apply(kb, store, job, [{"card": i, "candidate": 0} for i in ids], agent=PERSON)
+    assert applied["refused"] == [ids[1]] and applied["skipped"] == 1
+    assert set(applied["cards"]) == {ids[0], ids[2]}
+    titles = [kb.execute("SELECT payload->'bib'->>'title' FROM atom_current WHERE atom_id = %s", (i,)).fetchone()[0]
+              for i in ids]
+    assert titles == ["Deep learning", None, "Deep learning"]
+    with pytest.raises(work.Refusal):                       # «Верно» on the one card that is gone still says so
+        work.apply(kb, store, job, [{"card": ids[1], "candidate": 0}], agent=PERSON)

@@ -58,6 +58,8 @@ export function Lookup({
   const one = new Set(cards).size === 1;
   const [job, setJob] = useState<string | null>(started ?? null);
   const [picks, setPicks] = useState<Pick[] | null>(null);
+  // cards of a set that are gone or whose write was refused: the window stays and names them (documents-pages-7)
+  const [refused, setRefused] = useState<string[]>([]);
   const plan = useQuery({
     queryKey: ["lookup-plan", cards],
     queryFn: async () => data(await api.POST("/documents/lookup", { body: { cards } })) as Plan,
@@ -93,10 +95,13 @@ export function Lookup({
   const accept = useMutation({
     mutationFn: async (chosen: Pick[]) =>
       data(await api.POST("/documents/lookup/apply", { body: { job: job ?? "", picks: chosen } })),
-    onSuccess: () => {
+    onSuccess: (r) => {
       void client.invalidateQueries({ queryKey: ["documents"] });
       void client.invalidateQueries({ queryKey: ["document-card"] });
-      onClose();
+      if (r.refused.length) {
+        setRefused(r.refused);
+        setPicks([]);
+      } else onClose();
     },
   });
   const got = results.data;
@@ -173,6 +178,9 @@ export function Lookup({
                       retracted={c.retracted !== undefined}
                       container={c.as === "container"}
                     />
+                    {refused.includes(r.card) && (
+                      <span className="lookup__miss"> · {t("docs.lookup.refused_mark")}</span>
+                    )}
                   </Check>
                 ) : (
                   <span className="lookup__miss">
@@ -198,6 +206,11 @@ export function Lookup({
         <Dialog className="modal__in" aria-label={t("docs.lookup.do.look")}>
           <Heading slot="title">{t("docs.lookup.do.look")}</Heading>
           {body}
+          {refused.length > 0 && (
+            <p className="lookup__error" role="status">
+              {t("docs.lookup.refused", { count: refused.length })}
+            </p>
+          )}
           {failure && (
             <p className="lookup__error" role="alert">
               {stateText(t, failure)}

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from ... import cards, check, doc_jobs, visibility
+from ... import cards, check, doc_jobs, records, visibility
 from ...check import Proposal
 from ...ids import uuid7
 from . import changes, http_get, look, plan as plan_bibs
@@ -204,19 +204,32 @@ def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
             raise Refusal("not_found", 404)
         chosen[card] = found["candidates"][pick["candidate"]]
     written = proposals = skipped = 0
-    done = []
+    done, refused, reached = [], [], set()
     for card, candidate in chosen.items():
-        atom_id = uuid.UUID(card)
-        _, payload, _, _ = _cards(conn, [atom_id])[atom_id]
-        _, pages = facts(conn, payload)
-        patch, en_patch = changes(payload.get("bib") or {}, candidate, pages)
-        got = write(conn, store, atom_id, patch, en_patch, origin="service", agent=agent)
+        # each card by itself (documents-pages-7): a card joined meanwhile leads to the one that stays, and a card that
+        # is gone or refused is counted and named; only «Верно» on one card answers with its refusal
+        atom_id = records.follow(conn, uuid.UUID(card))
+        if atom_id in reached:
+            skipped += 1
+            continue
+        reached.add(atom_id)
+        try:
+            _, payload, _, _ = _cards(conn, [atom_id])[atom_id]
+            _, pages = facts(conn, payload)
+            patch, en_patch = changes(payload.get("bib") or {}, candidate, pages)
+            got = write(conn, store, atom_id, patch, en_patch, origin="service", agent=agent)
+        except Refusal:
+            if len(chosen) == 1:
+                raise
+            skipped += 1
+            refused.append(card)
+            continue
         written += bool(got["written"])
         proposals += bool(got["proposal"])
         skipped += got["skipped"]
         if got["written"] or got["proposal"]:
             done.append(card)
-    return {"written": written, "proposals": proposals, "skipped": skipped, "cards": done}
+    return {"written": written, "proposals": proposals, "skipped": skipped, "cards": done, "refused": refused}
 
 
 # --- «Отозванные» ---
