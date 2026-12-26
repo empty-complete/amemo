@@ -52,7 +52,7 @@ async function documentPage(page: Page, name: string, extra: Record<string, unkn
 test("the sender takes a file back after the line about copies", async ({ page }) => {
   const block = await documentPage(page, "cloud-sent", { mine: true, sender: null, may_take_back: true });
   let taken = 0;
-  await page.route(/\/api\/v1\/crystals\/[0-9a-f-]+\/files\/sha256:[0-9a-f]+$/, async (route) => {
+  await page.route(/\/api\/v1\/crystals\/[0-9a-f-]+\/files\/sha256(:|%3A)[0-9a-f]+$/, async (route) => {
     taken += 1;
     await route.fulfill({ json: { digest: "x", taken: true } });
   });

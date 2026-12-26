@@ -2,28 +2,10 @@
 // (literature, lit-34a): the switch is off and nothing is asked; on, the collections come, «Прочитать» makes cards
 // of the whole library and the result line counts them; «Обновить» (lit-34b) brings nothing new from an unchanged
 // library and says so in its three parts; off again, the section is quiet.
-import { type ChildProcess, spawn } from "node:child_process";
-import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { fakeZotero } from "./fake-zotero";
 
-const python = process.env.AMEMO_PYTHON ?? "python";
-let fake: ChildProcess | null = null;
-
-test.beforeAll(async () => {
-  fake = spawn(python, [join(process.cwd(), "..", "tests", "fake_zotero.py"), "--port", "23119"], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  await new Promise<void>((resolve, reject) => {
-    fake?.stdout?.on("data", (chunk: Buffer) => {
-      if (chunk.toString().includes("fake Zotero on")) resolve();
-    });
-    fake?.on("exit", (code) => reject(new Error(`the fake Zotero stopped: ${code}`)));
-  });
-});
-
-test.afterAll(() => {
-  fake?.kill("SIGINT");
-});
+fakeZotero();
 
 async function section(page: Page) {
   await page.goto("./settings");
