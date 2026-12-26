@@ -54,6 +54,7 @@ const TEAM_CODES = [
   "last_admin",
   "crystal_taken",
   "owner",
+  "used",
 ];
 
 /** The error of a team action in plain words when the service named its case; otherwise "". */

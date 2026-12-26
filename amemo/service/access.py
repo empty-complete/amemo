@@ -146,10 +146,14 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/updates"): A, ("PUT", f"{V}/updates"): A, ("POST", f"{V}/updates/check"): A,
     ("POST", f"{V}/updates/install"): A, ("POST", f"{V}/updates/retry"): A, ("GET", f"{V}/backups"): A,
     # команда: свои устройства — любой участник; состав, приглашения и журнал — администратор
-    ("GET", f"{V}/team/members"): A, ("PATCH", f"{V}/team/members/{{uid}}"): A,
-    ("DELETE", f"{V}/team/members/{{uid}}"): A, ("GET", f"{V}/team/invitations"): A,
-    ("POST", f"{V}/team/invitations"): _r(READER, person=True), ("DELETE", f"{V}/team/invitations/{{id}}"): A,
+    # участник, не администратор, видит и меняет свои строки (http_team._mine, «Кто приглашает»)
+    ("GET", f"{V}/team/members"): _r(READER, person=True), ("PATCH", f"{V}/team/members/{{uid}}"): A,
+    ("DELETE", f"{V}/team/members/{{uid}}"): A, ("GET", f"{V}/team/invitations"): _r(READER, person=True),
+    ("POST", f"{V}/team/invitations"): _r(READER, person=True),
+    ("DELETE", f"{V}/team/invitations/{{id}}"): _r(READER, person=True),
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
+    ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
+    ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
@@ -234,6 +238,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/team/invitations/{{iid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/tokens"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/tokens/{{tid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/log"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/authors"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/me"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/tokens"): LOC, ("POST", f"{V}/crystals/{{id}}/team/tokens/revoke"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/settings"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/settings"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,
@@ -267,7 +273,8 @@ FEATURES: dict[str, tuple[str, str]] = {
     "crystals_edit": ("POST", f"{V}/crystals"), "crystals_move": ("POST", f"{V}/crystals/{{id}}/atoms"),
     "kinds_edit": ("PUT", f"{V}/packs/mine/templates/{{code}}"), "bundles_import": ("POST", f"{V}/bundles/import"),
     "migrations": ("POST", f"{V}/migrations"), "updates": ("GET", f"{V}/updates"), "backups": ("GET", f"{V}/backups"),
-    "team_admin": ("GET", f"{V}/team/members"), "team_log": ("GET", f"{V}/team/log"),
+    "team_admin": ("PATCH", f"{V}/team/members/{{uid}}"),   # GET members — и участнику: свои приглашённые
+    "team_log": ("GET", f"{V}/team/log"),
     "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
     "publish": ("POST", f"{V}/crystals/{{id}}/publish"), "documents": ("GET", f"{V}/settings/documents"),
 }
@@ -480,11 +487,14 @@ def own_merge_record(conn, principal: team.Principal, ref) -> Refusal | None:
 
 
 def may_invite(principal: team.Principal, *, role, member) -> None:
-    """Приглашение нового человека (role) — администратор; приглашение устройства (member) — сам участник для себя
-    или администратор для любого (восстановление, если участник потерял все устройства)."""
+    """Приглашение нового человека (role) — администратор, а при «Приглашают: все» и участник (это, роль не выше
+    своей и предел приглашений, решает team.invite); приглашение устройства (member) — сам участник для себя или
+    администратор для любого (восстановление, если участник потерял все устройства)."""
     if principal.role == "admin":
         return
     if role is None and member is not None and str(member).strip().lower() == str(principal.person):
+        return
+    if member is None and role is not None:
         return
     raise team.TeamError("only an administrator invites people and devices of other members; a member invites "
                          "only their own device (member: your uid)", code="forbidden")

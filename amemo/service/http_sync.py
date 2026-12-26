@@ -268,8 +268,8 @@ def _team_proxy(path: str):
             query=dict(request.query_params)))
         if out is None:
             return Response(status_code=204)
-        return JSONResponse(out, status_code=201 if request.method == "POST" else 200,
-                            headers={"Cache-Control": "no-store"})
+        made = request.method == "POST" and tail in ("invitations", "tokens")
+        return JSONResponse(out, status_code=201 if made else 200, headers={"Cache-Control": "no-store"})
     return handler
 
 
@@ -287,7 +287,9 @@ ROUTES = [
     Route(f"{TEAM}/members/{{uid}}", _team_proxy("members/{uid}"), methods=["PATCH", "DELETE"]),
     Route(f"{TEAM}/invitations", _team_proxy("invitations"), methods=["GET", "POST"]),
     Route(f"{TEAM}/invitations/{{iid}}", _team_proxy("invitations/{iid}"), methods=["DELETE"]),
-    Route(f"{TEAM}/tokens", _team_proxy("tokens"), methods=["GET"]),
+    Route(f"{TEAM}/tokens", _team_proxy("tokens"), methods=["GET", "POST"]),
+    Route(f"{TEAM}/tokens/revoke", _team_proxy("tokens/revoke"), methods=["POST"]),
+    Route(f"{TEAM}/settings", _team_proxy("settings"), methods=["GET", "PUT"]),
     Route(f"{TEAM}/tokens/{{tid}}", _team_proxy("tokens/{tid}"), methods=["DELETE"]),
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),

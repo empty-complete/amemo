@@ -130,7 +130,7 @@
       "revoke_this": "You are on it now: the exchange with the server stops.",
       "add_device": "Add a device",
       "add_device_note": "On the other device: “This is me on another machine”, then the code.",
-      "log": "Access log",
+      "log": "Log",
       "log_empty": "No entries.",
       "joined_as_author_one": "joined as the author of {{count}} imported record",
       "joined_as_author_few": "joined as the author of {{count}} imported records",
@@ -171,7 +171,20 @@
       "author_few": "{{name}} · {{count}} records",
       "author_many": "{{name}} · {{count}} records",
       "author_other": "{{name}} · {{count}} records",
-      "owner_first": "Make someone else the owner first."
+      "ai_token": "Token for AI",
+      "ai_row": "AI · {{client}} · {{crystal}}",
+      "invited_by": "invited by {{name}}",
+      "my_invited": "People I invited",
+      "who_invites": "Who invites",
+      "admins": "administrators",
+      "everyone": "everyone",
+      "chain": "Joined within 7 days: {{count}}",
+      "more": "and {{count}} more",
+      "close_earlier": "Close the earlier ones: {{names}}",
+      "owner_first": "Make someone else the owner first.",
+      "invite_too_many": "Delete an invitation you do not need.",
+      "ai_too_many": "Revoke a token you do not use.",
+      "together": "Together with it:"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",
@@ -197,6 +210,7 @@
       "crystal_not_its_own": "The server named a crystal that is not its own.",
       "bad_name": "This name cannot be used.",
       "identity_remote": "This amemo has another id. Ask for an invitation for a new member.",
+      "used": "This invitation is already used.",
       "hidden_character": "Remove the hidden character."
     },
     "link": "Link",

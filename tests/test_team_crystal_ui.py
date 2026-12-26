@@ -293,9 +293,10 @@ def test_the_team_section_goes_to_the_server_with_this_device_token(local, two):
     tokens = contract.check(local.get(f"{V1}/crystals/{a.crystal}/team/tokens", headers=PERSON),
                             "/crystals/{id}/team/tokens")
     assert [t["id"] for t in tokens["tokens"]] == [a.extra["token_id"]]
-    # участник — не администратор: состав команды сервер не отдаёт, и своя служба этого не обходит
+    # участник — не администратор: состав команды сервер не отдаёт (только он сам и его приглашённые, net-3), и
+    # своя служба этого не обходит
     members = local.get(f"{V1}/crystals/{a.crystal}/team/members", headers=PERSON)
-    assert members.status_code == 403 and members.json()["code"] == "forbidden"
+    assert members.status_code == 200 and [m["uid"] for m in members.json()["members"]] == [str(a.uid)]
     made = local.post(f"{V1}/crystals/{a.crystal}/team/invitations", json={"member": a.uid, "hours": 2},
                       headers=PERSON)
     assert made.status_code == 201 and made.json()["code"]

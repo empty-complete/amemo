@@ -415,3 +415,17 @@
   color: var(--muted);
   cursor: help;
 }
+/* «Вошли за 7 дней» with its «i»; «Закрыть прежние» with one box per computer */
+.teamdlg__row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.teamsec__close {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  margin: 0.35rem 0;
+  padding: 0;
+  border: 0;
+}

@@ -1933,9 +1933,13 @@ def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs) -> di
     return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs])
 
 
-TEAM_PATHS = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
+TEAM_PATHS_BASE = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
               ("POST", "invitations"), ("DELETE", "invitations/"), ("GET", "tokens"), ("DELETE", "tokens/"),
               ("GET", "log"), ("GET", "authors"), ("PUT", "me")}
+# «Токены» и «Кто приглашает» (net-3): токен для AI, отзыв списком, настройка «Приглашают»
+TEAM_INVITE_PATHS = {("POST", "tokens"), ("POST", "tokens/revoke"), ("GET", "settings"), ("PUT", "settings")}
+TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а не UUID, во второй части
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
@@ -1949,9 +1953,10 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
     _person_crystals(agent, "manages a team")
     head, _, tail = path.partition("/")
-    if (method, head + ("/" if tail else "")) not in TEAM_PATHS:
+    named = path in TEAM_NAMED and (method, path) in TEAM_PATHS
+    if not named and (method, head + ("/" if tail else "")) not in TEAM_PATHS:
         raise BadRequest(f"{method} team/{path}: not a team route")
-    if tail:
+    if tail and not named:
         # участник, приглашение и токен называются UUID: «.», «..» и всё прочее сюда не попадает
         try:
             tail = str(uuid.UUID(tail))
@@ -1959,7 +1964,8 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
             raise BadRequest(f"{method} team/{path}: the id must be a UUID") from None
     remote = _remote_of(conn, crystal_id)
     target = f"/api/v1/team/{head}" + (f"/{quote(tail, safe='')}" if tail else "")
-    query = {k: v for k, v in (query or {}).items() if k in ("all", "limit", "before") and v not in (None, "")}
+    query = {k: v for k, v in (query or {}).items() if k in ("all", "limit", "before", "chain")
+             and v not in (None, "")}
     if query:
         target += "?" + urlencode(query)
     try:

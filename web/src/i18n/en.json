@@ -2068,6 +2068,9 @@
     "missing": "This record no longer exists."
   },
   "statusbar": {
+    "point": {
+      "new_member": "New member: {{name}}"
+    },
     "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",
     "model_tip": "Catalyst model: {{provider}}, {{model}}. Open Catalyst settings",

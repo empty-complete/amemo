@@ -1180,6 +1180,8 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
     if remote.crystal is not None:
         remember_features(conn, remote.crystal, state)
+        from . import team_state
+        team_state.remember(conn, remote.crystal, state)
     return state
 
 
@@ -2414,7 +2416,12 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
             len(lost_links(conn, remote)),
-            "synced_at": row[0].isoformat() if row[0] else None}
+            "synced_at": row[0].isoformat() if row[0] else None, "team": _team_state(conn, crystal)}
+
+
+def _team_state(conn: psycopg.Connection, crystal) -> dict | None:
+    from . import team_state
+    return team_state.read(conn, crystal)
 
 
 # --- включение, выключение, публикация ---

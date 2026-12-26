@@ -3220,7 +3220,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Members of the team crystal with their roles and live token counts, removed ones too. Administrator */
+        /** Members of the team crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model) */
         get: operations["listTeamMembers"];
         put?: never;
         post?: never;
@@ -3242,7 +3242,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** team.remove: the member loses access at once (tokens revoked), the records stay; the last administrator is not removed (409 last_admin). Administrator */
+        /** team.remove: the member loses access at once (tokens revoked), the records stay; the last administrator is not removed (409 last_admin), the owner neither (409 owner). chain=1 — together with everyone who joined through them, down the chain, within 7 days (administrators are not removed and the chain stops at them), in one transaction; the answer has chain. Administrator */
         delete: operations["removeTeamMember"];
         options?: never;
         head?: never;
@@ -3257,7 +3257,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** All invitations, newest first, without codes. Administrator */
+        /** Invitations, newest first, without codes: all for an administrator, one's own for a member who is not one. The person (not a model) */
         get: operations["listTeamInvitations"];
         put?: never;
         /** team.invite: a new person (role; administrator) or another device of a member (member; the member for themselves, an administrator for anyone). A device invitation for a removed member readmits them (administrator only): on joining removed_at is cleared, the role is role or their earlier one, the name is updated and the log has join_device with detail.readmitted. The code is in the answer once */
@@ -3280,7 +3280,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete an unused invitation; a used one stays (409 used). Administrator */
+        /** Delete an unused invitation; a used one stays (409 used). An administrator any, a member their own (another's — 404). The person (not a model) */
         delete: operations["deleteTeamInvitation"];
         options?: never;
         head?: never;
@@ -3297,6 +3297,42 @@ export interface paths {
         /** Device tokens of the signed-in person and pending device invitations made for them; all=true — of every member (administrator) */
         get: operations["listTeamTokens"];
         put?: never;
+        /** «Токен для AI»: a token of the person's agent; every request with it is a model, so every person-only route answers 403. At most 10 live ones (429 too_many). The token is in the answer once. The person (not a model, not an agent token) */
+        post: operations["createTeamAgentToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/tokens/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke the named tokens in one request: closed is set (another token or an administrator revoked it) and the unused invitations those tokens made are deleted. One's own, or any (administrator). The person (not a model) */
+        post: operations["revokeTeamTokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Приглашают»: pass_on false — administrators invite people (the default), true — every active member, a role not above their own. The person (not a model) */
+        get: operations["getTeamSettings"];
+        /** Change «Приглашают»; switching it off expires the unused invitations of people made by members who are not administrators. Administrator */
+        put: operations["changeTeamSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3607,7 +3643,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** DELETE /team/members/{uid} of the team server. Only a person. Off on a team server */
+        /** DELETE /team/members/{uid} of the team server (chain=1 — with those who joined through them within 7 days). Only a person. Off on a team server */
         delete: operations["removeRemoteTeamMember"];
         options?: never;
         head?: never;
@@ -3667,6 +3703,46 @@ export interface paths {
         /** GET /team/tokens of the team server (all=true — of every member, administrator). Only a person. Off on a team server */
         get: operations["listRemoteTeamTokens"];
         put?: never;
+        /** POST /team/tokens of the team server («Токен для AI»); the token is in the answer once and is not stored here. Only a person. Off on a team server */
+        post: operations["createRemoteTeamAgentToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/tokens/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /team/tokens/revoke of the team server. Only a person. Off on a team server */
+        post: operations["revokeRemoteTeamTokens"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/settings of the team server; an older server answers 404 («Сервер старее.»). Only a person. Off on a team server */
+        get: operations["getRemoteTeamSettings"];
+        /** PUT /team/settings of the team server (administrator there). Only a person. Off on a team server */
+        put: operations["changeRemoteTeamSettings"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5303,8 +5379,16 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают») */
             features?: string[];
+            /** @description «Приглашают: все» (feature pass_on) */
+            pass_on?: boolean;
+            /** @description Administrator only: the last person who joined by a member's invitation (the point «Новый участник») */
+            team?: {
+                /** @description The number of that log row */
+                joined: number | null;
+                name: string | null;
+            };
         };
         /** @description Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
         SyncDocument: {
@@ -5666,6 +5750,10 @@ export interface components {
             as_author?: number | null;
             /** @description With as_author: the name the records came with before this member's name replaced it («раньше: Ольга») */
             as_author_name?: string | null;
+            /** @description The name of the person who invited them («приглашение: Борис»); absent from older servers */
+            invited_by_name?: string | null;
+            /** @description Only in the answer of a removal with chain=1: the uids removed with them */
+            chain?: string[];
         };
         TeamMemberList: {
             members: components["schemas"]["TeamMember"][];
@@ -5734,6 +5822,29 @@ export interface components {
              * @description The uid this invitation admits under itself, or null
              */
             author?: string | null;
+            /** @description With close: the tokens closed at once */
+            closed?: string[];
+            /** @description With close: unused invitations those tokens made, deleted as by «Отозвать» */
+            invitations_deleted?: number;
+        };
+        TeamSettings: {
+            /** @description «Приглашают: все» — true; «администраторы» — false (the default) */
+            pass_on: boolean;
+        };
+        TeamAgentTokenAsk: {
+            /** @enum {boolean} */
+            agent: true;
+            /** @description The client, as the list shows it: «AI · Claude» */
+            name: string;
+        };
+        TeamAgentToken: {
+            /** @description Bearer token of the agent; shown once */
+            token: string;
+            /** Format: uuid */
+            token_id: string;
+            name: string;
+            /** @description «AI · <name>» */
+            device: string;
         };
         TeamToken: {
             /** Format: uuid */
@@ -5747,6 +5858,17 @@ export interface components {
             last_used_at: string | null;
             /** Format: date-time */
             revoked_at: string | null;
+            /**
+             * Format: uuid
+             * @description The token this one came from (it made the invitation this one joined by); absent from older servers
+             */
+            via?: string | null;
+            /** @description The id of the computer's key, when it joined by key */
+            key?: string | null;
+            /** @description A token of the person's agent («AI · Claude») */
+            agent?: boolean;
+            /** @description Revoked by another token or by an administrator */
+            closed?: boolean;
             /** @description The token this request came with (the computer or browser in use). «Выйти» closes it; the window of «Отозвать» does not offer it. Servers before 0.1.0a19 do not send it. */
             current?: boolean;
         };
@@ -5852,6 +5974,15 @@ export interface components {
             lost: number;
             /** Format: date-time */
             synced_at: string | null;
+            /** @description From the last exchange; null for an older server or before the first exchange */
+            team?: {
+                /** @description «Приглашают: все» on the server */
+                pass_on: boolean;
+                /** @description Administrator only: the number of the last log row of a person who joined by a member's invitation (the point «Новый участник»); the app remembers the one it saw */
+                joined: number | null;
+                /** @description The name of that person */
+                name: string | null;
+            } | null;
         };
         TeamInvitationPreview: {
             crystal: {
@@ -14857,7 +14988,9 @@ export interface operations {
     };
     removeTeamMember: {
         parameters: {
-            query?: never;
+            query?: {
+                chain?: "1" | "true";
+            };
             header?: never;
             path: {
                 uid: string;
@@ -14949,6 +15082,8 @@ export interface operations {
                      * @description With role: this uid joins under itself — the author of imported records, the person of the server or a removed member («Кто»). Administrator only; not for a member (400) or an unknown uid (404)
                      */
                     author?: string;
+                    /** @description With member, administrator only: tokens of that member closed at once («Закрыть прежние») */
+                    close?: string[];
                     /** @description Lifetime in days (default 7, a device invitation 1); at most 30 */
                     days?: number;
                     /** @description Lifetime in hours instead of days */
@@ -15008,6 +15143,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamTokenList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createTeamAgentToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamAgentTokenAsk"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeTeamTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    tokens: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        tokens: components["schemas"]["TeamToken"][];
+                        invitations_deleted: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeTeamSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSettings"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -15529,7 +15765,9 @@ export interface operations {
     };
     removeRemoteTeamMember: {
         parameters: {
-            query?: never;
+            query?: {
+                chain?: "1" | "true";
+            };
             header?: never;
             path: {
                 id: string;
@@ -15619,6 +15857,9 @@ export interface operations {
                     role?: components["schemas"]["TeamRole"];
                     /** Format: uuid */
                     member?: string;
+                    /** Format: uuid */
+                    author?: string;
+                    close?: string[];
                     days?: number;
                     hours?: number;
                 };
@@ -15679,6 +15920,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TeamTokenList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createRemoteTeamAgentToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamAgentTokenAsk"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentToken"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeRemoteTeamTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    tokens: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRemoteTeamSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeRemoteTeamSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamSettings"];
                 };
             };
             default: components["responses"]["Problem"];

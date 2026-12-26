@@ -19,6 +19,8 @@ import { useSavedRunId } from "../crystals/savedRun";
 import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import { useUpdates } from "../updates/updates";
+import { NewMember } from "./NewMember";
+import { usePoint } from "./points";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
 import "./statusbar.css";
 import { CatalystCrystal } from "../../ui/crystal/CatalystCrystal";
@@ -397,6 +399,18 @@ function Cloud() {
   );
 }
 
+/** The one point of the parts (points.ts): the smallest number of the shared table. */
+function PointItem() {
+  const point = usePoint();
+  if (!point) return null;
+  return (
+    <Item label={point.label} onPress={point.onPress} attention tone="accent">
+      <span className="sbar__point" aria-hidden="true" />
+      <span className="sbar__text">{point.label}</span>
+    </Item>
+  );
+}
+
 export function StatusBar({ onChat }: { onChat: () => void }) {
   const { owner, session, query } = useConnections();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
@@ -409,6 +423,8 @@ export function StatusBar({ onChat }: { onChat: () => void }) {
       </div>
       {owner && (
         <div className="sbar__right">
+          <NewMember />
+          <PointItem />
           <Background />
           <Cloud />
           <Crystals />
