@@ -233,3 +233,14 @@ def test_a_retired_own_version_leaves_one_of_its_two_cloud_rows_shown(kb):
     assert len(shown) == 1
     from amemo.versions import view
     assert len({t, h} - set(view.stepping_back(kb, [t, h]))) == 1
+
+
+def test_a_marked_copy_that_came_first_joins_the_named_record_when_it_arrives(kb):
+    # network-6: the crystal of the copy connected before the crystal of the original
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    common = uuid7()
+    u = row(kb, b, note("Отметка"), same=[family.mark(common)])
+    family.settle(kb, [u])
+    h = row(kb, a, note("Отметка"), common)
+    family.settle(kb, [h])
+    assert len(set(listed(kb)) & {f"atm:{u}", f"atm:{h}"}) == 1
