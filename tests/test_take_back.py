@@ -171,3 +171,41 @@ def test_a_file_taken_back_leaves_the_full_backup_of_the_server_possible(two, tm
     kept, outside, _ = backup._split_versions(server, store, backup._file_versions(server))
     kept, outside = backup._required(server, store, kept, outside)
     assert digest not in {v["digest"] for v in kept} and digest in {v["digest"] for v in outside}
+
+
+def test_read8_copies_files_0_taken_back_never_drops_the_persons_own_file(two, tmp_path):
+    """The author's own document gets no «Автор забрал файл», and «Убрать» on a colleague's file keeps the bytes
+    when they are the only file of the person's own twin document."""
+    from amemo import api, cloud_file, copies, objects, view_cache
+    from amemo.ids import uuid7
+    a, b = two["a"], two["b"]
+    note, digest = _sent_file(two)
+    [(own, n)] = a.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchall()
+    # an administrator, or A's second computer, took it back: the journal brings stored false to this computer
+    a.conn.execute("INSERT INTO cloud_file (remote, digest, stored, taken_at) SELECT id, %s, false, now() FROM remote "
+                   "WHERE name = %s ON CONFLICT (remote, digest) DO UPDATE SET stored = false, taken_at = now()",
+                   (digest, a.name))
+    assert cloud_file.taken(a.conn, own) == []
+    assert api.object_view(a.conn, own, a.store)["cloud"]["taken"] == 0
+
+    b.exchange()
+    [(pulled, m)] = b.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchall()
+    view_cache.configure(tmp_path)
+    try:
+        with b.conn.transaction():
+            view_cache.open_(b.conn, sync.get(b.conn, b.name), digest, transport=b.transport)
+        copies.keep(b.conn, b.store, pulled, m, by=b.agent)
+        twin = uuid7()                               # B's own document of the same PDF: its bytes are only that copy
+        b.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'twin.pdf', "
+                       "now())", (twin,))
+        b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) SELECT %s, 'file', "
+                       "1, digest, size, now() FROM object_version WHERE object_id = %s AND n = %s", (twin, pulled, m))
+        sync.take_back(a.conn, a.name, digest, store=a.store)
+        b.exchange()
+        assert view_cache.file_of(digest) is None
+        assert cloud_file.taken(b.conn, pulled) == [m]
+        assert cloud_file.settle(b.conn, b.store, pulled, remove=True, by=b.agent) == {"removed": 0}
+        assert objects.file_state(b.conn, b.store, twin, 1) == "copy"
+        assert cloud_file.taken(b.conn, pulled) == []
+    finally:
+        view_cache.configure(None)

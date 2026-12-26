@@ -19,6 +19,8 @@ amemo больше не копирует файл сам: копию делае�
   note_existing(conn, store) — прежние копии в хранилище → строки origin = before; работа после запуска службы.
   counts(conn) — {"files", "bytes"}: «Копии: 214 файлов, 3,1 ГБ».
   where(conn, store, digest) — где копия отпечатка: (layout, object_id, n) или None.
+  owned(conn, digest), only_own(conn, store, digest) — отпечаток есть у своего документа человека; копия — его
+    единственный файл.
 """
 from __future__ import annotations
 
@@ -105,6 +107,21 @@ def where(conn, store: ObjectStore, digest: str) -> tuple[str, object, int | Non
         if objects._copy_file(store, object_id, n, digest) is not None:
             return "object", object_id, n
     return None
+
+
+def owned(conn, digest: str) -> bool:
+    """A version with this digest belongs to a document of the person's own: an object that is not a copy of a cloud
+    crystal's object (sync_object with origin pulled)."""
+    pulled = ("AND NOT EXISTS (SELECT 1 FROM sync_object s WHERE s.object_id = v.object_id AND s.origin = 'pulled')"
+              if conn.execute("SELECT to_regclass('sync_object')").fetchone()[0] is not None else "")
+    return conn.execute(f"SELECT EXISTS (SELECT 1 FROM object_version v WHERE v.digest = %s {pulled})",
+                        (digest,)).fetchone()[0]
+
+
+def only_own(conn, store: ObjectStore, digest: str) -> bool:
+    """The copy of this digest is the only file of a document of the person's own: no place outside the store holds
+    it (elsewhere). An action about a colleague's file («Убрать» after «Автор забрал файл») never drops it."""
+    return owned(conn, digest) and elsewhere(conn, store, digest) is None
 
 
 def _fresh(file: Path) -> str | None:
