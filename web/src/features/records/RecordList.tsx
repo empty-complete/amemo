@@ -19,6 +19,7 @@ import { StatusText } from "../../ui/StatusText";
 import { ExportForm } from "../bundles/ExportForm";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
+import { useKindVocab } from "../crystals/kindVocab";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
 import { useReferenceWindow } from "../references/open";
@@ -141,7 +142,8 @@ export function RecordList({
   const person = !!session.data?.can_write && !!session.data.agent.startsWith("person:");
   const filter: RecordFilter = crystal ? { ...given, crystal } : given;
   const list = useInfiniteQuery(q.recordPages(folder, filter));
-  const vocab = useQuery(q.vocab("kind", crystal));
+  // the kinds of every crystal in the list, not only the main one: a kind never shows as its bare code
+  const vocab = useKindVocab(crystal);
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = list;
   useEffect(() => {

@@ -301,7 +301,7 @@
         "confirm": "Убрать"
       },
       "will": "Уберём {{count}}.",
-      "nowhere": "{{count}} больше нигде нет.",
+      "nowhere": "Оставим {{count}}.",
       "drives": "Останутся на дисках: {{drives}}."
     },
     "backup": {
