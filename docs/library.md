@@ -353,6 +353,14 @@ level 1 report. The returned `Imported` also carries `changeset_id`, `queued` an
   with cell values as in the text used by checks. At most 10 000 cells per call (counted as a rectangle,
   empty cells too); without a range the window is `A1:L40`, cut at the data. `ObjectError.code` is
   `not_found`, `invalid` or `too_large`.
+- **Document cards** — a card is a record of kind `document` with a block `bib` (CSL-JSON field names; `bib_en`
+  for the English form). `cards.types()` lists the seventeen types, `cards.label(bib, bib_en)` gives the label by language
+  (a designation before the title for standards and the like, the file name when there is no title).
+- **Reference lists** — `reference_list.make(conn, style=, order="cited" | "alpha", language="en" | "ru",
+  latin=False, refs= | folder= | tag= | keys= | text=)` takes exactly one source and returns `{style, lines, text,
+  html, latex, missing}`; without `style` the last choice is used, and `latex` is a `thebibliography` block. A label
+  without a card goes to `missing`, not to a refusal. `exchange.text_of(conn, source, "bibtex" | "ris" | "csl")`
+  returns the cards as a file and their count.
 
 ## Backup
 

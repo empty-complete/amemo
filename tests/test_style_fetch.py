@@ -61,3 +61,10 @@ def test_p8_26_a_missing_file_is_nothing_found_and_no_redirect_is_followed(opene
     with pytest.raises(style_fetch.FetchError) as unknown:
         style_fetch.fetch("not-in-the-index")
     assert unknown.value.code == "style_not_found" and len(opened) == 1
+
+
+def test_styles_4_an_exact_name_comes_first_among_many_matches():
+    # «Science» matches 828 styles; it used to be cut at the first 50 in the order of ids
+    for name in ("Science", "Medicine", "gene", "RNA"):
+        got = style_fetch.find(name)
+        assert got and got[0]["id"] == name.lower(), (name, [r["id"] for r in got[:3]])
