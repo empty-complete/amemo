@@ -338,6 +338,12 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
             found = held.file_of(digest)
             if found is not None:
                 return found, "no_place"
+    if not server:
+        # bytes fetched by «Открыть» from a cloud crystal (lit-31): a cache, not a copy; «Хранить копию» reads them
+        from . import view_cache
+        found = view_cache.file_of(digest)
+        if found is not None:
+            return found, "viewed"
     return None, None
 
 
@@ -404,6 +410,8 @@ def file_state(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         _, how = _find(conn, store, object_uuid(object_id), n)
     except ObjectError:
         return None
+    if how == "viewed":                      # only in the view cache of a cloud crystal (lit-31): not a copy
+        return "in_cloud"
     return how or "not_found"
 
 
@@ -769,7 +777,6 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
             n = conn.execute("SELECT max(n) + 1 FROM object_version WHERE object_id = %s", (same[0],)).fetchone()[0]
             conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                          "VALUES (%s, 'file', %s, %s, %s, %s)", (same[0], n, digest, st.st_size, at))
-            review.on_new_version(conn, same[0], n, agent=agent, at=at)
             version = Version(same[0], n, digest, "file", created=True)
         else:
             object_id = uuid7()
@@ -780,6 +787,10 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
             version = Version(object_id, 1, digest, "file", created=True)
         places.note(conn, version.object_id, version.n, file, added_by=agent, at=at, st=st)
         pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
+        if same is not None and row is None:
+            # the same text as the version before: no questions, as on «Проверить файлы» (6.6, moved-select-5)
+            from . import moved
+            moved.questions(conn, version.object_id, version.n - 1, version.n, got, agent=agent, at=at)
     return AddedFile(version, got is None, pages)
 
 

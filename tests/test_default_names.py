@@ -61,3 +61,11 @@ def test_a_cloud_copy_and_another_language_are_left_alone(pg):
     assert crystals.get(pg, crystals.main_id(pg))["name"] == "Основной"
     with pytest.raises(crystals.CrystalError):
         crystals.default_names(pg, "de", OWNER)
+
+
+def test_read6_a_crystal_the_person_named_keeps_its_name_even_with_a_default_word(pg):
+    db.prepare(pg, owner=OWNER)
+    roles = destinations.assignments(pg, OWNER)
+    crystals.rename(pg, roles["inbox"], "Inbox", agent=OWNER)       # a Russian screen, an English name by choice
+    crystals.default_names(pg, "ru", OWNER)
+    assert _names(pg)["inbox"] == "Inbox"

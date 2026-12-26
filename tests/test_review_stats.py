@@ -134,7 +134,8 @@ def test_stats_all_sections(kb, store, docs):
     assert out["records"] == {"atoms": {"draft": 4, "needs_review": 1, "auto_verified": 1, "verified": 3,
                                         "rejected": 1, "deprecated": 0, "superseded": 0}}
     assert out["sources"] == {"ok": 8, "moved": 0, "fuzzy": 0, "by_locator": 0, "unresolved": 0, "not_found": 0,
-                              "no_file": 0, "no_text": 0, "external": 1, "error": 0, "unchecked": 1}
+                              "no_file": 0, "no_text": 0, "external": 1, "error": 0, "no_file_witnessed": 0,
+                              "unchecked": 1}
 
 
 def test_window_limits_done_and_changesets(kb, store, docs):

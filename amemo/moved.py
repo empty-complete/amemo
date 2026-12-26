@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import copies, held, objects, places, review, same_text
+from . import cards, copies, held, objects, places, review, same_text
 from .ocfl_store import ObjectStore
 
 
@@ -95,10 +95,19 @@ def bind(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
 
 def _not_found(conn, store) -> list[tuple]:
     """Последние версии файлов, байтов которых здесь нет: (object_id, n, digest, size, name)."""
+    # not a removed document (archived and held by no current card or edition: «Убрать» is not undone without a
+    # word), and not a file of a cloud crystal that never had a place here: that one is «not here» (moved-select-4)
     rows = conn.execute(
         "SELECT v.object_id, v.n, v.digest, v.size, o.original_name FROM object_version v JOIN object o ON o.id = "
         "v.object_id WHERE o.kind = 'file' AND v.digest IS NOT NULL AND v.n = (SELECT max(n) FROM object_version w "
-        "WHERE w.object_id = v.object_id) ORDER BY v.object_id").fetchall()
+        "WHERE w.object_id = v.object_id) "
+        "AND NOT (EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) "
+        "AND NOT EXISTS (SELECT 1 FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id JOIN atom ha "
+        "ON ha.id = hr.atom_id WHERE hs.object_id = o.id AND hs.quote IS NULL AND ha.kind IN ('document', 'edition') "
+        "AND ha.status <> ALL(%s))) "
+        "AND NOT (EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) "
+        "AND NOT EXISTS (SELECT 1 FROM object_place op WHERE op.object_id = o.id)) "
+        "ORDER BY v.object_id", (list(cards.RETIRED),)).fetchall()
     return [r for r in rows if objects.file_state(conn, store, r[0], r[1]) == "not_found"]
 
 
@@ -132,7 +141,10 @@ def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent:
             f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.kind, x.crystal "
             f"FROM source s JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} x ON x.id = r.{t}_id "
             "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
-            "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' ORDER BY 1, 2", (digest,)).fetchall()
+            "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' "
+            # a copy of a cloud crystal: source.verdict is the server's; the own check there is witness.recheck
+            + ("AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = x.crystal) " if t == "atom" else "")
+            + "ORDER BY 1, 2", (digest,)).fetchall()
         for revision_id, position, src, kind, crystal in rows:
             if not isinstance(src, dict):
                 continue
@@ -156,6 +168,15 @@ def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent:
             closed += conn.execute(
                 f"UPDATE review_item SET state = 'done', closed_at = %s WHERE {t}_revision_id = %s "
                 "AND reason = 'imported' AND state IN ('queued', 'claimed')", (_now(), revision_id)).rowcount
+    # the own check in the copies of cloud crystals: a source_witness row of the member, sent alone (lit-30b)
+    from . import witness
+    for object_id, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s ORDER BY 1, 2",
+                                     (digest,)).fetchall():
+        try:
+            with conn.transaction():
+                checked += witness.recheck(conn, store, object_id, n)
+        except Exception:                        # noqa: BLE001 — the own check never undoes the new place
+            continue
     return {"checked": checked, "closed": closed}
 
 
@@ -189,20 +210,29 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         copies.follow(conn, store, object_id, n, Path(file), (name and name[0]) or Path(file).name, digest, by=agent)
         if got is not None and got is not objects._NOT_READ:
             objects._keep_text(conn, digest, got, at)
-        old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
-                                  (object_id, old)).fetchone()[0]
-        if old_digest is not None:
-            facts = conn.execute("SELECT text_norm FROM object_facts WHERE digest = %s", (old_digest,)).fetchone()
-            if facts is None or facts[0] is None:
-                try:
-                    same_text.remember(conn, old_digest, objects._from_cache(conn.execute(
-                        "SELECT page, text, text_source FROM object_text WHERE digest = %s ORDER BY page",
-                        (old_digest,)).fetchall()).pages)
-                except IndexError:
-                    pass
-        if not (got is not None and same_text.decide(conn, object_id, old, n, got.pages)):
-            review.on_new_version(conn, object_id, n, agent=agent, at=at)
+        questions(conn, object_id, old, n, got, agent=agent, at=at)
     return n
+
+
+def questions(conn: psycopg.Connection, object_id: uuid.UUID, old: int, n: int, got, *, agent: str, at) -> None:
+    """После новой версии n (в её транзакции): тот же текст, что у old (same_text.decide), — пунктов нет; иначе
+    source_changed (review.on_new_version). got — текст новой версии (sources.Extracted); не прочитан или прочитана
+    часть страниц — пункты, как раньше: равенства не видно."""
+    if got is objects._NOT_READ or (got is not None and got.numbers is not None):
+        got = None
+    old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                              (object_id, old)).fetchone()[0]
+    if old_digest is not None and got is not None:
+        facts = conn.execute("SELECT text_norm FROM object_facts WHERE digest = %s", (old_digest,)).fetchone()
+        if facts is None or facts[0] is None:
+            try:
+                same_text.remember(conn, old_digest, objects._from_cache(conn.execute(
+                    "SELECT page, text, text_source FROM object_text WHERE digest = %s ORDER BY page",
+                    (old_digest,)).fetchall()).pages)
+            except IndexError:
+                pass
+    if not (got is not None and same_text.decide(conn, object_id, old, n, got.pages)):
+        review.on_new_version(conn, object_id, n, agent=agent, at=at)
 
 
 def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> dict:

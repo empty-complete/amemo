@@ -339,3 +339,20 @@ def test_closing_a_key_closes_what_came_from_its_token(kb, world):
                                  (uuid.UUID(ai["token_id"]),)).fetchone()
     assert revoked and closed
     assert kb.execute("SELECT 1 FROM invitation WHERE id = %s", (uuid.UUID(code["id"]),)).fetchone() is None
+
+
+def test_an_id_another_uid_presented_first_waits_and_is_not_accepted_by_time(kb, world):
+    """repairs-net-2: Anna's id X waits (a member from before the update, how = put); Eve, newly invited, presents
+    the same X with her own computer key. Eve's row waits too, and only Anna's is accepted by time."""
+    anna, eve = world["member"]["uid"], world["reader"]["uid"]
+    x = Who(8)
+    assert present(kb, anna, x, "put") == "waiting"
+    assert present(kb, eve, x, "invite", n=1) == "waiting"
+    crystal = sync_docs.team_crystal(kb)
+    days = limits.ID_AUTO_DAYS
+    kb.execute("UPDATE person_key SET seen = now() - %s WHERE person = %s AND id = %s",
+               (timedelta(days=days + 1), uuid.UUID(str(anna)), x.id))
+    kb.execute("UPDATE person_key SET seen = now() - %s WHERE person = %s AND id = %s",
+               (timedelta(days=days, hours=1), uuid.UUID(str(eve)), x.id))
+    assert person_keys.accept_by_time(kb, crystal) == 1
+    assert state_of(kb, anna, x.id) == "bound" and state_of(kb, eve, x.id) == "waiting"

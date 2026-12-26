@@ -1,6 +1,7 @@
 """Одна работа (литература, lit-21; раздел 5.8): П5.11–П5.18, по одной проверке на утверждение. Тесты идут только
 в CI: карточка, записанная check.submit, встречает другие по ключам сама (card_pairs.meet)."""
 import pymupdf
+import pytest
 
 from amemo import card_pairs, check, merges, objects
 from amemo.check import Proposal
@@ -102,9 +103,44 @@ def test_p5_17_a_standard_as_issued_and_with_amendments_are_two_editions_of_one_
                       "AND r.payload->>'edition_of' = %s", (f"atm:{a}",)).fetchone()[0]
     body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
     assert held == 2 and not body.get("sources")
+    assert merges.undoable(kb, done["merge"]) == (True, None)
+
+
+def test_editions_of_cards_with_other_values_are_refused_before_anything_is_written(kb, store, docs, tmp_path):
+    std = {"type": "standard", "number": "СП 20.13330.2016", "title": "Нагрузки и воздействия"}
+    first = file(kb, store, tmp_path, "sp20.pdf", "SP 20.13330.2016 as issued")
+    second = file(kb, store, tmp_path, "sp20-izm.pdf", "SP 20.13330.2016 with amendments 1-6")
+    a = card(kb, store, docs, {**std, "note": "Действует с 2017 года"}, file=first)
+    b = card(kb, store, docs, {**std, "note": "Изменения 1-6 учтены"}, file=second)
+    with pytest.raises(merges.MergeError) as refused:
+        card_pairs.edition(kb, store, a, b, agent=PERSON)
+    assert refused.value.code == "merge_choice_required" and status(kb, b) != "superseded"
+    assert kb.execute("SELECT count(*) FROM atom WHERE kind = 'edition'").fetchone()[0] == 0
 
 
 def test_p5_18_iso_12543_and_its_adoption_as_gost_are_two_cards(kb, store, docs):
     iso = card(kb, store, docs, {"type": "standard", "number": "ISO 12543-1:2011", "title": "Laminated glass"})
     gost = card(kb, store, docs, {"type": "standard", "number": "ГОСТ Р ИСО 12543-1-2014", "title": "Laminated glass"})
     assert status(kb, iso) != "superseded" and status(kb, gost) != "superseded" and pairs(kb, iso, gost) == 0
+
+
+def test_a_join_the_person_undid_is_not_made_again_by_the_next_save(kb, store, docs):
+    a = card(kb, store, docs, ARTICLE)
+    b = card(kb, store, docs, {**ARTICLE, "volume": "12"})
+    assert status(kb, b) == "superseded"
+    done = kb.execute("SELECT id FROM record_merge WHERE retired = %s", (b,)).fetchone()[0]
+    merges.undo(kb, done, agent=PERSON)
+    body = kb.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (b,)).fetchone()
+    payload = {k: v for k, v in body[1].items() if k != "bib_by"}
+    payload["bib"] = {**payload["bib"], "issue": "3"}
+    edit = Proposal("atom", payload, record_id=b, base_revision=body[0])
+    edited = check.submit(kb, store, docs, [edit], agent=PERSON)
+    assert edited.state == "approved", edited.report["issues"]
+    assert status(kb, b) != "superseded" and pairs(kb, a, b) == 1
+
+
+def test_a_join_that_would_add_values_to_a_checked_card_is_only_proposed(kb, store, docs):
+    a = card(kb, store, docs, ARTICLE)
+    kb.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (a,))
+    b = card(kb, store, docs, {**ARTICLE, "volume": "12"})
+    assert status(kb, b) != "superseded" and status(kb, a) == "verified" and pairs(kb, a, b) == 1

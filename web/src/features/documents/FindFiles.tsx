@@ -25,6 +25,8 @@ export function FindFiles({ id, version }: { id: string; version: number }) {
     setAsking(null);
     void client.invalidateQueries({ queryKey: ["object", id] });
     void client.invalidateQueries({ queryKey: ["documents"] });
+    // the quotes of the file were checked again: the records that cite it show their new verdicts
+    void client.invalidateQueries({ queryKey: ["record"] });
   };
   const locate = useMutation({
     mutationFn: async (body: Body) =>

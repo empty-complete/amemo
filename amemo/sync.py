@@ -815,11 +815,18 @@ class _Apply:
             # what the server says of the file (files_optional, lit-29): applied to a version here already too, so a
             # file sent without bytes shows an honest state and is not asked for
             if d["kind"] == "file" and v.get("digest") and ("stored" in v or "pages" in v):
-                self.conn.execute(
+                # taken_at (lit-31): the server held the bytes and holds them no more — the author took the file
+                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»)
+                taken = self.conn.execute(
                     "INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, %s, %s, %s) "
                     "ON CONFLICT (remote, digest) DO UPDATE SET pages = coalesce(EXCLUDED.pages, cloud_file.pages), "
-                    "stored = coalesce(EXCLUDED.stored, cloud_file.stored)",
-                    (self.remote.id, v["digest"], v.get("pages"), v.get("stored")))
+                    "stored = coalesce(EXCLUDED.stored, cloud_file.stored), taken_at = CASE WHEN EXCLUDED.stored IS "
+                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END "
+                    "RETURNING stored IS FALSE",
+                    (self.remote.id, v["digest"], v.get("pages"), v.get("stored"))).fetchone()
+                if taken and taken[0]:
+                    from . import view_cache          # the view cache lets a taken file go at the next exchange
+                    view_cache.drop(self.conn, v["digest"])
 
     def folder(self, d: dict) -> None:
         self.conn.execute("INSERT INTO folder (path, created_at, created_by) VALUES (%s, %s, %s) "
@@ -1622,7 +1629,8 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
 
 
 def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, store) -> int:
-    """Содержимое файлов копии, которого ещё нет в хранилище: GET /sync/objects/{digest} во временный файл, сверка
+    """Содержимое файлов копии, которого ещё нет в хранилище (кроме файлов документов, lit-31: их приносит
+    «Открыть» в кэш просмотра; картинки заметок — как раньше): GET /sync/objects/{digest} во временный файл, сверка
     sha256 (ObjectStore.add_version считает хэш заново); файл с другим содержимым не сохраняется. Каждый файл — сам
     по себе: неудача одного (нет на сервере, слишком большой, не тот хэш) не мешает остальным и не меняет состояние
     связи; следующая попытка — после паузы, которая растёт (sync_fetch)."""
@@ -1640,6 +1648,11 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         # a file the server holds no bytes of (sent without them, lit-29) is not asked for: it would answer not_sent
         "AND NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
         "AND cf.stored IS FALSE) "
+        # the file of a document (cited by a source) is not fetched by itself any more (lit-31, literature 10.5):
+        # «Открыть» brings it into the view cache. Pictures of notes (attachments) come as before
+        "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
+        "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
+        "jsonb_build_object('object', 'obj:' || v.object_id::text)))) "
         # of the person's own object only versions the server holds: those cited by a revision it confirmed. A
         # private edition, never published, is not asked for: its digest does not leave (review lost-7)
         "AND (so.origin = 'pulled' OR EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "
@@ -2402,8 +2415,10 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     if recs:
                         _signed_here(conn, ids, unit_id, revs, body, got)
                     _retry_after_answer(conn, remote)
-                elif _card_exists(conn, remote, unit_id, recs, revs, links, got.get("report")):
+                elif (how := _card_exists(conn, remote, unit_id, recs, revs, links, got.get("report"))) == "met":
                     met += 1                   # one work from two computers: not a refusal (lit-32)
+                elif how == "refused":
+                    rejected += 1              # a card written in the cloud crystal itself (export-lists-2)
                 else:
                     rejected += 1
                     report = got.get("report") or _local_report("rejected", "refused")
@@ -2419,24 +2434,32 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
 
 
-def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> bool:
+def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> str | None:
     """lit-32 (литература 10.8): сервер ответил card_exists — у работы уже есть карточка в кристалле. Не отказ: своя
     неушедшая копия карточки уходит из кристалла (весь её текст есть в своей карточке), своя карточка встаёт в пару
     с названной, и единица ждёт снова новой единицей (у прежнего id на сервере есть отказ) без копии: ссылки на
     карточку уходят с id облачной (sync_ids.held). Названной карточки здесь ещё нет — единица ждёт следующего обмена
-    целиком. Вернуть True, когда ответ — card_exists."""
+    целиком. Своей карточки дома нет (карточка написана прямо в кристалл), а названная уже здесь — единица отказана
+    с id названной карточки: иначе она ходила бы по кругу (export-lists-2). Вернуть "met" или "refused", когда
+    ответ — card_exists, иначе None."""
     from . import card_sync
     from .sync_ids import Ids
     issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict) and i.get("code") == "card_exists"]
     details = issues[0].get("details") if issues else None
     if not isinstance(details, dict) or not details.get("record") or not details.get("card"):
-        return False
+        return None
     copy = conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND coalesce(origin, id)::text = %s",
                         (list(recs), str(details["record"]))).fetchone()
     pair = conn.execute("SELECT mine FROM version_pair WHERE cloud = %s AND crystal = %s",
                         (copy[0], remote.crystal)).fetchone() if copy else None
     named = Ids(conn, remote.id, remote.crystal).record(details["card"])
     recs, revs = list(recs), list(revs)
+    if copy is not None and pair is None and named is not None:
+        # the records cite the card written here; only the person can point them to the card already there
+        _reject_unit(conn, unit_id, _local_report(
+            "card_exists", f"not sent: the cloud crystal already holds a card of this work, atm:{named}; "
+                           f"cite that card in place of atm:{copy[0]} and send again"))
+        return "refused"
     if copy is not None and pair is not None and named is not None:
         with local_writes(conn):
             conn.execute("DELETE FROM version_pair WHERE mine = %s AND crystal = %s", (pair[0], remote.crystal))
@@ -2460,7 +2483,7 @@ def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> bo
                      "state, reason, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'unsent', %s, "
                      "clock_timestamp())", (uuid7(), remote.id, row[0], row[1], recs, revs, list(links), row[2],
                                             Jsonb(waits) if waits else None))
-    return True
+    return "met"
 
 
 def _signed_here(conn, ids, unit_id, revs, body: dict, got: dict) -> None:

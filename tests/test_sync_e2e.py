@@ -435,10 +435,10 @@ def test_a_file_with_a_wrong_hash_is_not_stored(two):
     b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                    "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest, len(data)))
     b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT %s, id, 'pulled' FROM remote", (oid,))
+    # a picture of a note: the file of a document is no longer fetched by itself (lit-31), a picture is
     with sync.applying(b.conn, b.crystal):
-        made = records.commit(b.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
-            {"object": f"obj:{oid}", "object_version": 1, "digest": digest, "quote": "file"}]})], agent=b.agent,
-            crystal=b.crystal)
+        made = records.commit(b.conn, [records.Item("atom", {**doc("С файлом"), "attachments": [
+            {"object": f"obj:{oid}", "object_version": 1}]})], agent=b.agent, crystal=b.crystal)
     assert made.revisions
     stored = sync.fetch_files(b.conn, sync.get(b.conn, "team"), b.transport, b.store)
     assert stored == 0
