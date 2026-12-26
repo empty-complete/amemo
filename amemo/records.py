@@ -710,27 +710,40 @@ def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:
     """Проекция текущей ревизии в записи: key, вид; редакция и её срок действия — у любого атома с edition_of (по
     свойствам тела, а не по коду вида; без valid_from срок пуст, как прежде у редакции без даты). Текущей ревизии нет
     (новая запись отклонена) — ключ и срок редакции освобождаются."""
-    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()
-    conn.execute("DELETE FROM edition WHERE atom_id = %s", (record_id,))
-    if row is None:
-        conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (record_id,))
+    _refresh_many(conn, target, [record_id])
+
+
+def _refresh_many(conn, target: Target, record_ids) -> None:
+    """_refresh of several records, the same rows: their current bodies are read with one statement (a page of a
+    first read), the writes go one a record."""
+    ids = list(dict.fromkeys(record_ids))
+    if not ids:
         return
-    body = row[0]
-    kind = body.get("kind") or body.get("entity_class")          # текущая ревизия до служебной — amem.entity/1
-    try:
-        conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))
-        if body.get("edition_of"):
-            edition_of = body["edition_of"].split(":", 1)[1]
-            if edition_of == str(record_id):
-                raise RecordError("an edition cannot be an edition of itself")
-            start, end = body.get("valid_from"), body.get("valid_to")
-            valid = Range(date.fromisoformat(start), date.fromisoformat(end) if end else None, "[]") if start else None
-            conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
-                         (record_id, edition_of, valid))
-    except psycopg.errors.UniqueViolation as e:
-        raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") from e
-    except psycopg.errors.ExclusionViolation as e:
-        raise RecordError("the validity period overlaps another edition of the same document") from e
+    bodies = dict(conn.execute("SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)",
+                               (ids,)).fetchall())
+    conn.execute("DELETE FROM edition WHERE atom_id = ANY(%s)", (ids,))
+    for record_id in ids:
+        body = bodies.get(record_id)
+        if body is None:
+            conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (record_id,))
+            continue
+        kind = body.get("kind") or body.get("entity_class")      # текущая ревизия до служебной — amem.entity/1
+        try:
+            conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))
+            if body.get("edition_of"):
+                edition_of = body["edition_of"].split(":", 1)[1]
+                if edition_of == str(record_id):
+                    raise RecordError("an edition cannot be an edition of itself")
+                start, end = body.get("valid_from"), body.get("valid_to")
+                valid = Range(date.fromisoformat(start), date.fromisoformat(end) if end else None, "[]") \
+                    if start else None
+                conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",
+                             (record_id, edition_of, valid))
+        except psycopg.errors.UniqueViolation as e:
+            raise RecordError(f"the key {body.get('key')!r} is already taken by another record in this crystal") \
+                from e
+        except psycopg.errors.ExclusionViolation as e:
+            raise RecordError("the validity period overlaps another edition of the same document") from e
 
 
 def _log_status(conn, target, record_id, status, agent, reason, at) -> None:

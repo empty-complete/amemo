@@ -901,6 +901,13 @@ class _Apply:
         self.project(record_id)
         self.known(local, "revision")
 
+    def project_all(self, record_ids: list) -> None:
+        """project(quick=True) of every record of a page at once: the same rows, read for all of them together
+        (records._refresh_many, search.refresh_records); a taken key fails the page as before."""
+        from . import search
+        records._refresh_many(self.conn, "atom", record_ids)
+        search.refresh_records(self.conn, "atom", record_ids)
+
     def project(self, record_id: uuid.UUID, *, quick: bool = False) -> None:
         """Проекции записи из её текущей ревизии (ключ, вид, редакция, поиск). Ключ, который в кристалле занят
         неотправленной записью, снимается с неё (её тело не меняется; сервер её с этим ключом всё равно не примет);
@@ -1161,8 +1168,7 @@ def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, i
                     work.seq = seq
                     getattr(work, d["type"])(d)
                 deferred, work.deferred = work.deferred, None
-                for record_id in deferred:
-                    work.project(record_id, quick=True)
+                work.project_all(list(deferred))
             return len(everything)
         except APPLY_ERRORS:
             work.deferred = None

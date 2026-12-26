@@ -141,11 +141,19 @@ def shown_text(payload: dict, target: Target, lang: str | None = None) -> str:
     return " ".join(fragment for parts in (a, b, c, d) for fragment in _fragments(parts))
 
 
-def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None) -> set[str]:
-    """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей."""
+def _name_keys(conn: psycopg.Connection, payload: dict, crystal=None, known: dict | None = None) -> set[str]:
+    """Ключи record_name (M4 рецензии): только у видов, которые называют вещь; слова имени — только у людей.
+    known — the naming of a (kind, crystal) already asked in this call (refresh_records): asked once."""
     from . import vocab
     kind = payload.get("kind") or payload.get("entity_class")
-    naming = vocab.naming(conn, kind, crystal=crystal) if isinstance(kind, str) else "none"
+    if not isinstance(kind, str):
+        naming = "none"
+    elif known is not None and (kind, crystal) in known:
+        naming = known[(kind, crystal)]
+    else:
+        naming = vocab.naming(conn, kind, crystal=crystal)
+        if known is not None:
+            known[(kind, crystal)] = naming
     if naming == "none":
         return set()
     return {k for k in names.keys(payload) if naming == "person" or k.startswith("n:")}
@@ -159,56 +167,72 @@ def _has_record_name(conn: psycopg.Connection) -> bool:
 
 def refresh_record(conn: psycopg.Connection, target: Target, record_id) -> None:
     """Проекция одной записи из её текущей ревизии; вызывается в транзакции записи и при перестройке."""
+    refresh_records(conn, target, [record_id])
+
+
+def refresh_records(conn: psycopg.Connection, target: Target, record_ids) -> None:
+    """The search projection of several records from their current revisions, the same rows as refresh_record of
+    each: what they need is read once for all of them (current revisions, withdrawn memory, crystals, the naming of
+    each kind), so a page of a first read waits for the database a few times, not several times a record."""
     if target not in ("atom", "entity"):
         raise ValueError(f"unknown record target {target!r}")
     target = "atom"
+    ids = list(dict.fromkeys(record_ids))
+    if not ids:
+        return
     with conn.transaction():
-        row = conn.execute(
-            "SELECT id, payload, content_hash, recorded_at FROM atom_current WHERE atom_id = %s",
-            (record_id,)).fetchone()
+        current = {r[0]: r[1:] for r in conn.execute(
+            "SELECT c.atom_id, c.id, c.payload, c.content_hash, c.recorded_at, a.crystal FROM atom_current c "
+            "JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s)", (ids,)).fetchall()}
         # Personal memory has its own partition-aware retrieval. Rebuilding the generic search index must
         # never resurrect entries removed on consent withdrawal. Older schema versions have no registry.
-        if (row and conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0]
-                and conn.execute("SELECT 1 FROM catalyst_memory_item WHERE atom=%s", (record_id,)).fetchone()):
-            row = None
+        if current and conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0]:
+            for (atom,) in conn.execute("SELECT atom FROM catalyst_memory_item WHERE atom = ANY(%s)",
+                                        (list(current),)).fetchall():
+                current.pop(atom, None)
         names_ = _has_record_name(conn)
         if names_:
-            conn.execute("DELETE FROM record_name WHERE record_id = %s", (record_id,))
-        if row is None:
-            conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
-            conn.execute("DELETE FROM search_document WHERE target = %s AND record_id = %s", (target, record_id))
-            return
-        revision_id, payload, content_hash, recorded_at = row
-        text = search_text(payload, target)
-        # конфигурация FTS → части по весам; ключ параметра — «конфигурация_вес», имена только из кода
-        configs = {lang_.FTS["ru"]: text.weighted, lang_.FTS["en"]: text.english}
-        parts = {}
-        vectors = []
-        for config, weighted in configs.items():
-            for weight in "ABCD":
-                name = f"{config}_{weight.lower()}"
-                parts[name] = " ".join(weighted[weight])
-                part = lang_.tsvector(config, f"%({name})s")
-                vectors.append(f"setweight({part}, '{weight}')")
-        vector = " || ".join(vectors)
-        params = {"target": target, "record_id": record_id, "revision_id": revision_id,
-                  "content_hash": content_hash, "document": text.document, "codes": list(text.codes),
-                  "updated_at": recorded_at, **parts}
-        conn.execute(
-            f"INSERT INTO search_document (target, record_id, revision_id, content_hash, document, search_vector, "
-            f"codes, updated_at) VALUES (%(target)s, %(record_id)s, %(revision_id)s, %(content_hash)s, %(document)s, "
-            f"{vector}, %(codes)s, %(updated_at)s) ON CONFLICT (target, record_id) DO UPDATE SET "
-            "revision_id = EXCLUDED.revision_id, content_hash = EXCLUDED.content_hash, "
-            "document = EXCLUDED.document, search_vector = EXCLUDED.search_vector, codes = EXCLUDED.codes, "
-            "updated_at = EXCLUDED.updated_at", params)
-        conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = %s", (target, record_id))
-        with conn.cursor() as cur:
-            cur.executemany("INSERT INTO search_code (target, record_id, code) VALUES (%s, %s, %s)",
-                            [(target, record_id, code) for code in text.codes])
+            conn.execute("DELETE FROM record_name WHERE record_id = ANY(%s)", (ids,))
+        conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = ANY(%s)", (target, ids))
+        gone = [i for i in ids if i not in current]
+        if gone:
+            conn.execute("DELETE FROM search_document WHERE target = %s AND record_id = ANY(%s)", (target, gone))
+        codes, keys, naming = [], [], {}
+        for record_id in ids:
+            if record_id not in current:
+                continue
+            revision_id, payload, content_hash, recorded_at, crystal = current[record_id]
+            text = search_text(payload, target)
+            # конфигурация FTS → части по весам; ключ параметра — «конфигурация_вес», имена только из кода
+            configs = {lang_.FTS["ru"]: text.weighted, lang_.FTS["en"]: text.english}
+            parts = {}
+            vectors = []
+            for config, weighted in configs.items():
+                for weight in "ABCD":
+                    name = f"{config}_{weight.lower()}"
+                    parts[name] = " ".join(weighted[weight])
+                    part = lang_.tsvector(config, f"%({name})s")
+                    vectors.append(f"setweight({part}, '{weight}')")
+            vector = " || ".join(vectors)
+            params = {"target": target, "record_id": record_id, "revision_id": revision_id,
+                      "content_hash": content_hash, "document": text.document, "codes": list(text.codes),
+                      "updated_at": recorded_at, **parts}
+            conn.execute(
+                f"INSERT INTO search_document (target, record_id, revision_id, content_hash, document, search_vector, "
+                f"codes, updated_at) VALUES (%(target)s, %(record_id)s, %(revision_id)s, %(content_hash)s, "
+                f"%(document)s, {vector}, %(codes)s, %(updated_at)s) ON CONFLICT (target, record_id) DO UPDATE SET "
+                "revision_id = EXCLUDED.revision_id, content_hash = EXCLUDED.content_hash, "
+                "document = EXCLUDED.document, search_vector = EXCLUDED.search_vector, codes = EXCLUDED.codes, "
+                "updated_at = EXCLUDED.updated_at", params)
+            codes += [(target, record_id, code) for code in text.codes]
             if names_:
+                keys += [(record_id, key) for key in sorted(_name_keys(conn, payload, crystal, naming))]
+        with conn.cursor() as cur:
+            if codes:
+                cur.executemany("INSERT INTO search_code (target, record_id, code) VALUES (%s, %s, %s)", codes)
+            if keys:
                 cur.executemany("INSERT INTO record_name (record_id, key) VALUES (%s, %s) ON CONFLICT DO NOTHING",
-                                [(record_id, key) for key in sorted(_name_keys(conn, payload, conn.execute(
-                                    "SELECT crystal FROM atom WHERE id=%s", (record_id,)).fetchone()[0]))])
+                                keys)
 
 
 def projection_version(conn: psycopg.Connection) -> int:
