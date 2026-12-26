@@ -285,7 +285,7 @@ def _vector_channel(conn, items: list[Prepared], edited: set, found: dict, expli
         if not document:
             continue
         vector = next(vectors)
-        filters = {"kind": item.code}
+        filters = {"kind": item.code, "cards": False}     # карточка не пара по смыслу (литература 5.7)
         exclude = (item.target, item.record_id) if item.record_id is not None else None
         for row in search._vector(conn, vector, model[0], target=item.target, statuses=LIVE,
                                   exclude=exclude, **filters)[:CANDIDATES]:

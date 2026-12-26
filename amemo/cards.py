@@ -197,6 +197,17 @@ def keys(bib: dict, by: dict | None = None) -> list[tuple[str, str, str | None, 
     return unique
 
 
+def query_keys(query: str) -> list[tuple[str, str]]:
+    """Ключи card_key, которым может быть равен запрос поиска: DOI, ISBN, arXiv, обозначение, патент (без названия)."""
+    text = _text(query)
+    if not text or len(text) > 200:
+        return []
+    out = [("doi", doi(text)), ("isbn", isbn13(text)), ("arxiv", arxiv(text))]
+    if any(ch.isdigit() for ch in text):
+        out += [("number", _fold(text)), ("patent", re.sub(r"\s+", "", _fold(text)))]
+    return list(dict.fromkeys((k, v) for k, v in out if v))
+
+
 def refresh_keys(conn, atom_id: uuid.UUID, kind: str | None, payload: dict | None) -> None:
     """card_key записи заново из её текущей ревизии (выведено, строится в любой момент, 4.6)."""
     conn.execute("DELETE FROM card_key WHERE atom_id = %s", (atom_id,))
@@ -205,6 +216,22 @@ def refresh_keys(conn, atom_id: uuid.UUID, kind: str | None, payload: dict | Non
     for k, value, origin, trust in keys(payload["bib"], payload.get("bib_by") or {}):
         conn.execute("INSERT INTO card_key (atom_id, kind, value, origin, trusted) VALUES (%s, %s, %s, %s, %s) "
                      "ON CONFLICT DO NOTHING", (atom_id, k, value, origin, trust))
+
+
+# --- тишина (5.7) ---
+
+# Карточки, которых не цитирует ни одна текущая запись: у них нет вектора (5.7, «Векторы»). Цитирует — текущая
+# ревизия другой записи держит карточку держателем (source.edition_id) или цитирует (с цитатой) файл, который
+# карточка называет своим источником. Запрос без связи с внешней строкой: база считает его один раз за запрос.
+QUIET_SQL = (
+    "SELECT qa.id FROM atom qa JOIN atom_current qr ON qr.atom_id = qa.id "
+    "WHERE qa.kind = 'document' AND qr.payload ? 'bib' "
+    "AND qa.id NOT IN (SELECT qs.edition_id FROM source qs JOIN atom_current qc ON qc.id = qs.atom_revision_id "
+    "WHERE qs.edition_id IS NOT NULL AND qc.atom_id <> qs.edition_id) "
+    "AND NOT EXISTS (SELECT 1 FROM source qo JOIN source qs ON qs.object_id = qo.object_id AND qs.quote IS NOT NULL "
+    "JOIN atom_revision qc ON qc.id = qs.atom_revision_id AND qc.atom_id <> qa.id "
+    "WHERE qo.atom_revision_id = qr.id AND qo.quote IS NULL "
+    "AND qc.id = (SELECT cc.id FROM atom_current cc WHERE cc.atom_id = qc.atom_id))")
 
 
 # --- держатель файла ---

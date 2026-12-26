@@ -574,6 +574,11 @@ def propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
         normal, inputs = _BODIES[op](conn, body)
         if not access.permits_value(conn, normal):
             raise NotFound("no_atom", "a proposal input is unavailable")
+        if conn.execute("SELECT 1 FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.id = ANY(%s::uuid[]) "
+                        "AND a.kind = 'document' AND c.payload ? 'bib' LIMIT 1",
+                        ([a[4:] for a, _ in inputs],)).fetchone():
+            # карточка документа — не вход Каталиста: ни названий, ни тегов, ни вида (литература 5.7)
+            raise NotFound("no_atom", "a document card is not an input of a proposal")
         pins = [{"atom": a, "revision": n} for a, n in inputs]
         atoms = [a[4:] for a, _ in inputs]
         digest = _digest({"op": op, "body": normal})

@@ -236,6 +236,10 @@ def _row_filters(rec: str, path: str | None, kinds, statuses, nested: bool, obje
         where.append(f"{rec}.folder = %(folder)s")
     if kinds:
         where.append(f"{rec}.kind = ANY(%(kinds)s::text[])")
+    if not kinds or "document" not in kinds:
+        # карточка документа — не строка библиотеки (литература 5.7): она живёт в «Документах»; по виду document — да
+        where.append(f"({rec}.kind <> 'document' OR NOT EXISTS (SELECT 1 FROM atom_current kc "
+                     f"WHERE kc.atom_id = {rec}.id AND kc.payload ? 'bib'))")
     if objects_only:
         where.append(f"{rec}.kind IN {OBJECT_CODES_FOR_RECORD}")
     if statuses:
