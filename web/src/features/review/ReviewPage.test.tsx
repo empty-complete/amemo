@@ -141,10 +141,7 @@ test("по причине: группа со счётчиком и фразой,
   expect(within(list).getByText("Только по одному.")).toBeInTheDocument();
   expect(within(list).queryByText("Автопроверка нашла замечание.")).not.toBeInTheDocument();
   const warn = within(list).getByRole("option", { selected: true });
-  expect(within(warn).getByText("Совет Каталиста: Принять")).toHaveAttribute(
-    "title",
-    expect.stringContaining("уверен"),
-  );
+  expect(within(warn).getByText("Принять")).toHaveAttribute("title", expect.stringContaining("уверен"));
   expect(await screen.findByRole("region", { name: "Совет Каталиста" })).toHaveTextContent(
     "Замечание не меняет",
   );
