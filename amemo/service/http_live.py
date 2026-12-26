@@ -334,15 +334,12 @@ def save(request: Request, body: dict):
         return None
     marked = [i for i, p in enumerate(proposals) if isinstance(p, dict) and "together" in p]
     if not marked:
-        return None
+        return _alone(request, body, proposals)
     if len(marked) > 1 or len(proposals) != 1:
         raise problems.Problem(400, "bad_request", "together: one proposal alone in its batch")
     proposal = dict(proposals[0])
     together = proposal.pop("together")
-    agent = str(getattr(request.state, "agent", ""))
-    principal = getattr(request.state, "team", None)
-    if principal is None or not agent.startswith("person:") or getattr(principal, "agent_token", False):
-        raise problems.Problem(403, "person_required", "a shared text is written by a person, not a model")
+    principal = _person(request)
     if not isinstance(together, dict) or not isinstance(together.get("version"), int):
         raise problems.Problem(400, "bad_request", "together: {room, version} is required")
     try:
@@ -372,18 +369,77 @@ def save(request: Request, body: dict):
     return room, snap, value, same
 
 
+def _person(request: Request):
+    agent = str(getattr(request.state, "agent", ""))
+    principal = getattr(request.state, "team", None)
+    if principal is None or not agent.startswith("person:") or getattr(principal, "agent_token", False):
+        raise problems.Problem(403, "person_required", "a shared text is written by a person, not a model")
+    return principal
+
+
+def _alone(request: Request, body: dict, proposals: list):
+    """A shared text saved alone (a field the room never takes, or the text moved twice) with room_version
+    (FEATURES together_alone): the text is the one frozen at that version, the base the room's; after the write the
+    revision is merged into the room from that version (saved, ALONE). Without room_version: None, a plain edit."""
+    marked = [p for p in proposals if isinstance(p, dict) and "room_version" in p]
+    if not marked:
+        return None
+    if len(proposals) != 1:
+        raise problems.Problem(400, "bad_request", "room_version: one proposal alone in its batch")
+    principal = _person(request)
+    proposal = dict(proposals[0])
+    version = proposal.pop("room_version")
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise problems.Problem(400, "bad_request", "room_version: the frozen version of the room is required")
+    try:
+        record = str(live.uuid.UUID(str(proposal.get("record_id", "")).split(":")[-1]))
+    except ValueError:
+        raise problems.Problem(400, "bad_request", "record_id: the record of the shared text is required") from None
+    hub: live.Hub = request.app.state.live
+    try:
+        room, snap = hub.for_save(record, proposal.get("room"), version)
+    except live.Refused as e:
+        raise _refused(e) from None
+    if snap.by != str(principal.person):
+        raise problems.Problem(409, "room_moved", "this version was frozen by another person: freeze it yourself")
+    payload = proposal.get("payload")
+    if not isinstance(payload, dict):
+        raise problems.Problem(400, "bad_request", "payload: the body of the record is required")
+    text = (snap.payload.get("body") or {}).get(room.slot) if isinstance(snap.payload.get("body"), dict) else None
+    bodies = dict(payload.get("body") or {}) if isinstance(payload.get("body"), dict) else {}
+    if text is None:
+        bodies.pop(room.slot, None)
+    else:
+        bodies[room.slot] = text
+    payload = {**payload, "body": bodies} if bodies else {k: v for k, v in payload.items() if k != "body"}
+    # room stays in the proposal: no signature of one person; the server reads proposals by their fields
+    proposal.update(record_id=record, base_revision=room.base.get("n"), payload=payload)
+    body["proposals"] = [proposal]
+    return room, snap, None, False, ALONE
+
+
+ALONE = "alone"
+
+
 async def saved(request: Request, held, result: dict) -> None:
     """After the commit: the new revision is the base of the room; everyone in it gets room.saved. The Hub has no
-    locks: it is touched on the event loop only, the database in a thread."""
-    room, snap, _, _ = held
+    locks: it is touched on the event loop only, the database in a thread. A text saved alone is merged into the room
+    from its frozen version instead (room.revision)."""
+    room, snap = held[0], held[1]
+    alone = len(held) > 4 and held[4] == ALONE
     rec = next(iter(result.get("records") or []), None)
     if not rec or not rec.get("revision_id"):
         return
 
     def number():
         with request.app.state.pool.connection() as conn:
-            return conn.execute("SELECT n FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()
+            return conn.execute("SELECT r.n, r.payload, c.person::text FROM atom_revision r "
+                                "JOIN changeset c ON c.id = r.changeset_id WHERE r.id = %s",
+                                (rec["revision_id"],)).fetchone()
     row = await anyio.to_thread.run_sync(number)
-    if row:
+    if row and alone:
+        request.app.state.live.revision(room.record, {"id": str(rec["revision_id"]), "n": row[0],
+                                                      "payload": row[1]}, by=row[2], since=snap.payload)
+    elif row:
         request.app.state.live.saved(room, {"id": str(rec["revision_id"]), "n": row[0], "payload": snap.payload},
                                      snap)

@@ -203,15 +203,17 @@ export function useTogether(i: TogetherInput): Together {
     const timer = setTimeout(() => {
       // saved and left meanwhile: the text is written, nothing is kept again (read-6 live-moved-3)
       if (current.current !== inst || inst.state === "closed") return;
-      const share = { payload: input.current.draft(), slot: input.current.slot };
+      // the room's base and text (read-8 live-witness-1); from an older server, the editor's start and its draft
+      const room = inst.roomShare();
+      const start = input.current.base ? { id: input.current.base.id, n: input.current.base.n } : null;
       const body: SharedDraft = {
         ref: record,
         crystal: crystal ?? null,
         room: key.current?.room ?? null,
         key: key.current?.key ?? null,
-        base: input.current.base ? { id: input.current.base.id, n: input.current.base.n } : null,
-        payload: inst.payload(share),
-        slot: input.current.slot,
+        base: room && inst.base ? { id: room.base, n: inst.base.n } : start,
+        payload: room?.payload ?? inst.payload({ payload: input.current.draft() }),
+        slot: inst.slot,
         version: inst.version,
         dirty: inst.dirty,
         left: inst.left,
@@ -320,7 +322,12 @@ export function useTogether(i: TogetherInput): Together {
     const inst = current.current;
     const room = key.current?.room;
     if (!inst || !room) return "failed" as const;
-    const slot = input.current.slot;
+    // the editor wrote the live text into the slot of its own language: the text goes only as the room's slot, and
+    // the body otherwise stays as the editor opened it (read-8 live-witness-0)
+    const opened = input.current.base?.payload;
+    const own = { ...payload };
+    if (opened && opened.body !== undefined) own.body = opened.body;
+    else if (opened) delete own.body;
     // the client throws on every refusal (ApiError): caught here, so the editor never stays busy
     const submit = (proposal: Record<string, unknown>) =>
       api
@@ -346,19 +353,29 @@ export function useTogether(i: TogetherInput): Together {
     };
     // a plain edit from the room's base, without a signature (room): a field the room never takes, or the text
     // moved under the save twice. Its payload is the room's with only this person's changes over it, so it holds
-    // everything up to the room's base; the server's check of the revision stops it if another saved meanwhile
-    const alone = async () =>
-      done(
+    // everything up to the room's base; the server's check of the revision stops it if another saved meanwhile.
+    // A server that offers together_alone takes the room version it was frozen at: it writes that text and merges the
+    // revision into the room from it, so a line typed meanwhile is not doubled (read-8 live-witness-2)
+    const alone = async () => {
+      let version: number | null = null;
+      if (liveStream.get(crystal ?? "")?.features?.includes("together_alone")) {
+        const frozen = await inst.freeze();
+        if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
+        version = frozen.json.version;
+      }
+      return done(
         await submit({
           target: "atom",
           record_id: record,
-          payload: inst.alonePayload(payload, slot),
+          payload: inst.alonePayload(own),
           ...(inst.baseN ? { base_revision: inst.baseN } : {}),
           room,
+          ...(version !== null ? { room_version: version } : {}),
         }),
       );
+    };
     // the title, tags and properties changed here go into the room first: the frozen version holds them
-    const fields = await inst.putFields(payload, slot);
+    const fields = await inst.putFields(own);
     if (fields === "moved") return "moved" as const;
     if (fields === "plain") return alone();
     for (let tries = 0; tries < 2; tries++) {
@@ -367,7 +384,7 @@ export function useTogether(i: TogetherInput): Together {
       const sent = await submit({
         target: "atom",
         record_id: record,
-        payload: inst.roomPayload(slot), // the room's fields and text: what the other one changed stays
+        payload: inst.roomPayload(), // the room's fields and text: what the other one changed stays
         together: { room, version: frozen.json.version },
       });
       const no = refusal(sent);

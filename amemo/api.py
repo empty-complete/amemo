@@ -3854,7 +3854,13 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             # it is (the base is the room's, not renumbered); the field room — a text written together, now saved
             # alone — never leaves this computer. Either one means: no signature of the person
             shared_text = any(isinstance(p, dict) and ("room" in p or "together" in p) for p in proposals)
-            proposals = [{k: v for k, v in p.items() if k != "room"} if isinstance(p, dict) else p for p in proposals]
+            # a text saved alone that names its frozen room version goes with room and room_version to a server
+            # that takes them (together_alone, read-8 live-witness-2); an older server gets neither
+            alone_ok = getattr(remote, "crystal", None) is not None and sync.server_has(conn, remote.crystal,
+                                                                                    "together_alone")
+            proposals = [{k: v for k, v in p.items()
+                          if not (k == "room_version" or k == "room") or (alone_ok and "room_version" in p)}
+                         if isinstance(p, dict) else p for p in proposals]
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             sign_as = None if shared_text else \

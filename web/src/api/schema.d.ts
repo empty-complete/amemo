@@ -8955,8 +8955,10 @@ export interface components {
                 room: string;
                 version: number;
             };
-            /** @description The own amemo: a text once written together, now saved alone; it goes without a signature and the field never leaves this computer */
+            /** @description A text once written together, now saved alone; it goes without a signature. The own amemo sends it on only with room_version to a server that offers together_alone */
             room?: string;
+            /** @description Team server (FEATURES together_alone): the room version this text saved alone was frozen at; the server writes that frozen text with the room's base and merges the revision into the room from it. 409 room_moved */
+            room_version?: number;
         };
         /** @description Связь пакета /submit — LinkPayload схемы v1; лишних полей схема не принимает (отказ — 422) */
         LinkProposal: {
