@@ -653,6 +653,7 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
         if person is not None and uid_state(conn, person) in ("author", "service") \
                 and _admits(conn, row[6], row[3], person):
             answer["you"] = {"author": _authored(conn, person)}
+    answer["people"] = True                   # визитки (net-12): окно подключения показывает «Показать визитку»
     return answer
 
 

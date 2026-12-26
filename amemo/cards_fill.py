@@ -21,9 +21,10 @@ CREATE_STEP = 500
 log = logging.getLogger(__name__)
 
 
-def pdf_info(file: Path | None) -> dict:
-    """Свойства PDF и XMP (Document.metadata, get_xml_metadata) или {}: битый, чужой или нечитаемый файл — {}."""
-    if file is None or file.suffix.lower() != ".pdf":
+def pdf_info(file: Path | None, suffix: str | None = None) -> dict:
+    """Свойства PDF и XMP (Document.metadata, get_xml_metadata) или {}: битый, чужой или нечитаемый файл — {}.
+    suffix — расширение по имени версии (придержанный файл лежит без расширения), по умолчанию — расширение file."""
+    if file is None or (suffix or file.suffix).lower() != ".pdf":
         return {}
     try:
         import pymupdf
@@ -64,7 +65,7 @@ def _bodies(conn, store, items: list[tuple]) -> list[tuple[dict, dict]]:
                 file = objects.locate(conn, store, object_id, n)
             except (objects.ObjectError, OSError):
                 file = None
-        info = pdf_info(file) if file is not None and name.lower().endswith(".pdf") else {}
+        info = pdf_info(file, ".pdf") if file is not None and name.lower().endswith(".pdf") else {}
         bib: dict = {"type": "document"}
         title = _title(info)
         if title:
