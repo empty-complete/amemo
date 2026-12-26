@@ -772,6 +772,12 @@ def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, r
     человек сервера становятся участником под своим uid (агент — свободный, не агент службы), исключённый
     возвращается той же строкой member с ролью приглашения; иначе и участнику — 409 identity_taken, код цел."""
     name = _name(name)
+    # an invitation made by «Принять» on a request: the member gets the name the administrator accepted, not the one
+    # the joining amemo sends (its Profile name, asks-pair-1)
+    accepted = conn.execute("SELECT a.name FROM invitation i JOIN access_ask a ON a.id = i.ask WHERE i.id = %s",
+                            (invitation,)).fetchone()
+    if accepted is not None and accepted[0]:
+        name = _name(accepted[0])
     # приглашение для uid (author, или detail.person до 0062) берёт только этот uid: браузер без uid и чужой uid —
     # identity_mismatch, код цел; иначе его держатель вошёл бы под новым uid и сжёг приглашение автора
     bound = conn.execute("SELECT author FROM invitation WHERE id = %s", (invitation,)).fetchone()[0]

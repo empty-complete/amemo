@@ -1,6 +1,7 @@
 """Заявки (net-14; spec «Доступ», «Заявки»): the sixth request from one address waits for tomorrow; the twenty-first
 by one link pushes out the oldest; the hundred-first is refused; the code is neither in the base nor in the log; the
 same hash a second time changes nothing; «Принять» makes an invitation that the asker's code opens."""
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -90,8 +91,8 @@ def test_accepted_request_lets_the_asker_join_with_its_code(kb, server):
     assert asks.look(kb, team.digest(code)) == {"state": "waiting"}
     assert asks.answer(kb, aid, {"accept": True, "role": "member"}, actor=server["admin"])["state"] == "yes"
     assert asks.look(kb, team.digest(code)) == {"state": "yes", "role": "member"}
-    joined = team.join(kb, code, name="Вера")
-    assert joined["member"]["role"] == "member"
+    joined = team.join(kb, code, name="zeefy", uid=str(uuid.uuid4()))    # the Profile name of the asker's amemo
+    assert (joined["member"]["role"], joined["member"]["name"]) == ("member", "Вера 1")    # the accepted one
     assert asks.listing(kb) == {"asks": []}
 
 
