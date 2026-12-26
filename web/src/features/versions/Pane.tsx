@@ -397,7 +397,8 @@ export function Pane({
           ) : (
             node.can.length > 0 && (
               <div className="vpane__acts">
-                {node.can.slice(0, 2).map((c, i) => (
+                {/* the two main actions, then «Вернуть» as a third ghost button whenever the service offers it */}
+                {[...node.can.filter((c) => c !== "restore").slice(0, 2), ...node.can.filter((c) => c === "restore")].map((c, i) => (
                   <Button
                     key={c}
                     size="sm"
@@ -442,7 +443,8 @@ export function Pane({
         <SendVersion
           recordRef={ownRef}
           crystal={sendTo.crystal}
-          head={node.id}
+          // the head of my line as the graph reads it now: after an edit elsewhere the dot of the pane is old
+          head={own?.head ?? node.id}
           onClose={() => setSending(false)}
           // places both changed: the merge step with the cloud head, then sending
           onMerge={() =>
@@ -460,7 +462,7 @@ export function Pane({
 }
 
 /** The whole text of the dot, read on demand: a quoted revision can be read as it was. */
-function WholeText({ recordRef, n, open }: { recordRef: string; n: number; open: boolean }) {
+export function WholeText({ recordRef, n, open }: { recordRef: string; n: number; open: boolean }) {
   const { t } = useTranslation();
   const [shown, setShown] = useState(open);
   const at = useQuery({ ...q.recordAt(recordRef, n), enabled: shown });

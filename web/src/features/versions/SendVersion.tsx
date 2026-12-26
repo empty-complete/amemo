@@ -59,6 +59,8 @@ export function SendVersion({
     } catch (e) {
       setFailure(versionError(e, t));
       setBusy(false);
+      // the record may have a new revision: read it again, so the next click carries the new head
+      refreshVersions(qc, version.recordRef);
       void seen.refetch();
     }
   };

@@ -129,7 +129,8 @@ function Summary({ crystal, place }: Place) {
   const server = d.last && d.last.action !== "later" && d.last.action !== "stop" ? d.last : null;
   const runOf = (r: CrystalVersionsRun | null) =>
     r && !(undone && (r.changeset_id === undone || r.pairing === undone)) ? r : null;
-  const run = runOf(server) ?? runOf(paired);
+  // a pairing just made is shown over an earlier finished run the summary still reports (pair_equal is not a run)
+  const run = (server?.state === "running" ? runOf(server) : null) ?? runOf(paired) ?? runOf(server);
   const running = run?.state === "running" ? run : null;
 
   const apply = async (action: CrystalVersionsRun["action"]) => {
