@@ -365,11 +365,23 @@ class Hub:
             self.refused[(asker.who.person, record)] = now
             self._put(asker, "answer", {"record": record, "yes": False, "from": who})
             return None
+        # «Правила», 3: only one who is in the room lets another in; nobody answers her own question
+        if stream.who.person == asker.who.person:
+            raise Refused(409, "no_question", "nobody else asks you about this record")
         room = self.rooms.get(record)
-        if room is None:
-            share = body.get("share")
+        share = body.get("share")
+        if room is not None and room.conns():
+            if stream.id not in room.conns():
+                raise Refused(409, "not_in_room", "only one who is in the room lets another in")
+        elif room is not None and stream.who.person in {p.uid for p in room.people.values()}:
+            self._back_in(stream, room, share, base)       # the room waits for its people: she comes back first
+        else:
+            if stream.id not in self.editing.get(record, {}):
+                raise Refused(409, "no_question", "you do not edit this record now")
             if not isinstance(share, dict):
                 raise Refused(400, "bad_message", "share: {base, payload, slot, client} of the first yes is required")
+            if room is not None:
+                self.rooms.pop(record, None)               # an empty room of others: its text is not given out
             room = self._new_room(stream, record, share, base)
         self.asks.pop((asker.id, record), None)
         self._put(asker, "answer", {"record": record, "yes": True, "room": room.id, "key": room.key, "from": who})
@@ -393,6 +405,15 @@ class Hub:
         self.rooms[record] = room
         self._put(stream, "room.open", room.state(stream.id))
         return room
+
+    def _back_in(self, stream: Stream, room: live_room.Room, share, base: dict | None) -> None:
+        """One of the room's people enters its empty room again; her draft is merged as room.resume merges it."""
+        share = share if isinstance(share, dict) else {}
+        room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
+        left = []
+        if isinstance(share.get("payload"), dict) and base and base.get("ancestor") is not None:
+            _update, left = room.merge_in(share["payload"], base["ancestor"], live_room.UNKNOWN)
+        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left})
 
     def join(self, stream: Stream, body) -> None:
         room = next((r for r in self.rooms.values() if r.id == body.get("room")), None)

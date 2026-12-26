@@ -362,3 +362,50 @@ def test_nothing_of_a_room_is_kept_after_saving():
     room.saved({"id": "x", "n": 4, "payload": snap.payload})
     assert room.snapshots == {} and set(room.marks) == {live_room.BASE}
 
+
+
+def test_nobody_lets_herself_into_a_room_and_an_empty_room_of_others_is_not_given_out():
+    """read-2 live-0: the answer «yes» comes only from one in the room; never from the asker, not from her second stream."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    m, pm = _stream(hub, "mallory", "t3")
+    m2, pm2 = _stream(hub, "mallory", "t4")
+    room = _room("несохранённый текст")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", a.id, 1)
+    room.join("boris", "Boris", b.id, 2)
+    hub.message(m.id, pm, {"type": "ask", "record": RECORD})
+    for stream, principal in ((m, pm), (m2, pm2)):
+        with pytest.raises(live.Refused) as e:
+            hub.message(stream.id, principal, {"type": "answer", "record": RECORD, "to": m.id, "yes": True}, None)
+        assert e.value.code == "no_question"
+    v, pv = _stream(hub, "vera", "t5")
+    hub.mark(v, RECORD, True)
+    with pytest.raises(live.Refused) as e:
+        hub.message(v.id, pv, {"type": "answer", "record": RECORD, "to": m.id, "yes": True}, None)
+    assert e.value.code == "not_in_room"
+    # the room's people left; Vera edits alone and says yes with her own draft: a new room, not the old key
+    room.leave(a.id, clock()), room.leave(b.id, clock())
+    _events(v)
+    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "черновик Веры"}}, "client": 5}
+    base = {"current": BASE, "ancestor": BASE["payload"]}
+    got = hub.message(v.id, pv, {"type": "answer", "record": RECORD, "to": m.id, "yes": True, "share": share}, base)
+    assert got["key"] != room.key and str(hub.rooms[RECORD].text) == "черновик Веры"
+    assert any(e == "room.open" for e, _ in _events(v))
+
+
+def test_one_of_the_room_comes_back_into_its_empty_room_with_her_draft():
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    room = _room("общий")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", "old", 1)
+    room.leave("old", clock())
+    hub.mark(a, RECORD, True)
+    hub.message(b.id, pb, {"type": "ask", "record": RECORD})
+    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "общий текст"}}, "client": 1}
+    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "share": share},
+                      {"current": BASE, "ancestor": {**BASE["payload"], "body": {"ru": "общий"}}})
+    assert got["key"] == room.key and a.id in room.conns() and str(room.text) == "общий текст"
