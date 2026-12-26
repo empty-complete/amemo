@@ -18,6 +18,21 @@
       }
     },
     {
+      "id": "cloud_crystal",
+      "ru": {
+        "term": "облачный кристалл",
+        "forms": ["облачный кристалл", "облачного кристалла", "облачному кристаллу", "облачным кристаллом", "облачном кристалле", "облачные кристаллы", "облачных кристаллов", "облачным кристаллам", "облачными кристаллами", "облачных кристаллах"],
+        "what": "Облачный кристалл — кристалл на сервере; в него пишут и другие люди.",
+        "use": "Выберите его, когда запись нужна не только вам."
+      },
+      "en": {
+        "term": "cloud crystal",
+        "forms": ["cloud crystal", "cloud crystals"],
+        "what": "A cloud crystal is a crystal on a server; other people write into it too.",
+        "use": "Choose it when a record is meant for others too."
+      }
+    },
+    {
       "id": "crystal",
       "ru": {
         "term": "кристалл",
@@ -45,6 +60,36 @@
         "forms": ["Catalyst"],
         "what": "Catalyst is the assistant that reads your records through a connected model.",
         "use": "Ask it to find records, link them or put them in order."
+      }
+    },
+    {
+      "id": "provider",
+      "ru": {
+        "term": "провайдер",
+        "forms": ["провайдер", "провайдера", "провайдеру", "провайдером", "провайдере", "провайдеры", "провайдеров", "провайдерам", "провайдерами", "провайдерах"],
+        "what": "Провайдер — компания, чья модель отвечает в чате, например Anthropic или OpenAI.",
+        "use": "Вопрос и найденные отрывки уходят к провайдеру выбранной модели."
+      },
+      "en": {
+        "term": "provider",
+        "forms": ["provider", "providers"],
+        "what": "A provider is the company whose model answers in the chat, such as Anthropic or OpenAI.",
+        "use": "The question and the excerpts go to the provider of the chosen model."
+      }
+    },
+    {
+      "id": "account",
+      "ru": {
+        "term": "аккаунт",
+        "forms": ["аккаунт", "аккаунта", "аккаунту", "аккаунтом", "аккаунте", "аккаунты", "аккаунтов", "аккаунтам", "аккаунтами", "аккаунтах"],
+        "what": "Аккаунт — ваш вход в другую службу, например в подписку на модель.",
+        "use": "Подключите аккаунт в настройках Каталиста, чтобы он мог отвечать."
+      },
+      "en": {
+        "term": "account",
+        "forms": ["account", "accounts"],
+        "what": "An account is your sign-in at another service, such as a model subscription.",
+        "use": "Connect an account in Catalyst's settings so that it can answer."
       }
     },
     {
@@ -210,6 +255,21 @@
         "forms": ["source", "sources"],
         "what": "A source is the document or file that a record comes from.",
         "use": "Open the source to check a record."
+      }
+    },
+    {
+      "id": "exchange",
+      "ru": {
+        "term": "обмен",
+        "forms": ["обмен", "обмена", "обмену", "обменом", "обмене", "обмены", "обменов"],
+        "what": "Обмен — передача записей между этим устройством и облачным кристаллом на сервере.",
+        "use": "Новые записи уходят на сервер при следующем обмене."
+      },
+      "en": {
+        "term": "exchange",
+        "forms": ["exchange", "exchanges"],
+        "what": "An exchange sends records between this device and a cloud crystal on a server.",
+        "use": "New records go to the server at the next exchange."
       }
     }
   ],
