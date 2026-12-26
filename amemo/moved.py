@@ -129,7 +129,7 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                      "VALUES (%s, 'file', %s, %s, %s, %s)", (object_id, n, digest, st.st_size, at))
         places.note(conn, object_id, n, Path(file), added_by=agent, at=at, st=st)
-        if got is not None:
+        if got is not None and got is not objects._NOT_READ:
             objects._keep_text(conn, digest, got, at)
         old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
                                   (object_id, old)).fetchone()[0]
