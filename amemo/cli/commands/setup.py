@@ -110,7 +110,7 @@ def run_init(ctx, args) -> int:
 
     if args.dsn:
         ctx._settings = settings_.load(ctx.env, dsn=args.dsn)
-    applied, base, root = prepare(ctx, new_store=bool(getattr(args, "new_store", False)))
+    applied, base, root = prepare(ctx, new_store=True) if getattr(args, "new_store", False) else prepare(ctx)
     saved = _save_dsn(ctx, args.dsn) if args.dsn and not ctx.env.get("AMEMO_DSN", "").strip() else None
     if args.dsn and saved is None:
         why = ("AMEMO_DSN is set" if ctx.env.get("AMEMO_DSN", "").strip()
