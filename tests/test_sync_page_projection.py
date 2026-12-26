@@ -10,6 +10,8 @@ import re
 from amemo import folders, records, search, sync
 from amemo.ids import uuid7
 
+pytest_plugins = ["test_team_service", "sync_support"]
+
 PAGE = 40                       # journal rows a page: a record and its revision come on different pages
 
 # the projection of one record on main (origin/main at 97661e93), verbatim: run in the namespaces of today's modules
