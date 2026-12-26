@@ -170,6 +170,11 @@ def meet(conn, atom_id, *, agent: str) -> dict:
         what = decide(conn, older, newer)
         if what == "merge" and zotero_unread(conn, older["id"], newer["id"]):
             what = "pair"                  # unread files of two Zotero items: the person decides (read-4 same-work-1)
+        if what == "merge" and conn.execute(
+                "SELECT 1 FROM record_merge WHERE undone_at IS NOT NULL AND ((survivor = %s AND retired = %s) OR "
+                "(survivor = %s AND retired = %s)) LIMIT 1",
+                (older["id"], newer["id"], newer["id"], older["id"])).fetchone():
+            what = "pair"                  # the person undid this join: it is only proposed again (same-work-4)
         if what == "merge" and not duplicates.distinct(conn, older["id"], newer["id"]):
             try:
                 merges.merge(conn, older["id"], newer["id"], agent=agent, rule="chosen")

@@ -108,3 +108,17 @@ def test_p5_18_iso_12543_and_its_adoption_as_gost_are_two_cards(kb, store, docs)
     iso = card(kb, store, docs, {"type": "standard", "number": "ISO 12543-1:2011", "title": "Laminated glass"})
     gost = card(kb, store, docs, {"type": "standard", "number": "ГОСТ Р ИСО 12543-1-2014", "title": "Laminated glass"})
     assert status(kb, iso) != "superseded" and status(kb, gost) != "superseded" and pairs(kb, iso, gost) == 0
+
+
+def test_a_join_the_person_undid_is_not_made_again_by_the_next_save(kb, store, docs):
+    a = card(kb, store, docs, ARTICLE)
+    b = card(kb, store, docs, {**ARTICLE, "volume": "12"})
+    assert status(kb, b) == "superseded"
+    done = kb.execute("SELECT id FROM record_merge WHERE retired = %s", (b,)).fetchone()[0]
+    merges.undo(kb, done, agent=PERSON)
+    body = kb.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (b,)).fetchone()
+    payload = {k: v for k, v in body[1].items() if k != "bib_by"}
+    payload["bib"] = {**payload["bib"], "issue": "3"}
+    edited = check.submit(kb, store, docs, [Proposal("atom", payload, record_id=b, base_revision=body[0])], agent=PERSON)
+    assert edited.state == "approved", edited.report["issues"]
+    assert status(kb, b) != "superseded" and pairs(kb, a, b) == 1
