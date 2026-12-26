@@ -34,7 +34,7 @@ CREATE UNIQUE INDEX cite_key_main_atom ON cite_key (atom_id) WHERE main;
 -- the entry as it came: a RIS block, a .bib entry, CSL-JSON, a Zotero item, an answer of a service, PDF properties.
 -- Append only: what any translation lost can be recovered from here
 CREATE TABLE card_raw (
-    id           uuid PRIMARY KEY,
+    id           uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     atom_id      uuid NOT NULL REFERENCES atom (id) ON DELETE CASCADE,
     format       text NOT NULL CHECK (format IN ('ris', 'bibtex', 'csl', 'zotero', 'doi', 'crossref', 'arxiv',
                                                  'openlibrary', 'pdf')),
@@ -58,7 +58,7 @@ CREATE TRIGGER card_raw_append_only BEFORE UPDATE ON card_raw
 -- a proposal for a card: per field the value, its Latin form and its origin as one whole; it may also carry tags
 -- (not a bib field, never in the body). Accepting it goes the usual way of a revision and of tags
 CREATE TABLE card_proposal (
-    id           uuid PRIMARY KEY,
+    id           uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     atom_id      uuid NOT NULL REFERENCES atom (id) ON DELETE CASCADE,
     revision_id  uuid,
     origin       text NOT NULL,
