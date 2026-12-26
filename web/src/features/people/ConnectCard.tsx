@@ -11,7 +11,9 @@ import { keepDraft, ownCard, PEOPLE, showCard } from "./api";
 import "./i18n/load";
 import "./people.css";
 
-export type CardChoice = { on: boolean; about: string };
+// people-5: `touched` — the person changed «О себе» here; until then the field shows the kept draft and the card
+// is signed with it, so a text kept by «Убрать» is never replaced by an empty one
+export type CardChoice = { on: boolean; about: string; touched?: boolean };
 
 const LOCKED = new Set(["locked", "absent", "missing", "no_work"]);
 
@@ -26,17 +28,19 @@ export function ConnectCard({ value, onChange }: { value: CardChoice; onChange: 
   if (!own.data || !me.data) return null;
   const hasCard = !!own.data.card && !own.data.card.gone;
   if (!hasCard && LOCKED.has(me.data.key?.state ?? "none")) return null;
-  return <Fields value={value} onChange={onChange} hasCard={hasCard} />;
+  return <Fields value={value} onChange={onChange} hasCard={hasCard} draft={own.data.draft.about ?? ""} />;
 }
 
 function Fields({
   value,
   onChange,
   hasCard,
+  draft,
 }: {
   value: CardChoice;
   onChange: (v: CardChoice) => void;
   hasCard: boolean;
+  draft: string;
 }) {
   const { t } = useTranslation();
   return (
@@ -57,9 +61,9 @@ function Fields({
           rows={3}
           aria-label={t("people.card.about")}
           placeholder={t("people.card.about_hint")}
-          value={value.about}
+          value={value.touched ? value.about : draft}
           maxLength={2000}
-          onChange={(e) => onChange({ ...value, about: e.target.value })}
+          onChange={(e) => onChange({ ...value, about: e.target.value, touched: true })}
         />
       )}
     </div>
@@ -75,7 +79,8 @@ export function useShowAfterConnect() {
     const here = own.crystals.find((c) => c.crystal_id === crystalId);
     if (!here) return;
     const where = [...new Set([...own.crystals.filter((c) => c.want).map((c) => c.remote), here.remote])];
-    const about = own.card && !own.card.gone ? (own.card.about ?? "") : choice.about;
+    const about =
+      own.card && !own.card.gone ? (own.card.about ?? "") : choice.touched ? choice.about : (own.draft.about ?? "");
     await keepDraft({ about, where, was: own.draft.was ?? [] });
     await showCard();
     await qc.invalidateQueries({ queryKey: PEOPLE });
