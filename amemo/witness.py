@@ -347,6 +347,10 @@ def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> in
             fits = "fits" if verdict == keys.FITS and text_signatures._vouched_ever(conn, claim.get("id"),
                                                                                   claim.get("key")) \
                 and _bound(conn, person, claim.get("id")) else "unchecked"
+            # a person whose key is known here: an id not bound to her is not her check (read-8 live-witness-4);
+            # unchecked stays only for a person without a known key, or a bound id whose key has not come yet
+            if fits != "fits" and _keyed(conn, person) and not _bound(conn, person, claim.get("id")):
+                continue
             if person in mine and claim.get("id") not in own_ids:
                 continue                                # the own row is written only here (witness.recheck)
         else:
@@ -364,6 +368,43 @@ def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> in
         _write(conn, wire, position, person, fields, item, fits, _when(item.get("first_seen")))
         n += 1
     return n
+
+
+def counted(alias: str = "w") -> str:
+    """SQL condition on a source_witness row that counts for a reader: not an unchecked row of a person whose key is
+    known here (literature 10.6: the server's word stands only while the person's keys are unknown)."""
+    return (f"({alias}.fits IS DISTINCT FROM 'unchecked' OR NOT EXISTS (SELECT 1 FROM person_key wk WHERE "
+            f"wk.person = {alias}.person AND wk.state IN ('own', 'bound', 'replaced')))")
+
+
+def rekey(conn, person) -> int:
+    """Keys or a computer statement of this person came: her unchecked signed rows are checked again. A row that
+    fits becomes fits; a bad signature, or an id not bound to her now that her key is known, goes. Number changed."""
+    from . import person_keys, text_signatures
+    if conn.execute("SELECT to_regclass('source_witness')").fetchone()[0] is None:
+        return 0
+    changed = 0
+    for wire, position, signed, sig in conn.execute(
+            "SELECT revision_wire, position, signed, sig FROM source_witness WHERE person = %s AND fits = 'unchecked' "
+            "AND signed IS NOT NULL", (person,)).fetchall():
+        claim = keys.parse_signed(signed) or {}
+        try:
+            public = person_keys.public(conn, claim.get("key")) if keys.valid_id(claim.get("key")) else None
+        except Exception:
+            public = None
+        verdict = keys.check({"signed": signed, "sig": keys.b64url(bytes(sig))}, "witness", public) \
+            if public is not None else keys.UNCHECKED
+        bound = _bound(conn, person, claim.get("id"))
+        if verdict == keys.BAD or (_keyed(conn, person) and not bound):
+            conn.execute("DELETE FROM source_witness WHERE revision_wire = %s AND position = %s AND person = %s",
+                         (wire, position, person))
+        elif verdict == keys.FITS and bound and text_signatures._vouched_ever(conn, claim.get("id"), claim.get("key")):
+            conn.execute("UPDATE source_witness SET fits = 'fits' WHERE revision_wire = %s AND position = %s "
+                         "AND person = %s", (wire, position, person))
+        else:
+            continue
+        changed += 1
+    return changed
 
 
 def best(conn, revision_wire, position: int, me: uuid.UUID | None = None) -> dict | None:

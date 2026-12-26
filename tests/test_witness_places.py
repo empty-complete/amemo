@@ -95,3 +95,21 @@ def test_p7_6_the_own_check_in_a_cloud_copy_is_a_witness_row_and_goes_alone(two)
     b.exchange()
     assert server.execute("SELECT person::text FROM source_witness").fetchall() == [(str(b.uid),)]
     assert sync.get(b.conn, "team").state != "conflict"
+
+
+def test_read8_live_witness_4_an_unchecked_witness_of_a_keyed_person_counts_nowhere(pg, store, docs):
+    """A witness whose signature nobody could tie to the person, of a person whose key is known here, is not shown
+    and does not count (literature 10.6). Without a known key the server's word still stands."""
+    from amemo import cloud_file
+    from amemo.maintenance import verify
+    db.prepare(pg)
+    made, _ = witnessed_record(pg, store, docs)
+    pg.execute("UPDATE source SET verdict = 'no_file', page = NULL, checked_at = now() WHERE atom_revision_id = %s",
+               (made.revision_id,))
+    pg.execute("UPDATE source_witness SET fits = 'unchecked'")
+    assert review.stats(pg)["sources"]["no_file_witnessed"] == 1          # no key of the checker here: it stands
+    pg.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, 'checker-id', 'bound', "
+               "'server')", (CHECKER, uuid.uuid4()))
+    assert review.stats(pg)["sources"]["no_file_witnessed"] == 0
+    assert cloud_file.witnesses(pg, made.revision_id) == {}
+    assert not verify._witnessed(pg, made.revision_id, 0)
