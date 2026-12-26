@@ -69,6 +69,9 @@ def start(serve, kb, docs):
         if person:
             response = client.get(f"{V1}/session", headers={"Sec-Fetch-Site": "same-origin"})
             assert response.json()["agent"] == PERSON
+            # приложение того же пользователя системы читает дверь папки ключей (N5B-ACC-1)
+            from amemo import keyfile
+            client.headers["X-Amemo-Door"] = keyfile.door(client.app.state.settings.state)
         return client
     return run
 

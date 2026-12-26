@@ -155,6 +155,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
     ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
+    # ключи людей (net-6): свои id и компьютеры — сам человек любой роли, токеном человека; «Новые id» — администратор
+    ("GET", f"{V}/sync/keys"): _r(READER, person=True), ("PUT", f"{V}/sync/keys"): _r(READER, person=True),
+    ("GET", f"{V}/team/ids"): A, ("POST", f"{V}/team/ids/{{uid}}"): A,
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
     ("GET", f"{V}/catalyst/reports/{{id:uuid}}"): CAT, ("DELETE", f"{V}/catalyst/reports/{{id:uuid}}"): CAT,
@@ -249,6 +252,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/crystals/{{id}}/team/authors"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/me"): LOC,
     ("POST", f"{V}/crystals/{{id}}/team/tokens"): LOC, ("POST", f"{V}/crystals/{{id}}/team/tokens/revoke"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/settings"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/settings"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/ids"): LOC, ("POST", f"{V}/crystals/{{id}}/team/ids/{{uid}}"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,
@@ -256,7 +260,13 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
     # личный ключ (net-5, amemo/service/http_identity.py): секрет есть только в своём amemo — на сервере этих путей нет
     **{("POST", f"{V}/identity/{end}"): LOC
-       for end in ("window", "make", "save", "saved", "words", "words/check", "enter", "new")},
+       for end in ("window", "make", "save", "saved", "words", "words/check", "enter", "new",
+                   "computers/{key}/mine", "computers/{key}/revoke")},
+    # «Люди» (net-4, amemo/service/http_people.py): решения человека о других живут только в своём amemo
+    ("GET", f"{V}/people"): LOC, ("GET", f"{V}/people/{{who}}"): LOC, ("PATCH", f"{V}/people/{{who}}"): LOC,
+    ("DELETE", f"{V}/people/{{who}}"): LOC, ("POST", f"{V}/people/{{who}}/return"): LOC,
+    ("POST", f"{V}/people/{{who}}/one"): LOC, ("DELETE", f"{V}/people/{{who}}/one"): LOC,
+    ("POST", f"{V}/people/{{who}}/apart"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,

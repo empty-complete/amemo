@@ -42,6 +42,11 @@ for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// «Люди» (net-4) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(readFileSync(join(here, "..", "src", "features", "people", "i18n", "ru.json"), "utf8")),
+);
 // «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
 merge(
   dict,
@@ -5608,6 +5613,21 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
+  // 105–106. «Люди» (net-4): раздел настроек со своей строкой и «Знакомы», страница человека по нажатию на строку
+  async "105-people"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
+    const people = win.locator(".people");
+    await people.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "105-people", { list: await box(people) });
+    await people.locator(".people__row").last().click();
+    await page.locator(".people__page").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "106-person");
+  },
   // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
   // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
   // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
@@ -5635,7 +5655,7 @@ const scenes = {
     const win = page.locator(".setwin");
     const row = win.locator(".settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in"); // the window «Настройки» under it is a dialog too
     await dialog.waitFor();
     const fields = dialog.locator('input[type="password"]');
     if ((await fields.count()) === 2) {
@@ -5658,7 +5678,7 @@ const scenes = {
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in");
     await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
     await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
     await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
@@ -5674,7 +5694,7 @@ const scenes = {
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in");
     await dialog.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "83-key-enter", { dialog: await box(dialog) });

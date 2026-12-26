@@ -1,16 +1,51 @@
 // The one way an author is shown: the name; an agent's work gets a small raised «AI» bubble at the right of the name
-// (the same letters in Russian and English); its tooltip is the model with its effort («Opus 5.6 XHigh»), or the client
-// when the model is not known («Claude Code»); screen readers hear «Анна, Opus 5.6 XHigh». A model with no known person keeps its own name with the same bubble. The Catalyst keeps its outline
-// mark and its name, without the bubble. Plain text (tooltips, aria, search) uses agentName in format.ts.
+// (the same letters in Russian and English); its tooltip is only the model with its effort («Opus 5.6 XHigh»), and an
+// unknown model gives no tooltip — never the program's name; screen readers hear «Анна, AI» (and the model when it is
+// known). A model with no known person is named by its model, else by its client, with the same bubble. The Catalyst
+// keeps its outline mark and its name, without the bubble. Plain text (tooltips, aria, search) uses agentName in
+// format.ts. PersonName is the part with the name (net-4): the number among equal names, «Имя у меня», and a press
+// that opens the page of the person — only for the person of their own app.
 
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../api/schema";
+import { personPage, usePeopleOn } from "../features/people/store";
 import { agentName, agentTitle, creditName, KEEPER_AGENT, writerTitle } from "./format";
 import { AuthorMark } from "./ProviderMark";
 import "./ui.css";
 
-type Person = { uid?: string; name?: string | null } | null | undefined;
+type Person =
+  | { uid?: string; name?: string | null; num?: number | null; label?: string | null }
+  | null
+  | undefined;
+
+/** «Анна (2)»: the number is part of the name; «Имя у меня» wins over both. */
+export function personText(person: Person, name?: string | null): string {
+  if (person?.label) return person.label;
+  const shown = name?.trim() || person?.name?.trim() || "";
+  return shown && person?.num && person.num > 1 ? `${shown} (${person.num})` : shown;
+}
+
+/** The name of a person; pressed, it opens their page (only in the own app, where «Люди» exist). */
+export function PersonName({ person, name }: { person: Person; name?: string | null }) {
+  const on = usePeopleOn();
+  const text = personText(person, name);
+  const uid = person?.uid;
+  if (!on || !uid || !text) return <>{text}</>;
+  return (
+    <button
+      type="button"
+      className="author__person"
+      onClick={(e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        personPage.open(uid);
+      }}
+    >
+      {text}
+    </button>
+  );
+}
 
 export function Author({
   agent,
@@ -47,22 +82,26 @@ export function Author({
   const client = agent?.startsWith("model:") ? agent.slice("model:".length) : null;
   const shown = name?.trim() || person?.name?.trim() || "";
   if (!client) {
-    const plain =
-      shown || agentName(agent, lang, person ? { uid: person.uid ?? "", name: person.name } : undefined);
+    if (shown)
+      return (
+        <span className={cls}>
+          <PersonName person={person} name={shown} />
+        </span>
+      );
+    const plain = agentName(agent, lang, person ? { uid: person.uid ?? "", name: person.name } : undefined);
     return <span className={cls}>{plain}</span>;
   }
-  const label = shown || agentTitle(client);
   // only the model and its effort; an unknown model gives no tooltip (never the program's name)
   const what = model ? writerTitle(agent, model, effort) : "";
-  // screen readers hear «Анна, Opus 5.6 XHigh»; the bubble itself is only for the eye
+  // screen readers hear «Анна, AI» and the model when it is known; the bubble itself is only for the eye
   return (
     <span className={cls}>
       {mark && <AuthorMark agent={agent} lang={lang} />}
-      {label}
+      {shown ? <PersonName person={person} name={shown} /> : what || agentTitle(client)}
       <span className="author__ai" title={what || undefined} aria-hidden="true">
         AI
       </span>
-      {what && what !== label && <span className="sr-only">, {what}</span>}
+      <span className="sr-only">, AI{shown && what ? `, ${what}` : ""}</span>
     </span>
   );
 }

@@ -1,0 +1,89 @@
+/* «Люди» and the page of one person (net-4): rows like the settings items, quiet second lines. */
+.people {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.people__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.people__row:hover {
+  background: var(--hover, color-mix(in srgb, currentColor 6%, transparent));
+}
+.people__row:focus-visible {
+  outline: 2px solid var(--focus, currentColor);
+  outline-offset: 1px;
+}
+.people__name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people__where,
+.people__muted {
+  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
+}
+.people__where {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.92em;
+}
+.people__group {
+  margin: 10px 8px 2px;
+  font-size: 0.85em;
+  font-weight: 600;
+}
+.people__find {
+  margin: 6px 0;
+}
+.people__empty {
+  margin: 8px;
+}
+.people__modal {
+  width: min(480px, calc(100vw - 24px));
+}
+.people__page {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+}
+.people__page p {
+  margin: 0;
+}
+.people__id {
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.people__label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.people__link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  cursor: pointer;
+}

@@ -999,7 +999,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        /** A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Every POST /identity/* that touches the private key also wants X-Amemo-Door: the value of the file door in the keys folder, readable only by the system user of this service (the desktop app reads it); without it 403 door — a cookie of a shared computer alone does not open a key. Off on a team server */
         post: operations["openKeyWindow"];
         delete?: never;
         options?: never;
@@ -1120,6 +1120,141 @@ export interface paths {
         put?: never;
         /** «New key»: a new private key, not saved; new records get the new id, old records do not change. An open previous key signs the replace with the new one (why lost) and is erased. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
         post: operations["newKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/computers/{key}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing, every exchange retries); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed or waiting, signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["revokeComputer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/computers/{key}/mine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Is “Laptop” yours?»: yes signs the computer statement with the id of this person and sends it at once; no writes nothing. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["confirmComputer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «People»: the own row, «Met» (people who wrote in a cloud crystal of this base) and how many were removed; q searches the name and «My name for them»; group=removed lists the removed too. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        get: operations["listPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{who}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        /** The page of one person: name, number among equal names, «My name for them», «Met», ids, a similar name. Only the person of the app; off on a team server */
+        get: operations["getPerson"];
+        put?: never;
+        post?: never;
+        /** «Remove»: only a mark here; records, the names at them and signatures do not change. Only the person of the app; off on a team server */
+        delete: operations["removePerson"];
+        options?: never;
+        head?: never;
+        /** «My name for them»: stays on this computer; null or empty clears it. Records and their names do not change. Only the person of the app; off on a team server */
+        patch: operations["namePerson"];
+        trace?: never;
+    };
+    "/people/{who}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Return» a removed person. Only the person of the app; off on a team server */
+        post: operations["returnPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{who}/one": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Same person as…»: two people become one row here, only for this person. Only the person of the app; off on a team server */
+        post: operations["samePerson"];
+        /** «Separate»: the person leaves the shared row. Only the person of the app; off on a team server */
+        delete: operations["separatePerson"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{who}/apart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Different people»: the «Similar name» line between these two is gone. Only the person of the app; off on a team server */
+        post: operations["apartPerson"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4053,6 +4188,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/team/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «New ids» (feature keys): ids that wait — first ones quietly, accepted by themselves after 7 days; same — one id of several members. Administrator */
+        get: operations["listTeamIds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/ids/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Accept» (bound; the previous accepted id — replaced with a signed replace, barred without) or «Decline» (barred; the tokens of its computers are closed). Administrator */
+        post: operations["decideTeamId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/ids of the team server. Only a person. Off on a team server */
+        get: operations["listRemoteTeamIds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/ids/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /team/ids/{uid} of the team server. Only a person. Off on a team server */
+        post: operations["decideRemoteTeamId"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}/team/settings": {
         parameters: {
             query?: never;
@@ -4160,6 +4370,24 @@ export interface paths {
         /** Team server: the format of exchange, the base, the last position of the change log and the role of the token. Reader */
         get: operations["getSyncState"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Team server (feature keys): the ids of the signed-in person in this crystal, the computers, the statements and the public keys; keys_mark as in GET /sync/state. The person (no model, no token for AI) */
+        get: operations["getSyncKeys"];
+        /** Team server (feature keys): present the id, computers, cancels and replaces of the signed-in person. Cancels first; person only for the uid of the token; the first statement of a token counts as its join (how by its invitation), later ones as put (waiting). Writes access_token.key. Nothing new — no change log row. More than 20 computers, or 5 new a day — 429 too_many. The person (no model, no token for AI) */
+        put: operations["putSyncKeys"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5743,6 +5971,56 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        SignedEnvelope: {
+            signed: string;
+            sig: string;
+            sig_to?: string;
+        };
+        KeyIdState: {
+            id: string;
+            /** @enum {string} */
+            state: "waiting" | "bound" | "replaced" | "barred";
+            /** Format: date-time */
+            since?: string | null;
+        };
+        SyncKeys: {
+            ids: components["schemas"]["KeyIdState"][];
+            computers: {
+                key: string;
+                id: string;
+                label?: string | null;
+                /** Format: date-time */
+                seen?: string | null;
+                signed: boolean;
+                /** Format: date-time */
+                cancelled?: string | null;
+                join?: string;
+            }[];
+            statements: components["schemas"]["SignedEnvelope"][];
+            public: {
+                [key: string]: string;
+            };
+            keys_mark: string;
+        };
+        TeamIds: {
+            waiting: {
+                /** Format: uuid */
+                uid: string;
+                name?: string | null;
+                id: string;
+                shown: string;
+                computer?: string | null;
+                /** Format: date-time */
+                since?: string | null;
+                first: boolean;
+                days?: number | null;
+                stolen: boolean;
+            }[];
+            same: {
+                id: string;
+                uids: string[];
+            }[];
+        };
         SyncState: {
             ontology?: components["schemas"]["OntologyPackage"];
             /** @constant */
@@ -5765,10 +6043,21 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают») */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
+            /** @description Signature sets a client may sign with (feature keys) */
+            key_sets?: string[];
+            /** @description 16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present */
+            keys_mark?: string;
+            /** @description Administrator only (feature keys): how many ids wait for the administrator, the last one and its name (the point «Новый id») */
+            team_ids?: {
+                waiting?: number;
+                /** Format: date-time */
+                last?: string | null;
+                name?: string | null;
+            };
             /** @description Administrator only: the last person who joined by a member's invitation (the point «Новый участник») */
             team?: {
                 /** @description The number of that log row */
@@ -6291,6 +6580,61 @@ export interface components {
             /** Format: uuid */
             uid: string;
             name: string | null;
+            /** @description Only in the own app, to the person: the number among equal names here, above 1 («Анна (2)») */
+            num?: number | null;
+            /** @description Only in the own app, to the person: «My name for them» */
+            label?: string | null;
+        };
+        PersonMet: {
+            crystal: string;
+            /** @description Only when two crystals here have the same name */
+            host: string | null;
+        };
+        /** @description One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…» */
+        PersonRow: {
+            who: string;
+            name: string | null;
+            num: number | null;
+            label: string | null;
+            met: components["schemas"]["PersonMet"][];
+            removed: boolean;
+            also: {
+                who: string;
+                name: string | null;
+                num: number | null;
+                label: string | null;
+            }[];
+        };
+        PeopleList: {
+            me: components["schemas"]["PersonRow"] | null;
+            met: components["schemas"]["PersonRow"][];
+            met_count: number;
+            removed: number;
+            removed_rows?: components["schemas"]["PersonRow"][];
+        };
+        PersonPage: components["schemas"]["PersonRow"] & {
+            me: boolean;
+            ids: {
+                id: string;
+                now: boolean;
+                by: string | null;
+                /** Format: date */
+                until?: string;
+            }[];
+            like: null | {
+                who: string;
+                name: string | null;
+                num: number | null;
+                crystal: string | null;
+                /** @enum {string} */
+                why: "name";
+                /** Format: date */
+                since: string | null;
+            };
+            /** @description Comes with the ids of people (net-6) */
+            same_id: null;
+            /** @description Comes with business cards (net-12) */
+            card: null;
         };
         /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
         Identity: {
@@ -6310,6 +6654,11 @@ export interface components {
                 state: "none" | "open" | "locked" | "absent" | "missing" | "no_work";
                 /** Format: date-time */
                 saved: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the private key was made here (net-6: the point «Сохраните личный ключ» waits until the next day)
+                 */
+                made?: string | null;
             };
             /** @description Former ids of this person here */
             was?: {
@@ -6317,11 +6666,29 @@ export interface components {
                 shown: string;
             }[];
             /** @description Crystals where the id waits (net-6) */
-            waiting?: Record<string, never>[];
-            /** @description Computers of the person (net-6) */
-            computers?: Record<string, never>[];
-            /** @description Questions about ids (net-6) */
-            asks?: Record<string, never>[];
+            waiting?: {
+                /** Format: uuid */
+                crystal: string;
+                name?: string | null;
+            }[];
+            /** @description Computers of the person (net-6): this one, others, not vouched (ask), revoked with a signature (revoked) or without (closed); waiting — crystals where the closing still waits for a connection */
+            computers?: {
+                key: string;
+                label?: string | null;
+                this: boolean;
+                since?: string | null;
+                /** @enum {string} */
+                state: "this" | "other" | "ask" | "revoked" | "closed";
+                revoked?: string | null;
+                waiting?: string[];
+            }[];
+            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer */
+            asks?: {
+                /** @enum {string} */
+                kind: "made_on";
+                crystal: string;
+                name?: string | null;
+            }[];
             /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
             personal?: number;
         };
@@ -6449,6 +6816,13 @@ export interface components {
                 joined: number | null;
                 /** @description The name of that person */
                 name: string | null;
+                /** @description Administrator only (feature keys): ids that wait for the administrator (the point «Новый id») */
+                ids?: {
+                    waiting?: number;
+                    /** Format: date-time */
+                    last?: string | null;
+                    name?: string | null;
+                } | null;
             } | null;
         };
         TeamInvitationPreview: {
@@ -11058,7 +11432,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    for: "save" | "words" | "enter" | "new";
+                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine";
                 };
             };
         };
@@ -11323,6 +11697,303 @@ export interface operations {
             409: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    revokeComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    /** @description Only these crystals; none — all */
+                    crystals?: string[];
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    confirmComputer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    yes: boolean;
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPeople: {
+        parameters: {
+            query?: {
+                q?: string;
+                group?: "removed";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleList"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    namePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    label: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    returnPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Returned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    samePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    with: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Joined */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    separatePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Separated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    apartPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    from: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Apart */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -17100,6 +17771,117 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listTeamIds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamIds"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideTeamId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamIds"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listRemoteTeamIds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    decideRemoteTeamId: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                    accept: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getRemoteTeamSettings: {
         parameters: {
             query?: never;
@@ -17274,6 +18056,66 @@ export interface operations {
                     "application/json": components["schemas"]["SyncState"];
                 };
             };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getSyncKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SyncKeys"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putSyncKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    statements: components["schemas"]["SignedEnvelope"][];
+                    public?: {
+                        [key: string]: string;
+                    };
+                    stolen?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: ("kept" | "same" | "refused")[];
+                        ids: components["schemas"]["KeyIdState"][];
+                        keys_mark: string;
+                        changed?: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

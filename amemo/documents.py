@@ -28,8 +28,10 @@ def _uses(oid):
 
 
 def _orphans(oid):
+    """A file of this computer that no record cites yet: in the documents folder, or added where it lies (lit-6)."""
     return (
-        f"(EXISTS (SELECT 1 FROM object_path p WHERE p.object_id={oid}) AND NOT EXISTS "
+        f"((EXISTS (SELECT 1 FROM object_path p WHERE p.object_id={oid}) OR EXISTS "
+        f"(SELECT 1 FROM object_place p WHERE p.object_id={oid} AND p.gone_at IS NULL)) AND NOT EXISTS "
         f"(SELECT 1 FROM sync_object so WHERE so.object_id={oid}) AND NOT EXISTS "
         f"(SELECT 1 FROM atom_revision r WHERE {_uses(oid)}))"
     )

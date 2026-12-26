@@ -150,7 +150,14 @@ def _install(ctx, args, *, remove: bool) -> int:
             do_plugin = cowork.remove if remove else cowork.build
             report = do_plugin(ctx.env, args.out, dry_run=args.dry_run)
         elif unless_synced:
-            report, synced = install.prefer_plugin(ctx.env, dry_run=args.dry_run)
+            from ...agents import connections, platforms
+
+            if connections.turned_off(ctx.env, ctx.settings.state):   # the person pressed «Отключить»: it holds
+                report = install.Report("claude-code", platforms.layout("claude-code", ctx.env).format, None,
+                                        args.dry_run, notes=["Claude Code was disconnected in Connections: nothing changed"])
+                synced = False
+            else:
+                report, synced = install.prefer_plugin(ctx.env, dry_run=args.dry_run)
         else:
             if remove:
                 report = install.uninstall(args.target, ctx.env, args.project, dry_run=args.dry_run)
@@ -167,6 +174,10 @@ def _install(ctx, args, *, remove: bool) -> int:
             else:
                 report = install.install(args.target, ctx.env, args.project, dry_run=args.dry_run,
                                          replace=getattr(args, "replace", False))
+                if args.target == "claude-code" and args.project is None and not args.dry_run:
+                    from ...agents import connections
+
+                    connections.keep_off(ctx.env, ctx.settings.state, False)
     except install.InstallError as e:
         raise CliError(str(e), exit=USAGE, code="install") from None
     except install.AgentCommandError as e:

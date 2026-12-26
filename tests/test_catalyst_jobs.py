@@ -185,3 +185,15 @@ def test_graph_restarts_without_replaying_completed_dependencies(pg, dsn):
     assert recovery.tick(connect, reg, owner, lambda: True)
     assert jobs.inspect(pg, reg, owner, job)["state"] == "completed"
     assert seen == [("a", "Read the input.", {}), ("b", jobs.RESUME + "\nRead the input.", {"a": {"key": "a"}})]
+
+
+def test_twelve_long_whole_records_pass_the_size_check_before_the_cut():
+    """The check before planning must not refuse what fit cuts later: 12 records of 4000 Cyrillic characters."""
+    from uuid import uuid4
+
+    crystal = str(uuid4())
+    sources = [{"atom": str(uuid4()), "crystal": crystal, "revision": str(uuid4()), "number": 1, "field": "body",
+                "language": "ru", "start": 0, "end": 4000, "quote": "ж" * 4000} for _ in range(12)]
+    context = {"scope": {"crystals": [crystal], "atoms": [s["atom"] for s in sources]}, "message": "?",
+               "sources": sources}
+    assert jobs.normalized(context)["scope"]["atoms"] == sorted(s["atom"] for s in sources)
