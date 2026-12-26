@@ -3,7 +3,13 @@
 import data from "../../../../amemo/agents/glossary.json";
 
 export type Lang = "ru" | "en";
-export type Term = { id: string; term: string; forms: string[]; what: string; use: string };
+export type Term = {
+  id: string;
+  term: string;
+  forms: string[];
+  what: string;
+  use: string;
+};
 export type Question = { id: string; q: string; a: string };
 export type StarterId = keyof typeof data.starters;
 export type Task = "ask" | "statistics" | "organize" | "duplicates";

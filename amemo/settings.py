@@ -3,7 +3,7 @@
 Порядок источников: явный аргумент → окружение (AMEMO_…) → amemo.toml ($AMEMO_CONFIG, затем ~/.config/amemo/amemo.toml).
 Ключи amemo.toml — имена полей Settings (dsn, data, docs, state, backups, host, port, agent, model_agent, ui_origins,
 allowed_hosts, tokens, query_log, state_quota, ocr, ocr_data, ocr_languages, lang, auto_update, pg_bin, pg_data,
-public_url, trusted_proxies, cloud_port, backend);
+public_url, trusted_proxies, cloud_port, backend, outside_private);
 неизвестный ключ — ошибка, а не тихий пропуск опечатки. Относительный путь в amemo.toml считается
 от папки файла, в окружении и аргументе — от текущей папки; «~» раскрывается везде.
 
@@ -29,6 +29,9 @@ TESSDATA_PREFIX и системный tesseract; языки — ocr_languages (�
 службы (https://team.example.org, без пути); по нему служба проверяет Host и Origin, а в режиме команды на адресе
 не loopback без https в public_url не запускается. trusted_proxies — адреса или сети обратного прокси: только от
 них служба берёт адрес клиента из X-Forwarded-For.
+
+Сервер без подключения (remote.outside: заявка, её ответ, страница чужого кристалла) по частному адресу не
+спрашивается. outside_private — имена, которым частный адрес разрешён (стенд, сервер в своей сети); по умолчанию пусто.
 """
 from __future__ import annotations
 
@@ -81,6 +84,7 @@ ENV = {
     "pg_bin": "AMEMO_PG_BIN", "pg_data": "AMEMO_PG_DATA",
     "public_url": "AMEMO_PUBLIC_URL", "trusted_proxies": "AMEMO_TRUSTED_PROXIES",
     "cloud_port": "AMEMO_CLOUD_PORT", "backend": "AMEMO_BACKEND",
+    "outside_private": "AMEMO_OUTSIDE_PRIVATE",
 }
 BACKENDS = ("fastembed", "none")        # backend: смысловой поиск; none — выключен (embed.get_provider)
 BOOLEAN = {"true": True, "1": True, "yes": True, "on": True, "false": False, "0": False, "no": False, "off": False}
@@ -124,6 +128,7 @@ class Settings:
     backend: str | None = None
     config_file: Path | None = None     # amemo.toml, который читается и пишется (config_path), даже если его ещё нет
     fixed: frozenset = frozenset()      # поля, заданные аргументом или окружением: файл их не меняет
+    outside_private: tuple[str, ...] = ()   # имена, которым remote.outside разрешает частный адрес; пусто — никому
 
 
 @dataclass(frozen=True)
@@ -199,6 +204,7 @@ def load(env: Mapping[str, str] | None = None, **explicit) -> Settings:
         backend=text("backend"),
         config_file=config or config_path(env),
         fixed=frozenset(n for n, (_, where, base) in raw.items() if base is None),
+        outside_private=_outside_private(raw.get("outside_private")),
     )
 
 
@@ -524,6 +530,22 @@ def _allowed_hosts(entry) -> tuple[str, ...]:
                                 f"by name, any port (for example amemo)")
         hosts.append(host)
     return tuple(dict.fromkeys(hosts))
+
+
+def _outside_private(entry) -> tuple[str, ...]:
+    if entry is None:
+        return ()
+    value, where, _ = entry
+    names = []
+    for item in (item.strip() for item in _list(value, where, "names")):
+        if not item:
+            continue
+        host = host_value(item)
+        if host is None:
+            raise SettingsError(f"{where}: {item!r} — a host name or an address without a port and a scheme is "
+                                f"required")
+        names.append(host)
+    return tuple(dict.fromkeys(names))
 
 
 def _public_url(entry) -> str | None:

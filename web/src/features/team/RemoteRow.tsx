@@ -3,7 +3,7 @@
 // connect again, disconnect. Under the row: what to do in an abnormal state, and the «Команда» section when opened.
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -17,6 +17,7 @@ import { StateIcon, TeamMark } from "./marks";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
+import { CrystalSummary } from "../versions/lazy";
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
 export const serverPage = (url: string) => new URL("ui/", url.endsWith("/") ? url : `${url}/`).href;
@@ -26,8 +27,11 @@ export function RemoteRow({
   crystals,
   person,
   onStatus,
+  onRename,
 }: {
   crystal: Crystal;
+  /** Open the inline name field (the same as a local row's); the menu's button gets the focus back after it. */
+  onRename?: (menu: HTMLButtonElement | null) => void;
   crystals: Crystal[];
   /** Only a person changes synchronisation and disconnects (a model gets 403). */
   person: boolean;
@@ -41,6 +45,7 @@ export function RemoteRow({
   const [reconnecting, setReconnecting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const menu = useRef<HTMLButtonElement>(null);
   if (!remote) return null;
   const state = linkState(remote);
   const stopped = STOPPED.includes(state);
@@ -78,6 +83,13 @@ export function RemoteRow({
           {remote.unsent > 0 && (
             <span className="cryrow__count teamrow__unsent">
               {t("team.unsent", { count: remote.unsent })}
+            </span>
+          )}
+          {remote.rejected > 0 && (
+            // the server refused records: attention, the records page lists them with the server's reason
+            <span className="cryrow__count teamrow__rejected" data-attention>
+              <Icon name="warn" />
+              {t("team.rejected", { count: remote.rejected })}
             </span>
           )}
           <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
@@ -125,6 +137,7 @@ export function RemoteRow({
           {person && (
             <Dropdown>
               <Button
+                ref={menu}
                 isIconOnly
                 size="sm"
                 variant="ghost"
@@ -146,6 +159,7 @@ export function RemoteRow({
                     }
                     if (key === "reconnect") setReconnecting(true);
                     if (key === "disconnect") setLeaving("disconnect");
+                    if (key === "rename") onRename?.(menu.current);
                   }}
                 >
                   <Dropdown.Item id="now" textValue={t("team.now")}>
@@ -154,6 +168,11 @@ export function RemoteRow({
                   <Dropdown.Item id="sync" textValue={remote.sync ? t("team.sync_off") : t("team.sync_on")}>
                     <Label>{remote.sync ? t("team.sync_off") : t("team.sync_on")}</Label>
                   </Dropdown.Item>
+                  {onRename && (
+                    <Dropdown.Item id="rename" textValue={t("crystals.rename")}>
+                      <Label>{t("crystals.rename")}</Label>
+                    </Dropdown.Item>
+                  )}
                   <Dropdown.Item id="reconnect" textValue={t("team.reconnect")}>
                     <Label>{t("team.reconnect")}</Label>
                   </Dropdown.Item>
@@ -166,6 +185,12 @@ export function RemoteRow({
           )}
         </span>
       </div>
+      {/* the versions of this crystal against my records: one line, «Открыть» shows the rows */}
+      {person && remote.state && (
+        <Suspense fallback={null}>
+          <CrystalSummary crystal={{ id: crystal.id, name: crystal.name }} place="row" />
+        </Suspense>
+      )}
       {(steps.length > 0 || state !== "in_sync") && (
         <div className="teamrow__do" data-state={state}>
           <p>{[t(`team.state.${state}`), ...steps].join(" ")}</p>

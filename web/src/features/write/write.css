@@ -24,6 +24,17 @@
   box-shadow: var(--overlay-shadow);
   pointer-events: auto;
 }
+.undo.undo-failed {
+  max-width: min(640px, calc(100% - 2 * var(--s-md)));
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+  background: var(--danger);
+  color: var(--danger-foreground);
+}
+.undo.undo-failed button {
+  color: var(--danger-foreground);
+}
 .undo button {
   height: 36px;
   padding: 0 var(--s-md);

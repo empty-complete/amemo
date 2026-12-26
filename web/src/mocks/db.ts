@@ -88,6 +88,13 @@ function fresh() {
     }[],
     /** The person of this service (GET /identity): the display name signs their records. */
     person: { uid: "0193b000-0000-7000-8000-0000000000a0", name: "anna", agent: "person:anna" },
+    /** The private key of the person (net-5): its state and id; the secret is never in a mock either. */
+    key: { state: "none", id: null, saved: null, was: [] } as {
+      state: "none" | "open" | "locked" | "absent" | "missing" | "no_work";
+      id: string | null;
+      saved: string | null;
+      was: string[];
+    },
     /** Fields over the session fixture (an e2e run seeds { local: true } for the person of the local app). */
     session: {} as { local?: boolean },
   };

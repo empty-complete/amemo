@@ -6,10 +6,11 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
 import { type ApiError, errorText, problemText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 import { formatTime } from "../../ui/format";
 import { RegionState } from "../../ui/RegionState";
 import { recordPath } from "../records/RecordList";
-import { eventText } from "./event";
+import { type ChangeEvent, eventAuthor, eventText } from "./event";
 import { groupByDay } from "./group";
 import "./changes.css";
 
@@ -186,7 +187,7 @@ export function ChangesPage({ who = "all", since = "7" }: { who?: Who; since?: S
                 <li key={e.id} className="ev">
                   <time dateTime={e.at}>{formatTime(e.at, i18n.language)}</time>
                   <span className="ev__what" data-model={e.agent?.startsWith("model:") || undefined}>
-                    {eventText(e, t, i18n.language, me)}
+                    <EventLine e={e} me={me} />
                     {person && e.changeset && firstOf.has(e.id) && <RevertBatch changeset={e.changeset} />}
                   </span>
                   {e.ref ? (
@@ -203,5 +204,17 @@ export function ChangesPage({ who = "all", since = "7" }: { who?: Who; since?: S
         ))
       )}
     </section>
+  );
+}
+
+/** One event as a sentence with its author shown by the Author component (the name and the «AI» bubble). */
+function EventLine({ e, me }: { e: ChangeEvent; me?: string | null }) {
+  const { t, i18n } = useTranslation();
+  const by = eventAuthor(e);
+  return (
+    <WithAuthor
+      text={eventText(e, t, i18n.language, me, AUTHOR_SLOT)}
+      author={<Author agent={by.agent} person={by.person} lang={i18n.language} />}
+    />
   );
 }

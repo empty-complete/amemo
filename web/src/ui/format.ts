@@ -139,23 +139,80 @@ export function creditName(credit: components["schemas"]["RevisionCredit"] | und
   const role = id
     ? t(`search.writerRole.${id}`, { defaultValue: t("search.authorAgent") })
     : t("search.authorAgent");
-  return [role, credit?.observed_model, credit?.effort].filter(Boolean).join(" · ");
+  const model = [modelTitle(credit?.observed_model), effortTitle(credit?.effort)].filter(Boolean).join(" ");
+  return [role, model].filter(Boolean).join(" · ");
 }
 
 /** Внутреннее имя агента Каталиста (authorship.KEEPER_AGENT службы). */
 export const KEEPER_AGENT = "model:keeper";
 
-/** «person:anna» → «anna», «model:extractor» → «extractor (модель)». person — человек ревизии или события (поле
- * person ответа): у человека — его имя для показа, у модели — для кого она писала: «extractor · для Анна». */
-export function agentName(agent: string | null | undefined, lang = "ru", person?: Person) {
+/** The name of a client agent as people write it: «claude-code» → «Claude Code», «codex» → «Codex». */
+export function agentTitle(name: string): string {
+  const known: Record<string, string> = {
+    opencode: "OpenCode",
+    openai: "OpenAI",
+    chatgpt: "ChatGPT",
+    gpt: "GPT",
+  };
+  return name
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((w) => known[w.toLowerCase()] ?? w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
+const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1);
+
+/** A model id as people say it: claude-opus-5-6 → «Opus 5.6», gpt-5.2-codex → «GPT-5.2 Codex»; unknown ids stay. */
+export function modelTitle(id: string | null | undefined): string {
+  if (!id) return "";
+  const claude = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/i.exec(id);
+  if (claude?.[1] && claude[2]) return `${cap(claude[1])} ${claude[2]}${claude[3] ? `.${claude[3]}` : ""}`;
+  const gpt = /^gpt-(\d+(?:\.\d+)?)(?:-(.+))?$/i.exec(id);
+  if (gpt?.[1]) return `GPT-${gpt[1]}${gpt[2] ? ` ${gpt[2].split("-").map(cap).join(" ")}` : ""}`;
+  return id;
+}
+
+/** An effort as people say it: low → Low, xhigh → XHigh; unknown values stay. */
+export function effortTitle(effort: string | null | undefined): string {
+  if (!effort) return "";
+  const known: Record<string, string> = {
+    low: "Low",
+    medium: "Medium",
+    high: "High",
+    xhigh: "XHigh",
+    max: "Max",
+  };
+  return known[effort.toLowerCase()] ?? effort;
+}
+
+/** What wrote, for the «AI» bubble: the model with its effort («Opus 5.6 XHigh»); without a model, the client
+ * («Claude Code»). */
+export function writerTitle(agent: string | null | undefined, model?: string | null, effort?: string | null) {
+  if (model) return [modelTitle(model), effortTitle(effort)].filter(Boolean).join(" ");
+  return agent?.startsWith("model:") ? agentTitle(agent.slice("model:".length)) : "";
+}
+
+/** Plain text of an author (tooltips, aria, search): «person:anna» → «anna», «model:extractor» → «Extractor».
+ * person — человек ревизии или события: у модели — для кого она писала: «Анна, Opus 5.6 XHigh» (with the model) or
+ * «Анна, Claude Code». On screen use the Author component (ui/Author.tsx). */
+export function agentName(
+  agent: string | null | undefined,
+  lang = "ru",
+  person?: Person,
+  model?: string | null,
+  effort?: string | null,
+) {
   if (!agent) return "";
   // единственное место имени Каталиста: внутреннее имя агента model:keeper не меняется
   if (agent === KEEPER_AGENT) return lang.startsWith("en") ? "Catalyst" : "Каталист";
   const [kind, name] = agent.split(":", 2);
   const shown = person?.name?.trim();
   if (kind === "model") {
-    if (shown) return `${name} · ${lang.startsWith("en") ? "for" : "для"} ${shown}`;
-    return `${name} (${lang.startsWith("en") ? "model" : "модель"})`;
+    const what = writerTitle(agent, model, effort);
+    if (shown) return `${shown}, ${what}`;
+    const client = agentTitle(name ?? "");
+    return model ? `${client}, ${what}` : client;
   }
   return shown || (name ?? agent);
 }

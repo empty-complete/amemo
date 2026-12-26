@@ -26,6 +26,7 @@ import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { hasFilter, RecordFilters } from "./RecordFilters";
 import "./records.css";
+import { RowVersionMark } from "../versions/marks";
 
 type Summary = components["schemas"]["RecordSummary"];
 type Vocab = components["schemas"]["VocabEntry"][];
@@ -110,6 +111,7 @@ export function RecordRow({
         </span>
         <span className="row__side">
           <RowSyncMark recordRef={r.ref} />
+          <RowVersionMark other={r.other_version} />
           <StatusText status={r.status} />
           <RelativeTime at={r.recorded_at} />
         </span>
@@ -194,6 +196,13 @@ export function RecordList({
     });
   };
   const chosen = all ? total : sel.size;
+  // «Перенести в кристалл» only when no chosen record lives in a cloud crystal (it leaves one only as a personal
+  // copy) and a crystal without a server is there to take them; «all under the filter» counts the records not loaded
+  const cloud = new Set(crystals.filter((c) => c.remote).map((c) => c.id));
+  const inCloud =
+    items.some((r) => (all || sel.has(r.ref)) && !!r.crystal && cloud.has(r.crystal.id)) ||
+    (all && (crystal ? cloud.has(crystal) : crystals.some((c) => c.remote && c.atoms > 0)));
+  const canCrystal = person && crystals.filter((c) => !c.remote).length > 1 && !inCloud;
   const refs = () => (all ? allRecordRefs(folder, filter) : Promise.resolve([...sel]));
   return (
     <section aria-labelledby="records-title">
@@ -222,7 +231,7 @@ export function RecordList({
           <Button size="sm" variant="outline" onPress={() => setMoving(true)}>
             {t("select.move")}
           </Button>
-          {person && crystals.length > 1 && (
+          {canCrystal && (
             <Button size="sm" variant="outline" onPress={() => setToCrystal(true)}>
               <Icon name="moveTo" />
               {t("crystals.move_menu")}

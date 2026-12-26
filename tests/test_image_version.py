@@ -46,3 +46,40 @@ def test_a_checkout_with_newer_migrations_stops_and_names_the_tag_and_target_web
     assert not record.exists()
     assert image_version.main(["release", str(checkout), "--older-ok"]) == 0   # AMEMO_VERSION named (CI)
     assert record.read_text() == "0.1.0a18 pypi\n"
+
+
+def test_the_wheels_of_the_branch_with_the_same_code_write_wheels(trees, capsys):
+    checkout, package, record = trees
+    for root in (checkout, package):
+        (root / "team.py").write_text("x = 1\n")
+    assert image_version.main(["wheels", str(checkout)]) == 0
+    assert record.read_text() == "0.1.0a18 wheels\n" and "wheels of this branch" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("change", ["other_py", "missing_py", "checkout_migration", "wheel_migration"])
+def test_wheels_of_other_code_stop_the_build(trees, capsys, change):
+    checkout, package, record = trees
+    if change == "other_py":
+        (checkout / "team.py").write_text("x = 1\n")
+        (package / "team.py").write_text("x = 2\n")
+    elif change == "missing_py":
+        (checkout / "team.py").write_text("x = 1\n")
+    elif change == "checkout_migration":
+        (checkout / "sql" / "0070_newer.sql").write_text("SELECT 2;\n")
+    else:
+        (package / "sql" / "0070_extra.sql").write_text("SELECT 2;\n")
+    assert image_version.main(["wheels", str(checkout)]) == 1
+    assert "deploy/wheels" in capsys.readouterr().err and not record.exists()
+
+
+def test_wheel_names_the_one_pure_wheel_and_refuses_none_or_two(tmp_path, capsys):
+    (tmp_path / "amemo-0.1.0a19-py3-none-any.whl").write_bytes(b"")
+    (tmp_path / "amemo_web-0.1.0a19-py3-none-any.whl").write_bytes(b"")
+    (tmp_path / "amemo_gate-0.1.0a19-py3-none-manylinux2014_x86_64.whl").write_bytes(b"")
+    assert image_version.main(["wheel", str(tmp_path), "amemo"]) == 0
+    assert capsys.readouterr().out.strip().endswith("amemo-0.1.0a19-py3-none-any.whl")
+    with pytest.raises(SystemExit):
+        image_version.main(["wheel", str(tmp_path), "amemo_gate"])          # no pure wheel of it here
+    (tmp_path / "amemo-0.1.0a18-py3-none-any.whl").write_bytes(b"")
+    with pytest.raises(SystemExit):
+        image_version.main(["wheel", str(tmp_path), "amemo"])

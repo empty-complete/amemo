@@ -120,8 +120,11 @@ class Play:
                    for pl in preview["places"]]
         before = lines(self.mine()[2])
         other = lines(self.b.conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (rev,)).fetchone()[0])
+        chosen = actions.merge_preview(self.b.conn, f"atm:{self.p}", {"with": str(rev), "choices": choices,
+                                                                      "digest": preview["digest"]},
+                                       agent=self.b.agent) if choices else preview
         actions.merge(self.b.conn, f"atm:{self.p}", {"with": str(rev), "heads": preview["heads"],
-                                                     "digest": preview["digest"], "choices": choices},
+                                                     "digest": chosen["result"]["digest"], "choices": choices},
                       agent=self.b.agent)
         if preview["places"]:                                  # a choice drops what the person did not pick
             self.removed |= (before | other) - lines(self.mine()[2])

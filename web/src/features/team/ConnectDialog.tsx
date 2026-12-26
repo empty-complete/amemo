@@ -3,7 +3,7 @@
 // progress. The code lives only in this dialog's state: it is never put in the address, in storage or in a log.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { Suspense, useId, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
@@ -14,6 +14,8 @@ import { Icon } from "../../ui/icons";
 import { roleName } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
+import { Radios } from "../../ui/Radios";
+import { CrystalSummary } from "../versions/lazy";
 
 /** Where to read how to set up a team server: the app cannot create one. */
 export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";
@@ -168,6 +170,12 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                   })}
                 </span>
               </p>
+              {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
+              {!running && (
+                <Suspense fallback={null}>
+                  <CrystalSummary crystal={{ id: step.id, name: step.name }} place="connect" />
+                </Suspense>
+              )}
               <div className="crymerge__actions">
                 <Button size="sm" onPress={close}>
                   {t("team.close")}
@@ -235,7 +243,9 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                 {seen?.detached && <p className="teamdlg__note">{t("team.detached")}</p>}
                 {seen?.rebuilt && !seen.connected && (
                   <fieldset className="teamdlg__field">
-                    <legend>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
+                    <legend id={`${ids}-rebuilt`}>
+                      {t("team.rebuilt_question", { name: seen.rebuilt.name })}
+                    </legend>
                     <p className="teamdlg__note">
                       {t(
                         seen.rebuilt.by === "address" ? "team.rebuilt_by_address" : "team.rebuilt_by_records",
@@ -244,24 +254,15 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                         },
                       )}
                     </p>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`${ids}-rebuilt`}
-                        checked={rebuilt === true}
-                        onChange={() => setRebuilt(true)}
-                      />{" "}
-                      {t("team.rebuilt_yes")}
-                    </label>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`${ids}-rebuilt`}
-                        checked={rebuilt === false}
-                        onChange={() => setRebuilt(false)}
-                      />{" "}
-                      {t("team.rebuilt_no")}
-                    </label>
+                    <Radios
+                      labelledBy={`${ids}-rebuilt`}
+                      value={rebuilt === null ? null : rebuilt ? "yes" : "no"}
+                      onChange={(v) => setRebuilt(v === "yes")}
+                      options={[
+                        { value: "yes", label: t("team.rebuilt_yes") },
+                        { value: "no", label: t("team.rebuilt_no") },
+                      ]}
+                    />
                   </fieldset>
                 )}
                 {seen?.expires_at && (

@@ -106,7 +106,7 @@ def test_found_program_goes_from_not_connected_to_never_called_to_connected(env,
     result = connections.connect("codex", env)
     assert result.ok and result.changed
     row = connections.row(connections.BY_ID["codex"], env)
-    assert row.state == "never_called" and row.way == "command" and row.actions == ["check"]
+    assert row.state == "never_called" and row.way == "command" and row.actions == ["check", "disconnect"]
     state = tmp_path / "state"
     assert seen.record(state, "model:codex")
     row, = [r for r in connections.rows(env, state) if r.id == "codex"]
@@ -325,6 +325,33 @@ def test_http_lists_and_connects_for_the_person_only(app, home):
     assert app.get(f"{V1}/connections", headers=PERSON).json()["wizard_due"] is False
     bad = app.post(f"{V1}/connections/connect", json={"program": "nothing"}, headers=PERSON)
     assert bad.status_code == 400
+
+
+def test_http_disconnect_removes_only_what_amemo_wrote_and_keeps_the_backup(app, home):
+    """«Отключить»: сервер amemo уходит из настроек программы, чужой остаётся, копия .amemo-backup — тоже."""
+    import json
+
+    from contract import check as contract_check
+
+    config = home / ".cursor" / "mcp.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({"mcpServers": {"mine": {"command": "my-tool"}}}), encoding="utf-8")
+    app.post(f"{V1}/connections/connect", json={"program": "cursor"}, headers=PERSON)
+    row = {r["id"]: r for r in app.get(f"{V1}/connections", headers=PERSON).json()["programs"]}["cursor"]
+    assert "disconnect" in row["actions"] and row["state"] != "not_connected"
+    assert "amemo" in json.loads(config.read_text(encoding="utf-8"))["mcpServers"]
+    refused = app.post(f"{V1}/connections/disconnect", json={"program": "cursor"},
+                       headers={**PERSON, "X-Amemo-Agent": "model:helper"})
+    assert refused.status_code == 403
+    done = contract_check(app.post(f"{V1}/connections/disconnect", json={"program": "cursor"}, headers=PERSON),
+                          "/connections/disconnect", "post")
+    assert done["results"][0]["ok"] and done["results"][0]["changed"]
+    row = {r["id"]: r for r in done["programs"]}["cursor"]
+    assert row["state"] == "not_connected" and "disconnect" not in row["actions"]
+    assert json.loads(config.read_text(encoding="utf-8"))["mcpServers"] == {"mine": {"command": "my-tool"}}
+    assert (config.parent / "mcp.json.amemo-backup").exists()
+    cloud = app.post(f"{V1}/connections/disconnect", json={"program": "chatgpt"}, headers=PERSON).json()
+    assert cloud["results"][0]["ok"] is False
 
 
 def test_http_refuses_a_model_and_an_agent_header(app):
@@ -613,3 +640,28 @@ def test_a_lock_that_cannot_be_taken_is_a_result_not_a_crash(env, home, tmp_path
     assert not result.ok and "connect lock" in result.error
     everything, = connections.connect_all(env, blocked)
     assert not everything.ok and "connect lock" in everything.error
+
+
+def test_disconnect_claude_code_removes_the_amemo_plugin_and_the_catalogue_amemo_added(env, home, claude):
+    """«Отключить» и удаление приложения: плагин из каталога amemo уходит, каталог — только если его добавил amemo."""
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])}
+    result = connections.disconnect("claude-code", env)
+    assert result.ok and result.changed, result.error
+    calls = claude()
+    assert ["plugin", "uninstall", "amemo@amemo", "--scope", "user"] in calls
+    assert ["plugin", "marketplace", "remove", cowork.MARKETPLACE, "--scope", "user"] in calls
+
+
+def test_disconnect_keeps_the_persons_own_amemo_catalogue(env, home, claude):
+    settings = home / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"extraKnownMarketplaces": {"amemo": {"source": {"source": "directory",
+                                                                                    "path": "/src/amemo"}}}}))
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])}
+    assert connections.disconnect("claude-code", env).ok
+    calls = claude()
+    assert ["plugin", "uninstall", "amemo@amemo", "--scope", "user"] in calls
+    assert not [c for c in calls if c[:3] == ["plugin", "marketplace", "remove"]]
+    assert connections.disconnect("claude-app", env).ok is False

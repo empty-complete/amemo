@@ -51,6 +51,7 @@ def run_create(ctx, args) -> int:
     ctx.emit(made, lambda m: f"Backup created: {m.get('path') or m.get('dump') or target}"
              + _files_line(m.get("objects"))
              + ("\nRestore it with: amemo backup restore " + m["path"] if m.get("path") else ""))
+    ctx.note(backup.KEYS_NOTE)             # <state>/keys is never copied
     return 0
 
 

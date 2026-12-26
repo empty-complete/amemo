@@ -5,8 +5,9 @@ import { Button as AriaButton, Tooltip, TooltipTrigger } from "react-aria-compon
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
+import { CreditAuthor } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { creditName, formatDate, formatValue, type ValueLike } from "../../ui/format";
+import { formatDate, formatValue, type ValueLike } from "../../ui/format";
 import { Icon, type IconName } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { useFamily } from "../../ui/useFamily";
@@ -157,7 +158,8 @@ export function Properties({
       {!!p.tags?.length && (
         <Row icon="tag" name={t("record.p_tags")}>
           {p.tags.map((tag) => (
-            <Link key={tag} className="pill" to="/search" search={{ q: `#${tag}` } as never}>
+            // the records with this tag, as the tag filter of the records page shows them
+            <Link key={tag} className="pill" to="/records" search={{ tag: [tag] } as never}>
               #{tag}
             </Link>
           ))}
@@ -176,13 +178,16 @@ export function Properties({
           </Row>
         ))}
       <Row icon="user" name={t("record.p_by")}>
-        <span>{creditName(view.credit, t)}</span>
-        {p.confidence != null && view.credit?.writer?.startsWith("model:") && (
-          <span className="muted">
-            {" · "}
-            {t("record.p_confidence")} {Math.round(p.confidence * 100)} %
-          </span>
-        )}
+        {/* one line of text that wraps as words on a phone, not as two boxes */}
+        <span>
+          <CreditAuthor credit={view.credit} />
+          {p.confidence != null && view.credit?.writer?.startsWith("model:") && (
+            <span className="muted">
+              {" · "}
+              {t("record.p_confidence")} {Math.round(p.confidence * 100)} %
+            </span>
+          )}
+        </span>
       </Row>
       {view.crystal && (
         <Row icon="crystal" name={t("crystals.switcher")}>

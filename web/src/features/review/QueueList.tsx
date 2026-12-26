@@ -3,10 +3,9 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
-import { agentName } from "../../ui/format";
+import { Author } from "../../ui/Author";
 import { Icon } from "../../ui/icons";
 import { type LangString, useText } from "../../ui/lang";
-import { AuthorMark } from "../../ui/ProviderMark";
 import { RelativeTime } from "../../ui/RelativeTime";
 import type { Grouping, Item, Row } from "./groups";
 import { RecChip } from "./Recommendation";
@@ -135,8 +134,7 @@ export function QueueList({
                   <span className="qrow__doc">{it.source.object_name}</span>
                 ) : (
                   <span>
-                    <AuthorMark agent={it.author ?? it.created_by} lang={i18n.language} />
-                    {agentName(it.author ?? it.created_by, i18n.language)}
+                    <Author agent={it.author ?? it.created_by} lang={i18n.language} mark />
                   </span>
                 )}
                 <RecChip rec={it.recommendation} />

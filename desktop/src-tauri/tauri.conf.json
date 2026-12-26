@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "title": "amemo",
         "url": "setup.html",
         "width": 1200,

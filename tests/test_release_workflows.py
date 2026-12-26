@@ -93,3 +93,29 @@ def test_third_party_actions_are_pinned_by_commit():
             if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)):
                 loose.append(f"{path.name}: {m.group(1)}")
     assert loose == []
+
+
+def test_no_workflow_publishes_an_image():
+    """The image of the team server is built on the runner or on the server and never published (shared page,
+    section 12): no docker push, no sign-in to an image registry, no packages: write in any workflow."""
+    found = []
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        for pattern in (r"docker\s+push", r"docker/login-action", r"docker\s+login", r"packages:\s*write",
+                        r"push:\s*true"):
+            found += [f"{path.name}: {m.group(0)}" for m in re.finditer(pattern, text)]
+    assert found == []
+
+
+def test_cloud_small_takes_the_wheels_of_its_own_run():
+    cloud = _load("cloud.yml")
+    jobs = cloud["jobs"]
+    names = _uploads("cloud.yml")
+    assert "cloud-wheels" in names and "cloud-gate-wheels" in names
+    assert jobs["cloud-gate"]["with"]["artifact"] == "cloud-gate-wheels"
+    small = jobs["cloud-small"]
+    assert small["needs"] == "cloud-wheels" and small["env"]["CLOUD_WHEELS"] == "1"
+    downloads = [step["with"] for step in small["steps"]
+                 if str(step.get("uses", "")).startswith("actions/download-artifact")]
+    assert downloads == [{"name": "cloud-wheels", "path": "deploy/wheels"}]
+    assert {"s01-s09", "s10-s29", "l01"} <= set(small["strategy"]["matrix"]["range"])

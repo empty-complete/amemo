@@ -162,7 +162,7 @@ def test_a_device_invitation_of_another_id_says_what_to_do_and_keeps_the_code(ru
     _, srv, admin = server
     made = team.invite(srv, member=admin["member"]["uid"])
     code, _, err = run("remote", "add", SERVER, made["code"])
-    assert code != 0 and "identity adopt" in err and "This is me on another machine" in err
+    assert code != 0 and "enter the key file" in err and "Enter key" in err
     assert srv.execute("SELECT used_at FROM invitation WHERE id = %s", (made["id"],)).fetchone()[0] is None
     assert kb.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
 

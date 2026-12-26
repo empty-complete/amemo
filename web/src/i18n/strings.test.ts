@@ -1,5 +1,6 @@
 // Every string bundle of the interface, the lazy ones included: the same keys in ru and en, no word from the «do not
 // write» column of glossary.json, no Russian in an English text, no English sentence in a Russian one, no long text.
+import chat from "../../../amemo/agents/glossary.json";
 import glossary from "./glossary.json";
 
 type Bundle = { default: object };
@@ -48,6 +49,33 @@ test("no word from the «do not write» column of the glossary", () => {
   expect(hits).toEqual([]);
 });
 
+// the chat's own words (term tips, «Вопросы», first questions) live outside the bundles and keep the same rules
+const chatTexts = (l: "ru" | "en") => [
+  ...chat.terms.flatMap((term) => [term[l].what, term[l].use]),
+  ...chat.questions.flatMap((question) => [question[l].q, question[l].a]),
+  ...Object.values(chat.starters).map((s) => s[l]),
+];
+
+test("the chat's glossary uses no word from the «do not write» column and no other language", () => {
+  const hits = glossary.terms.flatMap((term) =>
+    (["ru", "en"] as const).flatMap((l) =>
+      term.do_not_write[l].flatMap((source) =>
+        chatTexts(l)
+          .filter((text) => new RegExp(source, "iu").test(text))
+          .map((text) => `${term.id}: ${text}`),
+      ),
+    ),
+  );
+  expect(hits).toEqual([]);
+  expect(chatTexts("en").filter((text) => /[А-Яа-яЁё]/.test(text))).toEqual([]);
+});
+
+test("the chat's glossary explains the words of the cloud", () => {
+  expect(chat.terms.map((term) => term.id)).toEqual(
+    expect.arrayContaining(["cloud_crystal", "provider", "account", "exchange"]),
+  );
+});
+
 test("no Russian in English bundles, no English sentence in Russian ones", () => {
   const hits = files.flatMap((file) =>
     flat((bundles[file] as Bundle).default)
@@ -88,4 +116,102 @@ test("every exception of the length check is still long", () => {
   const texts = new Map(files.flatMap((file) => flat((bundles[file] as Bundle).default)));
   const stale = Object.keys(LONG_OK).filter((key) => (texts.get(key)?.length ?? 0) <= LIMIT);
   expect(stale).toEqual([]);
+});
+
+/** «Ключ» is only the secret; the open part is always «id» (people-network-shared, section 9). */
+const ID_WORD = /\bid\b/i;
+const KEY_WORD = /ключ|\bkeys?\b/iu;
+
+test("a text with id does not say key", () => {
+  const hits = files.flatMap((file) =>
+    flat((bundles[file] as Bundle).default)
+      .filter(([, text]) => ID_WORD.test(text) && KEY_WORD.test(text))
+      .map(([key, text]) => `${file} ${key}: ${text}`),
+  );
+  expect(hits).toEqual([]);
+});
+
+/**
+ * No new text says «агент» or agent: on the screen it is «AI» (people-network-shared, sections 6 and 9). These keys
+ * said it before the rule; the list only gets shorter.
+ */
+const AGENT_WORD = /агент|agent/iu;
+const AGENT_OLD = new Set([
+  "agents.codexNote",
+  "agents.lead",
+  "agents.title",
+  "bundles.from",
+  "carousel.review",
+  "changes.model",
+  "chat.activity.disconnected",
+  "chat.errors.client_error",
+  "chat.errors.timeout",
+  "crystals.project_unbind_confirm",
+  "crystals.projects_empty",
+  "crystals.projects_intro",
+  "crystals.purpose_agent_inbox",
+  "done.find",
+  "done.write",
+  "edit.summary_ph",
+  "error.code.agent_bad_output",
+  "error.code.agent_failed",
+  "error.code.agent_limit",
+  "error.code.agent_missing",
+  "error.code.agent_signed_out",
+  "error.code.agent_timeout",
+  "error.code.bad_agent",
+  "error.code.executor_unsupported",
+  "error.code.task_claimed",
+  "install.stages.agents",
+  "join.token_once",
+  "keeper.destination_agent_inbox",
+  "keeper.destination_agent_inbox_hint",
+  "keeper.pick",
+  "kind.by_agents",
+  "kind.change_keeps",
+  "kind.open",
+  "kind.pinned",
+  "kind.suggestions",
+  "kind.unpin",
+  "lang.lead",
+  "linkhistory.withdraw_hint",
+  "maintenance.reason.auth_required",
+  "maintenance.reason.cancelled",
+  "maintenance.reason.client_error",
+  "maintenance.reason.executor_incompatible",
+  "maintenance.reason.executor_missing",
+  "maintenance.reason.executor_unsupported",
+  "maintenance.reason.exit",
+  "maintenance.reason.killed",
+  "maintenance.reason.output_undecodable",
+  "maintenance.reason.spawn_failed",
+  "maintenance.reason.timeout",
+  "maintenance.reason.usage_limit",
+  "map.empty_agents",
+  "record.agent_view",
+  "record.hint.summary",
+  "record.mode_agent",
+  "roles.author_agent",
+  "roles.scope_agents",
+  "search.authorAgent",
+  "search.scope_agents",
+  "source.ask_agent",
+  "source.task_open",
+  "source.task_set",
+  "start.paused.lead",
+]);
+
+test("no new text says agent", () => {
+  const hits = files.flatMap((file) =>
+    flat((bundles[file] as Bundle).default)
+      .filter(([key, text]) => AGENT_WORD.test(text) && !AGENT_OLD.has(key))
+      .map(([key, text]) => `${file} ${key}: ${text}`),
+  );
+  expect(hits).toEqual([]);
+});
+
+test("every old key with agent still says it", () => {
+  const texts = files.flatMap((file) => flat((bundles[file] as Bundle).default));
+  const still = new Set(texts.filter(([, text]) => AGENT_WORD.test(text)).map(([key]) => key));
+  expect([...AGENT_OLD].filter((key) => !still.has(key))).toEqual([]);
 });
