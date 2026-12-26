@@ -335,6 +335,7 @@ def test_rename_adds_no_revisions_or_changesets(kb):
     assert {folder_of(kb, ref) for ref in refs} == {"b/x"}
 
 
+@pytest.mark.serial(reason="measures time")
 def test_rename_of_large_folder_is_quick(kb):
     """2 000 записей вперемешку (атомы видов fact и project): блокировки — конвейером по возрастанию id, остальное —
     пакетно."""

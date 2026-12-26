@@ -54,7 +54,8 @@ Issues = "https://github.com/empty-complete/amemo/issues"
 amemo = "amemo.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.14", "linkml==1.12.1", "linkml-runtime==1.12.1", "jsonschema>=4.20", "ocfl-py==2.1.0",
+dev = ["pytest>=8", "pytest-xdist==3.9.0",  # CI: pytest -n 2 --dist loadfile (.github/workflows/ci.yml)
+       "ruff>=0.14", "linkml==1.12.1", "linkml-runtime==1.12.1", "jsonschema>=4.20", "ocfl-py==2.1.0",
        "httpx2>=2.0",                    # клиент starlette.testclient
        "openapi-spec-validator>=0.8.4"]  # тест: контракт HTTP v1 — верный OpenAPI 3.1 (его ставит и linkml)
 embed = ["fastembed>=0.9.1,<0.10"]
@@ -64,6 +65,8 @@ web = ["amemo-web==0.1.0a18",     # статика веб-UI, web/python; слу
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# CI runs these after the others, in one process (pytest -m serial), so that no other test loads the runner
+markers = ["serial(reason): measures time or needs the test server for itself"]
 
 [build-system]
 requires = ["setuptools>=77"]        # license как выражение SPDX и license-files (PEP 639)

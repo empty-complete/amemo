@@ -568,6 +568,7 @@ def test_kimi_code_is_found_in_kimi_code_home(env, tmp_path):
     assert connections.row(connections.BY_ID["kimi"], {**env, "KIMI_CODE_HOME": str(folder)}).installed
 
 
+@pytest.mark.serial(reason="measures time")
 def test_the_screen_never_waits_for_github_for_the_release_branch(monkeypatch):
     import threading
     import time

@@ -216,6 +216,7 @@ def test_tokens_file_must_be_a_regular_file(tmp_path):
         settings.load_tokens(tmp_path)
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="каналы FIFO — POSIX")
 def test_fifo_in_place_of_the_tokens_file_does_not_hang_the_start(tmp_path):
     """Канал без пишущего на месте файла: открытие с O_NONBLOCK не ждёт, fstat отвергает его до чтения."""
@@ -264,6 +265,7 @@ def test_quick_capture_privacy_contract(name, text, expected):
     assert private.strip(text) == expected, name
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.parametrize("tail", [" ", "\n", "\t ", "< "])
 def test_private_strip_is_linear_on_long_whitespace(tail):
     """«<» с длинным хвостом пробелов или переводов строк разбирается без перебора (захватывающие квантификаторы)."""

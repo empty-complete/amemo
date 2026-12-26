@@ -14,10 +14,14 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A job that hangs is stopped at timeout-minutes, well above its usual time (tests: 14 to 20 minutes before
+  # pytest-xdist); a test that runs longer than 300 s prints the stacks of its process (faulthandler_timeout), so the
+  # log shows where it hangs.
   # the suite in parts that run at the same time, each with its own database (tools/test_shard.py); the checks that are
   # not pytest run once, in part 1. The required check is the job test below: it passes only when every part passed
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
@@ -69,12 +73,30 @@ jobs:
           "$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode" --version
           export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
           export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
-          pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
+          # -vv: a failed assertion shows in full (the linker's state, the provider's calls, the client's stderr)
+          pytest -vv tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
+      # two processes (-n 2: what -n auto gave in the measured rounds), a file stays whole in one process
+      # (--dist loadfile), each process with its own database (tests/conftest.py); the tests marked serial (they
+      # measure time or need the test server for themselves) run after them, alone; both runs always happen
       - name: pytest, this part of the test files
+        id: pytest
+        env:
+          AMEMO_TEST_RAN: ${{ github.workspace }}/ran.txt
         run: |
           python tools/test_shard.py "$PART" 4 > part.txt
           wc -l part.txt
-          xargs -a part.txt pytest -q -p no:cacheprovider -rA --durations=20 | tee pytest.log
+          mapfile -t files < <(xargs -a part.txt ls -S)      # largest files first: none of them starts last
+          set +e
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -n 2 --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
+          first=${PIPESTATUS[0]}
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m serial "${files[@]}" | tee -a pytest.log
+          second=${PIPESTATUS[0]}
+          set -e
+          echo "not serial: $first, serial: $second"      # serial 5: none of these files has a serial test
+          if [ "$first" != 0 ] || { [ "$second" != 0 ] && [ "$second" != 5 ]; }; then exit 1; fi
+      - name: Every collected test of this part ran once
+        if: ${{ !cancelled() && steps.pytest.conclusion != 'skipped' }}
+        run: python tools/check_ran.py part.txt ran.txt
       - name: Restore tests ran on PostgreSQL 18
         run: |
           grep -qx tests/test_backup_restore.py part.txt || { echo "these tests are in another part"; exit 0; }
@@ -110,6 +132,7 @@ jobs:
     needs: tests
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Every part of the suite passed
         env:
@@ -123,6 +146,7 @@ jobs:
   # содержимое для базы изменилось с последнего выпуска, обязан поднять версию (tools/check_pack_versions.py)
   upgrade:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       ADMIN_DSN: postgresql://test:test@localhost:5433/test
     services:
@@ -176,6 +200,7 @@ jobs:
   # образ службы: обе цели Dockerfile, служба из compose отвечает /health и проходит amemo doctor
   docker:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: docker compose config -q
@@ -205,6 +230,7 @@ jobs:
   # database»; колесо ветки — через uv tool install, как у пользователя; затем tools/windows_smoke.py
   windows:
     runs-on: windows-latest
+    timeout-minutes: 30
     env:
       PG_INSTALLER: https://get.enterprisedb.com/postgresql/postgresql-18.6-5-windows-x64.exe
       PG_INSTALLER_SHA256: 227E2BC08091B4C2B8338C7D61B11D057F895711480B006F90BFCFCD2410A58A

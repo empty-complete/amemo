@@ -126,6 +126,7 @@ def test_moved(old, new, start, end, want):
     assert link_review._moved(old, new, start, end) == want
 
 
+@pytest.mark.serial(reason="measures time")
 def test_a_long_note_with_several_links_is_aligned_quickly():
     """A 20 000 character note whose hashtag is renamed in the title and the body: the texts are aligned once,
     every quote is placed, and it takes well under a second (review T2)."""

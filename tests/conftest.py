@@ -126,7 +126,49 @@ def docs(tmp_path) -> Path:
 
 # Тестовая база схемы v1 — PostgreSQL 18; в AMEMO_TEST_DSNS — свой адрес (или несколько через запятую).
 # Запуск: docker compose --profile test up -d --wait db-test
-TEST_DSNS = os.environ.get("AMEMO_TEST_DSNS", "postgresql://test:test@localhost:5433/test").split(",")
+ADMIN_DSNS = os.environ.get("AMEMO_TEST_DSNS", "postgresql://test:test@localhost:5433/test").split(",")
+# Under pytest-xdist (pytest -n N) each worker has a database of its own on the same server, test_gw0 and so on:
+# advisory locks (migrations, objects, tags) and extensions belong to a whole database, so tests of two workers in
+# schemas of one database would wait for each other's locks, and a pg_try_advisory_lock would see the other worker's
+# lock. Without xdist TEST_DSNS are the given databases, as before. The server and the port stay the same, so the
+# test ids (pg5433) do not change.
+WORKER = os.environ.get("PYTEST_XDIST_WORKER", "")
+
+
+def _worker_dsn(dsn: str) -> str:
+    """The same address with the worker's database; a URL stays a URL, so the test ids (pg5433) stay the same."""
+    from urllib.parse import urlsplit
+
+    from psycopg.conninfo import conninfo_to_dict, make_conninfo
+
+    name = f"{conninfo_to_dict(dsn).get('dbname') or 'test'}_{WORKER}"
+    if "://" in dsn:
+        return urlsplit(dsn)._replace(path=f"/{name}").geturl()
+    return make_conninfo(dsn, dbname=name)
+
+
+TEST_DSNS = [_worker_dsn(dsn) for dsn in ADMIN_DSNS] if WORKER else ADMIN_DSNS
+_ready: set[str] = set()
+
+
+def _connect_test_database(dsn: str):
+    """An autocommit connection to the test database dsn; a worker's database is created on its first use (it is
+    left on the server and used again by the next run of the same worker)."""
+    import psycopg
+    from psycopg.conninfo import conninfo_to_dict
+
+    try:
+        if WORKER and dsn not in _ready:
+            admin_dsn = ADMIN_DSNS[TEST_DSNS.index(dsn)]
+            name = conninfo_to_dict(dsn)["dbname"]
+            with psycopg.connect(admin_dsn, autocommit=True, connect_timeout=3) as admin:
+                if not admin.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
+                    admin.execute(f'CREATE DATABASE "{name}"')
+            _ready.add(dsn)
+        return psycopg.connect(dsn, autocommit=True, connect_timeout=3)
+    except psycopg.OperationalError as e:
+        pytest.fail(f"нет соединения с тестовой базой — запустите: docker compose --profile test up -d --wait "
+                    f"db-test ({e})", pytrace=False)
 
 
 @contextlib.contextmanager
@@ -136,11 +178,7 @@ def _schema(dsn: str):
 
     import psycopg
 
-    try:
-        admin = psycopg.connect(dsn, autocommit=True, connect_timeout=3)
-    except psycopg.OperationalError as e:
-        pytest.fail(f"нет соединения с тестовой базой — запустите: docker compose --profile test up -d --wait "
-                    f"db-test ({e})", pytrace=False)
+    admin = _connect_test_database(dsn)
     schema = f"t_{uuid.uuid4().hex[:12]}"
     admin.execute(f'CREATE SCHEMA "{schema}"')
     # расширения ставятся на всю базу, в public; миграция повторяет CREATE EXTENSION IF NOT EXISTS
@@ -192,15 +230,10 @@ def pgdb(request):
     база удаляется после теста, даже если к ней ещё подключены."""
     import uuid
 
-    import psycopg
     from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
     dsn = request.param
-    try:
-        admin = psycopg.connect(dsn, autocommit=True, connect_timeout=3)
-    except psycopg.OperationalError as e:
-        pytest.fail(f"нет соединения с тестовой базой — запустите: docker compose --profile test up -d --wait "
-                    f"db-test ({e})", pytrace=False)
+    admin = _connect_test_database(dsn)
     created = []
 
     def new_database() -> str:
@@ -302,3 +335,13 @@ def schedule_command_recorder(monkeypatch):
 
     monkeypatch.setattr(schedule, "registration_present", registered)
     monkeypatch.setattr(schedule, "registration_absent", lambda env, platform, name: not registered(env, platform, name))
+
+
+def pytest_runtest_logreport(report):
+    """AMEMO_TEST_RAN=<file>: the id of every test that started (its setup report), one per line, so that CI can
+    compare them with the collected ids (tools/check_ran.py). Under pytest-xdist the reports of the workers reach the
+    main process, which writes them; the workers do not."""
+    path = os.environ.get("AMEMO_TEST_RAN")
+    if path and report.when == "setup" and not WORKER:
+        with open(path, "a", encoding="utf-8") as ran:
+            ran.write(report.nodeid + "\n")

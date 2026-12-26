@@ -305,6 +305,7 @@ def test_the_guide_quotes_the_screen_text_of_a_taken_author_id():
         assert f"«{shown}»" in guide, shown
 
 
+@pytest.mark.serial(reason="measures time")
 def test_the_author_count_reads_each_import_report_once(kb):
     """Число записей автора при входе: отчёт импорта разворачивается один раз, а не на каждую запись; тысячи
     перенесённых записей считаются быстро и точно (раньше — квадрат от размера импорта)."""

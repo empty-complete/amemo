@@ -271,11 +271,47 @@ def test_codex_api_review_seals_only_authenticated_independent_models(kb, menv, 
 
 
 @pytest.mark.skipif(not os.environ.get("AMEMO_TEST_OPENCODE_BIN"), reason="pinned OpenCode installed by CI")
+def _keep_client_stderr(monkeypatch, executors):
+    """Keep what the client wrote to stderr (the service reads it only on a failure), so a failed assertion shows it.
+    The client runs as before: only a copy of each block its stderr pipe gives is kept."""
+    errors, streams = [], []
+    real = subprocess.Popen
+
+    class Keeping(real):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            if kwargs.get("stderr") == subprocess.PIPE:
+                errors.append(self.stderr)
+
+    drain = executors._drain
+
+    def keep(pipe, sink):
+        streams.append((pipe, sink))
+        drain(pipe, sink)
+
+    monkeypatch.setattr(executors.subprocess, "Popen", Keeping)
+    monkeypatch.setattr(executors, "_drain", keep)
+    return errors, streams
+
+
+def _stderr_tail(errors, streams, lines=40):
+    """The last lines of the client's stderr, keys and addresses with secrets taken out."""
+    import re
+
+    from amemo.maintenance import executors
+    text = "".join(b"".join(sink).decode("utf-8", "replace") for pipe, sink in streams if pipe in errors)
+    text = executors._SECRETS.sub("[redacted]", text)
+    text = re.sub(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/\s@]+@", r"\1[redacted]@", text)
+    text = re.sub(r"(?i)([?&](?:[a-z_]*(?:key|token|secret|sig|signature|password|auth)[a-z_]*)=)[^&\s]+",
+                  r"\1[redacted]", text)
+    return "\n".join(text.splitlines()[-lines:]) or "(empty)"
+
+
 def test_real_opencode_uses_scoped_mcp_tools(kb, menv, monkeypatch):
     """A synthetic provider asks the published OpenCode CLI to page the real amemo MCP server."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from amemo.agents import opencode
-    from amemo.maintenance import runner
+    from amemo.maintenance import executors, runner
 
     calls = []
 
@@ -333,12 +369,14 @@ def test_real_opencode_uses_scoped_mcp_tools(kb, menv, monkeypatch):
 
         monkeypatch.setattr(opencode, "environment", local_provider)
         monkeypatch.setattr(runner, "TIMEOUT", 90)
+        errors, streams = _keep_client_stderr(monkeypatch, executors)
         try:
             out = runner.run_once(kb, env)
         finally:
             server.shutdown()
             thread.join()
-    assert out["linker"]["state"] == "done", (out, calls)
+    why = f"linker: {out.get('linker')}; provider calls: {calls}; opencode stderr:\n{_stderr_tail(errors, streams)}"
+    assert out["linker"]["state"] == "done", why
     assert out["linker"]["model_source"] == "unknown"
-    assert any(returned for _, returned in calls)
+    assert any(returned for _, returned in calls), why
     assert not any(n in {"shell", "read", "edit"} for names, _ in calls for n in names)
