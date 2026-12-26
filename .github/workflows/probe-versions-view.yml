@@ -1,13 +1,22 @@
 name: probe-versions-view
-# a scratch run: the fixed branch, and the scale test on PR 253 and on the branch one after the other on ONE
-# runner (the full map before and after); deleted afterwards
+# a scratch run: the round 6 tests without and with their repairs, the test of an unsent edit with the condition of
+# view._lost taken out, and the scale test of main, of the tests alone and of the repairs on ONE runner; deleted
+# afterwards
 on:
   push:
     branches: [probe/versions-view]
 
 jobs:
-  after:
+  tests:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: before, ref: 80d0ed1c5d468eeb8a5211ffa3549d29900e0b69, mutate: "no", files: "tests/test_versions_round5_lost.py tests/test_versions_round4_view.py"}
+          - {name: mutant, ref: 889816ba3191149f49b18cca8883d6057d4a2d96, mutate: "yes", files: "tests/test_versions_round5_lost.py -k not_sent_yet"}
+          - {name: after, ref: 889816ba3191149f49b18cca8883d6057d4a2d96, mutate: "no", files: "tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_round3.py tests/test_versions_life.py tests/test_versions_rebuild.py tests/test_versions_outgoing.py tests/test_versions_round5_send.py tests/test_versions_round4_send.py tests/test_versions_round3_send.py tests/test_versions_exchange.py tests/test_versions_view_exchange.py tests/test_versions_round4_exchange.py tests/test_sync_recheck.py"}
+    name: tests (${{ matrix.name }})
     env:
       AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
     services:
@@ -21,12 +30,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: fc648fcf8addf9bcbd3a3596504e15a99acba992
+          ref: ${{ matrix.ref }}
+      - if: matrix.mutate == 'yes'
+        name: take the condition «not confirmed again» out of view._lost
+        run: |
+          python3 - <<'PY'
+          p = "amemo/versions/view.py"
+          s = open(p).read()
+          old = '"AND EXISTS (SELECT 1 FROM sync_known kr WHERE kr.ref = r.id AND kr.remote = rm.id AND NOT kr.confirmed) "'
+          assert s.count(old) == 1
+          open(p, "w").write(s.replace(old, '""'))
+          PY
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_round3.py tests/test_versions_life.py tests/test_versions_rebuild.py tests/test_versions_outgoing.py tests/test_versions_round5_send.py tests/test_versions_round4_send.py tests/test_versions_round3_send.py tests/test_versions_exchange.py tests/test_versions_view_exchange.py
+      - run: pytest -q -p no:cacheprovider -rA ${{ matrix.files }}
   scale:
     runs-on: ubuntu-latest
     env:
@@ -41,24 +60,19 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: fc648fcf8addf9bcbd3a3596504e15a99acba992
-          path: after
+        with: {ref: 60fe849614486d1ebf4ff22179994407801091b9, path: main}
       - uses: actions/checkout@v4
-        with:
-          ref: 9dc552ac08bbc57e165f0da37069aaf0e75ed562
-          path: base
+        with: {ref: 80d0ed1c5d468eeb8a5211ffa3549d29900e0b69, path: tests}
+      - uses: actions/checkout@v4
+        with: {ref: 889816ba3191149f49b18cca8883d6057d4a2d96, path: after}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: two rounds, base and after alternating
+      - name: main, the tests alone, the repairs, on one runner
         run: |
-          cp after/tests/test_versions_scale.py base/tests/
-          python3 -m venv vb && vb/bin/pip install -q -e "base[dev]"
-          python3 -m venv va && va/bin/pip install -q -e "after[dev]"
-          for round in 1 2; do
-            echo "=== round $round base"
-            (cd base && ../vb/bin/pytest -q -p no:cacheprovider -s tests/test_versions_scale.py -k twenty 2>&1 | grep -E "full map|  map:|folder tree|passed|failed" || true)
-            echo "=== round $round after"
-            (cd after && ../va/bin/pytest -q -p no:cacheprovider -s tests/test_versions_scale.py -k twenty 2>&1 | grep -E "full map|  map:|folder tree|  summary|row «equal»|passed|failed" || true)
+          cp after/tests/test_versions_scale.py main/tests/
+          for tree in main tests after; do
+            python3 -m venv v-$tree && v-$tree/bin/pip install -q -e "$tree[dev]"
+            echo "=== $tree"
+            (cd $tree && ../v-$tree/bin/pytest -q -p no:cacheprovider -s tests/test_versions_scale.py -k twenty 2>&1 | grep -E "^  |passed|failed|^E " || true)
           done
