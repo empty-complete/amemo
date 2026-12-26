@@ -2143,7 +2143,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open (else a threshold stays here and the servers drop it by the token). Only the person of the app; off on a team server */
+        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again. Only the person of the app; off on a team server */
         post: operations["removeOwnCard"];
         delete?: never;
         options?: never;
@@ -16013,6 +16013,8 @@ export interface operations {
                 content: {
                     "application/json": {
                         removed: number;
+                        /** @description Ids whose cards stay: another uid presented the id here first; only a signed revocation removes them */
+                        held?: string[];
                     };
                 };
             };
@@ -16362,7 +16364,13 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -16373,6 +16381,7 @@ export interface operations {
                     "application/json": components["schemas"]["OwnCard"];
                 };
             };
+            400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };

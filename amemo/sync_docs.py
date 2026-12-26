@@ -885,7 +885,7 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
                 # clients: a client a18 reads «обновите amemo» instead of asking for bytes that are not here
                 conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                              "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, want["size"]))
-                if crystal is not None:
+                if crystal is not None and not _held_unnamed(conn, store, crystal, digest):
                     conn.execute("INSERT INTO sync_file (crystal, digest, sent_by) VALUES (%s, %s, NULL) "
                                  "ON CONFLICT (crystal, digest) DO NOTHING", (crystal, digest))
                     require_need(conn, crystal, "files_optional")
@@ -923,6 +923,19 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
             conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, %s, now())",
                          (object_id, kind, n))
     return None, used
+
+
+def _held_unnamed(conn, store, crystal, digest: str) -> bool:
+    """The bytes of a file sent before 0072 are here and no row of sync_file names them: a version without bytes
+    under another object id must not mark them as never sent and take them from every member (reading copies-send-3).
+    True when there is no row, a record of this crystal cites a version with this digest, and the store holds it."""
+    if conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s", (crystal, digest)).fetchone():
+        return False
+    if conn.execute("SELECT 1 FROM object_version v JOIN source s ON s.object_id = v.object_id AND s.object_version = "
+                    "v.n JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = r.atom_id "
+                    "WHERE v.digest = %s AND a.crystal = %s LIMIT 1", (digest, crystal)).fetchone() is None:
+        return False
+    return copies.where(conn, store, digest) is not None
 
 
 def _facts(conn, digest: str, pages) -> None:

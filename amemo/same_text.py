@@ -60,8 +60,10 @@ def decide(conn: psycopg.Connection, object_id: uuid.UUID, old_n: int, new_n: in
     if row is not None and row[0] is not None and row[0] == norm_hash(pages):
         equal = True
     else:
-        cited = conn.execute("SELECT quote, page FROM source WHERE object_id = %s AND object_version < %s",
-                             (object_id, new_n)).fetchall()
+        # the card or edition that holds the file cites it without a quote: that source asks no quote (same-work-5)
+        cited = conn.execute("SELECT s.quote, s.page FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id "
+                             "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = %s AND s.object_version < %s AND NOT "
+                             "(s.quote IS NULL AND a.kind IN ('document', 'edition'))", (object_id, new_n)).fetchall()
         if cited and all(q for q, _ in cited):
             doc = sources.DocText.of(pages)
             equal = all(sources.find_quote(doc, q, p).verdict == "ok" for q, p in cited)

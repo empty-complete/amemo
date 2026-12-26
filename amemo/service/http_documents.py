@@ -15,6 +15,7 @@ from starlette.routing import Route
 from .. import api, document_list, documents, objects, team, visibility
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
+from ..ocfl_store import StoreError
 from . import problems, session
 from .app import API
 from .http_chat import _owner
@@ -101,6 +102,14 @@ async def endpoint(request):
         # the person's own screen: every crystal of this base, whatever the rule for Catalyst says (that rule
         # limits Catalyst's runs only)
         every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
+        if (path.endswith("/open") or path.endswith("/reveal")) and type(body.get("version")) is int:
+            # a file that moved is looked for here, outside the transaction: locate writes its new place only there
+            # (6.5), and both actions then find it inside (read-4 moved-select-6)
+            try:
+                with visibility.using(every):
+                    objects.locate(conn, state.store, oid, body["version"])
+            except (StoreError, objects.ObjectError, OSError, ValueError):
+                pass
         with conn.transaction(), visibility.using(every):
             if path.endswith("/attachments"):
                 return documents.attach(conn, principal, oid, bytes(raw))

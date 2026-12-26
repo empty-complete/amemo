@@ -1870,7 +1870,7 @@ paths:
       responses:
         "200":
           description: OK
-          content: { application/json: { schema: { type: object, required: [removed], properties: { removed: { type: integer } } } } }
+          content: { application/json: { schema: { type: object, required: [removed], properties: { removed: { type: integer }, held: { type: array, items: { type: string }, description: "Ids whose cards stay: another uid presented the id here first; only a signed revocation removes them" } } } } }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -2034,9 +2034,13 @@ paths:
     post:
       tags: [session]
       operationId: removeOwnCard
-      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open (else a threshold stays here and the servers drop it by the token). Only the person of the app; off on a team server"
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again. Only the person of the app; off on a team server"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
