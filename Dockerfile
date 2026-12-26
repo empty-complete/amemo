@@ -89,14 +89,30 @@ FROM runtime AS release
 # самые новые на день сборки. Файл принадлежит своей версии (pinned.py pick): у другой выпущенной версии — её файл
 # constraints/amemo-<версия>.txt, если его положили (CI берёт его из метки), а у версии без файла (0.1.0a18) — без
 # закрепления, с предупреждением.
+# AMEMO_WHEELS=1 — колёса ветки из deploy/wheels/ (amemo, amemo-web и amemo-gate, их собирает cloud.yml, задача
+# cloud-wheels) вместо PyPI: тот же образ release до метки. Колёса ставятся файлами, а не по имени: у ветки та же
+# версия, что на PyPI. Зависимости — из constraints/amemo-release.txt этой копии; хоть один .py или .sql копии не такой,
+# как в колесе, — сборка останавливается. В /usr/share/amemo/version — «<версия> wheels».
 USER root
 ARG AMEMO_EXTRAS=""
 ARG AMEMO_VERSION=""
+ARG AMEMO_WHEELS=""
 COPY amemo /src/amemo/amemo
 COPY tools/image_version.py /usr/local/lib/amemo-image-version.py
 COPY tools/pinned.py /src/pinned.py
 COPY constraints/ /src/constraints/
-RUN checkout=$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/amemo) \
+COPY deploy/wheels/ /src/wheels/
+RUN if [ -n "$AMEMO_WHEELS" ]; then \
+      amemo=$(python /usr/local/lib/amemo-image-version.py wheel /src/wheels amemo) \
+      && web=$(python /usr/local/lib/amemo-image-version.py wheel /src/wheels amemo_web) \
+      && python /src/pinned.py install /src/constraints/amemo-release.txt --find-links /src/wheels \
+           "$amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]" "$web" \
+      && install -D -m 644 /src/constraints/amemo-release.txt /usr/share/amemo/constraints.txt \
+      && python /usr/local/lib/amemo-image-version.py wheels /src/amemo/amemo \
+      && rm -rf /src/amemo /src/pinned.py /src/constraints /src/wheels \
+      && exit 0; \
+    fi \
+ && checkout=$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/amemo) \
  && version=${AMEMO_VERSION:-$checkout} \
  && wanted="amemo[web${AMEMO_EXTRAS:+,$AMEMO_EXTRAS}]==$version" \
  && lock=$(python /src/pinned.py pick /src/constraints "$version" "$checkout") \
@@ -108,7 +124,7 @@ RUN checkout=$(python /usr/local/lib/amemo-image-version.py checkout /src/amemo/
       && python -I -m pip install --no-cache-dir "$wanted"; \
     fi \
  && python /usr/local/lib/amemo-image-version.py release /src/amemo/amemo ${AMEMO_VERSION:+--older-ok} \
- && rm -rf /src/amemo /src/pinned.py /src/constraints
+ && rm -rf /src/amemo /src/pinned.py /src/constraints /src/wheels
 # языковые данные OCR — в образе, не в томе: их задаёт сборка; amemo.toml не правится — настройки в окружении
 ARG OCR_LANGS=""
 ARG OCR_QUALITY=fast

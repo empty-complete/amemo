@@ -8,6 +8,12 @@
                                             the checkout DIR is not that release, warns that the image holds the
                                             released package and names the target that builds the sources
 
+    python image_version.py wheel DIR NAME  prints the one wheel NAME-*-py3-none-any.whl in DIR (amemo, amemo_web)
+    python image_version.py wheels DIR      after pip install of the wheels of the branch (AMEMO_WHEELS=1): writes
+                                            «<version> wheels»; stops when one .py or .sql file of the checkout DIR
+                                            is not in the installed package byte for byte, or when the package has a
+                                            migration the checkout lacks
+
 A checkout ahead of its release builds the release it names, with a warning, unless the checkout has migrations the
 package lacks: a server that followed these sources already has them, and the older package would refuse its base
 («the code is older than the base») and restart in a loop. Then the build stops and names the release tag and the
@@ -54,6 +60,33 @@ def missing_migrations(checkout: Path, package: Path) -> list[str]:
     return sorted(p.name for p in (checkout / "sql").glob("*.sql") if not (package / "sql" / p.name).is_file())
 
 
+def extra_migrations(checkout: Path, package: Path) -> list[str]:
+    """Migrations of the installed package that the checkout does not have."""
+    return sorted(p.name for p in (package / "sql").glob("*.sql") if not (checkout / "sql" / p.name).is_file())
+
+
+def wheel(folder: Path, name: str) -> Path:
+    found = sorted(folder.glob(f"{name}-*-py3-none-any.whl"))
+    if len(found) != 1:
+        sys.exit(f"{folder}: one wheel {name}-*-py3-none-any.whl is needed (the artifact of the job cloud-wheels), "
+                 f"found {[p.name for p in found]}")
+    return found[0]
+
+
+def wheels(checkout: Path) -> int:
+    """The image holds the wheels of the branch: the same code as the checkout, or the build stops."""
+    version, package = installed()
+    changed, extra = differences(checkout, package), extra_migrations(checkout, package)
+    if changed or extra:
+        print(f"ERROR: the wheels in deploy/wheels are not this checkout: {len(changed)} files differ (for example "
+              f"{', '.join(changed[:3]) or '-'}), migrations only in the wheel: {', '.join(extra) or '-'}. Put the "
+              f"wheels built from this very commit there (the artifact cloud-wheels of its run).", file=sys.stderr)
+        return 1
+    write(f"{version} wheels")
+    print(f"amemo {version} installed from the wheels of this branch")
+    return 0
+
+
 def write(line: str) -> None:
     RECORD.parent.mkdir(parents=True, exist_ok=True)
     RECORD.write_text(line + "\n", encoding="utf-8")
@@ -68,6 +101,11 @@ def main(argv: list[str]) -> int:
         write(f"{version} sources")
         print(f"amemo {version} installed from the sources of this checkout")
         return 0
+    if len(argv) == 3 and argv[0] == "wheel":
+        print(wheel(Path(argv[1]), argv[2]))
+        return 0
+    if len(argv) == 2 and argv[0] == "wheels":
+        return wheels(Path(argv[1]))
     if argv[:1] == ["release"] and len(argv) in (2, 3) and argv[2:] in ([], ["--older-ok"]):
         version, package = installed()
         newer = missing_migrations(Path(argv[1]), package)
