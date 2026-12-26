@@ -1,13 +1,20 @@
-/* «amemo больше не копирует файлы.» — один раз, над содержимым главного вида */
+/* «amemo больше не копирует файлы.» — один раз, карточкой над строкой состояния: она приходит после первого
+   кадра и потому не стоит в потоке страницы — ни появление, ни закрытие ничего не сдвигают */
 .docs-notice {
+  position: fixed;
+  inset-inline: var(--s-md);
+  bottom: calc(var(--status-height, 2.5rem) + var(--s-md));
+  z-index: 5;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--s-md);
-  margin-block-end: var(--s-md);
+  max-width: 40rem;
+  margin-inline: auto;
   padding: var(--s-xs) var(--s-md);
   border: 1px solid var(--separator);
   border-radius: var(--radius);
+  background: var(--background);
 }
 .docs-notice p {
   margin: 0;

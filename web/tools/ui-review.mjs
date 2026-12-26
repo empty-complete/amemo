@@ -5549,7 +5549,9 @@ for (const [name, scene] of Object.entries(scenes)) {
     report.skipped.push({ scene: name, reason: `only ${ONLY[name]}` });
     continue;
   }
-  const page = await newPage(STORAGE[name]);
+  // the notice «amemo больше не копирует файлы.» shows once: every other scene starts after it was closed
+  const notice = name.startsWith("lit01-update-notice") ? {} : { "amemo.remember.docs-notice": "1" };
+  const page = await newPage({ ...notice, ...STORAGE[name] });
   try {
     await scene(page);
   } catch (e) {
