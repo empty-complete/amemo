@@ -107,7 +107,8 @@ OLD_SEARCH = 'def refresh_record(conn: psycopg.Connection, target: Target, recor
 OLD_RECORDS = 'def _refresh(conn, target: Target, record_id: uuid.UUID) -> None:\n    """Проекция текущей ревизии в записи: key, вид; редакция и её срок действия — у любого атома с edition_of (по\n    свойствам тела, а не по коду вида; без valid_from срок пуст, как прежде у редакции без даты). Текущей ревизии нет\n    (новая запись отклонена) — ключ и срок редакции освобождаются."""\n    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()\n    conn.execute("DELETE FROM edition WHERE atom_id = %s", (record_id,))\n    if row is None:\n        conn.execute("UPDATE atom SET key = NULL WHERE id = %s", (record_id,))\n        return\n    body = row[0]\n    kind = body.get("kind") or body.get("entity_class")          # текущая ревизия до служебной — amem.entity/1\n    try:\n        conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))\n        if body.get("edition_of"):\n            edition_of = body["edition_of"].split(":", 1)[1]\n            if edition_of == str(record_id):\n                raise RecordError("an edition cannot be an edition of itself")\n            start, end = body.get("valid_from"), body.get("valid_to")\n            valid = Range(date.fromisoformat(start), date.fromisoformat(end) if end else None, "[]") if start else None\n            conn.execute("INSERT INTO edition (atom_id, edition_of, valid) VALUES (%s, %s, %s)",\n                         (record_id, edition_of, valid))\n    except psycopg.errors.UniqueViolation as e:\n        raise RecordError(f"the key {body.get(\'key\')!r} is already taken by another record in this crystal") from e\n    except psycopg.errors.ExclusionViolation as e:\n        raise RecordError("the validity period overlaps another edition of the same document") from e\n\n\n'
 
 
-def test_probe_page_projection_writes_the_rows_of_before(two, monkeypatch):
+@pytest.mark.parametrize("control", [False, True], ids=["before", "control"])
+def test_probe_page_projection_writes_the_rows_of_before(two, monkeypatch, control):
     from amemo import search
     from amemo import sync as sync_
     from test_sync_page_projection import _bodies, projected
@@ -116,6 +117,13 @@ def test_probe_page_projection_writes_the_rows_of_before(two, monkeypatch):
     bodies = _bodies(N)
     for start in range(0, N, CHUNK):
         records.commit(server, [records.Item("atom", x) for x in bodies[start:start + CHUNK]], agent=admin)
+    asked = {"a": [], "b": []}
+    for name, who in (("a", a), ("b", b)):
+        def asking(method, path, _request=who.transport.request, _name=name, **kw):
+            if "/sync/changes" in path:
+                asked[_name].append(kw.get("params"))
+            return _request(method, path, **kw)
+        who.transport.request = asking
     started = time.perf_counter()
     b.exchange()
     new = time.perf_counter() - started
@@ -127,14 +135,18 @@ def test_probe_page_projection_writes_the_rows_of_before(two, monkeypatch):
         for record_id in ids:
             old_records["_refresh"](self.conn, "atom", record_id)
             old_search["refresh_record"](self.conn, "atom", record_id)
-    monkeypatch.setattr(sync_._Apply, "project_all", before)
-    from test_sync_page_projection import _Asks
-    monkeypatch.setattr(sync_, "_Page", _Asks)           # and every document asks the base, as before the page
+    if not control:                                       # control: both members read the same way
+        monkeypatch.setattr(sync_._Apply, "project_all", before)
+        from test_sync_page_projection import _Asks
+        monkeypatch.setattr(sync_, "_Page", _Asks)       # and every document asks the base, as before the page
     started = time.perf_counter()
     a.exchange()
     old = time.perf_counter() - started
     mine, theirs = projected(b), projected(a)
-    print(f"\n== page projection against the code of before, {N} records: now {new:.1f} s, before {old:.1f} s; "
+    for name, who in (("b", b), ("a", a)):
+        print(f"  {name} pages:", asked[name][:20], who.conn.execute(
+            "SELECT cursor, cursor_mark FROM remote WHERE name = 'team'").fetchone())
+    print(f"\n== {'control' if control else 'before'}: page projection against the code of before, {N} records: now {new:.1f} s, before {old:.1f} s; "
           + ", ".join(f"{t} {len(mine[t])} rows" for t in mine))
     assert len(mine["atom"]) == N
     for table in mine:
