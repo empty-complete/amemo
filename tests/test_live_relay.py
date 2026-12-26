@@ -218,3 +218,21 @@ def test_a_closed_tab_is_removed_although_its_scope_is_cancelled():
             tg.cancel_scope.cancel()
     asyncio.run(run())
     assert relay.tabs == {}
+
+
+def test_a_beat_the_server_does_not_know_makes_the_reader_read_again():
+    """read-2 live-4: after a long sleep each beat got 409 no_stream and the reader stayed «open» for ever."""
+    relay = _relay(Conn(ROW))
+    reader, _ = _reader(relay)
+    reader.open, reader.conn = True, "c1"
+    killed = []
+    reader.watch = types.SimpleNamespace(kill=lambda: killed.append(1))
+    relay.times = {**relay.times, "beat": 0.01}
+
+    def send(body):
+        reader.open = False                      # one round of the loop
+        return 409
+    reader.open = True
+    reader.send = send
+    reader._beat()
+    assert killed == [1]

@@ -549,7 +549,7 @@ class Hub:
         now = self.clock()
         for stream in list(self.streams.values()):
             if now - stream.last > self.times["silence"]:
-                self.close(stream.id, None)
+                self.close(stream.id, "stopped")      # end goes out: the response finishes and the client reconnects
         self.sweep_rooms()
 
     def apply_check(self, tokens: dict[str, tuple[bool, str | None, str | None, str | None]], seq: int | None) -> None:

@@ -458,3 +458,13 @@ def test_the_watch_task_goes_on_when_one_room_fails(monkeypatch):
             await http_live.watch(App)
     anyio.run(run)
     assert calls[:2] == ["r1", "r2"]                       # the second room after the first failed; no exception
+
+
+def test_a_silent_stream_is_ended_so_the_client_reconnects():
+    """read-2 live-4: a stream dropped for silence got no end and its response waited for ever."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    _events(a)
+    clock.now += live.TIMES["silence"] + 1
+    hub.silent()
+    assert a.id not in hub.streams and ("end", {"reason": "stopped"}) in _events(a)

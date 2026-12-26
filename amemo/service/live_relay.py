@@ -127,8 +127,8 @@ class Reader:
 
     def _beat(self) -> None:
         while self.open and not self.stopped.wait(self.relay.times["beat"]):
-            if self.open and self.conn:
-                self.send({"type": "beat"})
+            if self.open and self.conn and self.send({"type": "beat"}) == 409 and self.watch is not None:
+                self.watch.kill()                     # the server forgot this stream: read it again
 
     def _event(self, event: str, raw: str) -> None:
         if event not in EVENTS:
