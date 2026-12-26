@@ -11,9 +11,10 @@ import { formatSize } from "../../../ui/format";
 import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
 import { recalled } from "../../../ui/remember";
+import type { TopProps } from "../DocumentsPage";
 import "../i18n/load";
 
-export default function Held() {
+export function Top(_: TopProps) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const app = inDesktop();

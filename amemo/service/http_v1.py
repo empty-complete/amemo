@@ -263,14 +263,16 @@ def _journal(request: Request, result: dict, query: str, started: float) -> None
 
 def search(request: Request) -> JSONResponse:
     started, q = time.monotonic(), _q(request, "q")
+    quiet = request.query_params.get("quiet") == "1"
     with connection(request) as conn:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
-                            crystal=_q(request, "crystal"))
+                            crystal=_q(request, "crystal"), quiet=quiet)
         _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
-    _journal(request, result, q, started)
+    if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
+        _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
 
 

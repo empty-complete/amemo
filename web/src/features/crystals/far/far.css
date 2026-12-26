@@ -1,0 +1,51 @@
+.far {
+  display: grid;
+  gap: 12px;
+  max-width: 760px;
+  padding: 16px;
+}
+.far__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.far__crystal {
+  color: var(--muted, inherit);
+  font-size: 0.9rem;
+}
+.far__strip {
+  color: var(--muted, inherit);
+  font-size: 0.9rem;
+}
+.far__text {
+  white-space: pre-wrap;
+}
+.far__tags {
+  color: var(--muted, inherit);
+  font-size: 0.85rem;
+}
+.far__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.far__leftout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.far__list {
+  display: grid;
+  gap: 4px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.far__group {
+  display: grid;
+  gap: 6px;
+}

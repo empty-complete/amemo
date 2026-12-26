@@ -33,6 +33,7 @@ export const remoteApi = {
       name?: string | null;
       everywhere?: boolean;
       member?: string | null;
+      keep?: "full" | "brief";
     } = {},
   ) =>
     data(
@@ -44,6 +45,7 @@ export const remoteApi = {
           name: opts.name ?? null,
           everywhere: !!opts.everywhere,
           member: opts.member ?? null,
+          keep: opts.keep ?? "full",
         },
       }),
     ),

@@ -240,7 +240,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/list:
     post:
-      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
+      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
       operationId: makeReferenceList
       tags: [references]
       requestBody:
@@ -254,14 +254,27 @@ paths:
                 folder: { type: string, description: "A folder: its records and those of the folders below" }
                 tag: { type: string, description: "A tag: the records that carry it" }
                 keys: { type: array, items: { type: string }, maxItems: 5000, description: "Labels of cards (citation keys)" }
+                text: { type: string, maxLength: 2000000, description: "«Из текста»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
+                latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
                 style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
                 order: { type: string, enum: [cited, alpha], default: cited, description: "As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it" }
                 language: { type: string, enum: [en, ru], default: en, description: "The words of a CSL style without its own language; GOST takes the language of each card" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceList" } } } }
+        "202": { description: "A long list: a job with a count", content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceListStarted" } } } }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/list/{id}:
+    get:
+      summary: "The count of a long list job and, once it is done, the list itself; failed carries the refusal code (style_broken). Off on a team server"
+      operationId: referenceListJob
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceListJob" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /references/styles:
     get:
@@ -387,6 +400,22 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/text:
+    get:
+      summary: "Bytes of the stored text of pages: «Текст: 1,2 ГБ» (lit-11)"
+      operationId: documentText
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["size"], "properties": {"size": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/text/forget-unused:
+    post:
+      summary: "«Забыть лишний»: the text of versions no record cites that are not the newest version of their file (lit-11)"
+      operationId: documentTextForgetUnused
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["forgotten"], "properties": {"forgotten": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/jobs:
     get:
       summary: "Jobs with a count (adding a folder and others): the running and stopped ones, then the last finished (lit-7)"
@@ -412,6 +441,33 @@ paths:
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/lookup:
+    post:
+      summary: "«В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job"
+      operationId: documentLookup
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "search": {"type": "boolean"}, "job": {"type": "string", "format": "uuid"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/LookupPlan"}, {"$ref": "#/components/schemas/LookupResults"}]}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/lookup/apply:
+    post:
+      summary: "«Верно» and «Принять»: the chosen candidates are written with the origin service; a field of a person and any field of a checked card become a proposal"
+      operationId: documentLookupApply
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["job", "picks"], "properties": {"job": {"type": "string", "format": "uuid"}, "picks": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "object", "additionalProperties": false, "required": ["card", "candidate"], "properties": {"card": {"type": "string", "format": "uuid"}, "candidate": {"type": "integer", "minimum": 0}}}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LookupApplied"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/retractions/check:
+    post:
+      summary: "«Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline)"
+      operationId: documentRetractionsCheck
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RetractionsChecked"}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/{id}:
     get:
@@ -1781,6 +1837,7 @@ paths:
         - { name: about, in: query, schema: { type: string }, description: "В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404" }
         - { $ref: "#/components/parameters/AuthorScope" }
         - { $ref: "#/components/parameters/Crystal" }
+        - { name: quiet, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "A search of a crystal kept in brief (net-9): no retrieval row and no line of the query journal. An older server ignores it" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -2814,6 +2871,24 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /objects/{id}/forget-text:
+    post:
+      summary: "«Забыть текст»: the text of pages of every version of the object goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11)"
+      operationId: objectForgetText
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["forgotten"], "properties": {"forgotten": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /objects/{id}/around:
+    get:
+      summary: "The text around a quote, cut from the stored page text when shown; only the person of this service. Never a field of a source: no body, evidence, collection, export or cloud call carries it (lit-11)"
+      operationId: objectAround
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "version", "in": "query", "required": true, "schema": {"type": "integer"}}, {"name": "page", "in": "query", "schema": {"type": "integer"}}, {"name": "quote", "in": "query", "required": true, "schema": {"type": "string"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["around"], "properties": {"around": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["page", "before", "after"], "properties": {"page": {"type": "integer"}, "before": {"type": "string"}, "after": {"type": "string"}}}]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/agents:
     put:
       summary: "The box «For AI» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4)"
@@ -4905,6 +4980,79 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPublic" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/far/records:
+    get:
+      tags: [sync]
+      operationId: listFarRecords
+      summary: "«Кратко» (net-9): a page of the list of a topic of a crystal kept in brief, from its server (a click); nothing is kept. state: fresh, no_connection or closed. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: tag, in: query, required: false, schema: { type: string } }, { name: folder, in: query, required: false, schema: { type: string } }, { name: cursor, in: query, required: false, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/records/{wire}:
+    get:
+      tags: [sync]
+      operationId: getFarRecord
+      summary: "A record of a crystal kept in brief, from its server; the page is kept (at most 200 a crystal). kept=1 — only the kept page. A failed request shows the kept page with state no_connection, gone or closed. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: wire, in: path, required: true, schema: { type: string, format: uuid } }, { name: kept, in: query, required: false, schema: { type: string, enum: ["1"] } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarRecord" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/records/{wire}/own:
+    post:
+      tags: [sync]
+      operationId: ownFarRecord
+      summary: "«Своя версия» from the kept page: links and sources that cannot be taken are named first — without sure, 409 left_out with links and sources, nothing written. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: wire, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { crystal: { type: [string, "null"], format: uuid }, sure: { type: boolean, default: false } } } } }
+      responses:
+        "200": { description: The own version was there, content: { application/json: { schema: { $ref: "#/components/schemas/FarOwn" } } } }
+        "201": { description: Made, content: { application/json: { schema: { $ref: "#/components/schemas/FarOwn" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/recent:
+    get:
+      tags: [sync]
+      operationId: listFarRecent
+      summary: "«Недавние»: the kept pages of a crystal kept in brief, newest first; no request to the server. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [wire, opened_at], properties: { wire: { type: string, format: uuid }, label: { type: [string, "null"] }, opened_at: { type: string, format: date-time } } } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/objects/{digest}:
+    get:
+      tags: [sync]
+      operationId: getFarObject
+      summary: "A file of a source of a crystal kept in brief, from its server; not kept here. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: digest, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: The file, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /search/far:
+    get:
+      tags: [sync]
+      operationId: farSearchNames
+      summary: "The crystals kept in brief a search in others would ask («Запрос увидят: …»), with their kept topics; no request. Only a person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [crystals], properties: { crystals: { type: array, items: { type: object, required: [id, name, topics], properties: { id: { type: string, format: uuid }, name: { type: string }, topics: { type: array, items: { type: string } } } } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [sync]
+      operationId: farSearch
+      summary: "«Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [q], properties: { q: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarSearch" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /team/settings:
     get:
       tags: [team]
@@ -5147,6 +5295,7 @@ paths:
                 name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
                 everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
                 member: { type: [string, "null"], format: uuid, description: "The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent" }
+                keep: { type: string, enum: [full, brief], default: full, description: "«Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks" }
       responses:
         "201":
           description: Connected
@@ -6292,6 +6441,48 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    FarList:
+      type: object
+      required: [items, state]
+      properties:
+        items: { type: array, items: { type: object, required: [wire], properties: { wire: { type: string, format: uuid }, label: { type: [string, "null"] }, kind: { type: [string, "null"] }, recorded_at: { type: [string, "null"] } } } }
+        next_cursor: { type: [string, "null"] }
+        total: { type: [integer, "null"] }
+        state: { type: string, enum: [fresh, no_connection, closed, gone] }
+    FarRecord:
+      type: object
+      required: [crystal, wire, state, kept]
+      properties:
+        crystal: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+        wire: { type: string, format: uuid }
+        page: { type: [object, "null"], additionalProperties: true, description: "The record view of the server without open_items, usefulness, merge, distinct and versions" }
+        state: { type: string, enum: [fresh, kept, no_connection, gone, closed] }
+        kept: { type: boolean }
+        opened_at: { type: [string, "null"], format: date-time }
+        own: { type: [string, "null"], description: "The own version here, atm:<UUID>" }
+    FarOwn:
+      type: object
+      required: [ref, created]
+      properties:
+        ref: { type: string }
+        created: { type: boolean }
+        status: { type: [string, "null"] }
+        answer: { type: [string, "null"] }
+        kind_changed: { type: [string, "null"] }
+    FarSearch:
+      type: object
+      required: [q, groups]
+      properties:
+        q: { type: string }
+        groups:
+          type: array
+          items:
+            type: object
+            required: [crystal, state, items]
+            properties:
+              crystal: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+              state: { type: string, enum: [fresh, no_connection, closed] }
+              items: { type: array, items: { type: object, required: [wire], properties: { wire: { type: string, format: uuid }, label: { type: [string, "null"] }, snippet: { type: [string, "null"] }, kind: { type: [string, "null"] } } } }
     LiveMessage:
       type: object
       required: [type]
@@ -6988,6 +7179,12 @@ components:
     ProposalAccept: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "object", "additionalProperties": false, "required": ["id"], "properties": {"id": {"type": "string", "format": "uuid"}, "fields": {"type": "array", "items": {"type": "string"}, "description": "Only these fields of the proposal; absent — all"}, "edit": {"type": "object", "additionalProperties": true, "description": "Values the person changed before «Принять»: these fields get person:<uid>"}}}}}}
     ProposalAccepted: {"type": "object", "additionalProperties": false, "required": ["accepted", "stale", "cards"], "properties": {"accepted": {"type": "integer"}, "stale": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
     DocJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string"}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}}}
+    LookupPlan: {"type": "object", "additionalProperties": false, "required": ["recipients", "cards"], "properties": {"recipients": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["to", "count"], "properties": {"to": {"type": "string", "enum": ["doi", "arxiv", "isbn", "title"]}, "count": {"type": "integer"}}}}, "cards": {"type": "integer"}}}
+    LookupCandidate: {"type": "object", "additionalProperties": false, "required": ["csl", "line", "score", "sure"], "properties": {"csl": {"type": "object", "additionalProperties": true}, "line": {"type": "string"}, "score": {"type": ["integer", "null"]}, "sure": {"type": "boolean"}, "as": {"type": "string", "enum": ["container"]}, "retracted": {"type": "string"}, "related": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["rel", "DOI"], "properties": {"rel": {"type": "string", "enum": ["is-preprint-of", "has-preprint"]}, "DOI": {"type": "string"}}}}}}
+    LookupResult: {"type": "object", "additionalProperties": false, "required": ["card", "label", "state", "to", "candidates"], "properties": {"card": {"type": "string", "format": "uuid"}, "label": {"type": "object", "additionalProperties": {"type": "string"}}, "state": {"type": "string", "enum": ["found", "nothing", "busy", "offline"]}, "to": {"type": ["string", "null"], "enum": ["doi", "arxiv", "isbn", "title", null]}, "candidates": {"type": "array", "items": {"$ref": "#/components/schemas/LookupCandidate"}}}}
+    LookupResults: {"type": "object", "additionalProperties": false, "required": ["job", "results"], "properties": {"job": {"$ref": "#/components/schemas/DocJob"}, "results": {"type": "array", "items": {"$ref": "#/components/schemas/LookupResult"}}}}
+    LookupApplied: {"type": "object", "additionalProperties": false, "required": ["written", "proposals", "skipped", "cards"], "properties": {"written": {"type": "integer"}, "proposals": {"type": "integer"}, "skipped": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
+    RetractionsChecked: {"type": "object", "additionalProperties": false, "required": ["checked", "retracted", "written", "proposals", "source", "fetched"], "properties": {"checked": {"type": "integer"}, "retracted": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "written": {"type": "integer"}, "proposals": {"type": "integer"}, "source": {"type": "string"}, "fetched": {"type": "string", "format": "date-time"}}}
     DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
     DocumentGraph:
       type: object
@@ -7790,6 +7987,7 @@ components:
       description: "The page of a crystal (net-8)"
       required: [crystal, about, topics, records]
       properties:
+        brief: { type: boolean, description: "Kept in brief (net-9): connected, no copy here; topics and records are read by clicks" }
         crystal: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
         about: { type: [string, "null"] }
         chosen: { type: array, items: { type: string } }
@@ -11105,18 +11303,34 @@ components:
         text: { type: string, description: "The line as plain text, without marks" }
         html: { type: string, description: "The line with <i>, <b> and links" }
         latex: { type: string, description: "The line for LaTeX, escaped" }
-        marks: { type: array, items: { type: string, enum: [no_year, draft] }, description: "Shown in the window, never in the copied text" }
+        marks: { type: array, items: { type: string, enum: [no_year, draft, translit] }, description: "Shown in the window, never in the copied text; translit — transliterated by the machine" }
     ReferenceList:
       type: object
-      required: [style, sorts, order, language, lines, text, html]
+      required: [style, sorts, cyrillic, order, language, lines, text, html, latex, missing]
       properties:
         style: { type: string }
+        cyrillic: { type: boolean, description: "A card is not in Latin script: the window offers «Латиницей» for a CSL style" }
+        latex: { type: string, description: "«Для LaTeX»: a thebibliography block, one \\bibitem{label} a card, no number of the style" }
+        missing: { type: array, items: { type: string }, description: "Labels of the text that no card has (or two cards have)" }
         sorts: { type: boolean, description: "The style sorts itself: the window offers no order" }
         order: { type: string, enum: [cited, alpha] }
         language: { type: string, enum: [en, ru] }
         lines: { type: array, items: { $ref: "#/components/schemas/ReferenceLine" } }
         text: { type: string, description: "The lines joined by line breaks" }
         html: { type: string, description: "The lines as paragraphs" }
+    ReferenceListStarted:
+      type: object
+      required: [job, missing]
+      properties:
+        job: { $ref: "#/components/schemas/DocJob" }
+        missing: { type: array, items: { type: string } }
+    ReferenceListJob:
+      type: object
+      required: [job]
+      properties:
+        job: { $ref: "#/components/schemas/DocJob" }
+        list: { $ref: "#/components/schemas/ReferenceList" }
+        failed: { type: string, description: "The refusal code of a failed job" }
     ReferenceStyle:
       type: object
       required: [id, origin, name, name_en, sorts, own_locale]

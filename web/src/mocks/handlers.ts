@@ -224,6 +224,8 @@ export const handlers = [
       .map((r) => ({ ref: r.ref, target: r.target, kind_or_class: r.kind_or_class, label: r.label }));
     return HttpResponse.json(rows);
   }),
+  // «Искать в других» (net-9): no crystal is kept in brief in the mocks unless a test says so
+  http.get("/api/v1/search/far", () => HttpResponse.json({ crystals: [] })),
   http.get("/api/v1/search", async ({ request }) => {
     await delay(150);
     const url = new URL(request.url);

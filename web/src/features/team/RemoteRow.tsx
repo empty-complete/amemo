@@ -164,9 +164,11 @@ export function RemoteRow({
                     if (key === "rename") onRename?.(menu.current);
                   }}
                 >
-                  <Dropdown.Item id="now" textValue={t("team.now")}>
-                    <Label>{t("team.now")}</Label>
-                  </Dropdown.Item>
+                  {remote.sync ? (
+                    <Dropdown.Item id="now" textValue={t("team.now")}>
+                      <Label>{t("team.now")}</Label>
+                    </Dropdown.Item>
+                  ) : null}
                   <Dropdown.Item id="sync" textValue={remote.sync ? t("team.sync_off") : t("team.sync_on")}>
                     <Label>{remote.sync ? t("team.sync_off") : t("team.sync_on")}</Label>
                   </Dropdown.Item>
