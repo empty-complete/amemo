@@ -1294,15 +1294,19 @@ def _known(conn, store, object_id: uuid.UUID, o: dict, files: dict[str, Path]) -
 
 
 def _plan_objects(conn, store, rows: list[dict], referenced: set[SourceKey], files: dict[str, Path],
-                  warnings: list[str]) -> tuple[list[dict], dict[SourceKey, SourceKey], int]:
+                  warnings: list[str]) -> tuple[list[dict], dict[SourceKey, SourceKey], int, list[tuple]]:
     """Объекты подборки: что принимать (adopt), какие источники перевести на локальные объекты и сколько новых.
     Известный объект без новых версий, путей и копий не принимается заново (_known).
 
     Объект, известный базе под другим id (тот же файл по digest, тот же адрес сайта или название переписки), — тот же
     источник: ссылки на него переводятся на локальный (предупреждение), иначе уникальные индексы отвергли бы его.
     Совпадение частичное — не все версии, на которые ссылаются источники, найдены, или они ведут на разные
-    локальные объекты — отказ bundle_object_conflict: молча принять второй экземпляр документа нельзя."""
-    adopt, vmap, new = [], {}, 0
+    локальные объекты — отказ bundle_object_conflict: молча принять второй экземпляр документа нельзя.
+
+    Nothing is written here (it runs at dry_run too). The fourth item lists (local object, n, digest, name) of
+    versions taken as local whose bytes came in the bundle and are not here: the caller keeps them (second reading
+    r2-readers-1-bundle)."""
+    adopt, vmap, new, keep = [], {}, 0, []
     for o in rows:
         try:
             object_id = objects.object_uuid(o.get("id", ""))
@@ -1326,15 +1330,24 @@ def _plan_objects(conn, store, rows: list[dict], referenced: set[SourceKey], fil
                    if len(targets) > 1 else f"no local versions {lost} that sources refer to")
             raise BundleError(f"{ref}: the object of the bundle matched the crystal only in part — {why}",
                               code="bundle_object_conflict", object=ref, local=[f"obj:{t}" for t in targets], lost=lost)
+        digests = {v.get("n"): v.get("digest") for v in o.get("versions") or [] if isinstance(v, dict)}
         for n, (oid, m) in found.items():
             vmap[(ref, n)] = (f"obj:{oid}", m)
+            digest = digests.get(n)
+            if o.get("kind") == "file" and digest in files:
+                try:
+                    here = objects._find(conn, store, oid, m)[0]
+                except (objects.ObjectError, StoreError, OSError):
+                    here = None
+                if here is None:
+                    keep.append((oid, m, digest, o.get("original_name") or files[digest].name))
         what = o.get("url") or o.get("original_name") or ""
         others = sorted(n for n in (v.get("n") for v in o.get("versions") or [] if isinstance(v, dict))
                         if n not in found)
         warnings.append(f"{ref}: {o.get('kind')} {what!r} is already in the crystal as obj:{targets[0]} — sources of the bundle "
                         "refer to it" + (f"; versions {others}, which sources do not refer to and the "
                                                "crystal does not have, are not carried over" if others else ""))
-    return adopt, vmap, new
+    return adopt, vmap, new, keep
 
 
 _AGENT = re.compile(r"(person|model):[a-z0-9_.-]+")
@@ -1969,7 +1982,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         new_kinds, pack_collisions = mine.compare(conn, kinds) if kinds else ([], [])
         kinds = [k for k in kinds if k[0].code in new_kinds]
         collisions: list[str] = list(pack_collisions)
-        adopt, vmap, new_objects = _plan_objects(conn, store, object_rows, _referenced(recs), files, warnings)
+        adopt, vmap, new_objects, keep = _plan_objects(conn, store, object_rows, _referenced(recs), files, warnings)
         person = agent.startswith("person:")
         for rec in recs:
             _plan_record(conn, rec, vmap, origin_base=origin_base, own_base=own_base, trust=trust, person=person,
@@ -2015,6 +2028,15 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         for record in adopt:
             try:
                 warnings.extend(objects.adopt(conn, store, record, files=files, agent=agent))
+            except (objects.ObjectError, StoreError) as e:
+                raise BundleError(f"the bundle is not accepted: {e}") from e
+        # a version known here under another object, whose file is gone: the bytes that came are kept
+        for oid, m, digest, name in keep:
+            try:
+                with conn.transaction():
+                    at = objects._lock(conn)
+                    objects.init_store(conn, store)
+                    objects.keep_bytes(conn, store, oid, m, files[digest], name, digest, agent=agent, at=at)
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not accepted: {e}") from e
         for rec in recs:

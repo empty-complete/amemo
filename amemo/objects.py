@@ -424,6 +424,13 @@ def to_uploads(conn, docs: Path | None, object_id: uuid.UUID, src: Path, name: s
     if docs is None or not _is(Path.is_dir, Path(docs)):
         return None
     root = Path(docs).resolve()
+    # the same file already kept for this object under «Загрузки»: it is taken, so every caller may repeat
+    # (second reading r2-objects-1)
+    for (rel,) in conn.execute("SELECT path FROM object_path WHERE object_id = %s AND path LIKE %s "
+                               "ORDER BY added_at, path", (object_id, f"{UPLOADS}/%")).fetchall():
+        file = _locate(root, rel)
+        if file is not None and _file_digest(file, None) == digest:
+            return rel
     tmp = None
     try:
         key = free_name(root, name, conn, object_id)
@@ -461,15 +468,29 @@ def _has_copy(conn, store: ObjectStore, object_id: uuid.UUID, n: int, digest: st
         (digest, object_id, n)).fetchall())
 
 
+def _store_in_row(store: ObjectStore, object_id: uuid.UUID, n: int, file: Path, name: str, digest: str, *,
+                  user: str, message: str) -> bool:
+    """Version n into the store, with the same file under the missing numbers before it (the store keeps versions in
+    a row; no row names those places, and _copy_file takes a place only when its digest is the version's). False —
+    the store already holds n or more: nothing is written (second reading r2-lost-3-gap, readers-4)."""
+    head = store.head(object_id)
+    if head >= n:
+        return False
+    for gap in range(head + 1, n):
+        store.add_version(object_id, gap, Path(file), name, digest, user=user, message=f"{message}, place of version {gap}")
+    store.add_version(object_id, n, Path(file), name, digest, user=user, message=message)
+    return True
+
+
 def keep_bytes(conn, store: ObjectStore, object_id: uuid.UUID, n: int, file: Path, name: str, digest: str, *,
                agent: str, at: datetime) -> None:
     """Байты известной версии, у которой нет копии, — в хранилище следом за последней копией, иначе в «Загрузки».
     Не удалось ни то ни другое — ObjectError: вызывающий не сообщает об успехе, а байты не теряются молча."""
     if _has_copy(conn, store, object_id, n, digest):
         return
-    if store.head(object_id) == n - 1:
-        store.add_version(object_id, n, Path(file), name or "file", digest, user=agent, message=f"amemo: {name}")
-    elif to_uploads(conn, store.docs, object_id, Path(file), name or "file", digest, at) is None:
+    if _store_in_row(store, object_id, n, Path(file), name or "file", digest, user=agent, message=f"amemo: {name}"):
+        return
+    if to_uploads(conn, store.docs, object_id, Path(file), name or "file", digest, at) is None:
         raise ObjectError(f"{name}: the file is known, but its bytes could not be kept (no copy of version {n} "
                           "and no documents folder to put it in)")
 
@@ -534,7 +555,8 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         if n > 1:
             # в той же транзакции: версия и пункты пересмотра фиксируются вместе (разд. 8.8)
             review.on_new_version(conn, object_id, n, agent=agent, at=at)
-        if copies:
+        if copies and not _store_in_row(store, object_id, n, file, name, digest, user=agent, message=f"amemo: {key}"):
+            # the store holds n already (a try that failed after its copy): the same content is taken, other is not
             store.add_version(object_id, n, file, name, digest, user=agent, message=f"amemo: {key}")
     return Version(object_id, n, digest, "file", created=True)
 
@@ -777,8 +799,8 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                     copies.append((n, Path(file), digest))
             for n, file, digest in copies:
                 head = store.head(object_id)
-                if n in have and head >= n:
-                    continue                             # версию и её копию база знала до вызова
+                if n in have and _copy_file(store, object_id, n, digest) is not None:
+                    continue                             # версию и её копию база знала до вызова (не место другой версии)
                 # версия новая для базы, а копия уже есть (сбой прошлой попытки после копии): add_version сам
                 # примет то же содержимое или откатит иное — как у ingest
                 if head != n - 1 and not (head == n and n not in have):
@@ -868,13 +890,16 @@ def copy_in_place(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -
             if _copy_file(store, object_id, n, digest) is not None:
                 continue
             found, how = _find(conn, store, object_id, n)
-            if found is not None and store.head(object_id) == n - 1:
+            if found is not None:
                 try:
-                    store.add_version(object_id, n, found, name or "file", digest, user=agent,
-                                      message="amemo team init: the file in place is copied")
-                    continue
-                except StoreError:
-                    pass
+                    if _store_in_row(store, object_id, n, found, name or "file", digest, user=agent,
+                                     message="amemo team init: the file in place is copied"):
+                        continue
+                except StoreError as e:
+                    # the store could not be written (a full or read-only disk): team mode is not switched on, a
+                    # rerun skips what is copied already (second reading r2-team-1)
+                    if isinstance(e.__cause__, OSError):
+                        raise
             left.append({"object": str(object_id), "n": n, "name": name})
     return left
 

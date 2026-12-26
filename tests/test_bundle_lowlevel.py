@@ -213,7 +213,7 @@ def test_adopt_retry_after_failed_copy(pg, store, tmp_path, monkeypatch):
 def test_adopt_checks_paths_numbers_and_id(pg, store, tmp_path):
     db.prepare(pg)
     _, digest = _file(tmp_path, "a.txt", b"a")
-    for path in ("/etc/a.txt", "../a.txt", "notes/../../a.txt"):
+    for path in ("/etc/a.txt", "../a.txt", "notes/../../a.txt", r"\\host\share\x.pdf"):
         with pytest.raises(objects.ObjectError, match="path|«..»"):
             objects.adopt(pg, store, {**_record(uuid7(), (1, digest, 1)), "logical_paths": [path]}, files={},
                           agent=AGENT)
