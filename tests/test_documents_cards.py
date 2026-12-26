@@ -87,6 +87,18 @@ def test_a_file_edited_in_place_and_added_again_is_the_next_version_of_its_docum
     assert str(cards_fill.from_file(kb, store, again.object_id, again.n, agent=PERSON, file=file)) == str(card)
     assert cards_count(kb) == 1
 
+def test_a_reading_that_fails_once_while_adding_stores_no_text(kb, store, tmp_path, monkeypatch):
+    from amemo import sources
+
+    def broken(*args, **kw):
+        raise sources.OcrError("tesseract failed")
+
+    monkeypatch.setattr(sources, "extract_text", broken)
+    added = objects.add_file(kb, store, pdf(tmp_path / "скан.pdf"), agent=PERSON)
+    assert not added.changing and added.pages is None
+    assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s",
+                      (added.version.digest,)).fetchone()[0] == 0
+
 def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and_held_bytes(kb, store, docs,
                                                                                             tmp_path):
     text = "Ветровая нагрузка на фасад определяется по своду правил."

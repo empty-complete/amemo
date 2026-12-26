@@ -630,6 +630,11 @@ class AddedFile:
     pages: int | None       # число прочитанных страниц текста (None — текста нет или выброшен)
 
 
+# the text could not be read this time (a fault of OCR or of the disk, not «no text»): nothing is stored, and
+# extraction reads the file again when the text is needed
+_NOT_READ = sources.Extracted(None)
+
+
 def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
     """Отпечаток и текст файла (раздел 6.1). До READ_IN_MEMORY байты читаются один раз в память, отпечаток — из
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
@@ -646,7 +651,7 @@ def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os
     try:
         got = sources.extract_text(file, only=only) if only is not None else sources.extract_text(file)
     except (OSError, sources.OcrError, ValueError, RuntimeError):
-        got = sources.Extracted(None)
+        got = _NOT_READ
     try:
         after = file.stat()
     except OSError:
@@ -731,7 +736,7 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
                          "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, st.st_size, at))
             version = Version(object_id, 1, digest, "file", created=True)
         places.note(conn, version.object_id, version.n, file, added_by=agent, at=at, st=st)
-        pages = _keep_text(conn, digest, got, at) if got is not None else None
+        pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
     return AddedFile(version, got is None, pages)
 
 
@@ -757,7 +762,7 @@ def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, pla
             version = Version(object_id, 1, digest, "file", created=True)
         if place is not None:
             places.note(conn, version.object_id, version.n, place, added_by=agent, at=at)
-        pages = _keep_text(conn, digest, got, at) if got is not None else None
+        pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
     return AddedFile(version, got is None, pages)
 
 
