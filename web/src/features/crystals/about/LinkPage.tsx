@@ -4,7 +4,7 @@
 // spec «Доступ», «Человек в браузере»): the page makes the code itself and keeps it in localStorage, only its hash goes
 // to this server; the same link in the same browser shows the answer and «Войти».
 import { Button } from "@heroui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../../api/schema";
 import { takeCode } from "../../team/JoinPage";
@@ -142,6 +142,8 @@ function AskHere({ link, crystal }: { link: string; crystal: string }) {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  // the code of a request whose answer was lost: the next press sends the same hash (also with a closed storage)
+  const unsent = useRef<string | null>(null);
 
   // a request made in this browser before: one question to this server, what the answer is
   useEffect(() => {
@@ -203,7 +205,8 @@ function AskHere({ link, crystal }: { link: string; crystal: string }) {
   const send = async () => {
     setBusy(true);
     setFailure("");
-    const mine = newCode();
+    const mine = kept()[key] ?? unsent.current ?? newCode();
+    unsent.current = mine;
     keep(key, mine); // before the request leaves: a lost answer is asked again by the same hash
     try {
       const res = await post("asks", {
@@ -214,6 +217,7 @@ function AskHere({ link, crystal }: { link: string; crystal: string }) {
       });
       if (!res.ok) {
         keep(key, null);
+        unsent.current = null;
         const problem = (await res.json().catch(() => ({}))) as { code?: string };
         setFailure(
           problem.code === "asks_off"
@@ -226,12 +230,13 @@ function AskHere({ link, crystal }: { link: string; crystal: string }) {
         );
         return;
       }
+      unsent.current = null;
       setCode(mine);
       setState("waiting");
     } catch {
-      setFailure(t("about.no_link")); // the code stays: the next visit asks how it stands
-      setCode(mine);
-      setState("waiting");
+      // no answer: the request may not have reached the server. The form keeps the text; the code stays for the next
+      // press, which sends the same hash (the server changes nothing when it holds it already)
+      setFailure(t("about.no_link"));
     } finally {
       setBusy(false);
     }
