@@ -61,6 +61,16 @@ jobs:
           done
           echo "AMEMO_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
           echo "AMEMO_TEST_PG_SERVER_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+      # a throwaway database: what keeps data through a crash only slows the tests down
+      - name: Test database without fsync, synchronous commit and full page writes
+        env:
+          PGPASSWORD: test
+        run: |
+          for setting in "fsync = off" "synchronous_commit = off" "full_page_writes = off"; do
+            "$AMEMO_PG_BIN/psql" -h localhost -p 5433 -U test -d test -qc "ALTER SYSTEM SET $setting"
+          done
+          "$AMEMO_PG_BIN/psql" -h localhost -p 5433 -U test -d test -qAtc "SELECT pg_reload_conf()"
+          "$AMEMO_PG_BIN/psql" -h localhost -p 5433 -U test -d test -qAtc "SELECT name || ' = ' || setting FROM pg_settings WHERE name IN ('fsync', 'synchronous_commit', 'full_page_writes')"
       - run: pip install -e ".[dev]"
       - if: matrix.part == 1
         run: ruff check amemo tests tools
