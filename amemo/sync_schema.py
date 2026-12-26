@@ -77,6 +77,10 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "read_mark": (LOCAL, None),
     # подтверждение привязки репозитория человеком — только это устройство
     "project_trust": (LOCAL, None),
+    # карточки документов (0071, литература 4.3): ключи выводятся из блока bib тела; имена-метки, записи как пришли
+    # и предложения — только это устройство; требования облачного кристалла к клиентам — только сервер
+    "card_key": (DERIVED, None), "cite_key": (LOCAL, None), "card_raw": (LOCAL, None), "card_proposal": (LOCAL, None),
+    "sync_need": (SERVER, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
