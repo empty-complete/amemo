@@ -296,21 +296,26 @@ export default function PdfPage({
         )}
         <span className="spacer" />
         {tools}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="pdf__darkbtn"
-          aria-pressed={original}
-          onPress={toggleOriginal}
-        >
-          {t("source.original_colors")}
-        </Button>
-        <Button size="sm" variant="ghost" aria-pressed={zoom} onPress={() => setZoom((z) => !z)}>
-          {zoom ? t("source.zoom_fit") : t("source.zoom_in")}
-        </Button>
-        <Button size="sm" variant="ghost" aria-pressed={full} onPress={() => setFull((f) => !f)}>
-          {full ? t("source.full_exit") : t("source.full")}
-        </Button>
+        {/* nothing to enlarge without a preview */}
+        {state !== "error" && (
+          <>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="pdf__darkbtn"
+              aria-pressed={original}
+              onPress={toggleOriginal}
+            >
+              {t("source.original_colors")}
+            </Button>
+            <Button size="sm" variant="ghost" aria-pressed={zoom} onPress={() => setZoom((z) => !z)}>
+              {zoom ? t("source.zoom_fit") : t("source.zoom_in")}
+            </Button>
+            <Button size="sm" variant="ghost" aria-pressed={full} onPress={() => setFull((f) => !f)}>
+              {full ? t("source.full_exit") : t("source.full")}
+            </Button>
+          </>
+        )}
       </div>
       <section
         ref={view}

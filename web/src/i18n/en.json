@@ -544,7 +544,7 @@
     "open_file": "Open file",
     "show_in_folder": "Show in folder",
     "quote_missing": "Could not find the quote on the page",
-    "no_preview": "No preview for this file. Open it instead.",
+    "no_preview": "No preview",
     "which": "Source {{n}}",
     "none": "This record has no sources.",
     "loading_pdf": "Opening the page",
@@ -1025,8 +1025,8 @@
   },
   "kinds": {
     "title": "My kinds",
-    "intro": "Changes are turned on in “Crystal ontology”.",
     "to_crystal": "Add to a crystal",
+    "none": "No own kinds",
     "new": "Kind",
     "records_one": "{{count}} record",
     "records_few": "{{count}} records",

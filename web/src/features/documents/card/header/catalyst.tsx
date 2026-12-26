@@ -21,7 +21,7 @@ export default function CatalystButton({ card }: { card: CardInfo }) {
         isDisabled={card.cloud || !card.files.length}
         onPress={() => setOpen(true)}
       >
-        <Icon name="agent" />
+        <Icon name="chat" />
         {t("docs.fill.do.catalyst")}
       </Button>
       {open && <Fill cards={[card.id]} onClose={() => setOpen(false)} />}
