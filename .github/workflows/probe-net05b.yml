@@ -45,3 +45,18 @@ jobs:
             tests/test_identity_http.py tests/test_identity.py tests/test_identity_surfaces.py tests/test_db.py \
             tests/test_sync_tables.py tests/test_team_service.py tests/test_service_contract.py tests/test_backup.py \
             "tests/test_cli.py::test_backup_create_list_verify_restore"
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --no-audit --no-fund
+      - name: vitest, the settings files net-5 touches
+        run: npx vitest run src/features/settings src/api
+      - run: npx tsc -b
+      - run: npx biome ci .
