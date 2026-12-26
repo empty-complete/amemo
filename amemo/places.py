@@ -179,6 +179,10 @@ def form(path: str | os.PathLike, *, side: str | None = None, distro: str | None
         return _win(text)
     if where not in HOSTS:
         raise ValueError(f"side {where!r}: one of {', '.join(HOSTS)}")
+    if where == "wsl" and _DRIVE.fullmatch(text.replace("\\", "/")):
+        # C:\… of a list or a paste made on Windows: the place of the disk, opened here as /mnt/c/… (read-9
+        # files-import-3); a share (\\server\…) stays refused on this side
+        return _win(text)
     if not text.startswith("/"):
         raise ValueError(f"{text}: an absolute path is required")
     text = posixpath.normpath(text)

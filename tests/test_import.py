@@ -142,6 +142,14 @@ def test_read9_files_import_1_a_network_path_of_a_list_is_not_looked_at_before_a
     assert found == 0 and linked == {"linked": 0, "missing": 4, "count": 4}
 
 
+def test_read9_files_import_3_a_windows_path_of_a_list_is_found_by_amemo_in_wsl(monkeypatch):
+    """A .bib or .ris made on Windows names C:\\…: amemo in WSL looks for it under /mnt/c/…, not nowhere."""
+    from amemo import places
+    monkeypatch.setattr(places, "this_side", lambda: "wsl")
+    assert exchange._local(r"C:\Docs\A.pdf") == Path("/mnt/c/Docs/A.pdf")
+    assert exchange._local(r"\\srv\share\A.pdf") is None
+
+
 def test_a_broken_entry_is_named_by_its_line_and_the_others_are_read():
     text = "@article{ok1, title={One}}\n\n@article{bad, title={Two\n\n@book{ok2, title={Three}}\n"
     got = exchange.parse(text.encode(), "list.bib")

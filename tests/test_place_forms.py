@@ -19,6 +19,7 @@ FORMS = [
     ("c:/Docs/A.pdf", "win", None, ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),
     (r"C:\Docs\..\Docs\.\A.pdf", "win", None, ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),
     ("/mnt/c/Docs/A.pdf", "wsl", "Ubuntu", ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),
+    (r"C:\Docs\A.pdf", "wsl", "Ubuntu", ("win", "C:/Docs/A.pdf", "c:/docs/a.pdf")),   # a list made on Windows
     (r"\\srv\share\A.pdf", "win", None, ("win", "//srv/share/A.pdf", "//srv/share/a.pdf")),
     ("/home/me/a.pdf", "wsl", "Ubuntu", ("wsl", "Ubuntu:/home/me/a.pdf", "Ubuntu:/home/me/a.pdf")),
     (r"\\wsl.localhost\Ubuntu\home\me\a.pdf", "win", None, ("wsl", "Ubuntu:/home/me/a.pdf", "Ubuntu:/home/me/a.pdf")),
