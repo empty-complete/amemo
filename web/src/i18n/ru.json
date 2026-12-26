@@ -587,6 +587,7 @@
       "changing": "Меняется",
       "no_access": "Нет доступа",
       "not_downloaded": "Не скачан",
+      "no_file": "Без файла",
       "no_place": "Без места"
     },
     "check": {
@@ -2955,5 +2956,9 @@
     "exposes_catalyst": "Каталист",
     "exposes_ok": "Взять",
     "cancel": "Отмена"
+  },
+  "author": {
+    "unconfirmed": "Автор не подтверждён",
+    "new_id": "Новый id · {{date}}"
   }
 }

@@ -273,6 +273,8 @@ def take(conn, revision, items: Any) -> int:
                      "ON CONFLICT (revision, person, role) DO NOTHING",
                      (revision, person, claim["as"], claim.get("id"), claim.get("key"), item["signed"], sig, first))
         n += 1
+    if n:
+        verify(conn, revision)
     return n
 
 
@@ -286,4 +288,132 @@ def of_revisions(conn, revisions: Iterable) -> dict[uuid.UUID, list[dict]]:
             "SELECT revision, signed, sig, first_seen FROM revision_signature WHERE revision = ANY(%s) "
             "AND signed IS NOT NULL ORDER BY revision, first_seen, person, role", (wanted,)):
         out.setdefault(rev, []).append({"signed": signed, "sig": keys.b64url(bytes(sig)), "first_seen": _iso(first)})
+    return out
+
+
+# --- вторая половина: проверка копии и пометки («Личность» 7, «Проверка») ---
+
+NEW_ID_DAYS = 30                                        # id принят взамен прежнего меньше 30 дней назад
+
+
+def _public(conn, key: str) -> bytes | None:
+    row = conn.execute("SELECT public FROM key_public WHERE id = %s", (key,)).fetchone()
+    return bytes(row[0]) if row else None
+
+
+def verify(conn, revision, *, record_wire: str | None = None) -> int:
+    """Шаги 2–4 копии над строками ревизии с пустым fits: подпись над строкой как пришла (ключом компьютера, который
+    она называет), вид и поля, uid — человек ревизии или его прежний uid, `text` посчитан здесь. fits true / false
+    (why bad); набор незнаком или ключа ещё нет — остаётся пустым (проверится, когда ключ придёт). Число проверенных."""
+    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id) FROM atom_revision r "
+                       "JOIN changeset cs ON cs.id = r.changeset_id JOIN atom a ON a.id = r.atom_id "
+                       "WHERE r.id = %s", (revision,)).fetchone()
+    if row is None:
+        return 0
+    payload, person, record = row
+    record = record_wire or str(record)
+    n = 0
+    for person_id, role_, signed, sig in conn.execute(
+            "SELECT person, role, signed, sig FROM revision_signature WHERE revision = %s AND signed IS NOT NULL "
+            "AND fits IS NULL", (revision,)).fetchall():
+        claim = keys.parse_signed(signed)
+        if not claim or claim.get("set", keys.SET) != keys.SET:
+            continue                                    # шаг 1: набор незнаком — хранится, на экране без подписи
+        public = _public(conn, claim.get("key")) if keys.valid_id(claim.get("key")) else None
+        if public is None:
+            continue
+        verdict = keys.check({"signed": signed, "sig": keys.b64url(bytes(sig))}, "text", public)
+        if verdict == keys.UNCHECKED:
+            continue                                    # шаг 3: поле или значение незнакомы — без пометки
+        fits = verdict == keys.FITS and claim.get("record") == record \
+            and claim.get("text") == text_key(conn, None, payload, None) \
+            and (person is None or claim.get("uid") in _uids(conn, person))
+        conn.execute("UPDATE revision_signature SET fits = %s, why = %s WHERE revision = %s AND person = %s "
+                     "AND role = %s", (fits, None if fits else "bad", revision, person_id, role_))
+        n += 1
+    return n
+
+
+def _uids(conn, person) -> set[str]:
+    """Человек ревизии и его прежние uid (person_was)."""
+    out = {str(person)}
+    if conn.execute("SELECT 1 FROM person_key WHERE state = 'own' AND person = %s", (person,)).fetchone():
+        out |= {str(r[0]) for r in conn.execute("SELECT uid FROM person_was").fetchall()}
+    return out
+
+
+def check(conn, revision) -> dict | None:
+    """Пометка у имени по таблице пометок, первая сверху: {mark, why, date} или None (пометки нет). mark —
+    unconfirmed («Автор не подтверждён») или new_id («Новый id · дата»); why — bad, other_id, revoked, not_yours,
+    waiting. Шаг 6 (id и ключ) считается здесь, при показе: отзыв и решения о человеке меняют пометки сами."""
+    rows = conn.execute(
+        "SELECT s.person, s.role, s.id, s.key, s.fits, s.why, s.waiting, s.first_seen FROM revision_signature s "
+        "WHERE s.revision = %s ORDER BY s.first_seen", (revision,)).fetchall()
+    for person, role_, id_, key, fits, why, waiting, first_seen in rows:
+        if role_ == "none":
+            if why == "elsewhere":
+                return {"mark": "unconfirmed", "why": "not_yours", "date": None}
+            continue
+        if fits is False:
+            return {"mark": "unconfirmed", "why": "bad", "date": None}
+        if fits is None:
+            continue                                    # ключ ещё не заверен, unchecked — без пометки
+        known = conn.execute("SELECT id, state, since FROM person_key WHERE person = %s", (person,)).fetchall()
+        mine = {k: (state, since) for k, state, since in known}
+        if id_ in mine and mine[id_][0] == "barred":
+            return {"mark": "unconfirmed", "why": "other_id", "date": None}
+        cancelled = conn.execute("SELECT cancelled FROM computer_key WHERE id = %s AND key = %s",
+                                 (id_, key)).fetchone()
+        if cancelled and cancelled[0] is not None and cancelled[0] < first_seen:
+            return {"mark": "unconfirmed", "why": "revoked", "date": None}
+        good = {k for k, (state, _) in mine.items() if state in ("own", "accepted", "bound", "replaced")}
+        if mine and id_ not in good and waiting is None and id_ not in mine:
+            return {"mark": "unconfirmed", "why": "other_id", "date": None}
+        if waiting is not None:
+            return {"mark": "new_id", "why": "waiting", "date": waiting.isoformat()}
+        state, since = mine.get(id_, (None, None))
+        if state in ("accepted", "bound") and since is not None and any(
+                s == "replaced" for s, _ in mine.values()) \
+                and (datetime.now(timezone.utc) - since).days < NEW_ID_DAYS:
+            return {"mark": "new_id", "why": "waiting", "date": since.date().isoformat()}
+    return None
+
+
+def sign_line(conn, revision, recorded_at: datetime | None = None) -> dict | None:
+    """Строка «Версий»: {state, date}. state — on («подписано 3 марта», только когда подпись старше записи больше чем
+    на сутки), none («без подписи»), или причина пометки (bad, other_id, revoked, not_yours). None — ничего."""
+    mark = check(conn, revision)
+    if mark is not None and mark["why"] != "waiting":
+        return {"state": mark["why"], "date": None}
+    rows = conn.execute("SELECT role, signed FROM revision_signature WHERE revision = %s ORDER BY first_seen",
+                        (revision,)).fetchall()
+    if not rows:
+        return None
+    if all(r[0] == "none" for r in rows):
+        return {"state": "none", "date": None}
+    claim = keys.parse_signed(next(r[1] for r in rows if r[1]))
+    at = claim.get("at") if claim else None
+    if isinstance(at, str) and recorded_at is not None:
+        try:
+            signed_at = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if abs((signed_at - recorded_at).total_seconds()) > 86400:
+            return {"state": "on", "date": signed_at.date().isoformat()}
+    return None
+
+
+def checks(conn, revisions: Iterable) -> dict[str, dict]:
+    """check() для многих ревизий: str(revision) → пометка; без пометки — нет ключа."""
+    out: dict[str, dict] = {}
+    wanted = [r for r in revisions if r is not None]
+    if not wanted:
+        return out
+    signed = {r[0] for r in conn.execute("SELECT DISTINCT revision FROM revision_signature WHERE revision = ANY(%s)",
+                                         (wanted,)).fetchall()}
+    for r in wanted:
+        if (r if isinstance(r, uuid.UUID) else uuid.UUID(str(r))) in signed:
+            got = check(conn, r)
+            if got is not None:
+                out[str(r)] = got
     return out

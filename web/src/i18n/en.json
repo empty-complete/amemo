@@ -587,6 +587,7 @@
       "changing": "Changing",
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
+      "no_file": "No file",
       "no_place": "No place"
     },
     "check": {
@@ -2955,5 +2956,9 @@
     "exposes_catalyst": "Catalyst",
     "exposes_ok": "Take",
     "cancel": "Cancel"
+  },
+  "author": {
+    "unconfirmed": "Author not confirmed",
+    "new_id": "New id · {{date}}"
   }
 }

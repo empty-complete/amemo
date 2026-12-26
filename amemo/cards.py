@@ -420,7 +420,7 @@ def card_ids(conn, ids) -> set[uuid.UUID]:
 
 def stays(payload: dict) -> list[str]:
     """Поля карточки, которые есть у неё и не уходят в облачный кристалл (по STAY)."""
-    if not is_card(payload):
+    if not is_card(payload.get("kind"), payload):
         return []
     sent = (wire(payload).get("bib") or {})
     own = payload.get("bib") or {}
