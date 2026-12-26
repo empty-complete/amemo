@@ -47,7 +47,7 @@ test("администратор: переключатели; выключить
   // вид с записями — подтверждение
   await user.click(decision);
   const ask = await screen.findByRole("alertdialog");
-  expect(ask).toHaveTextContent("Записи этого вида останутся.");
+  expect(ask).toHaveTextContent("Записи вида останутся, новых не будет.");
   await user.click(within(ask).getByRole("button", { name: "Выключить" }));
   await waitFor(() => expect(teamWorkMock.state.puts).toHaveLength(2));
   expect(teamWorkMock.state.puts[1]?.allowed).not.toContain("decision");
@@ -141,7 +141,7 @@ test("выключить заметку: подтверждение называ
   const list = await screen.findByRole("list", { name: "Виды записей" });
   await user.click(within(list).getByRole("switch", { name: /Заметка: Разрешён/ }));
   const ask = await screen.findByRole("alertdialog");
-  expect(ask).toHaveTextContent("Без заметок отклонение нельзя записать с «Было» текстом");
+  expect(ask).toHaveTextContent("Без вида «Заметка» нельзя вписать «Было» текстом");
   expect(teamWorkMock.state.puts).toHaveLength(0);
 });
 

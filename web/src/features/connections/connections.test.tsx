@@ -54,7 +54,7 @@ test("строка на программу: состояние одной фра
   expect(within(code).getByText("Подключена.")).toBeInTheDocument();
   expect(within(code).getByRole("button", { name: "Проверить" })).toBeInTheDocument();
   expect(within(app).getByText(/несколько плагинов amemo/)).toBeInTheDocument();
-  expect(within(app).getByText(/не может загрузить плагин в аккаунт/)).toBeInTheDocument();
+  expect(within(app).getByText(/Загрузите плагин в Claude сами/)).toBeInTheDocument();
   expect(within(codex).getByText(/два описания amemo/)).toBeInTheDocument();
   expect(within(codex).getByRole("button", { name: "Исправить" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Не найдены (2)" })).toHaveAttribute("aria-expanded", "false");
@@ -67,7 +67,7 @@ test("«Подключить всё» подключает найденные и
   await renderWithApp(<ConnectionsSection />);
   await user.click(await screen.findByRole("button", { name: "Подключить всё" }));
   await waitFor(() => expect(screen.getAllByText("Подключена.").length).toBeGreaterThan(1));
-  expect(screen.getByText(/Остался один шаг: загрузите плагин/)).toBeInTheDocument();
+  expect(screen.getByText(/Загрузите плагин в Claude: Customize/)).toBeInTheDocument();
 });
 
 test("мастер: один «Принять» на все программы, затем итог; без доступа из облака шага нет", async () => {
@@ -78,7 +78,7 @@ test("мастер: один «Принять» на все программы, 
   expect(await screen.findByText("amemo нашёл эти программы. Подключить их к amemo?")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Принять" }));
   expect(await screen.findByText("Готово. Эти программы теперь работают с amemo.")).toBeInTheDocument();
-  expect(screen.getByText(/Остался один шаг/)).toBeInTheDocument();
+  expect(screen.getByText(/Загрузите плагин в Claude: Customize/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(closed).toHaveBeenCalled();
 });
@@ -135,7 +135,7 @@ test("мастер: одна кнопка доступа облачным чат
   expect(screen.getByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
   // the summary says what changed: access for cloud chats is open, not «nothing was changed»
   await user.click(screen.getByRole("button", { name: "Дальше" }));
-  expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+  expect(await screen.findByText(/Облачные чаты видят amemo. Закрыть/)).toBeInTheDocument();
   expect(screen.queryByText(/Ничего не изменено/)).toBeNull();
   opened.mockRestore();
 }, 10_000);
@@ -194,7 +194,7 @@ test("мастер: адрес уже есть и проверяется из и
   await skipPrograms(user);
   expect(await screen.findByText(/Проверяем адрес из интернета/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Дальше" }));
-  expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+  expect(await screen.findByText(/Облачные чаты видят amemo. Закрыть/)).toBeInTheDocument();
   expect(stopped).toBe(false);
 });
 
@@ -248,7 +248,7 @@ test("мастер: отказ помощника — доступ выключ�
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   await skipPrograms(user);
-  expect(await screen.findByText(/публичные адреса запрещены/)).toBeInTheDocument();
+  expect(await screen.findByText(/запрещает публичные адреса/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Принять" })).toBeEnabled();
 });
 
@@ -279,7 +279,7 @@ test("мастер: текст шага облачных чатов объявл
   const user = userEvent.setup();
   await renderWithApp(<ConnectionWizard onClose={() => {}} />);
   await skipPrograms(user);
-  const text = await screen.findByText(/^Открыть доступ облачным чатам\?/);
+  const text = await screen.findByText(/^Открыть доступ облачным чатам через сторонний сервис Tailscale/);
   expect(text).toHaveAttribute("aria-live", "polite");
 });
 
@@ -410,7 +410,7 @@ test("своё описание amemo заменяется только по «�
 test("amemo не запускается вместе с системой — одна фраза; не знаем — молчим", async () => {
   resetConnections({ autostart: false });
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText(/не запускается вместе с системой/)).toBeInTheDocument();
+  expect(await screen.findByText(/не стартует с системой/)).toBeInTheDocument();
 });
 
 test("мастер, открытый вручную, ждёт проверку доступа из облака: быстрое нажатие не пропускает шаг", async () => {
@@ -445,7 +445,9 @@ test("мастер, открытый вручную, ждёт проверку �
   );
   await waitFor(() => expect(screen.getByRole("button", { name: "Пропустить" })).toBeEnabled());
   await userEvent.setup().click(screen.getByRole("button", { name: "Пропустить" }));
-  expect(await screen.findByText(/Открыть доступ облачным чатам\?/)).toBeInTheDocument();
+  expect(
+    await screen.findByText(/Открыть доступ облачным чатам через сторонний сервис Tailscale\?/),
+  ).toBeInTheDocument();
 });
 
 test("сбой проверки доступа из облака не отмечает мастер увиденным", async () => {
@@ -531,7 +533,7 @@ test("«Облачные чаты» — один блок в «Подключе�
     ),
   );
   await renderWithApp(<ConnectionsSection />);
-  expect((await screen.findAllByText("Открыть amemo облачным чатам")).length).toBeGreaterThan(0);
+  expect((await screen.findAllByText("Облачные чаты")).length).toBeGreaterThan(0);
   expect(await screen.findByRole("button", { name: /Подключить чат/ })).toBeInTheDocument();
 });
 
@@ -555,7 +557,7 @@ test("строки облачных чатов следуют за доступ�
   server.events.on("request:start", count);
   try {
     await renderWithApp(<ConnectionsSection />);
-    const open = await screen.findByRole("switch", { name: "Открыть amemo облачным чатам" });
+    const open = await screen.findByRole("switch", { name: "Открыть доступ" });
     await waitFor(() => expect(open).toBeEnabled());
     const before = reads;
     await userEvent.setup().click(open);
@@ -589,9 +591,7 @@ test("мастер, адрес готов: «Подключить чат» об�
     </>,
   );
   await skipPrograms(user);
-  expect(
-    await screen.findByText("Нажмите, затем начните вход в чате. Без этого чат не подключится."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Нажмите, затем начните вход в чате.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: /Подключить чат/ }));
   expect(await screen.findByText(/Окно открыто до/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Открыть «Облачные чаты»" }));
@@ -656,7 +656,7 @@ for (const [name, over] of [
     await renderWithApp(<ConnectionWizard onClose={() => {}} />);
     await skipPrograms(user);
     await user.click(await screen.findByRole("button", { name: "Дальше" }));
-    expect(await screen.findByText(/Облачным чатам открыт доступ к amemo/)).toBeInTheDocument();
+    expect(await screen.findByText(/Облачные чаты видят amemo. Закрыть/)).toBeInTheDocument();
     expect(screen.queryByText(/Ничего не изменено/)).toBeNull();
     expect(stopped).toBe(false);
     expect(onward).toBeTruthy();
@@ -754,7 +754,5 @@ test("строка облачного чата при открытом дост�
 });
 
 test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {
-  expect(en.connections.wizard.done_cloud).toBe(
-    "amemo is open to cloud chats. You can close this in Settings → Connections.",
-  );
+  expect(en.connections.wizard.done_cloud).toBe("Cloud chats reach amemo. Close it in Connections.");
 });

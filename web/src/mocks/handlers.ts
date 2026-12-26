@@ -11,6 +11,7 @@ import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
 import { isObjectKind } from "./objects";
 import { tagCounts } from "./tags";
+import { inVersionsRow, otherVersion } from "./versions";
 
 const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -166,7 +167,12 @@ export const handlers = [
     if (unknown) return unknown;
     const items = byCrystal(
       byScope(
-        filterSummaries(db.records, url).map((r) => ({ ...r, author: mockAuthor(r.agent) })),
+        filterSummaries(db.records, url)
+          .filter((r) => inVersionsRow(r.ref, url.searchParams.get("versions")))
+          .map((r) => {
+            const other = otherVersion(r.ref);
+            return { ...r, author: mockAuthor(r.agent), ...(other ? { other_version: other } : {}) };
+          }),
         url,
       ),
       url.searchParams.get("crystal"),
@@ -233,7 +239,10 @@ export const handlers = [
       mockAuthor(db.records.find((r) => r.ref === ref)?.agent ?? "person:sample");
     let items = byCrystal(
       byScope(
-        (q ? result.items : []).map((i) => ({ ...i, author: author(i.ref) })),
+        (q ? result.items : []).map((i) => {
+          const other = otherVersion(i.ref);
+          return { ...i, author: author(i.ref), ...(other ? { other_version: other } : {}) };
+        }),
         url,
       ),
       url.searchParams.get("crystal"),

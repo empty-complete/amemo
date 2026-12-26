@@ -8,7 +8,7 @@ for (const ui of [
     available: "Доступна 0.1.0a2",
     install: "Обновить сейчас",
     ready: "Обновление установлено",
-    installed: "Версия 0.1.0a2 установлена, служба перезапустится, когда освободится",
+    installed: "Версия 0.1.0a2 установлена, служба перезапустится сама",
   },
   {
     locale: "en",
@@ -17,7 +17,7 @@ for (const ui of [
     available: "0.1.0a2 is available",
     install: "Update now",
     ready: "Update installed",
-    installed: "Version 0.1.0a2 is installed, the service will restart when idle",
+    installed: "Version 0.1.0a2 installed; the service restarts by itself",
   },
 ]) {
   test(`Settings and badge show the installed update in ${ui.locale}`, async ({ page, isMobile }) => {

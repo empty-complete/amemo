@@ -11,7 +11,7 @@ import pytest
 
 from amemo import api, canon, crystals, db, objects, records, remote as remote_mod, sync, sync_docs, team
 from amemo.ids import uuid7
-from sync_support import connect, doc
+from sync_support import connect, doc, publish
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -643,7 +643,7 @@ def test_a_published_chain_goes_in_reference_order(two):
     target = rid(a.write(doc("Цель"), crystal=None))
     source = rid(a.write(doc("Ссылается", about=[f"atm:{target}"]), crystal=None))
     a.write(records=[(target, 1, doc("Цель, правка"))], crystal=None)       # у цели ревизия новее
-    sync.publish(a.conn, "team", [f"atm:{source}"], with_links=True, agent=a.agent)
+    publish(a, [source], with_links=True)
     a.exchange()
     assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
     b.exchange()

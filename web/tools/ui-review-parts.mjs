@@ -6,7 +6,8 @@
 // A part is a run of scenes in their order in ui-review.mjs, so a scene still sees what the scenes before it in its
 // part did to the base; the scenes that depend on an earlier scene (TOGETHER) stay in one part. The scenes that
 // measure time or frames (ALONE) run after the parts, by themselves, on the base of part 1. The job fails when a
-// scene ran in no part or in two, or when a picture of the report is missing.
+// scene ran in no part or in two, when the loop of ui-review.mjs knew a scene the list did not name, when a picture of
+// the report is missing, or when a PRELUDE scene is not a scene or did not run.
 import { spawn } from "node:child_process";
 import {
   existsSync,
@@ -44,9 +45,17 @@ const TOGETHER = [
 ];
 /** Scenes whose changes to the base the later scenes show: the wizard's first start, the crystals of the sample
  * (ensureCrystals moves records into them; 45-crystal and others only read them), the Obsidian vault moved into
- * «Заметки Obsidian» (74-migration-again moves the same vault into it again). A part, or the scenes run alone, that
- * begin after one of these first run it on their base into a folder that is thrown away. */
-const PRELUDE = ["00-connection-wizard-quiet", "30-crystal-search", "36-crystal-migration"];
+ * «Заметки Obsidian» (74-migration-again moves the same vault into it again), the group accept and its undo in the
+ * review queue (the items come back as the newest), the duplicate scan (it queues the Лебедев pair). A part, or the
+ * scenes run alone, that begin after one of these first run it on their base into a folder whose pictures are
+ * thrown away; its failures are kept. */
+const PRELUDE = [
+  "00-connection-wizard-quiet",
+  "30-crystal-search",
+  "36-crystal-migration",
+  "41-review-queue",
+  "50-duplicate-scan",
+];
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */
 const SECONDS = {
@@ -219,6 +228,7 @@ for (let i = 0; i < inParts.length; ) {
 }
 for (const [first, last] of TOGETHER)
   if (!names.includes(first) || !names.includes(last)) throw new Error(`no scene ${first} or ${last}`);
+for (const name of PRELUDE) if (!names.includes(name)) throw new Error(`PRELUDE: no scene ${name}`);
 const parts = cut(units, bases.length);
 const alone = names.filter(ALONE);
 for (const [i, p] of parts.entries())
@@ -226,24 +236,29 @@ for (const [i, p] of parts.entries())
 console.log(`alone after the parts: ${alone.length} scenes, ${bases[0]}`);
 
 /** Run `scenes` on `base` into `folder`, after the PRELUDE scenes that come before them and the base has not seen. */
+const preludes = [];
 async function runPart(base, scenes, folder, label, seen = []) {
   const first = names.indexOf(scenes[0]);
   const prelude = PRELUDE.filter((p) => names.indexOf(p) < first && !scenes.includes(p) && !seen.includes(p));
   let code = 0;
   if (prelude.length) {
-    console.log(`${label}: first ${prelude.join(", ")} (not kept)`);
+    console.log(`${label}: first ${prelude.join(", ")} (pictures not kept)`);
     const env = { REVIEW_SCENES: prelude.join(",") };
-    code = await run([base, theme, viewportName, join(work, `prelude-${label}`)], env, `${label}, prelude`);
+    const at = join(work, `prelude-${label.replace(/ /g, "-")}`);
+    preludes.push({ label, folder: at, scenes: prelude });
+    code = await run([base, theme, viewportName, at], env, `${label}, prelude`);
   }
   const env = { REVIEW_SCENES: scenes.join(",") };
   return Math.max(code, await run([base, theme, viewportName, folder], env, label));
 }
 
-const folders = parts.map((_, i) => join(work, `part-${i + 1}`));
-const codes = await Promise.all(parts.map((p, i) => runPart(bases[i], p, folders[i], `part ${i + 1}`)));
+const folders = parts.map((_, i) => ({ folder: join(work, `part-${i + 1}`), base: bases[i] }));
+const codes = await Promise.all(
+  parts.map((p, i) => runPart(bases[i], p, folders[i].folder, `part ${i + 1}`)),
+);
 if (alone.length) {
-  folders.push(join(work, "alone"));
-  codes.push(await runPart(bases[0], alone, folders.at(-1), "alone", parts[0]));
+  folders.push({ folder: join(work, "alone"), base: bases[0] });
+  codes.push(await runPart(bases[0], alone, folders.at(-1).folder, "alone", parts[0]));
 }
 
 // join the parts, in their order, into the folder of the job
@@ -261,28 +276,42 @@ const joined = {
   heights: null,
 };
 const ran = [];
+const byService = {};
+const sameList = (a, b) => a.length === b.length && a.every((name, i) => name === b[i]);
 let pictures = 0;
-for (const folder of folders) {
+for (const { folder, base } of folders) {
   for (const file of readdirSync(folder)) {
     if (file.endsWith(".json")) continue;
     if (existsSync(join(out, file))) problems.push(`${file}: written by two parts`);
     renameSync(join(folder, file), join(out, file));
     pictures++;
   }
-  ran.push(...(read(folder, "ran.json") ?? []));
+  const done = read(folder, "ran.json");
+  ran.push(...(done?.ran ?? []));
+  if (done && !sameList(done.known, names))
+    problems.push(
+      `${folder}: the loop knew other scenes than the list: ${done.known.filter((n) => !names.includes(n)).join(", ") || "(order)"}`,
+    );
   const scenes = read(folder, "scenes.json");
   if (!scenes) {
     problems.push(`${folder}: no scenes.json`);
     continue;
   }
   if (!joined.scenes) joined.scenes = { ...scenes, scenes: [], failed: [], skipped: [], shots: 0, slow: {} };
+  // a scene that wrote its full address names the service of its part: the single run names the first one
+  for (const s of scenes.scenes)
+    if (typeof s.url === "string" && s.url.startsWith(base)) s.url = bases[0] + s.url.slice(base.length);
   joined.scenes.scenes.push(...scenes.scenes);
   joined.scenes.failed.push(...scenes.failed);
   joined.scenes.skipped.push(...scenes.skipped);
   joined.scenes.shots += scenes.shots;
   for (const [key, n] of Object.entries(scenes.slow))
     joined.scenes.slow[key] = (joined.scenes.slow[key] ?? 0) + n;
-  for (const r of read(folder, "requests.json") ?? []) joined.requests.add(r);
+  byService[base] ??= new Set();
+  for (const r of read(folder, "requests.json") ?? []) {
+    joined.requests.add(r);
+    byService[base].add(r);
+  }
   const bg = read(folder, "backgrounds.json");
   if (bg) {
     joined.backgrounds ??= { ...bg, scenes: [] };
@@ -306,6 +335,35 @@ if (joined.backgrounds) write("backgrounds.json", joined.backgrounds);
 if (joined.anchors) write("anchors.json", joined.anchors);
 if (joined.shift) write("layout-shift.json", joined.shift);
 if (joined.heights) write("textarea-heights.json", joined.heights);
+// tools/time_requests.py asks each recorded address at the service whose base has its ids
+write(
+  "requests-by-service.json",
+  Object.fromEntries(Object.entries(byService).map(([base, set]) => [base, [...set].sort()])),
+);
+
+// a prelude ran all its scenes; what failed in it stays in the folder and in scenes.json, marked as prelude
+for (const { label, folder, scenes } of preludes) {
+  const done = read(folder, "ran.json");
+  if (!done || !sameList(done.ran, scenes))
+    problems.push(
+      `${label}, prelude: ran ${JSON.stringify(done?.ran ?? null)}, not ${JSON.stringify(scenes)}`,
+    );
+  for (const file of existsSync(folder) ? readdirSync(folder) : [])
+    if (file.startsWith("failed-"))
+      renameSync(join(folder, file), join(out, `prelude-${label.replace(/ /g, "-")}-${file}`));
+  const report = read(folder, "scenes.json");
+  if (!report) continue;
+  joined.scenes ??= { ...report, scenes: [], failed: [], skipped: [], shots: 0, slow: {} };
+  for (const f of report.failed) {
+    joined.scenes.failed.push({ ...f, prelude: label });
+    problems.push(`${label}, prelude: scene ${f.scene} failed`);
+  }
+  for (const [key, n] of Object.entries(report.slow)) {
+    joined.scenes.slow[`${label}, prelude: ${key}`] = n;
+    problems.push(`${label}, prelude: no answer for more than 4 s: ${key}`);
+  }
+  if (report.failed.length || Object.keys(report.slow).length) write("scenes.json", joined.scenes);
+}
 rmSync(work, { recursive: true, force: true });
 
 // every scene ran once, every picture of the report is in the folder
