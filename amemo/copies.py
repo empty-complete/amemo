@@ -19,6 +19,7 @@ amemo больше не копирует файл сам: копию делае�
   note_existing(conn, store) — прежние копии в хранилище → строки origin = before; работа после запуска службы.
   counts(conn) — {"files", "bytes"}: «Копии: 214 файлов, 3,1 ГБ».
   where(conn, store, digest) — где копия отпечатка: (layout, object_id, n) или None.
+  owed(conn, digest) — копия отпечатка обязана быть в хранилище (строка object_copy или база ещё не знает).
   owned(conn, digest), only_own(conn, store, digest) — отпечаток есть у своего документа человека; копия — его
     единственный файл.
 """
@@ -107,6 +108,20 @@ def where(conn, store: ObjectStore, digest: str) -> tuple[str, object, int | Non
         if objects._copy_file(store, object_id, n, digest) is not None:
             return "object", object_id, n
     return None
+
+
+def owed(conn, digest: str) -> bool:
+    """A copy of this digest must be in the store: a row of object_copy names it, or the base cannot tell yet (no
+    table, or old copies not yet written down: no copies_noted mark). A base born keeping files in place that never
+    made a store root had no copy at all. False — nothing demands the bytes here (a bundle or a cloud crystal brought
+    the version without them): a full backup lists the version outside instead of failing on it."""
+    if not _table(conn):
+        return True
+    if conn.execute("SELECT 1 FROM object_copy WHERE digest = %s", (digest,)).fetchone() is not None:
+        return True
+    marks = {k for (k,) in conn.execute("SELECT key FROM meta WHERE key IN ('copies_noted', 'files_in_place', "
+                                       "'store_made')").fetchall()}
+    return "copies_noted" not in marks and not ("files_in_place" in marks and "store_made" not in marks)
 
 
 def owned(conn, digest: str) -> bool:

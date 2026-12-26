@@ -616,8 +616,10 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
         held = store.version_digest(v["object"], v["n"]) if store is not None else None
         listed = held == v["digest"]
         # the store keeps another version's file in this place (a gap filled in a row): this version was never kept;
-        # its bytes lie in this store under another object (two objects of one file on a server): the snapshot holds them
+        # nothing demands a copy of the digest (a bundle or a cloud crystal brought the version without bytes), or its
+        # bytes lie in this store under another object (two objects of one file on a server): the snapshot holds them
         if not own and not listed and ((v["object"], v["n"]) in candidates or held is not None
+                                       or not copies.owed(conn, v["digest"])
                                        or (store is not None and copies.where(conn, store, v["digest"]) is not None)):
             outside.append(v)
         else:
