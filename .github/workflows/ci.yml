@@ -185,6 +185,13 @@ jobs:
             echo "the sample .env.team must not start: AMEMO_PG_PASSWORD is empty on purpose"; exit 1
           fi
           AMEMO_PG_PASSWORD=ci-only-not-a-secret docker compose -f docker-compose.team.yml --env-file .env.team.example config -q
+      - name: The ready team server image builds — the build step of release.yml publish-image, without the push
+        run: |
+          # no release wheels here: the release target takes the last amemo on PyPI (unpinned, like cloud-release)
+          version=$(curl -fsS --retry 5 https://pypi.org/pypi/amemo/json | python3 -c "import json, sys; print(json.load(sys.stdin)['info']['version'])")
+          tools/server_image.sh amemo-image:ci "$version" -- --build-arg AMEMO_VERSION="$version"
+          docker run --rm --entrypoint amemo amemo-image:ci --version | grep -Fx "amemo $version"
+          docker image rm amemo-image:ci
       - run: docker build --target web -t amemo-web:ci .
       - name: amemo-web in the web image
         run: |

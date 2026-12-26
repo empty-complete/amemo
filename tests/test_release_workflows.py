@@ -95,16 +95,23 @@ def test_third_party_actions_are_pinned_by_commit():
     assert loose == []
 
 
-def test_no_workflow_publishes_an_image():
-    """The image of the team server is built on the runner or on the server and never published (shared page,
-    section 12): no docker push, no sign-in to an image registry, no packages: write in any workflow."""
+def test_only_the_release_tag_publishes_an_image():
+    """The image of the team server is published only by release.yml publish-image, on a release tag, with packages:
+    write in that job alone (allowed by the owner on 2026-12-26); every other build of it stays on the runner."""
+    patterns = (r"docker\s+push", r"docker/login-action", r"docker\s+login", r"packages:\s*write", r"push:\s*true",
+                r"server_image\.sh[^\n]*--push")
     found = []
     for path in sorted(WORKFLOWS.glob("*.yml")):
-        text = path.read_text(encoding="utf-8")
-        for pattern in (r"docker\s+push", r"docker/login-action", r"docker\s+login", r"packages:\s*write",
-                        r"push:\s*true"):
-            found += [f"{path.name}: {m.group(0)}" for m in re.finditer(pattern, text)]
-    assert found == []
+        workflow = _load(path.name)
+        assert "packages" not in (workflow.get("permissions") or {}), path.name
+        for name, job in workflow["jobs"].items():
+            text = yaml.safe_dump(job, allow_unicode=True, width=10**6)
+            found += [f"{path.name} {name}" for p in patterns if re.search(p, text)]
+    assert sorted(set(found)) == ["release.yml publish-image"]
+    job = _load("release.yml")["jobs"]["publish-image"]
+    assert job["if"] == "github.event_name == 'push' && github.ref_type == 'tag'"
+    assert job["permissions"] == {"contents": "read", "packages": "write"}
+    assert ":latest" not in yaml.safe_dump(job)
 
 
 def test_cloud_small_takes_the_wheels_of_its_own_run():
