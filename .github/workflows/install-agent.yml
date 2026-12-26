@@ -116,7 +116,7 @@ jobs:
           docker run -d --name amemo-db --restart unless-stopped \
             -e POSTGRES_USER=amemo -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=amemo \
             -p 127.0.0.1:5435:5432 -v amemo-pg:/var/lib/postgresql \
-            pgvector/pgvector:0.8.1-pg18
+            pgvector/pgvector:0.8.7-pg18
           for _ in $(seq 120); do docker exec amemo-db pg_isready -h 127.0.0.1 -U amemo -d amemo && break; sleep 1; done
           docker exec amemo-db pg_isready -h 127.0.0.1 -U amemo -d amemo
           echo "DSN=postgresql://amemo:$PW@127.0.0.1:5435/amemo" >> "$GITHUB_ENV"
