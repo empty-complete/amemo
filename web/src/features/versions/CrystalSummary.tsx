@@ -19,6 +19,7 @@ import {
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { recordPath } from "../records/RecordList";
+import { Exposure, needsExposure } from "./Exposure";
 import { codeOf, versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
@@ -33,6 +34,9 @@ type Counts = {
   kept: number;
   equal: number;
 };
+
+/** The parts of the one line in the crystal's row, in the order of the rows. */
+const LINE: (keyof Counts)[] = ["newer", "mine_newer", "sets_only", "look", "kept", "equal"];
 
 const ROWS: Row[] = [
   { key: "same" },
@@ -96,14 +100,17 @@ function Summary({ crystal, place }: Place) {
   const [open, setOpen] = useState(place === "connect");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
-  const [last, setLast] = useState<CrystalVersionsRun | null>(null);
-  // while a bulk action runs, its progress is read again
+  // «Одной записью» answers at once and never comes back in the summary; the long runs are read from `last`
+  const [paired, setPaired] = useState<CrystalVersionsRun | null>(null);
+  const [undone, setUndone] = useState<string | null>(null);
+  // a bulk write into personal records asks first when a chat or the Catalyst would read the cloud text
+  const [asking, setAsking] = useState<null | "update" | "merge_sets">(null);
   const s = useQuery({
     ...versionsQ.crystal(crystal.id),
-    refetchInterval: (query) => (query.state.data?.running ? 1500 : false),
+    refetchInterval: (query) =>
+      query.state.data?.running || query.state.data?.last?.state === "running" ? 1500 : false,
   });
   const d = s.data;
-  const running = d?.running ?? null;
 
   if (s.isPending) return place === "connect" ? <RegionState state="loading" /> : null;
   if (s.isError || !d) {
@@ -113,9 +120,17 @@ function Summary({ crystal, place }: Place) {
   }
   const c = d.counts;
   const asks = c.newer + c.mine_newer + c.sets_only + c.look + c.equal;
+  const differ = asks + c.kept;
   if (!d.shared && !c.equal) return null;
   // «Потом» closes it for good in the dialog; Settings keeps a line
   if (place === "connect" && d.later) return null;
+
+  // the run to show: the one the summary reports (running or last), else the pairing just made; an undone one goes
+  const server = d.last && d.last.action !== "later" && d.last.action !== "stop" ? d.last : null;
+  const runOf = (r: CrystalVersionsRun | null) =>
+    r && !(undone && (r.changeset_id === undone || r.pairing === undone)) ? r : null;
+  const run = runOf(server) ?? runOf(paired);
+  const running = run?.state === "running" ? run : null;
 
   const apply = async (action: CrystalVersionsRun["action"]) => {
     setBusy(true);
@@ -126,24 +141,28 @@ function Summary({ crystal, place }: Place) {
         action,
         action === "later" || action === "stop" ? undefined : d.stamp,
       );
-      if (action !== "later") setLast(r);
+      setPaired(action === "pair_equal" ? r : null);
+      setUndone(null);
       refreshVersions(qc);
     } catch (e) {
       setFailure(codeOf(e) === "stamp_stale" ? t("versions.summary.stale") : versionError(e, t));
-      void s.refetch();
     } finally {
+      // a run is finished only by a summary read after the click
+      void s.refetch();
       setBusy(false);
     }
   };
-  const undo = async (run: CrystalVersionsRun) => {
+  const ask = (action: "update" | "merge_sets") =>
+    needsExposure(d.exposes) ? setAsking(action) : void apply(action);
+  const undo = async (r: CrystalVersionsRun) => {
     setBusy(true);
     try {
-      const r = await versionsApi.undo(
-        run.changeset_id ? { changeset: run.changeset_id } : { pairing: run.pairing ?? undefined },
+      const u = await versionsApi.undo(
+        r.changeset_id ? { changeset: r.changeset_id } : { pairing: r.pairing ?? undefined },
       );
-      setLast(null);
+      setUndone(r.changeset_id ?? r.pairing ?? null);
       setFailure(
-        r.skipped ? t("versions.done.undone_skipped", { count: r.skipped }) : t("versions.done.undone"),
+        u.skipped ? t("versions.done.undone_skipped", { count: u.skipped }) : t("versions.done.undone"),
       );
       refreshVersions(qc);
     } catch (e) {
@@ -153,38 +172,73 @@ function Summary({ crystal, place }: Place) {
     }
   };
 
-  if (place === "row" && !open)
+  const result = run && !running && (
+    <p className="vsum__run" role="status">
+      <span>
+        {run.state === "stopped"
+          ? t("versions.summary.stopped", { count: run.done })
+          : run.state === "failed"
+            ? t("versions.summary.failed", { count: run.done })
+            : t(`versions.summary.done_${run.action}`, { count: run.done })}
+        {run.skipped > 0 && ` ${t("versions.summary.skipped", { count: run.skipped })}`}
+      </span>
+      {(run.changeset_id || run.pairing) && (
+        <button type="button" className="linkbtn" disabled={busy} onClick={() => void undo(run)}>
+          {t("versions.act.undo")}
+        </button>
+      )}
+    </p>
+  );
+  const progress = running && (
+    <p className="vsum__run" role="status">
+      <Icon name="refresh" className="teamdlg__spin" />
+      <span>
+        {t(`versions.summary.running_${running.action}`, { done: running.done, total: running.total })}
+      </span>
+      <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => void apply("stop")}>
+        {t("versions.summary.stop")}
+      </Button>
+    </p>
+  );
+  const exposure = asking && (
+    <Exposure
+      exposes={d.exposes}
+      crystal={crystal.name}
+      busy={busy}
+      onCancel={() => setAsking(null)}
+      onOk={() => {
+        const a = asking;
+        setAsking(null);
+        void apply(a);
+      }}
+    />
+  );
+
+  if (place === "row" && !open) {
+    // one line of the parts that are not zero; «Всё совпадает.» only when nothing differs
+    const parts = LINE.filter((k) => c[k] > 0).map((k) => t(`versions.summary.part_${k}`, { count: c[k] }));
     return (
       <div className="vsum vsum--row">
-        <p>
-          {asks
-            ? t("versions.summary.line", { newer: c.newer, look: c.look })
-            : t("versions.summary.line_quiet")}
-        </p>
-        {asks > 0 && (
+        <p>{parts.length ? parts.join(" ") : t("versions.summary.line_quiet")}</p>
+        {differ > 0 && (
           <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
             {t("versions.summary.open")}
           </Button>
         )}
+        {progress}
+        {result}
       </div>
     );
+  }
 
-  // a run answered «running» is done when the summary no longer runs it
-  const done = !last
-    ? null
-    : last.state !== "running"
-      ? last
-      : !running
-        ? { ...last, state: "done" as const, done: d.done }
-        : null;
-  const runTotal =
-    last?.total || (running === "update" ? c.newer : running === "merge_sets" ? c.sets_only : c.equal);
   return (
     <section className="vsum" aria-label={t("versions.summary.title", { crystal: crystal.name })}>
-      <p className="vsum__lead">
-        {asks || c.kept ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same")}
-      </p>
-      {(asks > 0 || c.kept > 0) && (
+      {d.shared > 0 && (
+        <p className="vsum__lead">
+          {differ ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same")}
+        </p>
+      )}
+      {differ > 0 && (
         <ul className="vsum__rows">
           {ROWS.filter((r) => c[r.key] > 0).map((r) => (
             <li key={r.key} data-row={r.key}>
@@ -195,7 +249,11 @@ function Summary({ crystal, place }: Place) {
                   size="sm"
                   variant="secondary"
                   isDisabled={busy || !!running}
-                  onPress={() => void apply(r.action as CrystalVersionsRun["action"])}
+                  onPress={() =>
+                    r.action === "pair_equal"
+                      ? void apply("pair_equal")
+                      : ask(r.action as "update" | "merge_sets")
+                  }
                 >
                   {t(
                     r.action === "update"
@@ -207,7 +265,11 @@ function Summary({ crystal, place }: Place) {
                 </Button>
               )}
               {r.show && (
-                <Link className="navlink vsum__show" to="/records" search={{ versions: r.show } as never}>
+                <Link
+                  className="navlink vsum__show"
+                  to="/records"
+                  search={{ crystal: crystal.id, versions: r.show } as never}
+                >
                   {t("versions.summary.show")}
                 </Link>
               )}
@@ -215,30 +277,9 @@ function Summary({ crystal, place }: Place) {
           ))}
         </ul>
       )}
-      {running && (
-        <p className="vsum__run" role="status">
-          <Icon name="refresh" className="teamdlg__spin" />
-          <span>{t(`versions.summary.running_${running}`, { done: d.done, total: runTotal })}</span>
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => void apply("stop")}>
-            {t("versions.summary.stop")}
-          </Button>
-        </p>
-      )}
-      {done && (
-        <p className="vsum__run" role="status">
-          <span>
-            {done.state === "stopped"
-              ? t("versions.summary.stopped", { count: done.done })
-              : t(`versions.summary.done_${done.action}`, { count: done.done })}
-            {done.skipped > 0 && ` ${t("versions.summary.skipped", { count: done.skipped })}`}
-          </span>
-          {(done.changeset_id || done.pairing) && (
-            <button type="button" className="linkbtn" disabled={busy} onClick={() => void undo(done)}>
-              {t("versions.act.undo")}
-            </button>
-          )}
-        </p>
-      )}
+      {exposure}
+      {progress}
+      {result}
       {failure && (
         <p className="vsum__note" role="alert">
           {failure}

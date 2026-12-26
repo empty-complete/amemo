@@ -320,7 +320,7 @@ test("records the server refused: one line with the number, «Показать»
     ),
   );
   await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
-  expect(await screen.findByText("Не отправлена: 1.")).toBeInTheDocument();
+  expect(await screen.findByText("Не приняты: 1.")).toBeInTheDocument();
   await user.click(screen.getAllByRole("button", { name: V.summary.show }).at(-1) as HTMLElement);
   expect(await screen.findByRole("link", { name: "Отчёт" })).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "План" })).toBeNull();
@@ -330,7 +330,125 @@ test("records the server refused: one line with the number, «Показать»
 test("in the crystal row the summary is one line with «Открыть»", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
-  expect(await screen.findByText("Новее: 20. Нужно посмотреть: 5.")).toBeInTheDocument();
+  expect(await screen.findByText(/Новее: 20\..*Посмотреть: 5\./)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: V.summary.open }));
   expect(await screen.findByText(V.summary.newer)).toBeInTheDocument();
+});
+
+// --- the summary against the real answers of the service ---
+
+const summaryOf = (over: Record<string, unknown> = {}) => ({
+  crystal: LAB,
+  running: null,
+  done: 0,
+  total: 30,
+  shared: 30,
+  counts: { same: 10, newer: 20, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 0 },
+  stamp: "stamp-1",
+  synced_at: "2026-12-23T09:00:00Z",
+  later: false,
+  last: null,
+  exposes: { chats: [], catalyst: false },
+  ...over,
+});
+
+test("a finished bulk run is read from the summary: its state, the skipped and one «Отменить»", async () => {
+  const user = userEvent.setup();
+  let undone: unknown = null;
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({
+          last: { action: "update", state: "done", done: 18, skipped: 2, total: 20, changeset_id: "cs-1" },
+        }),
+      ),
+    ),
+    http.post("/api/v1/versions/undo", async ({ request }) => {
+      undone = await request.json();
+      return HttpResponse.json({ undone: 18, skipped: 0 });
+    }),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  expect(await screen.findByText(/Пропущено, изменились: 2/)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: V.act.undo }));
+  await waitFor(() => expect(undone).toEqual({ changeset: "cs-1" }));
+});
+
+test("a run that ended on an error is not shown as done", async () => {
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({
+          last: { action: "update", state: "failed", done: 7, skipped: 0, total: 20, changeset_id: "cs-2" },
+        }),
+      ),
+    ),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  expect(await screen.findByText(/Прервано ошибкой/)).toBeInTheDocument();
+  expect(screen.queryByText(/^Обновлено/)).toBeNull();
+});
+
+test("the progress counts against the total fixed at the click", async () => {
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({
+          running: "update",
+          counts: { same: 10, newer: 5, mine_newer: 0, sets_only: 0, look: 0, kept: 0, equal: 0 },
+          last: { action: "update", state: "running", done: 15, skipped: 0, total: 20, changeset_id: null },
+        }),
+      ),
+    ),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  expect(await screen.findByText(/15 из 20/)).toBeInTheDocument();
+});
+
+test("«Показать» opens the records of this crystal", async () => {
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({
+          counts: { same: 10, newer: 0, mine_newer: 0, sets_only: 0, look: 5, kept: 0, equal: 0 },
+        }),
+      ),
+    ),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  const link = await screen.findByRole("link", { name: V.summary.show });
+  expect(link.getAttribute("href")).toContain(`crystal=${LAB.id}`);
+});
+
+test("the row never says «Всё совпадает.» while kept records differ", async () => {
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({
+          counts: { same: 10, newer: 0, mine_newer: 0, sets_only: 0, look: 0, kept: 3, equal: 0 },
+        }),
+      ),
+    ),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
+  expect(await screen.findByText(/Оставлены свои: 3/)).toBeInTheDocument();
+  expect(screen.queryByText(V.summary.line_quiet)).toBeNull();
+  expect(screen.getByRole("button", { name: V.summary.open })).toBeInTheDocument();
+});
+
+test("the bulk «Обновить» names the chats that would read the cloud text, and writes only after «ОК»", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("/api/v1/crystals/:id/versions", () =>
+      HttpResponse.json(
+        summaryOf({ exposes: { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false } }),
+      ),
+    ),
+  );
+  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
+  await user.click(await screen.findByRole("button", { name: V.summary.update }));
+  expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
+  expect(calls("crystal")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: V.exposes_ok }));
+  await waitFor(() => expect(calls("crystal")).toHaveLength(1));
 });

@@ -1,6 +1,6 @@
 // Строка фильтров над списком записей: теги (все сразу), вид, статус, объект. Значения — в адресе страницы.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter, VERSIONS_ROWS, type VersionsRow } from "../../api/queries";
@@ -209,9 +209,17 @@ export function RecordFilters({
   const status = value.status?.[0] ?? "";
   const tags = value.tag ?? [];
   const versions = value.versions ?? "";
-  // the filter «Версии» is offered only with a cloud crystal, or when a link already chose it
-  const remotes = useQuery({ ...q.crystals(), select: (c) => c.crystals.some((x) => !!x.remote) });
-  const withVersions = !!remotes.data || !!versions;
+  // the filter «Версии» belongs to one cloud crystal: offered only while a cloud crystal is chosen, and dropped
+  // when the person switches to a personal crystal or to all of them (the service needs the cloud crystal)
+  const chosen = useCrystal().id;
+  const cloud = useQuery({
+    ...q.crystals(),
+    select: (c) => (chosen ? !!c.crystals.find((x) => x.id === chosen)?.remote : false),
+  });
+  const withVersions = !!cloud.data;
+  useEffect(() => {
+    if (versions && cloud.isSuccess && !cloud.data) onChange({ ...value, versions: undefined });
+  }, [versions, cloud.isSuccess, cloud.data, onChange, value]);
   const count = tags.length + (kind ? 1 : 0) + (status ? 1 : 0) + (value.about ? 1 : 0) + (versions ? 1 : 0);
   return (
     // biome-ignore lint/a11y/useSemanticElements: строка фильтров списка, не поля формы
