@@ -7,11 +7,12 @@ import json
 import pytest
 
 from amemo import objects, records, sync
+from amemo.ids import uuid7
 from amemo.versions import actions, store
 from amemo.versions.errors import VersionError
 from sync_support import doc, upload
-from test_versions_round3_send import (accept, cloud_row, edit_mine, edit_on_server, head, preview_and_send,  # noqa: F401
-                                       uploaded)
+from test_versions_round3_send import (accept, cloud_row, edit_mine, edit_on_server, head, own,  # noqa: F401
+                                       preview_and_send, uploaded)
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -97,31 +98,37 @@ def test_actions_r5_1_a_merge_whose_base_names_a_file_by_its_twin_passes_on_the_
 
 # --- the merge of main 0106887b: an accepted unit marks as known what the answer names, by the ids on the wire ---
 
-def _edit_twin(b, p, label):
-    """An edit of the row of the copy whose local id differs from its wire id (a twin of my own record p)."""
-    local = cloud_row(b, p)
-    assert local != p
-    _, n, payload = head(b.conn, local)
-    b.write(records=[(local, n, {**payload, "label": {"ru": label}})])
-    return local, head(b.conn, local)[0]
+def _lost_twin(b, label):
+    """A whole record the server lost, as resend_lost queues it (it is no longer in sync_known). Its row in the copy
+    has ids of its own, for the wire id belongs to my own record. An edit of a record the server knows is no such
+    unit: it goes through the server at once and never waits in the queue."""
+    p = own(b, "Своя запись")
+    with sync.applying(b.conn, b.crystal):
+        made = records.commit(b.conn, [records.Item("atom", doc(label))], agent=b.agent, crystal=b.crystal).revisions[0]
+        b.conn.execute("UPDATE atom SET origin = %s WHERE id = %s", (p, made.record_id))
+        b.conn.execute("SET LOCAL session_replication_role = replica")      # past the trigger of immutable revisions
+        b.conn.execute("UPDATE atom_revision SET origin = %s WHERE id = %s", (uuid7(), made.revision_id))
+    return p, made.record_id, made.revision_id
 
 
 def _known(conn, ref) -> bool:
     return conn.execute("SELECT 1 FROM sync_known WHERE ref = %s AND confirmed", (ref,)).fetchone() is not None
 
 
-def test_a_twin_record_sent_and_accepted_is_known_by_its_wire_ids(uploaded):  # noqa: F811
-    b, p = uploaded["b"], uploaded["ps"][0]
-    local, rev = _edit_twin(b, p, "Правка копии")
+def test_a_twin_record_sent_and_accepted_is_known_by_its_wire_ids(two):
+    b = two["b"]
+    p, local, rev = _lost_twin(b, "Потерял сервер")
     # only the push, so what is known comes from the answer and not from a pull that brings the text back
     assert sync.push(b.conn, "team", b.transport, store=b.store)["accepted"] == 1
+    assert two["server"].execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                                 (p,)).fetchone()[0] == "Потерял сервер"
     assert _known(b.conn, local) and _known(b.conn, rev)
     assert sync.lost_revisions(b.conn, sync.get(b.conn, "team")) == []
 
 
-def test_a_revision_the_answer_does_not_name_stays_unconfirmed(uploaded):  # noqa: F811
-    b, p = uploaded["b"], uploaded["ps"][1]
-    local, rev = _edit_twin(b, p, "Правка без ревизии в ответе")
+def test_a_revision_the_answer_does_not_name_stays_unconfirmed(two):
+    b = two["b"]
+    _, local, rev = _lost_twin(b, "Без ревизии в ответе")
 
     def unnamed(method, path, answer):
         if method == "POST" and path.endswith("/sync/push") and answer.status == 200:
