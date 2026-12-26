@@ -211,3 +211,27 @@ def test_a_key_named_only_by_the_server_proves_nothing_and_other_members_see_a_n
     assert text_signatures.check(b.conn, brev) is None
     _signed_by_a_key_the_server_named(b.conn, brev, a.uid)
     assert text_signatures.check(b.conn, brev)["mark"] == "new_id"
+
+
+def test_a_barred_id_marks_only_texts_first_seen_after_the_barring(signing):
+    """people-1: after a lost key O becomes barred; the texts signed by O before that keep no mark, and the copy
+    stores the day the server names for the state, not the day it heard of it."""
+    from amemo import keys, person_keys
+    b, rev = _published_to_b(signing)
+    uid = signing["a"].uid
+    first = b.conn.execute("SELECT first_seen FROM revision_signature WHERE revision = %s AND role <> 'none'",
+                           (rev,)).fetchone()[0]
+    b.conn.execute("UPDATE person_key SET state = 'barred', since = %s + interval '1 day' WHERE person = %s "
+                   "AND crystal IS NOT NULL AND state = 'bound'", (first, uid))
+    assert text_signatures.check(b.conn, rev) is None
+    b.conn.execute("UPDATE person_key SET since = %s - interval '1 day' WHERE person = %s AND state = 'barred'",
+                   (first, uid))
+    assert text_signatures.check(b.conn, rev) == {"mark": "unconfirmed", "why": "other_id", "date": None}
+    a = signing["a"]
+    crystal = a.conn.execute("SELECT crystal FROM person_key WHERE person = %s AND crystal IS NOT NULL",
+                             (a.uid,)).fetchone()[0]
+    old = keys.b64url(bytes(31) + b"\x04")
+    person_keys._take_mine(a.conn, a.uid, crystal, {"ids": [{"id": old, "state": "barred",
+                                                            "since": "2026-02-03T04:05:06Z"}]})
+    assert a.conn.execute("SELECT since::date::text FROM person_key WHERE id = %s", (old,)).fetchone()[0] \
+        == "2026-02-03"

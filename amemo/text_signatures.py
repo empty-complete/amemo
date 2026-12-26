@@ -440,8 +440,8 @@ def check(conn, revision) -> dict | None:
         known = conn.execute("SELECT id, state, since, crystal, seen FROM person_key WHERE person = %s "
                              "ORDER BY (by = 'import') DESC, since", (person,)).fetchall()   # a bundle's word loses
         mine = {k: (state, since) for k, state, since, _, _ in known}
-        if id_ in mine and mine[id_][0] == "barred":
-            return {"mark": "unconfirmed", "why": "other_id", "date": None}
+        if id_ in mine and mine[id_][0] == "barred" and mine[id_][1] < first_seen:
+            return {"mark": "unconfirmed", "why": "other_id", "date": None}     # people-1: only texts after it
         cancelled = conn.execute("SELECT cancelled FROM computer_key WHERE id = %s AND key = %s",
                                  (id_, key)).fetchone()
         if cancelled and cancelled[0] is not None and cancelled[0] < first_seen:
