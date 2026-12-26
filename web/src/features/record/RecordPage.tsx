@@ -8,6 +8,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { creditName, formatDate } from "../../ui/format";
+import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -443,43 +444,52 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           <StatusText status={view.status} />
           <span className="modes">
             {person && (
+              <Tip text={t("edit.edit")}>
+                <Button
+                  isIconOnly
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("edit.edit")}
+                  aria-pressed={editing}
+                  isDisabled={blocked && !editing}
+                  onPress={() => setEditing((e) => !e)}
+                >
+                  <Icon name="pencil" />
+                </Button>
+              </Tip>
+            )}
+            <Tip text={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}>
               <Button
                 isIconOnly
                 size="sm"
                 variant="ghost"
-                aria-label={t("edit.edit")}
-                aria-pressed={editing}
-                isDisabled={blocked && !editing}
-                onPress={() => setEditing((e) => !e)}
+                className="note__versions"
+                aria-label={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}
+                data-dot={view.versions?.dot || undefined}
+                onPress={() => openVersions()}
               >
-                <Icon name="pencil" />
+                <Icon name="history" />
               </Button>
-            )}
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              className="note__versions"
-              aria-label={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}
-              data-dot={view.versions?.dot || undefined}
-              onPress={() => openVersions()}
-            >
-              <Icon name="history" />
-            </Button>
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              aria-label={t("record.mode_source")}
-              aria-pressed={mode === "source"}
-              onPress={() => setMode(mode === "source" ? "human" : "source")}
-            >
-              <Icon name="code" />
-            </Button>
+            </Tip>
+            <Tip text={t("record.mode_source")}>
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                aria-label={t("record.mode_source")}
+                aria-pressed={mode === "source"}
+                onPress={() => setMode(mode === "source" ? "human" : "source")}
+              >
+                <Icon name="code" />
+              </Button>
+            </Tip>
             <Dropdown>
-              <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
-                <Icon name="more" />
-              </Button>
+              {/* the tooltip inside the menu trigger, as PillMenu does inside its select */}
+              <Tip text={t("record.more")}>
+                <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
+                  <Icon name="more" />
+                </Button>
+              </Tip>
               <Dropdown.Popover>
                 <Dropdown.Menu
                   disabledKeys={blocked ? ["move", "crystal", "enqueue"] : []}

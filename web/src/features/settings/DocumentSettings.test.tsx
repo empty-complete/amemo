@@ -75,6 +75,31 @@ test("documents folder, semantic search and scan recognition: what acts now, and
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr: "none" }));
 });
 
+test("in the desktop app the folder button opens the system dialog and saves the chosen folder", async () => {
+  const sent = serve();
+  const invoke = vi.fn(async () => "C:\\Users\\anna\\Документы");
+  vi.stubGlobal("__TAURI__", { core: { invoke } });
+  try {
+    const user = userEvent.setup();
+    await renderWithApp(<DocumentSettings />);
+    await user.click(await screen.findByRole("button", { name: "Найти папку на компьютере" }));
+    expect(invoke).toHaveBeenCalledWith("pick_folder", { initial: null });
+    await waitFor(() => expect(sent).toEqual([{ docs: "C:\\Users\\anna\\Документы" }]));
+    expect(screen.getByRole("textbox", { name: "Папка документов" })).toHaveValue(
+      "C:\\Users\\anna\\Документы",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a browser has no folder dialog: the path is typed", async () => {
+  serve();
+  await renderWithApp(<DocumentSettings />);
+  await screen.findByRole("textbox", { name: "Папка документов" });
+  expect(screen.queryByRole("button", { name: "Найти папку на компьютере" })).toBeNull();
+});
+
 test("settings the service environment sets are shown and cannot be changed here", async () => {
   serve(
     view({
@@ -167,7 +192,7 @@ test("ticking a language keeps the other installed ones", async () => {
 
 test.each([
   ["unavailable", "no_package", null, "Не работает: нет пакета смыслового поиска"],
-  ["unavailable", "no_model", null, "Не работает: модель не установлена (amemo embed enable)"],
+  ["unavailable", "no_model", null, "Не работает: модели нет на устройстве"],
   ["loading", null, 12, "Включается: осталось 12 записей"],
 ])("the semantic search row says what is really going on: %s %s", async (state, why, missing, text) => {
   server.use(
@@ -215,4 +240,49 @@ test("a mistyped folder gets its own message under the field, not «Уже ре�
   );
   expect(await screen.findByText("Нет папки /home/anna/Докуметы. Укажите полный путь.")).toBeInTheDocument();
   expect(screen.queryByText(/Уже решено/)).toBeNull();
+});
+
+test("a missing search model is downloaded only by «Скачать», with its size and the progress", async () => {
+  const total = 250 * 1048576;
+  const missing = view({
+    search: {
+      semantic: "unavailable",
+      reason: "model_missing",
+      on: true,
+      locked: false,
+      state: "unavailable",
+      why: "no_model",
+      missing: null,
+      download: { state: "idle", bytes: 0, total, error: null },
+    },
+  });
+  serve(missing);
+  let posted = 0;
+  const fetching = {
+    ...missing,
+    search: {
+      ...missing.search,
+      download: { state: "downloading", bytes: 120 * 1048576, total, error: null },
+    },
+  };
+  server.use(
+    http.get("*/api/v1/settings/documents", () => HttpResponse.json(posted ? fetching : missing)),
+    http.post("*/api/v1/settings/documents/model", () => {
+      posted += 1;
+      return HttpResponse.json(fetching, { status: 202 });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentSettings />);
+  expect(await screen.findByText("Не работает: модели нет на устройстве")).toBeInTheDocument();
+  expect(screen.getByText("250 МБ, скачивается один раз")).toBeInTheDocument();
+  expect(posted).toBe(0);
+  await user.click(screen.getByRole("button", { name: "Скачать" }));
+  expect(await screen.findByText("Скачано 120 из 250 МБ")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar", { name: "Модель поиска" })).toHaveAttribute(
+    "value",
+    String(120 * 1048576),
+  );
+  expect(posted).toBe(1);
+  expect(screen.queryByRole("button", { name: "Скачать" })).toBeNull();
 });

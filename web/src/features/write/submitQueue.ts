@@ -6,6 +6,7 @@ import { apiFetch } from "../../api/auth";
 import { langHeaders } from "../../api/client";
 import { ApiError, problemFromResponse, problemText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { i18n } from "../../app/i18n";
 import { mapBus } from "../map/bus";
 import type { MapNode } from "../map/model";
 import { type LinkProposal, type Proposal, withSummary } from "./proposal";
@@ -54,7 +55,7 @@ async function send(p: Pending, keepalive = false) {
       p.onDone?.({} as Submitted);
     } catch (e) {
       const err = e instanceof ApiError ? e : null;
-      p.onIssues?.([], err ? problemText(err) : "Нет связи со службой amemo");
+      p.onIssues?.([], err ? problemText(err) : i18n.t("region.offline"));
     }
     return;
   }
@@ -71,7 +72,7 @@ async function send(p: Pending, keepalive = false) {
   } catch (e) {
     const err = e instanceof ApiError ? e : null;
     mapBus.retract(p.id);
-    p.onIssues?.(err?.issues ?? [], err ? problemText(err) : "Нет связи со службой amemo");
+    p.onIssues?.(err?.issues ?? [], err ? problemText(err) : i18n.t("region.offline"));
   }
 }
 
@@ -107,7 +108,7 @@ async function act(p: Pending, fn: () => Promise<void>): Promise<boolean> {
   } catch (e) {
     drop(p.id);
     const err = e instanceof ApiError ? e : null;
-    p.onIssues?.([], err ? problemText(err) : "Нет связи со службой amemo");
+    p.onIssues?.([], err ? problemText(err) : i18n.t("region.offline"));
     return false;
   }
 }

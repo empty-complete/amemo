@@ -9,8 +9,8 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import { Outgoing } from "./Outgoing";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
@@ -143,7 +143,8 @@ function Publish({
           {targets.length > 1 && (
             <div className="crymerge__target">
               <span>{t("team.publish.crystal")}</span>
-              <PillSelect
+              <Select
+                look="pill"
                 label={t("team.publish.crystal")}
                 value={into}
                 onChange={(v) => {
@@ -158,7 +159,7 @@ function Publish({
                     {c.name}
                   </option>
                 ))}
-              </PillSelect>
+              </Select>
             </div>
           )}
           {seen.isPending ? (

@@ -304,3 +304,17 @@ test("окно настроек: Ctrl+, разделы и поиск; карту
   await expect(page.getByPlaceholder("Одна мысль — своими словами")).toBeVisible();
   await expect(mapEntry).toHaveCount(0);
 });
+
+test("the list of changes, with the undo of an agent's batch, is one click away on every window", async ({
+  page,
+  isMobile,
+}) => {
+  await page.goto("./?view=map");
+  const nav = page.getByRole("navigation", { name: "Разделы" });
+  if (isMobile) await page.getByRole("button", { name: "Меню", exact: true }).click();
+  const changes = nav.getByRole("link", { name: "Изменения", exact: true }).locator("visible=true");
+  await expect(changes).toHaveCount(1);
+  await changes.click();
+  await expect(page).toHaveURL(/\/changes$/);
+  await expect(page.getByRole("heading", { name: "Изменения", level: 1 })).toBeVisible();
+});

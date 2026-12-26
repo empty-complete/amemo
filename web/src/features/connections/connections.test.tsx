@@ -62,6 +62,30 @@ test("строка на программу: состояние одной фра
   expect(screen.getByText("Нужен доступ из облака.")).toBeInTheDocument();
 });
 
+test("«Отключить» в меню строки спрашивает и убирает подключение", async () => {
+  const user = userEvent.setup();
+  let posted: unknown = null;
+  const seen = async ({ request }: { request: Request }) => {
+    if (request.url.endsWith("/connections/disconnect")) posted = await request.clone().json();
+  };
+  server.events.on("request:start", seen);
+  await renderWithApp(<ConnectionsSection />);
+  const list = await screen.findByRole("list", { name: "Программы на этом компьютере" });
+  const code = within(list).getAllByRole("listitem")[0] as HTMLElement;
+  expect(within(list).getAllByRole("button", { name: /^Ещё: / })).toHaveLength(1);
+  await user.click(within(code).getByRole("button", { name: "Ещё: Claude Code" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Отключить" }));
+  const dialog = await screen.findByRole("dialog", { name: "Отключить Claude Code?" });
+  expect(dialog).toHaveTextContent("amemo уберёт из её настроек только своё. Копия файла останется.");
+  expect(posted).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Отключить" }));
+  expect(await within(code).findByText("Отключено")).toBeInTheDocument();
+  expect(posted).toEqual({ program: "claude-code" });
+  expect(within(code).getByText("Не подключена.")).toBeInTheDocument();
+  expect(within(code).queryByRole("button", { name: "Ещё: Claude Code" })).toBeNull();
+  server.events.removeListener("request:start", seen);
+});
+
 test("«Подключить всё» подключает найденные и называет оставшийся шаг", async () => {
   const user = userEvent.setup();
   await renderWithApp(<ConnectionsSection />);

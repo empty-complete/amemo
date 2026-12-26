@@ -63,7 +63,7 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
 
 /** Сеть недоступна вовсе (служба не запущена). */
 export function offlineError(cause: unknown): ApiError {
-  return new ApiError(0, "Нет связи со службой amemo", cause instanceof Error ? cause.message : undefined);
+  return new ApiError(0, i18n.t("region.offline"), cause instanceof Error ? cause.message : undefined);
 }
 
 /** Текст ошибки службы для экрана. Подробности служба пишет по-английски — их читают агенты и журналы, — поэтому
