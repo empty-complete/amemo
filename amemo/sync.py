@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, live, private, records
+from . import authorship, canon, cards, limits, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -1021,11 +1021,14 @@ class _Apply:
         from . import text_signatures
         if d.get("signatures"):
             text_signatures.take(self.conn, local, d["signatures"])
-        if d.get("witnesses"):                          # lit-30a: also to a revision that is already here
-            from . import witness
-            witness.take_doc(self.conn, local, _uuid(d["id"], "revision.id"), d["witnesses"])
         if new:
             text_signatures.unsigned(self.conn, self.remote.crystal, local, complete=self.complete)
+
+    def _witnesses(self, d: dict, local) -> None:
+        """lit-30a: the witnesses of checks in a revision document, placed by its source rows (witness.take_doc)."""
+        if d.get("witnesses"):
+            from . import witness
+            witness.take_doc(self.conn, local, _uuid(d["id"], "revision.id"), d["witnesses"])
 
     def revision(self, d: dict) -> None:
         wire = _uuid(d["id"], "revision.id")
@@ -1054,6 +1057,7 @@ class _Apply:
                                                     d["reviewed_at"], local))
                 self.project(record_id)
             self._signatures(d, local)
+            self._witnesses(d, local)                   # lit-30a: also to a revision that is already here
             self._credit(d, local)
             self.known(local, "revision")
             page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
@@ -1121,6 +1125,8 @@ class _Apply:
                  Jsonb(s["selectors"]) if s.get("selectors") is not None else None, s.get("quote"),
                  edition, s.get("role"), s.get("verdict"), s.get("page"), s.get("anchor"),
                  s.get("checked_at")))
+        # after the sources: a witness is placed by the source rows of its revision (read-7 witness-programs-2)
+        self._witnesses(d, local)
         self.project(record_id)
         self.known(local, "revision")
 
@@ -2174,6 +2180,9 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     # wire ids only (amemo/sync_ids.py): rows of this crystal that got a local id leave with the server's id
     if witnessing and unit.get("witnesses"):
         witnesses += _own_witnesses(conn, remote, ids, unit["witnesses"])
+    # never more than the server takes in one unit: the records always go, whatever happens to the witnesses
+    # (read-7 witness-programs-4)
+    witnesses = witnesses[:limits.WITNESSES_UNIT]
     body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_,
             **({"witnesses": witnesses} if witnesses else {})}
     unit["wire_hashes"] = hashes

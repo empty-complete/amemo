@@ -1232,12 +1232,14 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
 
 
 def _keep_witnesses(conn, items: list, *, person, agent: str, crystal) -> list[str]:
-    """lit-30a: witnesses of a unit, each kept or refused in order; the records are written in any case. A check is
-    a person's: a token of a model keeps none."""
+    """lit-30a: witnesses of a unit, each kept or refused in order; the records are written in any case. A unit
+    sent under a model's name (a record a program wrote) still carries the person's signed checks: those go to
+    witness.take, which wants a fitting signature of the token's person; an unsigned one is refused there
+    (read-7 witness-programs-3)."""
     from . import witness
-    if not agent.startswith("person:"):
-        return [witness.REFUSED] * len(items)
-    return [witness.take(conn, item, person=person, crystal=crystal) for item in items]
+    model = not agent.startswith("person:")
+    return [witness.REFUSED if model and not (isinstance(item, dict) and "signed" in item)
+            else witness.take(conn, item, person=person, crystal=crystal) for item in items]
 
 
 def _keep_signatures(conn, records_: list[dict], *, person, agent: str, crystal) -> dict[str, str]:
