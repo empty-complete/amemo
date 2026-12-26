@@ -142,7 +142,7 @@ test("an older server: no new buttons, «Сервер старее.»", async ()
 test("«Назначить владельцем»: an administrator who is not the owner becomes one; no button without a page", async () => {
   const user = userEvent.setup();
   const asked: unknown[] = [];
-  team.members.find((m) => m.uid === BORIS)!.role = "admin";
+  Object.assign(team.members[1] ?? {}, { role: "admin" });
   const page = (owner: string, name: string) => ({
     crystal: { id: TEAM, name: "Метеостанция" },
     about: null,
@@ -166,16 +166,23 @@ test("«Назначить владельцем»: an administrator who is not t
   const members = await screen.findByRole("region", { name: W.members });
   const buttons = await within(members).findAllByRole("button", { name: about.about.make_owner });
   expect(buttons).toHaveLength(1);
-  await user.click(buttons[0]!);
+  await user.click(buttons[0] as HTMLElement);
   await waitFor(() => expect(asked).toEqual([{ uid: BORIS }]));
   expect(await within(members).findByRole("status")).toHaveTextContent("Новый владелец: Борис");
 });
 
 test("no «Назначить владельцем» when the server keeps no page (built from the copy)", async () => {
-  team.members.find((m) => m.uid === BORIS)!.role = "admin";
+  Object.assign(team.members[1] ?? {}, { role: "admin" });
   server.use(
     http.get(`/api/v1/crystals/${TEAM}/about`, () =>
-      HttpResponse.json({ crystal: { id: TEAM, name: "М" }, about: null, topics: [], records: 0, owner: null, hash: null }),
+      HttpResponse.json({
+        crystal: { id: TEAM, name: "М" },
+        about: null,
+        topics: [],
+        records: 0,
+        owner: null,
+        hash: null,
+      }),
     ),
   );
   connectTeam({ role: "admin" });

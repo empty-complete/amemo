@@ -8,10 +8,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api as http, data } from "../../api/client";
+import { data, api as http } from "../../api/client";
 import { errorText } from "../../api/errors";
-import { aboutApi } from "../../api/queries/team";
 import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
+import { aboutApi } from "../../api/queries/team";
 import type { TeamInvitesApi } from "../../api/queries/teamInvites";
 import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSection";
 import { formatDate } from "../../ui/format";
@@ -141,7 +141,9 @@ function useOwner(place: TeamPlace) {
       void qc.invalidateQueries({ queryKey: ["team"] });
     },
   });
-  const p = page.data as { hash?: string | null; owner?: { uid?: string; name?: string | null } | null } | undefined;
+  const p = page.data as
+    | { hash?: string | null; owner?: { uid?: string; name?: string | null } | null }
+    | undefined;
   return {
     known: !!p && (p.hash != null || p.owner != null),
     uid: p?.owner?.uid ?? null,
