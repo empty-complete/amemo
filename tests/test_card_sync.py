@@ -265,6 +265,22 @@ def test_export_lists_1_cards_sent_by_send_are_signed_and_stay_mine(signing):
     assert text_signatures.check(a.conn, here) is None
 
 
+def test_export_lists_4_send_gives_the_cloud_card_its_new_name_and_keeps_checked(two):
+    from sync_support import publish
+    a, server = two["a"], two["server"]
+    card_a, note_a = _card_and_note(a)
+    a.conn.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card_a,))
+    publish(a, [note_a])
+    a.exchange()
+    _person_edit(a, card_a, title="Wind loads on glass facades")
+    a.conn.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card_a,))
+    assert _send_cards(a)["done"] == 1
+    [cloud] = _cards_of_work(server)
+    label, status = server.execute("SELECT c.payload->'label', a.status FROM atom a JOIN atom_current c "
+                                   "ON c.atom_id = a.id WHERE a.id = %s", (cloud,)).fetchone()
+    assert label == {"en": "Wind loads on glass facades"} and status == "verified"
+
+
 def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
     """lit-31: the preview names the cited file with send false; the record leaves without the bytes; the tick on
     sends them. An older server would get the file as before (file_choice asks files_optional)."""

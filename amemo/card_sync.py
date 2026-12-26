@@ -185,7 +185,7 @@ def rows(conn, crystal) -> list[dict]:
     from .versions import store
     crystal = uuid.UUID(str(crystal))
     found = conn.execute(
-        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n FROM version_pair p "
+        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status FROM version_pair p "
         "JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
         "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
@@ -203,10 +203,10 @@ def rows(conn, crystal) -> list[dict]:
                                          "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
         history.setdefault(atom_id, []).append(payload)
     out = []
-    for pair, mine, cloud, own, cloud_body, n in found:
+    for pair, mine, cloud, own, cloud_body, n, own_status in found:
         base = next((p for p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
-                    "base": base, "what": classify(base, own, cloud_body)})
+                    "base": base, "what": classify(base, own, cloud_body), "own_status": own_status})
     return out
 
 
@@ -318,6 +318,10 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                 payload["bib_en"] = wired["bib_en"]
             else:
                 payload.pop("bib_en", None)
+            # the name follows the fields, as check._card_body makes it at home (export-lists-4)
+            name = cards.label(payload["bib"], payload.get("bib_en"))
+            if name and payload["bib"].get("title"):
+                payload["label"] = name
             by = dict(row["cloud_body"].get("bib_by") or {})
             own_by = cards.wire(row["own"]).get("bib_by") or {}
             for (block, field), _ in diff(row["cloud_body"], payload).items():
@@ -331,7 +335,9 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             wire_id = str(ids.record_wire(row["cloud"]))
             by_wire[str(revision)] = (row, body)
             record = {"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1, "base": row["cloud_n"],
-                      "payload": ids.body_out(text)}
+                      "payload": ids.body_out(text),
+                      # the person marked the own card as right: the server keeps «Проверено», as the push does
+                      **({"checked": True} if row["own_status"] == "verified" else {})}
             if signs:
                 # signed as the push signs (export-lists-1): over the text that leaves, from the cloud head, with the
                 # role of the own current revision; the new revision is not stored here, so sign_revision cannot
