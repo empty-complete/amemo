@@ -168,10 +168,10 @@ class Walk:
 
     def do_cut(self, m, fam, rng) -> None:
         """The connection breaks in the middle: the server does it, its answer never arrives."""
-        m.wire.lose = 1
+        m.wire.drop()
         m.request("POST", f"/api/v1/crystals/{m.team_id}/sync", {"action": "now"}, ok=(200, 401, 403, 409, 503))
         time.sleep(1)
-        m.wire.lose = 0
+        m.wire.undrop()
 
     def do_offline(self, m, fam, rng) -> None:
         m.wire.offline = not m.wire.offline
@@ -269,7 +269,8 @@ class Walk:
         self.restores += 1
         self.world.server.restore(self.snapshot)
         for p in self.people:
-            p.wire.offline, p.wire.lose = False, 0
+            p.wire.offline = False
+            p.wire.undrop()
             p.request("DELETE", f"/api/v1/crystals/{p.team_id}/remote", ok=(200, 204, 401, 403, 409, 503))
             link = self.world.server.invite(member=p.uid)
             try:
@@ -318,7 +319,8 @@ class Walk:
     def settle(self, where: str) -> None:
         """Everyone back online; two exchanges each after the last edit, then two more ask nothing new."""
         for m in self.people:
-            m.wire.offline, m.wire.lose = False, 0
+            m.wire.offline = False
+            m.wire.undrop()
         for _ in range(2):
             for m in self.people:
                 m.exchange(ok=(200, 409, 503))

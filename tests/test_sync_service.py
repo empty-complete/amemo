@@ -155,3 +155,84 @@ def test_a_refusal_whose_body_broke_off_keeps_the_unit_sent_and_sends_it_again(t
             "accepted"
     finally:
         server.shutdown()
+
+
+class _Answer:
+    """Ответ urllib для sync._read: тело по частям (read1), заголовки, остаток length как у HTTPResponse."""
+
+    def __init__(self, body: bytes, encoding: str = "", status: int = 200):
+        import io
+        from email.message import Message
+
+        self.stream, self.status, self.length = io.BytesIO(body), status, len(body)
+        self.headers = Message()
+        self.headers["Content-Type"] = "application/json"
+        if encoding:
+            self.headers["Content-Encoding"] = encoding
+
+    def read1(self, n: int = -1) -> bytes:
+        chunk = self.stream.read1(n)
+        self.length -= len(chunk)
+        return chunk
+
+    read = read1
+
+    def close(self) -> None:                     # HTTPError closes its body (tempfile closer) when it is collected
+        self.stream.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_a_gzip_answer_reads_the_same_as_a_plain_one(monkeypatch):
+    """«Сжатые ответы»: обмен просит gzip; ответ со сжатием и без даёт те же записи, отказ сервера тоже читается."""
+    import gzip
+    import urllib.error
+
+    from amemo import remote
+
+    page = json.dumps({"documents": [{"id": f"atm:{i}", "label": "Кронштейн " * 40} for i in range(300)],
+                       "last": 300}, ensure_ascii=False).encode()
+    assert sync._read(_Answer(page)) == sync._read(_Answer(gzip.compress(page), "gzip")) == page
+    asked = []
+
+    def opened(request, timeout):
+        asked.append(request)
+        return _Answer(gzip.compress(page), "gzip")
+    monkeypatch.setattr(remote, "_open", opened)
+    answer = sync.UrlTransport("https://team.test", "amt_x").request("GET", "/api/v1/sync/changes")
+    assert asked[0].get_header("Accept-encoding") == "gzip" and json.loads(answer.body) == json.loads(page)
+
+    refusal = json.dumps({"code": "cursor_unknown", "detail": "нет такой отметки"}, ensure_ascii=False).encode()
+
+    def refused(request, timeout):
+        body = _Answer(gzip.compress(refusal), "gzip", 409)
+        raise urllib.error.HTTPError(request.full_url, 409, "Conflict", body.headers, body)
+    monkeypatch.setattr(remote, "_open", refused)
+    answer = sync.UrlTransport("https://team.test", "amt_x").request("GET", "/api/v1/sync/changes")
+    assert answer.status == 409 and json.loads(answer.body)["code"] == "cursor_unknown"
+
+
+def test_a_small_gzip_answer_that_unpacks_past_64_mib_is_refused():
+    """Предел — по распакованному: 64 КБ сжатого, которые разворачиваются больше чем в 64 МиБ, обрываются
+    page_too_large, не заполняя память; ровно 64 МиБ проходят; битое и оборванное сжатие — обрыв связи."""
+    import gzip
+    import zlib
+
+    bomb = gzip.compress(b"\0" * (sync.BODY_MAX + 1), compresslevel=9)
+    assert len(bomb) < (128 << 10)
+    with pytest.raises(sync.SyncError) as e:
+        sync._read(_Answer(bomb, "gzip"))
+    assert e.value.code == "page_too_large"
+    exact = gzip.compress(b"\0" * sync.BODY_MAX, compresslevel=9)
+    assert len(sync._read(_Answer(exact, "gzip"))) == sync.BODY_MAX
+    whole = gzip.compress(b'{"last": 1}')
+    for broken in (whole[:-6], whole[:10] + bytes(16)):
+        with pytest.raises(sync.TransportError):
+            sync._read(_Answer(broken, "gzip"))
+    with pytest.raises(sync.SyncError) as e:                   # не просили — не читаем
+        sync._read(_Answer(zlib.compress(b"{}"), "br"))
+    assert e.value.code == "bad_answer"

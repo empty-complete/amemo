@@ -1992,11 +1992,15 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
 
 
 def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
-                   rebuilt=None) -> dict:
+                   rebuilt=None, name=None, everywhere=False) -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
-    Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром."""
-    from . import crystals, remote, sync
+    Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром.
+
+    name — поле «Имя» окна: с ним входят, и оно становится именем Профиля; everywhere — под полем была строка «Имя
+    изменится везде.», новое имя уходит и на другие серверы. Сервер ответил другим именем (приглашение устройства
+    имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»)."""
+    from . import crystals, identity, remote, sync
 
     _person_crystals(agent, "connects a team crystal")
     url, code = _address_code(url, code)
@@ -2004,6 +2008,12 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
         raise BadRequest("moved: true or false")
     if rebuilt is not None and not isinstance(rebuilt, bool):
         raise BadRequest("rebuilt: true, false or null")
+    if not isinstance(everywhere, bool):
+        raise BadRequest("everywhere: true or false")
+    if name is not None:
+        name = _str(name, "name").strip()
+        if not name or len(name) > identity.NAME_MAX or not name.isprintable():
+            raise BadRequest(f"name: 1 to {identity.NAME_MAX} printable characters are required")
     seen = remote.preview(conn, url, code, agent=agent, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
@@ -2011,7 +2021,13 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt)
+    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name)
+    if name is not None:
+        if name != identity.show(conn, agent)["name"]:
+            identity.rename(conn, agent, name, everywhere=everywhere)
+        there = made.get("member_name")
+        rid = conn.execute("SELECT id FROM remote WHERE name = %s", (made["name"],)).fetchone()[0]
+        identity.server_name(conn, rid, there or name, send=bool(there) and there != name)
     # код потрачен, подключение записано: дальше любая ошибка оставляет его видимо незавершённым (GET /crystals,
     # unfinished), его завершает POST /remotes/finish или фоновый обмен — не молчаливая половина
     try:
@@ -2095,9 +2111,13 @@ def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs) -> di
     return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs])
 
 
-TEAM_PATHS = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
+TEAM_PATHS_BASE = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
               ("POST", "invitations"), ("DELETE", "invitations/"), ("GET", "tokens"), ("DELETE", "tokens/"),
-              ("GET", "log")}
+              ("GET", "log"), ("GET", "authors"), ("PUT", "me")}
+# «Токены» и «Кто приглашает» (net-3): токен для AI, отзыв списком, настройка «Приглашают»
+TEAM_INVITE_PATHS = {("POST", "tokens"), ("POST", "tokens/revoke"), ("GET", "settings"), ("PUT", "settings")}
+TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а не UUID, во второй части
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
@@ -2111,9 +2131,10 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
     _person_crystals(agent, "manages a team")
     head, _, tail = path.partition("/")
-    if (method, head + ("/" if tail else "")) not in TEAM_PATHS:
+    named = path in TEAM_NAMED and (method, path) in TEAM_PATHS
+    if not named and (method, head + ("/" if tail else "")) not in TEAM_PATHS:
         raise BadRequest(f"{method} team/{path}: not a team route")
-    if tail:
+    if tail and not named:
         # участник, приглашение и токен называются UUID: «.», «..» и всё прочее сюда не попадает
         try:
             tail = str(uuid.UUID(tail))
@@ -2121,7 +2142,8 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
             raise BadRequest(f"{method} team/{path}: the id must be a UUID") from None
     remote = _remote_of(conn, crystal_id)
     target = f"/api/v1/team/{head}" + (f"/{quote(tail, safe='')}" if tail else "")
-    query = {k: v for k, v in (query or {}).items() if k in ("all", "limit", "before") and v not in (None, "")}
+    query = {k: v for k, v in (query or {}).items() if k in ("all", "limit", "before", "chain")
+             and v not in (None, "")}
     if query:
         target += "?" + urlencode(query)
     try:

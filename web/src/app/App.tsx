@@ -3,6 +3,7 @@ import { createRouter, RouterProvider } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { I18nProvider } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { OfferedConnect } from "../features/team/offer";
 import { routeTree } from "../routeTree.gen";
 import { watchDesktopContextMenu } from "./desktopContextMenu";
 import { i18n } from "./i18n";
@@ -34,6 +35,7 @@ export function App() {
     <I18nProvider locale={i18n.language}>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
+        <OfferedConnect />
       </QueryClientProvider>
     </I18nProvider>
   );

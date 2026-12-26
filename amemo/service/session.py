@@ -405,7 +405,8 @@ class Guard:
         model = None
         header = Headers(scope=scope).get(AGENT_HEADER)
         if key[1] != MCP:                                 # /mcp: агента модели задаёт HttpMcp тем же правилом
-            model = access.team_model(header, principal, default=False)
+            # токен агента («Токен для AI»): любой запрос — модель, и без заголовка (model:member.<имя>)
+            model = access.team_model(header, principal, default=principal.agent_token)
             if isinstance(model, access.Refusal):
                 return problems.response(model.status, model.code, model.detail)
             if model is not None:

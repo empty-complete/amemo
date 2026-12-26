@@ -320,15 +320,103 @@ def _join_answer(status: int, length: int, body: bytes):
     (201, 2, b"{}"),                                   # без токена
     (502, 0, b""),                                     # фронт без службы за ним
 ], ids=["cut-0", "cut-20", "empty", "no-token", "502"])
-def test_an_answer_to_the_join_that_did_not_arrive_whole_says_connect_again(serve, pg, status, length, body):
+def test_an_answer_to_the_join_that_did_not_arrive_whole_says_connect_again(serve, pg, status, length, body,
+                                                                             monkeypatch):
     from amemo import db
 
+    monkeypatch.setattr(remote, "RETRY_WAITS", (0.0, 0.0))
     db.prepare(pg)
     url = serve(_join_answer(status, length, body))
     with pytest.raises(remote.RemoteError) as e:
         remote.add(pg, url, "c" * 64, agent="person:gleb")
     assert e.value.code == "unreachable" and "same code" in str(e.value), str(e.value)
     assert pg.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+JOINED = (b'{"token": "amt_' + b"a" * 43 + b'", "token_id": "01938a4c-0000-7000-8000-000000000009", '
+          b'"member": {"uid": "01938a4c-0000-7000-8000-00000000000a", "name": "Gleb", "agent": "person:gleb", '
+          b'"role": "member"}, "crystal": {"id": "01938a4c-0000-7000-8000-000000000003", "name": "T"}}')
+
+
+def _joined(pg, agent: str = "person:gleb") -> bytes:
+    """JOINED for the person who joins: an honest server answers the uid that was sent."""
+    from amemo import identity
+
+    return JOINED.replace(b"01938a4c-0000-7000-8000-00000000000a", identity.show(pg, agent)["uid"].encode())
+
+
+def _flaky_join(answers: list, seen: list, preview: bytes = PREVIEW):
+    """Предпросмотр — первый раз ответ, дальше 403 (код использован); вход — по очереди из answers: None — обрыв
+    до тела, иначе (статус, тело)."""
+    previews = []
+
+    class Handler(_Quiet):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            seen.append((self.path, json.loads(body)))
+            if self.path.endswith("/join/preview"):
+                previews.append(1)
+                status, out = (200, preview) if len(previews) == 1 else \
+                    (403, b'{"code": "invitation_invalid", "detail": "the invitation code is not valid"}')
+            else:
+                answer = answers.pop(0)
+                status, out = answer if answer else (201, b"")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(400 if answer_cut(self.path, out) else len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+            self.wfile.flush()
+            self.close_connection = True
+    return Handler
+
+
+def answer_cut(path: str, out: bytes) -> bool:
+    return not path.endswith("/join/preview") and out == b""
+
+
+def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monkeypatch):
+    """fix-1: ответ на вход не дошёл — тот же запрос (код, uid, устройство) уходит ещё раз через 2 с, потом через
+    5 с; дошёл — подключение записано, второго кода не нужно."""
+    from amemo import db
+
+    db.prepare(pg)
+    waited = []
+    monkeypatch.setattr(remote, "_sleep", waited.append)
+    seen = []
+    url = serve(_flaky_join([None, (201, _joined(pg))], seen))
+    made = remote.add(pg, url, "c" * 64, agent="person:gleb", device="laptop")
+    assert made["name"] and waited == [2.0]
+    joins = [body for path, body in seen if path.endswith("/api/v1/join")]
+    assert len(joins) == 2 and joins[0] == joins[1] and joins[0]["device"] == "laptop"
+    seen.clear()
+    # another crystal: the first one is connected now, and the same id would be refused as crystal_taken first
+    other = PREVIEW.replace(b"000000000003", b"000000000033")
+    url = serve(_flaky_join([None, None, None], seen, other))
+    waited.clear()
+    with pytest.raises(remote.RemoteError) as e:
+        remote.add(pg, url, "d" * 64, agent="person:gleb", device="laptop")
+    assert e.value.code == "unreachable" and waited == [2.0, 5.0]
+    assert len([p for p, _ in seen if p.endswith("/api/v1/join")]) == 3
+
+
+def test_retry_after_a_lost_join_goes_without_a_second_preview(serve, pg, monkeypatch):
+    """«Повторить»: код уже использован, предпросмотр его отвергает — своя служба 15 минут помнит ответ первого
+    раза и входит тем же кодом; сервер видит повтор и даёт новый токен. Чужой код без памяти — обычный отказ."""
+    from amemo import db
+
+    db.prepare(pg)
+    monkeypatch.setattr(remote, "RETRY_WAITS", (0.0, 0.0))
+    seen = []
+    url = serve(_flaky_join([None, None, None, (201, _joined(pg))], seen))
+    with pytest.raises(remote.RemoteError):
+        remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
+    made = remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
+    assert made["name"] and pg.execute("SELECT count(*) FROM remote").fetchone()[0] == 1
+    assert [p for p, _ in seen].count("/api/v1/join/preview") == 2
+    with pytest.raises(remote.RemoteError) as e:               # другой код: ответа первого раза нет
+        remote.add(pg, url, "f" * 64, agent="person:gleb", device="laptop")
+    assert e.value.code == "invitation_invalid"
 
 
 # --- net-1: remote.outside() — сервер без подключения («Доступ», «Адреса»; общая страница, раздел 10) ---
@@ -540,6 +628,43 @@ def test_outside_ends_a_slow_answer_at_the_deadline(tls, trust, monkeypatch, han
         remote.outside("GET", f"{url}/api/v1/about", private=LOCAL, context=trust)
     assert time.monotonic() - started < 5
     assert e.value.code == "unreachable" and "too slowly" in str(e.value)
+
+
+def test_outside_ends_a_stalled_handshake_at_the_deadline_after_a_late_connection(monkeypatch):
+    """The TLS handshake runs on what is left of the same deadline: a port that accepts and stays silent, a
+    connection that takes 0.7 s of the 1.0 s. Before the repair the handshake had a fresh budget after connect."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    held = []
+    stop = threading.Event()
+
+    def accept():
+        listener.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                held.append(listener.accept()[0])         # accepted, never a byte of TLS back
+            except OSError:
+                continue
+    threading.Thread(target=accept, daemon=True).start()
+    real = socket.socket.connect
+
+    def late(sock, address):
+        time.sleep(0.7)
+        return real(sock, address)
+    monkeypatch.setattr(socket.socket, "connect", late)
+    monkeypatch.setattr(limits, "OUTSIDE_DEADLINE", 1.0)
+    port = listener.getsockname()[1]
+    started = time.monotonic()
+    try:
+        with pytest.raises(remote.RemoteError) as e:
+            remote.outside("GET", f"https://127.0.0.1:{port}/api/v1/about", private=LOCAL)
+        assert time.monotonic() - started < 1.5 and e.value.code == "unreachable"
+    finally:
+        stop.set()
+        for sock in held:
+            sock.close()
+        listener.close()
 
 
 def test_outside_takes_the_private_names_from_settings(tls, trust, tmp_path, monkeypatch):

@@ -178,3 +178,12 @@
 .usagefig__pct {
   color: var(--foreground);
 }
+/* the one point of the parts (points.ts): a dot and its words */
+.sbar__point {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}

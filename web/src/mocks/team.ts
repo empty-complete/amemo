@@ -57,6 +57,8 @@ export const team = {
   start: [] as string[],
   /** busy answers of GET /crystals before the first exchange is done (connect progress) */
   polls: 0,
+  /** «Приглашают: все» of the server; null — an older server without /team/settings */
+  passOn: false as boolean | null,
   members: [
     {
       uid: ME,
@@ -188,12 +190,64 @@ function teamRoutes(prefix: string) {
       m.role = role;
       return HttpResponse.json(m);
     }),
-    http.delete(`${prefix}/members/:uid`, ({ params }) => {
+    http.delete(`${prefix}/members/:uid`, ({ params, request }) => {
       const m = team.members.find((x) => x.uid === params.uid);
       if (!m) return problem(404, "not_found");
-      m.removed_at = new Date().toISOString();
+      const at = new Date().toISOString();
+      m.removed_at = at;
       m.removed_by = ME;
-      return HttpResponse.json(m);
+      if (new URL(request.url).searchParams.get("chain") !== "1") return HttpResponse.json(m);
+      // those who joined through them within 7 days, down the chain (team.chain), administrators not taken
+      const since = Date.now() - 7 * 86_400_000;
+      const taken: string[] = [];
+      let edge = [m.uid as string];
+      while (edge.length) {
+        const next = team.members.filter(
+          (x) => edge.includes(x.invited_by as string) && x.role !== "admin" && !x.removed_at,
+        );
+        for (const x of next)
+          if (Date.parse(x.joined_at as string) > since) {
+            x.removed_at = at;
+            taken.push(x.uid as string);
+          }
+        edge = next.map((x) => x.uid as string);
+      }
+      return HttpResponse.json({ ...m, chain: taken });
+    }),
+    http.get(`${prefix}/settings`, () =>
+      team.passOn === null ? problem(404, "not_found") : HttpResponse.json({ pass_on: team.passOn }),
+    ),
+    http.put(`${prefix}/settings`, async ({ request }) => {
+      const { pass_on } = (await request.json()) as { pass_on: boolean };
+      team.passOn = pass_on;
+      return HttpResponse.json({ pass_on });
+    }),
+    http.post(`${prefix}/tokens`, async ({ request }) => {
+      const { name } = (await request.json()) as { name: string };
+      const id = newId("obj");
+      team.tokens.unshift({
+        id,
+        person: ME,
+        device: `AI · ${name}`,
+        created_at: new Date().toISOString(),
+        last_used_at: null,
+        revoked_at: null,
+        via: DEVICE,
+        key: null,
+        agent: true,
+        closed: false,
+      });
+      return HttpResponse.json(
+        { token: "amt_mock-token-for-ai", token_id: id, name, device: `AI · ${name}` },
+        { status: 201 },
+      );
+    }),
+    http.post(`${prefix}/tokens/revoke`, async ({ request }) => {
+      const { tokens } = (await request.json()) as { tokens: string[] };
+      const at = new Date().toISOString();
+      const hit = team.tokens.filter((x) => tokens.includes(x.id as string));
+      for (const tk of hit) Object.assign(tk, { revoked_at: at, closed: true });
+      return HttpResponse.json({ tokens: hit, invitations_deleted: 0 });
     }),
     http.get(`${prefix}/invitations`, () => HttpResponse.json({ invitations: team.invitations })),
     http.post(`${prefix}/invitations`, async ({ request }) => {

@@ -65,6 +65,46 @@ test("Esc cancels an edit of the name and leaves the field as it was", async () 
   expect(screen.getByRole("region", { name: "Профиль" })).toBeInTheDocument();
 });
 
+test("a name the service refuses says «Это имя не подходит.» under the field (F11)", async () => {
+  asLocal();
+  server.use(
+    http.patch("*/api/v1/identity", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Bad request", status: 400, code: "bad_request" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  const region = await profile();
+  const field = within(region).getByRole("textbox", { name: "Имя" });
+  await vi.waitFor(() => expect(field).toHaveValue("anna"));
+  await user.clear(field);
+  await user.type(field, "Анна{Enter}");
+  expect(await within(region).findByText("Это имя не подходит.")).toBeInTheDocument();
+  expect(db.person.name).toBe("anna");
+});
+
+test("a hidden character in the name: one short line, without the code of the character", async () => {
+  asLocal();
+  server.use(
+    http.patch("*/api/v1/identity", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "hidden", status: 400, code: "hidden_character" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  const region = await profile();
+  const field = within(region).getByRole("textbox", { name: "Имя" });
+  await vi.waitFor(() => expect(field).toHaveValue("anna"));
+  await user.clear(field);
+  await user.type(field, "Ан\u200dна{Enter}");
+  expect(await within(region).findByText("Уберите скрытый знак.")).toBeInTheDocument();
+  expect(db.person.name).toBe("anna");
+});
+
 test("with a token on a shared service the owner's person is not the reader's: browser name, no «Мой id»", async () => {
   server.use(
     http.get("*/api/v1/session", () =>

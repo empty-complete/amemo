@@ -163,7 +163,6 @@ const AGENT_OLD = new Set([
   "error.code.executor_unsupported",
   "error.code.task_claimed",
   "install.stages.agents",
-  "join.token_once",
   "keeper.destination_agent_inbox",
   "keeper.destination_agent_inbox_hint",
   "keeper.pick",

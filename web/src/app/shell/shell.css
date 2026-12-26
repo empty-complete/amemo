@@ -535,6 +535,13 @@ kbd {
 .signin__box > .pillbtn {
   justify-self: start;
 }
+/* «Открыть в amemo» · «Войти здесь» · значок «скопировать ссылку» — в одну строку, по своей ширине */
+.signin__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
 /* черновики, оставшиеся в браузере: имя и две кнопки-значка в строке */
 .signin {
   align-content: center;

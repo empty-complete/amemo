@@ -91,6 +91,10 @@ def test_l3_catalyst_merges_under_a_program_agent():
 @pytest.mark.parametrize("text", [
     "Анна Петрова", "Anna-Maria O'Neil", "李小龙", "Zoë", "Ελένη", "José María", "Лаборатория №5 (2026)",
     "R&D · Кухня", "😀 Ann", "देवनागरी", "e\u0301\u0302\u0303",        # три диакритики после буквы — можно
+    "Аня\u2764\ufe0f",                    # один U+FE0F сразу после символа So
+    "\U0001f469\u200d\U0001f4bb",          # U+200D между двумя So
+    "\U0001f469\U0001f3fd\u200d\U0001f4bb",  # перед U+200D — тон кожи
+    "\u1000\u103b\u1031\u102c\u103a",      # бирманское: Mc не считаются в MARKS_MAX
 ])
 def test_plain_lets_ordinary_names_through(text):
     assert names.plain(text) == text
@@ -115,6 +119,15 @@ def test_plain_lets_ordinary_names_through(text):
     ("1\u0301", 1),
     ("A \u0301", 2),
     ("e\u0301\u0302\u0303\u0304", 4),   # четвёртая подряд
+    ("Anna\ufe0f", 4),                   # буква + U+FE0F
+    ("\u2764\ufe0f\ufe0f", 2),           # два U+FE0F подряд
+    ("\u200d\U0001f469", 0),              # U+200D в начале
+    ("\U0001f469\u200d", 1),              # в конце
+    ("A\u200dB", 1),                     # между буквами
+    ("\U0001f469\u200d\u200d\U0001f4bb", 1),  # цепочка невидимых подряд
+    ("A\u200cB", 1),                     # U+200C — отказ
+    ("A\u3000B", 1),                     # идеографический пробел — отказ
+    ("1\ufe0f\u20e3", 1),                 # клавиша-цифра — отказ
 ])
 def test_plain_refuses_hidden_characters_and_loose_marks(text, index):
     with pytest.raises(names.NotPlain) as e:
@@ -147,6 +160,13 @@ def test_plain_allows_a_line_break_only_with_lines():
     ("ΑΝΝΑ", "ANNA"),                    # греческие заглавные
     ("Βοb", "Bob"),                      # греческие «Β» и «ο»
     ("Strauß", "STRAUSS"),
+    ("\U0001d400\U0001d427\U0001d427\U0001d41a", "Anna"),   # жирное математическое: NFKD, casefold, снова NFKD
+    ("\u210cans", "Hans"),
+    ("\U0001d5a0нна", "Анна"),
+    ("\u210belen", "Helen"),
+    ("Анна\u3164Петрова", "Анна Петрова"),   # пустой знак с шириной — пробел
+    ("Анна\u2800Петрова", "Анна Петрова"),
+    ("Анна\u3164", "Анна"),
 ])
 def test_fold_makes_lookalike_names_equal(a, b):
     assert names.fold(a) == names.fold(b)

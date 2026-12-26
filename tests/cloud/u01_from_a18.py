@@ -75,7 +75,17 @@ def run(world):
         server_call("POST", "/api/v1/submit", token_of(q),
                     {"proposals": [{"target": "atom", "payload": {"kind": "document", "label": {"ru": label}}}]})
         team_labels.append(label)
-        world.report.append("- member on 0.1.0a18, server updated: the token works, writing through HTTP works")
+        # net-3: the client of 0.1.0a18 against a server with tokens for AI and «Приглашают»: its own check of the
+        # connection (GET /session) and its device list answer as before
+        checked = q.cli("remote", "list", "--check").stdout
+        log(f"0.1.0a18 remote list --check: {checked.strip()[:400]}")
+        check("member" in checked and "connected" in checked,
+              "0.1.0a18 does not see its connection and role on the updated server", checked)
+        mine = server_call("GET", "/api/v1/team/tokens", token_of(q))
+        check(mine["tokens"] and {"id", "device", "revoked_at"} <= set(mine["tokens"][0]),
+              "the device list of 0.1.0a18 lost its fields", mine)
+        world.report.append("- member on 0.1.0a18, server updated: the token works, writing through HTTP works, "
+                            "remote list --check sees the connection")
     with step("P finishes the connection: every record written under 0.1.0a18 arrives, nothing is lost"):
         listed = p.crystals()
         pending = listed.get("unfinished") or []

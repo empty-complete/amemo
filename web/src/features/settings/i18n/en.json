@@ -41,7 +41,8 @@
   "settings": {
     "name_info": "Signs your records. Cloud crystals keep the name you joined with.",
     "name_pending": "A name from this browser. Press Enter to sign your records with it.",
-    "name_info_browser": "A name to greet you: kept only in this browser."
+    "name_info_browser": "A name to greet you: kept only in this browser.",
+    "name_everywhere": "The name changes everywhere."
   },
   "crystals": {
     "project_bind": "Bind a folder",

@@ -130,7 +130,8 @@ class UrlTransport(Transport):
         from . import remote
 
         url = self.url + path + (("?" + urlencode(params)) if params else "")
-        head = {"Accept": "application/json", **(headers or {})}
+        # gzip: Caddy сжимает JSON от 512 байт («Доступ», «Сжатые ответы»); zstd не просим — в Python 3.11 его нет
+        head = {"Accept": "application/json", "Accept-Encoding": "gzip", **(headers or {})}
         if json_body is not None:
             data = json.dumps(json_body, ensure_ascii=False).encode()
             head["Content-Type"] = "application/json"
@@ -149,7 +150,7 @@ class UrlTransport(Transport):
             # отказ, тело которого оборвалось или не пришло вовремя, — обрыв связи, а не отказ: единица остаётся
             # отправленной и уходит снова с тем же id (иначе push пометил бы её отклонённой без причины)
             try:
-                body = remote.error_body(e, broken=True)
+                body = remote.error_body(_inflated(e), broken=True)
             except remote.Unbounded as u:
                 raise TransportError(f"the refusal of the server broke off: {u}", sent=True) from None
             return Answer(e.code, body, e.headers.get("Content-Type", "") if e.headers else "")
@@ -193,9 +194,79 @@ def _maybe_sent(e: BaseException) -> bool:
     return not isinstance(reason, (ConnectionRefusedError, socket.gaierror))
 
 
+class _Inflating:
+    """Сжатое тело ответа как поток распакованного: read1 отдаёт не больше n байт распакованного за шаг, читая
+    сжатое по частям; предел read_bounded поэтому считается по распакованному («Доступ», «Сжатые ответы»), и
+    маленький ответ, который разворачивается в гигабайты, обрывается на BODY_MAX, а не заполняет память."""
+
+    def __init__(self, response, limit: int = BODY_MAX):
+        import zlib
+
+        self.response = response
+        self.inflate = zlib.decompressobj(16 + zlib.MAX_WBITS)     # gzip-обёртка
+        self.read = getattr(response, "read1", None) or response.read
+        self.done = False
+        # сжатое тоже считается: байты после конца потока и пустые блоки распакованного не дают, и без этого
+        # счёта read_bounded не увидел бы ни предела, ни срока
+        self.limit, self.raw = limit + (64 << 10), 0
+
+    @property
+    def length(self):                                  # недочитанное сжатое тело — обрыв (read_bounded)
+        return getattr(self.response, "length", None)
+
+    def read1(self, n: int) -> bytes:
+        import zlib
+
+        from . import remote
+
+        while not self.done:
+            try:
+                if self.inflate.unconsumed_tail:
+                    out = self.inflate.decompress(self.inflate.unconsumed_tail, n)
+                else:
+                    chunk = self.read(1 << 16)
+                    if not chunk:
+                        self.done = True
+                        if not self.inflate.eof:
+                            raise http.client.IncompleteRead(b"")    # сжатое тело кончилось раньше потока gzip
+                        return b""
+                    if self.inflate.eof:                             # после конца потока gzip — ничего
+                        raise http.client.IncompleteRead(b"")
+                    self.raw += len(chunk)
+                    if self.raw > self.limit:
+                        raise remote.Unbounded("too_large", f"the answer of the server is larger than "
+                                                            f"{self.limit} compressed bytes")
+                    out = self.inflate.decompress(chunk, n)
+                    if self.inflate.eof and self.inflate.unused_data:
+                        raise http.client.IncompleteRead(b"")
+            except zlib.error:
+                raise http.client.IncompleteRead(b"") from None     # битое сжатие — как оборванный ответ
+            if out:
+                return out
+        return b""
+
+
+def _encoding(response) -> str:
+    headers = getattr(response, "headers", None)
+    return (headers.get("Content-Encoding", "") if headers is not None else "").strip().lower()
+
+
+def _inflated(response):
+    """Отказ сервера тоже приходит сжатым: тело читается распакованным (без сжатия — как есть)."""
+    from . import remote
+
+    return _Inflating(response, remote.ERROR_MAX) if _encoding(response) == "gzip" else response
+
+
 def _read(response) -> bytes:
     from . import remote
 
+    encoding = _encoding(response)
+    if encoding == "gzip":
+        response = _Inflating(response)
+    elif encoding not in ("", "identity"):
+        raise SyncError(f"the server answered with the encoding {encoding!r}, which was not asked for",
+                        code="bad_answer")
     try:
         return remote.read_bounded(response, BODY_MAX)
     except remote.Unbounded as e:
@@ -1314,6 +1385,8 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
     if remote.crystal is not None:
         remember_features(conn, remote.crystal, state)
+        from . import team_state
+        team_state.remember(conn, remote.crystal, state)
     return state
 
 
@@ -2059,6 +2132,7 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
         raise
+    _send_name(conn, remote, transport, state)
     failed = None
     if remote.cursor == 0 or conn.execute("SELECT 1 FROM sync_known WHERE remote = %s AND NOT confirmed LIMIT 1",
                                           (remote.id,)).fetchone():
@@ -2080,6 +2154,91 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
     return {"name": name, **pushed, **pulled, "state": get(conn, name).state}
+
+
+def _send_name(conn: psycopg.Connection, remote: Remote, transport: Transport, state: dict) -> None:
+    """Имя на сервере («Доступ», «Имя»), только у сервера с отметкой name. Ждёт отправки (смена с everywhere, имя из
+    окна при входе) — PUT /api/v1/team/me; сервер сменил его сам (второй компьютер того же человека), а здесь имя с
+    прошлого раза не меняли — новое имя берётся в Профиль и дальше не шлётся. Сбой обмен не останавливает: имя уйдёт
+    следующим."""
+    from . import identity
+
+    if "name" not in (state.get("features") or []):
+        return
+    row = conn.execute("SELECT p.uid, p.name FROM remote r JOIN person p ON p.uid = r.member "
+                       "WHERE r.id = %s AND p.agent IS NOT NULL", (remote.id,)).fetchone()
+    if row is None:                           # только владелец этого компьютера: чужой uid сервер не переименует
+        return
+    theirs = _fair_name(state.get("name"))
+    uid, mine = row
+    held = identity.name_sent(conn)
+    rid = str(remote.id)
+    last = held["servers"].get(rid)
+    if rid in held["pending"]:
+        want = held["pending"][rid] or mine   # подтверждённое строкой «Имя изменится везде.», не позднее
+        if want and want != theirs:
+            try:
+                answer = transport.request("PUT", "/api/v1/team/me", json_body={"name": want})
+            except TransportError:
+                return
+            if answer.status != 200:
+                log.info("sync %s: the name was not taken (%s)", remote.name, answer.status)
+                if answer.status != 429:          # отказ по существу: больше не пытаться
+                    identity.server_name(conn, remote.id, last)
+                    _done_name(conn, rid)
+                return
+            identity.server_name(conn, remote.id, want)
+            _done_name(conn, rid)
+        elif theirs is not None:
+            identity.server_name(conn, remote.id, theirs)
+            _done_name(conn, rid)
+    elif theirs is None:
+        return
+    elif last is not None and theirs != last and mine == last:
+        with conn.transaction():              # имя сменили на другом компьютере: берём, не рассылая дальше
+            conn.execute("UPDATE person SET name = %s WHERE uid = %s", (theirs, uid))
+            identity.server_name(conn, remote.id, theirs)
+    elif last is None:
+        identity.server_name(conn, remote.id, theirs)
+
+
+def _fair_name(name) -> str | None:
+    """Имя из состояния сервера проходит ту же проверку, что новое имя здесь (непустое, не длиннее NAME_MAX, без
+    невидимых и управляющих знаков, names.plain); иначе его нет: ни в Профиль, ни в память о сервере."""
+    from . import identity, names
+
+    if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX or not name.isprintable():
+        return None
+    try:
+        names.plain(name)
+    except names.NotPlain:
+        return None
+    return name
+
+
+def send_name_now(conn: psycopg.Connection) -> None:
+    """Кристаллам без обмена (sync выключен) новое имя уходит сразу после сохранения в Профиле: обмена, который
+    его отнёс бы, у них нет. Нет связи — имя ждёт в pending."""
+    from . import identity
+
+    pending = set(identity.name_sent(conn)["pending"])
+    for name, rid in conn.execute("SELECT name, id FROM remote WHERE NOT sync AND token <> ''").fetchall():
+        if str(rid) not in pending:
+            continue
+        try:
+            transport = transport_for(conn, name)
+            _send_name(conn, get(conn, name), transport, server_state(transport))
+        except (SyncError, TransportError) as e:
+            log.info("sync %s: the name waits: %s", name, e)
+
+
+def _done_name(conn: psycopg.Connection, rid: str) -> None:
+    from . import identity
+
+    with conn.transaction():
+        held = identity.name_sent(conn)
+        held["pending"].pop(rid, None)
+        identity._keep_name_sent(conn, held)
 
 
 def adopt_ontology(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
@@ -2522,7 +2681,12 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
             len(lost_links(conn, remote)),
-            "synced_at": row[0].isoformat() if row[0] else None}
+            "synced_at": row[0].isoformat() if row[0] else None, "team": _team_state(conn, crystal)}
+
+
+def _team_state(conn: psycopg.Connection, crystal) -> dict | None:
+    from . import team_state
+    return team_state.read(conn, crystal)
 
 
 # --- включение, выключение, публикация ---

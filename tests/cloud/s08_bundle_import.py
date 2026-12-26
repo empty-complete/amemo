@@ -1,8 +1,9 @@
-"""A person imports a bundle of own records into the server and then connects with an ordinary invitation.
+"""A person imports a bundle of own records into the server and then connects.
 
-The server knows the person's uid only as the author of the imported records, so the invitation is accepted under
-that uid: the person becomes a member, the records keep their author, the access log says «joined as the author of N
-imported records». Then the record versions (docs/superpowers/specs/2026-12-23-amemo-record-versions-design.md):
+The server knows the person's uid as the author of the imported records, so an ordinary invitation refuses it
+(identity_taken, reason known) and its code stays valid; an author invitation (amemo team invite --author UID)
+admits it: the person becomes a member, the records keep their author, the access log says «joined as the author of
+N imported records». Then the record versions (docs/superpowers/specs/2026-12-23-amemo-record-versions-design.md):
 each own record imported on the server and then connected is one record in the list, the search and the map, it is
 paired with its cloud copy by id («одинаковые» in the summary), and nothing own changed by connecting.
 """
@@ -37,9 +38,25 @@ def run(world):
         on_server = [server.sql(f"SELECT count(DISTINCT a.id) FROM atom a JOIN atom_revision r ON r.atom_id = a.id "
                                 f"WHERE r.payload->'label'->>'ru' = '{label}'").strip() for label in labels]
         check(all(n == "1" for n in on_server), "the imported records are not on the server once each", on_server)
-    with step("D connects with an ordinary invitation: the server knows D's uid only as the author"):
+    with step("an ordinary invitation refuses D's uid, the author is listed, an author invitation admits it"):
+        from live import HTTPError
+        ordinary = server.invite(role="member")
+        try:
+            d.connect(ordinary)
+            refused = None
+        except HTTPError as e:
+            refused = e
+        check(refused is not None and refused.status == 409 and refused.code == "identity_taken"
+              and isinstance(refused.body, dict) and refused.body.get("reason") == "known",
+              "an ordinary invitation did not refuse the uid of an author with identity_taken (known)",
+              refused and refused.body)
+        used = server.sql("SELECT count(*) FROM invitation WHERE used_at IS NOT NULL").strip()
         before = own_now(d)
-        d.connect(server.invite(role="member"))
+        listed = server.amemo("team", "members").stdout
+        log(listed)
+        d.connect(server.invite(role="member", author=d.uid))
+        check(server.sql("SELECT count(*) FROM invitation WHERE used_at IS NOT NULL").strip() == str(int(used) + 1),
+              "the refused ordinary code was used up, or the author invitation was not used")
         joined = server.sql(f"SELECT detail->>'as_author' FROM access_log WHERE action = 'join' "
                             f"AND person = '{d.uid}'").strip()
         check(joined.isdigit() and int(joined) >= len(labels),

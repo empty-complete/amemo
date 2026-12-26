@@ -734,7 +734,10 @@ async function tagMocks(page, tags) {
   );
 }
 
-async function fakeTeam(page, { states, records = [], teamRefs = [], publish = false, diverge = null }) {
+async function fakeTeam(
+  page,
+  { states, records = [], teamRefs = [], publish = false, diverge = null, passOn = false, chain = false },
+) {
   const teams = states.map((s, i) => ({
     id: teamId(i),
     name: NAMES[i] ?? `Команда ${i}`,
@@ -1012,10 +1015,30 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
       role: "reader",
       joined_at: "2026-12-09T10:00:00Z",
       invited_by: ME_UID,
+      invited_by_name: "Анна Смирнова",
       removed_at: null,
       removed_by: null,
       tokens: 1,
     },
+    // «Кто приглашает» (scenes 90, 91): people Boris brought, two of them within the last 7 days
+    ...(chain
+      ? [
+          ["0193b7c2-0000-7000-8000-00000000a004", "Глеб Орлов", "person:gleb", 1],
+          ["0193b7c2-0000-7000-8000-00000000a005", "Дина Сафина", "person:dina", 2],
+          ["0193b7c2-0000-7000-8000-00000000a006", "Егор Лаптев", "person:egor", 30],
+        ].map(([uid, name, agent, days]) => ({
+          uid,
+          name,
+          agent,
+          role: "reader",
+          joined_at: new Date(Date.now() - days * 86_400_000).toISOString(),
+          invited_by: "0193b7c2-0000-7000-8000-00000000a002",
+          invited_by_name: "Борис Ким",
+          removed_at: null,
+          removed_by: null,
+          tokens: 1,
+        }))
+      : []),
   ];
   const tokens = [
     {
@@ -1058,6 +1081,10 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
       const what = u.pathname.split("/team/")[1];
       const method = route.request().method();
       if (what === "members") return json(route, { members });
+      if (what === "settings")
+        return json(route, {
+          pass_on: method === "PUT" ? route.request().postDataJSON().pass_on : passOn,
+        });
       if (what === "tokens")
         return json(route, {
           tokens: u.searchParams.get("all") === "true" ? tokens : tokens.filter((x) => x.person === ME_UID),
@@ -2908,12 +2935,19 @@ const scenes = {
       await page.waitForTimeout(600);
     };
     await openJoin();
+    // предпросмотр сразу: кристалл, роль, «Открыть в amemo» и «Войти здесь»
+    await page.getByRole("button", { name: t("join.here") }).waitFor();
+    await shot(page, "18-join-code", {
+      url: page.url(),
+      codeInUrl: page.url().includes(code),
+      openApp: await page.getByRole("link", { name: t("join.open_app") }).getAttribute("href"),
+    });
+    await page.getByRole("button", { name: t("join.here") }).click();
     const name = page.getByLabel(t("join.name"));
-    await shot(page, "18-join-code", { url: page.url(), codeInUrl: page.url().includes(code) });
     await name.fill("Вера Петрова");
     await shot(page, "18-join-name");
     await page.getByRole("button", { name: t("join.enter") }).click();
-    await page.getByText(t("join.uid")).waitFor();
+    await page.getByRole("link", { name: t("join.open") }).waitFor();
     await shot(page, "18-join-joined");
     answer = "refused";
     await page.evaluate(() => {
@@ -2925,8 +2959,6 @@ const scenes = {
       }
     });
     await openJoin();
-    await name.fill("Ева");
-    await page.getByRole("button", { name: t("join.enter") }).click();
     await page.getByRole("alert").waitFor();
     await shot(page, "18-join-refused", { alert: await page.getByRole("alert").textContent() });
   },
@@ -3307,20 +3339,41 @@ const scenes = {
     const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
     await dialog.waitFor();
     await shot(page, "40-team-connect-empty");
-    await dialog.getByLabel(t("team.address")).fill("http://team.example.org");
-    await dialog.getByLabel(t("team.code")).fill("m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
-    await dialog.getByRole("button", { name: t("team.check") }).click();
+    // одно поле «Ссылка»: вставленная ссылка проверяется сразу; http — отказ без запроса
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("http://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
     await dialog.getByRole("alert").waitFor();
     await shot(page, "40-team-connect-not-https", { alert: await dialog.getByRole("alert").textContent() });
-    await dialog.getByLabel(t("team.address")).fill("https://team.example.org");
-    await dialog.getByRole("button", { name: t("team.check") }).click();
-    await dialog.getByLabel(t("team.label")).waitFor();
+    await dialog
+      .getByLabel(t("team.link"))
+      .fill("https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9");
+    await dialog.getByLabel(t("team.name")).waitFor();
     await shot(page, "40-team-connect-seen");
+    await dialog.getByLabel(t("team.name")).fill("Анна Новикова");
+    await dialog.getByText(t("team.everywhere")).waitFor();
+    await shot(page, "40-team-connect-everywhere");
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
     await dialog.locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
     await page.waitForTimeout(5000);
     await shot(page, "40-team-connect-received");
+  },
+  // 89. ссылка со страницы приглашения (#open=): до «Продолжить» запросов нет, видно только имя сервера
+  async "89-connect"(page) {
+    await fakeTeam(page, { states: [] });
+    const link = "https://team.example.org/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9";
+    let asked = 0;
+    page.on("request", (r) => {
+      if (r.url().includes("/api/v1/remotes/preview")) asked++;
+    });
+    await open(page, `/ui/#open=${encodeURIComponent(link)}`);
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
+    await dialog.getByRole("button", { name: t("team.go_on") }).waitFor();
+    await shot(page, "89-connect-offered", { asked, hashLeft: page.url().includes("#open=") });
+    await dialog.getByRole("button", { name: t("team.go_on") }).click();
+    await dialog.getByLabel(t("team.name")).waitFor();
+    await shot(page, "89-connect-seen", { asked });
   },
   async "41-team-states"(page) {
     await fakeTeam(page, { states: STATES });
@@ -3863,6 +3916,69 @@ const scenes = {
     await shot(page, "48-team-server-settings", {
       sections: await page.locator(".setview__sec").allTextContents(),
     });
+  },
+  // 90. «Кто приглашает»: «Приглашают: все», «приглашение: Борис» у каждого, «Токен для AI» показан один раз
+  async "90-team-invites"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
+    await page.route(
+      (u) => /\/api\/v1\/crystals\/[^/]+\/team\/tokens$/.test(u.pathname),
+      (route) =>
+        route.request().method() === "POST"
+          ? json(
+              route,
+              {
+                token: "amt_Q2xhdWRlLXRva2VuLXNob3duLW9uY2UtZm9yLXJldmlldw",
+                token_id: "0193b7c2-0000-7000-8000-00000000d009",
+                name: "Claude",
+                device: "AI · Claude",
+              },
+              201,
+            )
+          : route.fallback(),
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "90-team-invites");
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: new RegExp(t("team.section.ai_token")) })
+      .click();
+    await page.getByRole("option", { name: "Claude" }).click();
+    await page.locator(".teammade").first().waitFor();
+    await page.locator(".teammade").first().scrollIntoViewIfNeeded();
+    await page.waitForTimeout(300);
+    await shot(page, "90-team-ai-token");
+  },
+  // 91. «Исключить Бориса?» с галочкой «Вошли за 7 дней: 2» и именами за «i»
+  async "91-team-remove"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }], passOn: true, chain: true });
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.waitFor();
+    await row.getByRole("button", { name: t("team.team_open") }).click();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: new RegExp(`${t("team.section.who_invites")}$`) })
+      .waitFor();
+    await page
+      .locator(".teamsec")
+      .getByRole("button", { name: t("team.section.remove"), exact: true })
+      .first()
+      .click();
+    const dialog = page.getByRole("alertdialog");
+    await dialog.waitFor();
+    await dialog.getByText(t("team.section.chain").replace("{{count}}", "2")).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "91-team-remove", { text: await dialog.textContent() });
   },
   // 40. строка состояния (как у Orca): Каталист, расход лимитов провайдеров, справа обмен кристалла команды, записи на
   // проверке, обновление и перенос заметок. В CI клиентов и сервера команды нет: ответы служб подменяются по
