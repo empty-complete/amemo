@@ -193,6 +193,7 @@ class Room:
         self.held: dict[str, str] = {}            # field → conn
         self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None}
         self.variants = 0                         # text places of the last merge where both variants stand
+        self.seed: str | None = None              # the copy the room was made from (Hub.seed_of): taken, never again
         self.snapshots: dict[int, Snapshot] = {}
         self.empty_since: float | None = now
         self.numbers = 0

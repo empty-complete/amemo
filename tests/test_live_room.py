@@ -654,3 +654,28 @@ def test_a_resume_answers_the_id_of_the_room_also_when_it_was_made_again():
     assert made == {"room": hub.rooms[RECORD].id, "left": []}
     again = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": share}, base)
     assert again["room"] == hub.rooms[RECORD].id
+
+
+def test_the_copy_a_room_was_made_from_is_not_merged_again_and_a_newer_one_is():
+    """read-11 live-documents-1: both left with the same kept draft, the room closed; Boris made it again and typed on;
+    Anna's same copy joins and doubles nothing, a newer copy of hers is still merged."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    old = {**BASE["payload"], "body": {"ru": "One.\nTwo.\nThree.\n"}}
+    base = {"current": {**BASE, "payload": old}, "ancestor": old}
+    kept = {"base": BASE["id"], "payload": {**old, "body": {"ru": "One a.\nTwo a.\nThree.\n"}}}
+    hub.message(b.id, pb, {"type": "room.resume", "record": RECORD, "key": "k", "share": {**kept, "client": 7}}, base)
+    room = hub.rooms[RECORD]
+    boris = Editor(7)
+    boris.take(room.doc.get_update())
+    text = str(room.text)
+    room.change(b.id, boris.edit(text.index("One a.") + 5, 0, " and more"))   # he types on in the same paragraph
+    typed = str(room.text)
+    got = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": {**kept, "client": 8}},
+                      base)
+    assert got == {"room": room.id, "left": []} and str(room.text) == typed      # no older paragraph above his
+    assert any(e == "room.open" for e, _ in _events(a))
+    newer = {**kept, "payload": {**old, "body": {"ru": "One a.\nTwo a.\nThree.\nFour.\n"}}, "client": 8}
+    hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": newer}, base)
+    assert "Four." in str(room.text)

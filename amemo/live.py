@@ -136,6 +136,21 @@ def _now_iso() -> str:
     return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
 
 
+def _plain(value):
+    """A value as it means, not as it is spelled (collab.ts plain): empty values (None, "", [], {}) as absent."""
+    if isinstance(value, dict):
+        out = {k: _plain(v) for k, v in value.items()}
+        return {k: v for k, v in out.items() if v not in (None, "", [], {})}
+    if isinstance(value, list):
+        return [_plain(v) for v in value]
+    return value
+
+
+def seed_of(share: dict) -> str:
+    """A copy of a text with its base, compared by value: a room remembers the one it was made from."""
+    return json.dumps([share.get("base"), _plain(share.get("payload"))], sort_keys=True, ensure_ascii=False)
+
+
 def _record(value) -> str:
     try:
         return str(uuid.UUID(str(value)))
@@ -403,6 +418,7 @@ class Hub:
         room = live_room.Room(record, current, current["payload"], slot, self.clock(), key=key)
         person = room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
         room.merge_in(payload, base["ancestor"], person.n if mark is None else mark)
+        room.seed = seed_of(share)
         room.version = 0
         self.rooms[record] = room
         self._put(stream, "room.open", {**room.state(stream.id), "variants": room.variants})
@@ -447,6 +463,13 @@ class Hub:
         payload = share.get("payload")
         if not isinstance(payload, dict) or not base or base.get("ancestor") is None:
             raise Refused(409, "base_unknown", "share.base: the server does not know this revision of the record")
+        if room.seed is not None and room.seed == seed_of(share):
+            # the very copy the room was made from (read-11 live-documents-1): both left after the last change and
+            # the other one came back first; its text is in the room already, so it is joined, never merged again
+            room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
+            self._put(stream, "room.open", {**room.state(stream.id), "mine_left": [], "variants": room.variants})
+            self._people_of(room)
+            return {"room": room.id, "left": []}
         room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
         update, left = room.merge_in(payload, base["ancestor"], live_room.UNKNOWN)
         self._to_room(room, "room.change", {"room": room.id, "update": live_room.b64(update),

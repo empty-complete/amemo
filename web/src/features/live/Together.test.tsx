@@ -8,6 +8,7 @@ import { type Together, TogetherBar } from "./Together";
 function together(over: Partial<Together> = {}): Together {
   return {
     shared: null,
+    showing: false,
     tick: 0,
     question: null,
     waiting: false,

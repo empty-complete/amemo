@@ -18,7 +18,10 @@ beforeEach(() =>
     http.put("*/api/v1/live/drafts/:ref", () => HttpResponse.json({ ref: "atm:r", saved: "device" })),
   ),
 );
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.localStorage.clear();
+});
 
 it("a yes inside the room keeps the open text and sends no share", async () => {
   let listener: RoomListener = () => {};
@@ -447,7 +450,11 @@ it("a saver whose screen is in another language writes the room's slot and keeps
 });
 
 /** A kept draft offered by the own service, and the messages «Продолжить» sends. */
-async function goOnWith(draft: Record<string, unknown>, answer?: (body: Record<string, unknown>) => unknown) {
+async function goOnWith(
+  draft: Record<string, unknown>,
+  answer?: (body: Record<string, unknown>) => unknown,
+  ordinary = { text: "строка" }, // the text of the ordinary editor in the browser
+) {
   server.use(http.get("*/api/v1/live/drafts/:ref", () => HttpResponse.json(draft)));
   vi.spyOn(liveStream, "onRoom").mockImplementation(() => () => {});
   vi.spyOn(liveStream, "together").mockReturnValue(true);
@@ -463,7 +470,7 @@ async function goOnWith(draft: Record<string, unknown>, answer?: (body: Record<s
       base: { id: "rev5", n: 5 },
       slot: "ru",
       enabled: true,
-      draft: () => ({ body: { ru: "строка" } }),
+      draft: () => ({ body: { ru: ordinary.text } }),
     }),
   );
   await waitFor(() => expect(hook.result.current.unsaved).not.toBeNull());
@@ -545,4 +552,37 @@ it("an old refusal of «Вместе» goes once a shared text opens (read-10 li
   act(() => result.current.answer(true));
   await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
   expect(result.current.failed).toBeNull();
+});
+
+it("the ordinary editor stays until the room opened; nothing typed, the shared text comes with no share (read-11 live-documents-2)", async () => {
+  const { result, sent } = await goOnWith(kept(false));
+  await waitFor(() => expect(result.current.shared?.entering).toBe(false));
+  expect(result.current.showing).toBe(false);
+  act(() => result.current.shared?.receive("room.open", { room: "R", version: 1, base: 5, base_id: "rev5" }));
+  expect(result.current.showing).toBe(true);
+  expect(sent.some((b) => "share" in b)).toBe(false);
+});
+
+it("text typed after a refused «Продолжить» goes into the room before the shared text shows (read-11 live-documents-0)", async () => {
+  const ordinary = { text: "строка" };
+  let off = true;
+  const { result, sent } = await goOnWith(
+    kept(false),
+    () => (off ? { ok: false, status: 503, json: null, code: "live_off" } : undefined),
+    ordinary,
+  );
+  await waitFor(() => expect(result.current.failed).toBe("offline"));
+  await waitFor(() => expect(result.current.unsaved).not.toBeNull());
+  ordinary.text = "строка и ещё"; // typed in the ordinary editor that came back
+  off = false;
+  sent.length = 0;
+  act(() => result.current.goOn());
+  await waitFor(() => expect(result.current.shared?.entering).toBe(false));
+  act(() => result.current.shared?.receive("room.open", { room: "R", version: 1, base: 5, base_id: "rev5" }));
+  await waitFor(() => expect(result.current.showing).toBe(true));
+  expect(sent.map((b) => b.type)).toEqual(["room.join", "room.resume"]);
+  expect(sent[1]).toMatchObject({
+    key: "K",
+    share: { base: "rev5", slot: "ru", payload: { body: { ru: "строка и ещё" } } },
+  });
 });
