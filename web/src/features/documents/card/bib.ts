@@ -145,11 +145,15 @@ export function yearOf(bib: Bib): string {
   return dateText(bib.issued).slice(0, 4).trim();
 }
 
-/** Only the file name is known: no field of the work beside type, language and genre. */
+/** Only the file name is known: no field of the work beside type, language and genre. The label (citation-key) is
+ * not a field of the work: the service gives one to every card. */
 export function nameOnly(bib: Bib): boolean {
   return !Object.entries(bib).some(
     ([k, v]) =>
-      !["type", "language", "genre"].includes(k) && v != null && v !== "" && !(Array.isArray(v) && !v.length),
+      !["type", "language", "genre", "citation-key"].includes(k) &&
+      v != null &&
+      v !== "" &&
+      !(Array.isArray(v) && !v.length),
   );
 }
 
