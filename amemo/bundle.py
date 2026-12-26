@@ -1055,7 +1055,7 @@ def _same_on_disk(name, version, digest) -> bool:
 def _older_core(version, loaded) -> bool:
     """Ядро подборки старше загруженного в базе: новое ядро содержит всё прежнего — 2.x всё из 1.x (классы сущностей —
     виды семьи object, спецификация objects-as-atoms, разд. 4.6), 2.1.0 — всё из 2.0.0 и ещё naming и merged_into
-    (спецификация дубликатов). Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
+    (спецификация дубликатов), 2.2.0 — всё из 2.1.0 и ещё селектор part. Подборки прежних выпусков принимаются; коды, которых нет, отвергнет уровень 1."""
     from packaging.version import InvalidVersion, Version
     try:
         return isinstance(version, str) and isinstance(loaded, str) and Version(version) < Version(loaded)
