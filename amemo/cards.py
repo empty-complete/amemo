@@ -6,6 +6,7 @@ own_file — имя файла собственного источника. Пр
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 import uuid
@@ -216,7 +217,10 @@ def keys(bib: dict, by: dict | None = None) -> list[tuple[str, str, str | None, 
         add("number", _fold(number), "number")
     title = _text(bib.get("title")).lower()
     if title:
-        add("title", "|".join((title, _year(bib), _first_family(bib))), "title")
+        key = "|".join((title, _year(bib), _first_family(bib)))
+        # a btree row holds about 2.7 KB: a very long title is kept by its hash (read-8 import-second-3)
+        add("title", key if len(key) <= 500 else "sha256:" + hashlib.sha256(key.encode("utf-8")).hexdigest(),
+            "title")
     seen, unique = set(), []
     for k in out:
         if (k[0], k[1]) not in seen:
