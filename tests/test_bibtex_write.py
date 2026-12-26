@@ -84,3 +84,10 @@ def test_export_lists_3_tex_signs_of_a_card_never_run_or_break_the_file():
     assert "doi = {10.1/x%7D,%20note=%7Bhi}" in text and "url = {https://x.org/a%20b%5Cc}" in text
     card = {"id": "atm:1", "bib": CARDS["book_3"], "key": "k"}
     assert "file = {C:\\Users\\u\\Deep.pdf}" in bibtex.write([card], paths={"atm:1": ["C:\\Users\\u\\Deep.pdf"]})
+
+
+def test_export_lists_7_an_edited_book_keeps_its_editors():
+    book = {"type": "book", "language": "en", "title": "Handbook", "editor": [{"family": "Varshneya", "given": "Arun"}]}
+    assert "editor = {Varshneya, Arun}" in one(book)
+    with_author = one({**book, "author": [{"family": "Smith", "given": "J."}]})
+    assert "author = {Smith, J.}" in with_author and "editor" not in with_author
