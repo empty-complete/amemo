@@ -107,6 +107,7 @@ class _Plan:
     before: str | None = None          # статус записи до пачки (под блокировкой); у новой — None
     person_status: str = "verified"    # статус новой записи человека (check.submit person_status)
     card: bool = False                 # карточка документа (cards.is_card): без очереди, auto_verified
+    was_card: bool = False             # текущая ревизия существующей записи уже карточка (читается под блокировкой)
 
 
 class CheckError(ValueError):
@@ -198,6 +199,21 @@ def _card_patches(conn, proposals: Sequence[Proposal], owned: list, *, pin: bool
                                    "ON r.atom_id = a.id WHERE a.id = %s", (record_id,)).fetchone()
                 if row is not None and cards.is_card("document", row[0]):
                     old, status, n = row
+                elif row is not None and isinstance(payload.get("bib"), dict):
+                    # a record that is no card yet becomes one (programs-0): the body is a patch over the old one,
+                    # nothing of it is removed or replaced; the edit waits for the person when they wrote or checked
+                    # the record (_decide)
+                    was = {k: v for k, v in row[0].items() if k != "bib_by"}
+                    body = {**was, **{k: v for k, v in payload.items() if k != "bib_by"
+                                      and (k in ("kind", "bib") or was.get(k) in (None, "", [], {}))}}
+                    if pin and p.base_revision is None:
+                        p = replace(p, base_revision=row[2])
+                    if not isinstance(body.get("label"), dict) or not body["label"]:
+                        name = cards.label(body["bib"], body.get("bib_en"), cards.own_file(conn, body))
+                        if name:
+                            body["label"] = name
+                    out.append(replace(p, payload=body))
+                    continue
         if old is None and not isinstance(payload.get("bib"), dict):
             out.append(p)
             continue
@@ -462,7 +478,10 @@ def _decide(plan: _Plan, status: str | None) -> None:
     устарел бы и правка зависла бы в pending — поэтому её правка моделью идёт обычным путём, как до 3c."""
     if status in RETIRED:
         raise _Retired(plan.item, status)
-    if plan.card:
+    by_person = plan.owner is not None and _is_person(plan.owner) and status not in review.CLOSING_STATUSES
+    # one rule for every road of a program (programs-0): its edit of a record the person wrote or checked waits for
+    # the person, also when it makes a card of it; only an edit of what already is a card is a patch by fields
+    if plan.card and (plan.person or status is None or plan.was_card or not (status == "verified" or by_person)):
         # «Проверено» ставит только человек кнопкой «Верно»; до того карточка — auto_verified, без пунктов (5.7)
         plan.status = "verified" if status == "verified" else "auto_verified"
         return
@@ -472,7 +491,6 @@ def _decide(plan: _Plan, status: str | None) -> None:
             return
         plan.status = plan.person_status if status is None else "verified"
         return
-    by_person = plan.owner is not None and _is_person(plan.owner) and status not in review.CLOSING_STATUSES
     if status == "verified" or by_person:
         plan.status, plan.pending = status, True        # статус остаётся прежним до решения человека
         return
@@ -514,6 +532,10 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                     raise _Stale(p.item, p.item.base_revision, None if now is None else now[0])
                 p.diverged = (p.item.base_revision, now[0])
         p.owner = _owner(conn, t, p.item.record_id)
+        if p.card:
+            now_body = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                    (p.item.record_id,)).fetchone()
+            p.was_card = now_body is not None and cards.is_card("document", now_body[0])
         p.before = row[0]
         _decide(p, row[0])
         if p.diverged is not None:
@@ -716,7 +738,7 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
     """Причины пунктов созданной ревизии (разд. 7.2): по итогу статуса, аудит и ссылки на старые версии объектов.
     duplicate — пара предупреждения same_thing: у записи модели пункт duplicate вместо warning."""
     out: list[tuple[str, dict]] = []
-    if plan.card and plan.diverged is None:
+    if plan.card and plan.diverged is None and not plan.pending:
         return out                 # карточка не получает пункта ни по одной причине (5.7)
     if plan.diverged is not None:
         out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1],

@@ -101,9 +101,31 @@ def prepare(ctx, *, new_store: bool = False) -> tuple[list[str], dict, Path]:
         store.init(create=True)
     except StoreError as e:
         raise CliError(f"the file store: {e}", exit=ENV, code="store_unavailable") from None
+    if new_store:
+        _forget_lost_copies(conn, store)
     objects._store_made(conn)
     Path(ctx.settings.state).mkdir(parents=True, exist_ok=True)
     return applied, api.base(conn), root
+
+
+def _forget_lost_copies(conn, store) -> int:
+    """amemo init --new-store: the rows of object_copy whose copy is not in the store any more go, so a full backup
+    does not demand them for ever and names their files as missing instead (reading copies-send-6). Run again, it
+    repairs a base where --new-store was pressed before."""
+    from ... import objects
+    if conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is None:
+        return 0
+    gone = 0
+    with conn.transaction():
+        objects._lock(conn)
+        for digest, layout, object_id, n in conn.execute(
+                "SELECT digest, layout, object_id, n FROM object_copy ORDER BY digest").fetchall():
+            here = (store.digest_content(digest) if layout == "digest"
+                    else objects._copy_file(store, object_id, n, digest))
+            if here is None:
+                conn.execute("DELETE FROM object_copy WHERE digest = %s", (digest,))
+                gone += 1
+    return gone
 
 
 def run_init(ctx, args) -> int:

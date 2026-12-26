@@ -3243,7 +3243,7 @@ paths:
       tags: [objects]
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"oneOf": [{"type": "null"}, {"type": "string", "enum": ["copy", "in_place", "not_found", "no_place"]}]}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"oneOf": [{"type": "null"}, {"type": "string", "enum": ["copy", "in_place", "not_found", "no_place", "in_cloud"]}]}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/versions/{n}/place:
     post:
@@ -5762,6 +5762,32 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /objects/{id}/versions/{n}/view:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: n, in: path, required: true, schema: { type: integer, minimum: 1 } }
+    post:
+      tags: [objects]
+      operationId: viewCloudFile
+      summary: "«Открыть» a file of a cloud crystal (lit-31): the bytes come from the server into the view cache (at most 1 GB, not a copy), checked against the digest before anything opens them; then the content address gives them. Taken back — 404 file_taken; closed to the person — 403 file_closed; another file — 409 other_file. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [state], properties: { state: { type: string, enum: [in_cloud, copy, in_place, no_place] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /objects/{id}/taken:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [objects]
+      operationId: settleTakenFile
+      summary: "«Убрать» or «Оставить» after «Автор забрал файл: N» (lit-31): remove true takes the copies of the taken versions out of the store, false keeps them; the line goes in both cases. Only the person's own press removes a copy. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [remove], properties: { remove: { type: boolean } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [removed], properties: { removed: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /crystals/{id}/files/{digest}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -7870,7 +7896,7 @@ components:
     ResearchDecision: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "decision", "client_key"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "decision": {"type": "string", "enum": ["once", "skip", "permit_day", "revoke", "auto"]}, "client_key": {"type": "string"}}}
     ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
-    DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", "no_place", null]}, "digest": {"type": ["string", "null"]}}}
+    DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", "no_place", "in_cloud", null]}, "digest": {"type": ["string", "null"]}}}
     DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
     DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
     DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
@@ -10282,6 +10308,15 @@ components:
         anchor: { type: string }
         edition: { type: string, description: "ent: редакции документа" }
         checked_at: { type: string, format: date-time }
+        witness:
+          type: object
+          additionalProperties: false
+          required: [by, name, at]
+          description: "lit-31 (literature 10.6): the witness of a check shown at the source in a cloud crystal: own first, else the newest. by — the author of the record or another member; name and at — «Анна, 21 декабря»"
+          properties:
+            by: { type: string, enum: [author, member] }
+            name: { type: [string, "null"] }
+            at: { type: string, format: date-time }
 
     AttachmentView:
       type: object
@@ -10700,7 +10735,7 @@ components:
         size: { type: [integer, "null"] }
         recorded_at: { type: string, format: date-time }
         cited_by: { type: integer }
-        state: { type: [string, "null"], enum: [copy, in_place, not_found, no_place, null], description: "Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла" }
+        state: { type: [string, "null"], enum: [copy, in_place, not_found, no_place, in_cloud, null], description: "in_cloud (lit-31): a file of a cloud crystal that is not here, or only in the view cache. Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла" }
 
     ObjectView:
       type: object
@@ -10721,6 +10756,21 @@ components:
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
         cited_by: { type: array, items: { $ref: "#/components/schemas/ObjectCitation" } }
         agents: { type: boolean, description: "У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки" }
+        cloud:
+          type: object
+          additionalProperties: false
+          description: "lit-31: a file of a cloud crystal. stored — the server holds the bytes of the last version; mine — sent from this computer; sender — the author of the first record that cites it (null when mine); may_take_back — «Забрать файл» (the sender or an administrator); cached — the bytes are in the view cache; taken — versions the author took back of which this computer keeps a copy («Автор забрал файл: N»)"
+          required: [crystal, crystal_id, remote, stored, mine, sender, may_take_back, cached, taken]
+          properties:
+            crystal: { type: [string, "null"] }
+            crystal_id: { type: [string, "null"], format: uuid }
+            remote: { type: string }
+            stored: { type: boolean }
+            mine: { type: boolean }
+            sender: { type: [string, "null"] }
+            may_take_back: { type: boolean }
+            cached: { type: boolean }
+            taken: { type: integer }
         cards:
           type: array
           description: "У файла (lit-19): карточки, которые держат его своим источником; part — диапазон страниц файла («Ещё документ»), short — короткая ссылка"
@@ -12425,6 +12475,7 @@ components:
             changed: { type: integer, minimum: 0 }
             newer: { type: integer, minimum: 0 }
             look: { type: integer, minimum: 0 }
+            look_cards: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service" }
         stamp: { type: string }
         synced_at: { type: [string, "null"], format: date-time }
         later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }

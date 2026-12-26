@@ -964,9 +964,13 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
     counts = dict(conn.execute(f"SELECT status, count(*) FROM atom a WHERE {visibility.sql('a')} GROUP BY status").fetchall())
     records_by = {"atoms": {s: counts.get(s, 0) for s in STATUSES}}
 
+    # a file not here counts twice (lit-30b): no_file without a witness of a check, no_file_witnessed with one
     verdicts = dict(conn.execute(
-        "SELECT coalesce(verdict, 'unchecked'), count(*) FROM source "
-        f"WHERE atom_revision_id IN (SELECT id FROM atom_current ac WHERE {visibility.record_sql('ac.atom_id')}) GROUP BY 1").fetchall())
+        "SELECT CASE WHEN s.verdict = 'no_file' AND EXISTS (SELECT 1 FROM source_witness w JOIN atom_revision r "
+        "ON r.id = s.atom_revision_id WHERE w.revision_wire = coalesce(r.origin, r.id) AND w.position = s.position) "
+        "THEN 'no_file_witnessed' ELSE coalesce(s.verdict, 'unchecked') END, count(*) FROM source s "
+        f"WHERE s.atom_revision_id IN (SELECT id FROM atom_current ac WHERE {visibility.record_sql('ac.atom_id')}) "
+        "GROUP BY 1").fetchall())
 
     # автор пакета: у пунктов, поставленных вручную, нет пакета — берём пакет самой ревизии
     audit = {a: {"decided": n, "refuted": r} for a, n, r in conn.execute(
@@ -991,6 +995,6 @@ def stats(conn: psycopg.Connection, *, days: int = 7, now: datetime | None = Non
         "changesets": {"approved": states.get("approved", 0), "rejected": states.get("rejected", 0),
                        "error_codes": {code: n for code, n in codes}},
         "records": records_by,
-        "sources": {v: verdicts.get(v, 0) for v in (*VERDICTS, "unchecked")},
+        "sources": {v: verdicts.get(v, 0) for v in (*VERDICTS, "no_file_witnessed", "unchecked")},
         "audit": audit,
     }

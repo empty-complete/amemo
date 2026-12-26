@@ -179,6 +179,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.store = ObjectStore(settings.data, settings.docs)      # только чтение копий: корень создаёт первая запись файла
     from .. import held as held_, places as places_
     held_.configure(settings.state)                   # придержанные байты файлов без пути (lit-8): папка состояния
+    from .. import view_cache as view_cache_
+    view_cache_.configure(settings.state)             # кэш просмотра файлов облачного кристалла (lit-31)
     places_.AMEMO_ROOTS[:] = [p for p in (settings.data, settings.state) if p is not None]
     places_.DOCS_ROOTS[:] = [settings.docs] if settings.docs is not None else []
     app.state.catalyst_registry = catalyst_registry or catalyst_dispatch.default_registry(store=app.state.store)

@@ -277,7 +277,8 @@
       "do": {
         "send": "Send",
         "update": "Update",
-        "send_file": "Send file"
+        "send_file": "Send file",
+        "show": "Show"
       },
       "files": "Files"
     },
