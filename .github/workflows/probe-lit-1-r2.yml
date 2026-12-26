@@ -1,0 +1,51 @@
+name: probe-lit-1-r2
+# temporary: the test files touched by the second reading of lit-1; the branch is deleted afterwards
+on:
+  push:
+    branches: [probe/lit-1-r2]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    defaults:
+      run:
+        shell: bash
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PostgreSQL 18 client for the backup tests
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-client-18
+          echo "AMEMO_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -p no:cacheprovider -rfE -k "not ocr" tests/test_sync_review.py tests/test_lit1_exchange.py tests/test_lit1_repairs.py tests/test_bundle_import.py tests/test_bundle_lowlevel.py tests/test_capture_files.py tests/test_paths_windows.py tests/test_files_in_place.py tests/test_document_reload.py tests/test_team_service.py tests/test_sync_e2e.py tests/test_versions_storage_fixes.py tests/test_versions_actions.py tests/test_backup.py tests/test_sync_server.py tests/test_objects.py tests/test_service_4d.py
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx vitest run src/features/bundles src/features/crystals src/features/source
