@@ -117,3 +117,15 @@ def test_p6_34_a_quote_on_page_5_of_a_pdf_added_by_folder_is_ok_with_page_5(serv
     assert verdict.verdict == "ok" and verdict.page == 5
     assert [r[0] for r in pg.execute("SELECT page FROM object_text WHERE digest = %s ORDER BY page",
                                      (digest,))] == list(range(1, 11))
+
+
+def test_a_reading_of_zotero_in_its_own_thread_is_not_ended_stopped_or_listed_by_the_runner(pg, store):
+    """zotero-0: «Прочитать» Zotero is a doc_job row without a step; the runner used to mark it failed at its first
+    tick, so the page lost the count and a second press read the whole library again."""
+    from amemo.zotero import read
+    job = read._start_job(pg, "person:ann")
+    ctx = SimpleNamespace(store=store, forbidden=())
+    doc_jobs.tick(pg, ctx, budget=0.2)
+    assert pg.execute("SELECT state FROM doc_job WHERE id = %s", (job,)).fetchone()[0] == "running"
+    assert doc_jobs.stop(pg, job)["state"] == "running"
+    assert all(j["kind"] != "zotero" for j in doc_jobs.view(pg))

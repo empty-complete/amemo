@@ -88,8 +88,10 @@ def start(conn: psycopg.Connection, kind: str, *, params: dict, total: int | Non
 
 def stop(conn: psycopg.Connection, job_id) -> dict:
     job_id = _uuid(job_id)
-    conn.execute("UPDATE doc_job SET state = 'stopped', stopped_at = %s WHERE id = %s AND state = 'running'",
-                 (_now(), job_id))
+    # a kind without a step (zotero: «Прочитать» runs in its own thread) is not stopped here: it would free the kind
+    # while the thread still reads
+    conn.execute("UPDATE doc_job SET state = 'stopped', stopped_at = %s WHERE id = %s AND state = 'running' "
+                 "AND kind = ANY(%s)", (_now(), job_id, list(STEPS)))
     return _row(conn, job_id)
 
 
@@ -97,18 +99,19 @@ def resume(conn: psycopg.Connection, job_id) -> dict:
     job_id = _uuid(job_id)
     try:
         with conn.transaction():
-            conn.execute("UPDATE doc_job SET state = 'running', stopped_at = NULL WHERE id = %s AND state = 'stopped'",
-                         (job_id,))
+            conn.execute("UPDATE doc_job SET state = 'running', stopped_at = NULL WHERE id = %s AND state = 'stopped' "
+                         "AND kind = ANY(%s)", (job_id, list(STEPS)))
     except psycopg.errors.UniqueViolation:
         raise JobError("a job of this kind is running already", "job_running") from None
     return _row(conn, job_id)
 
 
 def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
-    """Идущие и остановленные работы, потом последние законченные."""
+    """Идущие и остановленные работы, потом последние законченные. Только виды с шагами: у «Прочитать» Zotero нет
+    «Стоп» и «Продолжить», его счёт — в разделе Zotero."""
     rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
-                        "ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC LIMIT %s",
-                        (limit,)).fetchall()
+                        "WHERE kind = ANY(%s) ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
+                        "LIMIT %s", (list(STEPS), limit)).fetchall()
     return [_view(r) for r in rows]
 
 
@@ -134,15 +137,13 @@ def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
 def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     worked = False
     while time.monotonic() < deadline:
-        row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' "
-                           "ORDER BY started_at LIMIT 1").fetchone()
+        # only kinds with a step: a work that runs in its own thread (zotero) is not this runner's to end
+        row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' AND kind = ANY(%s) "
+                           "ORDER BY started_at LIMIT 1", (list(STEPS),)).fetchone()
         if row is None:
             return worked
         job_id, kind, cursor, params = row
-        step = STEPS.get(kind)
-        if step is None:
-            conn.execute("UPDATE doc_job SET state = 'failed', finished_at = %s WHERE id = %s", (_now(), job_id))
-            continue
+        step = STEPS[kind]
         try:
             cursor, ok = step(conn, ctx, params or {}, cursor)
         except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
