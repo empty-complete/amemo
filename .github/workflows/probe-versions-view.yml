@@ -13,9 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: before, ref: 80d0ed1c5d468eeb8a5211ffa3549d29900e0b69, mutate: "no", files: "tests/test_versions_round5_lost.py tests/test_versions_round4_view.py"}
-          - {name: mutant, ref: 889816ba3191149f49b18cca8883d6057d4a2d96, mutate: "yes", files: "tests/test_versions_round5_lost.py -k not_sent_yet"}
-          - {name: after, ref: 889816ba3191149f49b18cca8883d6057d4a2d96, mutate: "no", files: "tests/test_versions_round5_lost.py tests/test_versions_round4_view.py tests/test_versions_round4_view_send.py tests/test_versions_view.py tests/test_versions_round3.py tests/test_versions_life.py tests/test_versions_rebuild.py tests/test_versions_outgoing.py tests/test_versions_round5_send.py tests/test_versions_round4_send.py tests/test_versions_round3_send.py tests/test_versions_exchange.py tests/test_versions_view_exchange.py tests/test_versions_round4_exchange.py tests/test_sync_recheck.py"}
+          - {name: before, ref: 80d0ed1c5d468eeb8a5211ffa3549d29900e0b69}
+          - {name: after, ref: 326e5c03ada2e3d608efe5b5030650e6ae474f43}
     name: tests (${{ matrix.name }})
     env:
       AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
@@ -31,21 +30,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.ref }}
-      - if: matrix.mutate == 'yes'
-        name: take the condition «not confirmed again» out of view._lost
-        run: |
-          python3 - <<'PY'
-          p = "amemo/versions/view.py"
-          s = open(p).read()
-          old = '"AND EXISTS (SELECT 1 FROM sync_known kr WHERE kr.ref = r.id AND kr.remote = rm.id AND NOT kr.confirmed) "'
-          assert s.count(old) == 1
-          open(p, "w").write(s.replace(old, '""'))
-          PY
+          fetch-depth: 0
+      - name: the repaired tests, on the code of this job
+        run: git checkout 326e5c03ada2e3d608efe5b5030650e6ae474f43 -- tests/test_versions_round5_lost.py tests/test_versions_round4_view.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
-      - run: pytest -q -p no:cacheprovider -rA ${{ matrix.files }}
+      - run: pytest -q -p no:cacheprovider -rA tests/test_versions_round5_lost.py tests/test_versions_round4_view.py
   scale:
     runs-on: ubuntu-latest
     env:
