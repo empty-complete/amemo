@@ -52,7 +52,7 @@ test("Zotero is read into cards by one press, and nothing is asked while it is o
 
   await zotero.getByText("Вся библиотека", { exact: true }).click();
   await expect(zotero.getByText("Фасады", { exact: true })).toHaveCount(0);
-  await read.click();
+  await zotero.getByRole("button", { name: "Прочитать", exact: true }).click();
   // three items with their attachments and one attachment without a parent; the note and the trash are not cards
   await expect(zotero.getByText("Новых: 4", { exact: true })).toBeVisible({ timeout: 30_000 });
   const documents = await (await page.request.get("/api/v1/records?kind=document&limit=50")).json();
@@ -60,8 +60,7 @@ test("Zotero is read into cards by one press, and nothing is asked while it is o
   expect(labels).toContain("Stone and Glass: A Field Guide");
   expect(labels).not.toContain("Черновик обзора, который убрали");
 
-  const refresh = zotero.getByRole("button", { name: "Обновить", exact: true });
-  await refresh.click();
+  await zotero.getByRole("button", { name: "Обновить", exact: true }).click();
   await expect(zotero.getByText("Новых: 0 · Изменено: 0 · Ушло: 0", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
