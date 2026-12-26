@@ -81,6 +81,17 @@ test("«Да» on «Планшет ваш?» signs the computer", async () => {
   expect(keyMock.sent).toEqual([{ path: `mine/${KEY("c")}`, body: expect.objectContaining({ yes: true }) }]);
 });
 
+test("«Да» with a saved key asks for the password and sends it as the opener (keys-5)", async () => {
+  const user = userEvent.setup();
+  const ul = await list("locked");
+  await user.click(within(ul).getByRole("button", { name: "Да" }));
+  const dialog = await screen.findByRole("dialog", { name: "Планшет ваш?" });
+  await user.type(dialog.querySelector("input[type=password]") as HTMLElement, "липа-Кедр-47-ольха");
+  await user.click(within(dialog).getByRole("button", { name: "Да" }));
+  await screen.findByText(/Планшет · с 5 декабря/);
+  expect(keyMock.sent[0]?.body.opener).toEqual({ password: "липа-Кедр-47-ольха" });
+});
+
 test("«Отозвать» of a saved key: the result per crystal and «Пароль простой?»; the password goes as the opener", async () => {
   const user = userEvent.setup();
   const ul = await list("locked");

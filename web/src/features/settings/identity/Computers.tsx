@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { type Computer, type Identity, keyError, withWindow } from "./api";
+import { KeyDialog } from "./KeyDialog";
 import { RevokeComputer } from "./RevokeComputer";
 
 export function Computers({
@@ -23,6 +24,9 @@ export function Computers({
   const [revoking, setRevoking] = useState<Computer | null>(null);
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState("");
+  // «Да» with a saved key (locked): the password signs the statement, as in «Отозвать»
+  const [asking, setAsking] = useState<Computer | null>(null);
+  const [password, setPassword] = useState("");
   const rows = me.computers ?? [];
   if (rows.length === 0) return null;
   const date = (at?: string | null) => {
@@ -32,7 +36,12 @@ export function Computers({
       : "";
   };
   const name = (c: Computer) => c.label || c.key.slice(0, 4);
-  const yes = async (c: Computer) => {
+  const yes = async (c: Computer, pass?: string) => {
+    if (pass === undefined && me.key?.state === "locked") {
+      setPassword("");
+      setAsking(c);
+      return;
+    }
     setBusy(c.key);
     setFailure("");
     try {
@@ -40,10 +49,11 @@ export function Computers({
         data(
           await api.POST("/identity/computers/{key}/mine", {
             params: { path: { key: c.key } },
-            body: { window: win, yes: true },
+            body: pass ? { window: win, yes: true, opener: { password: pass } } : { window: win, yes: true },
           }),
         ),
       );
+      setAsking(null);
       onChange();
     } catch (e) {
       setFailure(keyError(e, t));
@@ -102,10 +112,49 @@ export function Computers({
           </li>
         ))}
       </ul>
-      {failure && (
+      {failure && !asking && (
         <span className="fielderr" role="alert">
           {failure}
         </span>
+      )}
+      {asking && (
+        <KeyDialog
+          title={t("identity.is_yours", { name: name(asking) })}
+          busy={busy !== ""}
+          onClose={() => setAsking(null)}
+          actions={
+            <>
+              <Button size="sm" variant="ghost" onPress={() => setAsking(null)} isDisabled={busy !== ""}>
+                {t("identity.cancel")}
+              </Button>
+              <Button
+                size="sm"
+                isPending={busy !== ""}
+                isDisabled={!password}
+                onPress={() => void yes(asking, password)}
+              >
+                {t("identity.yes")}
+              </Button>
+            </>
+          }
+        >
+          <label>
+            <span className="settings__label">{t("identity.password")}</span>
+            <input
+              className="fld"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              disabled={busy !== ""}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          {failure && (
+            <p className="fielderr" role="alert">
+              {failure}
+            </p>
+          )}
+        </KeyDialog>
       )}
       {revoking && (
         <RevokeComputer

@@ -415,8 +415,8 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
         have = {s["envelope"]["signed"] for s in statements(conn, uid, crystal)}
         order = sorted(range(len(envs)), key=lambda i: KINDS.index((claims[i][1] or {}).get("what"))
                        if (claims[i][1] or {}).get("what") in KINDS else 9)
-        computers = {c.get("id"): e for e, c in claims if c and c.get("what") == "computer"
-                     and checked(conn, e, "computer") is not None}
+        computers = {(c.get("id"), c.get("key")): e for e, c in claims if c and c.get("what") == "computer"
+                     and checked(conn, e, "computer") is not None}     # клиент шлёт computer каждого своего ключа
         how = token_how(conn, principal.token_id, uid)
         token_key = None
         for i in order:
@@ -435,9 +435,7 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
                 elif what == "person":
                     if claim.get("uid") != str(uid) or checked(conn, env, "person") is None:
                         continue
-                    computer = computers.get(claim["id"])
-                    if computer is not None and keys.parse_signed(computer["signed"]).get("key") != claim["key"]:
-                        computer = None
+                    computer = computers.get((claim["id"], claim["key"]))
                     present(conn, uid, {"person": env, "computer": computer}, how, crystal=crystal, actor=uid,
                             label=_label(conn, principal.token_id), stolen=body.get("stolen") is True)
                     token_key = claim["key"]
@@ -445,7 +443,7 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
                     results[i] = "kept"
                 elif what == "computer":
                     known_id = _row(conn, uid, crystal, claim["id"])
-                    if known_id is None or claim["id"] not in computers:
+                    if known_id is None or claim["id"] not in {i for i, _k in computers}:
                         continue
                     _computer(conn, uid, claim["id"], claim["key"], label=None, computer_env=env)
                     results[i] = "kept"
@@ -728,10 +726,13 @@ def own_statements(conn, state, uid: uuid.UUID) -> tuple[list[dict], dict]:
         env = _envelope(row[0], row[1])
     items.append(env)
     person = doc.get("person") if doc.get("base") == keyfile._base(conn) else None
-    signed = conn.execute("SELECT signed, sig FROM computer_key WHERE id = %s AND key = %s", (id_, key)).fetchone()
-    if signed and signed[0]:
-        items.append(_envelope(signed[0], signed[1]))
-    elif person is not None and person.get("state") == "open" and person.get("id") == id_:
+    # каждый заверенный этим id компьютер, не только этот: «Да» на «Ноутбук ваш?» уходит на серверы отсюда
+    vouched_here = conn.execute("SELECT key, signed, sig FROM computer_key WHERE id = %s AND signed IS NOT NULL "
+                                "AND cancelled IS NULL ORDER BY key", (id_,)).fetchall()
+    for _key, vsigned, vsig in vouched_here:
+        items.append(_envelope(vsigned, vsig))
+    if not any(k == key for k, _s, _g in vouched_here) and person is not None and person.get("state") == "open" \
+            and person.get("id") == id_:
         pair = keys.derive(keyfile._bytes(person["secret"], keyfile.PERSON_SECRET), "identity")
         cenv = keys.sign_claim(pair, {"what": "computer", "at": _iso(_now()), "id": id_, "key": key})
         conn.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, %s, %s) "
