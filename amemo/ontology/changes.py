@@ -55,7 +55,9 @@ def _past(conn, crystal, checksum):
     ).fetchone()
     if not row:
         raise ValueError("unknown branch revision")
-    return row[0], bytes(row[1])
+    # a snapshot is trusted by its digest; built-in bytes of an earlier release come back as a foreign schema
+    raw = bytes(row[1])
+    return artifact.foreign(row[0], raw), raw
 
 
 def _candidate(conn, crystal, request, *, network):
@@ -101,7 +103,7 @@ def _candidate(conn, crystal, request, *, network):
     _, raw = artifact.load(
         lock, upload=upload.encode() if upload is not None else None, cached=cached, fetch_git=network
     )
-    return {"format": "amemo.crystal-lock/1", "ontology": pin}, raw
+    return artifact.foreign({"format": "amemo.crystal-lock/1", "ontology": pin}, raw), raw
 
 
 def _from_git(spec, *, network):
@@ -269,8 +271,13 @@ def preview(conn, crystal, request, *, owner, network=True):
         if "ancestor" in request:
             base_pin, base_raw = _past(conn, crystal, request["ancestor"])
             base = artifact.verify(encode(base_pin), base_raw)
-        elif request.get("builtin") in JOINING:
-            # a built-in pack of kinds joins the crystal's own definitions; the plain core is the ancestor
+        elif request.get("builtin") in JOINING and current["lock"]["ontology"] != {
+            **current["lock"]["ontology"],
+            "id": request["builtin"],
+            "source": {"kind": "builtin"},
+        }:
+            # a built-in pack of kinds joins the crystal's own definitions; the plain core is the ancestor. The same
+            # built-in pack of another release replaces its earlier words instead of conflicting with them
             base = {"concepts": [], "templates": []}
         if base is not None:
             merged, conflicts = merge(base, old, doc)

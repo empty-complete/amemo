@@ -52,10 +52,11 @@ def read(root, parts):
         if lock["ontology"]["sha256"] != checksum:
             raise ValueError("incorrect historical ontology digest")
         artifact.verify(encode(lock), body)
-        artifacts[checksum] = (lock, body)
+        # an older bundle: built-in bytes of its release are a foreign schema here
+        artifacts[checksum] = (artifact.foreign(lock, body), body)
     if pin["sha256"] not in artifacts:
         raise ValueError("the bundle lacks its active ontology")
-    return decode(raw, LOCK_LIMIT), artifacts
+    return artifacts[pin["sha256"]][0], artifacts
 
 
 def original_revision(conn, crystal, base, revision):

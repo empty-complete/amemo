@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 from .. import packs
 from ..model_v1 import Concept, Template
-from .lock import ARTIFACT_LIMIT, REPOSITORY, check_path, decode, digest, encode, make_lock, parse_lock
+from .lock import ARTIFACT_LIMIT, LOCK_LIMIT, REPOSITORY, check_path, decode, digest, encode, make_lock, parse_lock
 
 
 @functools.lru_cache(maxsize=1)
@@ -197,6 +197,37 @@ def git_blob(source):
     raise ValueError("missing Git blob")
 
 
+def older_core(version):
+    """The schema was written for an earlier core: a later core keeps all of it (as bundle._older_core), so a crystal
+    of an earlier release opens, goes back and moves between devices. A schema of a later core stops here."""
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return isinstance(version, str) and Version(version) < Version(core().version)
+    except InvalidVersion:
+        return False
+
+
+def ours(lock, raw):
+    """The bytes are the built-in schema of this release that the lock names."""
+    pin = parse_lock(encode(lock) if isinstance(lock, dict) else lock)
+    if pin["source"]["kind"] != "builtin":
+        return False
+    try:
+        return builtin(pin["id"])[1] == raw
+    except ValueError:
+        return False
+
+
+def foreign(lock, raw):
+    """A schema that calls itself built-in with other bytes than ours (another release, a hand edit) is an ordinary
+    foreign schema with the usual preview: its lock names a local file and never our built-in source."""
+    pin = parse_lock(encode(lock) if isinstance(lock, dict) else lock)
+    if pin["source"]["kind"] != "builtin" or ours(lock, raw):
+        return decode(encode(lock), LOCK_LIMIT) if isinstance(lock, dict) else decode(lock, LOCK_LIMIT)
+    return make_lock(decode(raw, ARTIFACT_LIMIT), raw, {"kind": "local", "path": "ontology.json"})
+
+
 def verify(lock, raw):
     pin = parse_lock(lock)
     if not isinstance(raw, bytes) or len(raw) > ARTIFACT_LIMIT or digest(raw) != pin["sha256"]:
@@ -207,11 +238,10 @@ def verify(lock, raw):
         or set(doc) != {"format", "id", "version", "core", "concepts", "templates"}
         or doc["format"] != "amemo.ontology/1"
         or any(doc[k] != pin[k] for k in ("id", "version", "core"))
-        or doc["core"] != core().version
+        or (doc["core"] != core().version and not older_core(doc["core"]))
     ):
         raise ValueError("incompatible ontology")
-    if pin["source"]["kind"] == "builtin" and builtin(pin["id"])[1] != raw:
-        raise ValueError("unknown builtin version")
+    # built-in bytes of another release are checked below like any foreign schema (foreign() renames their source)
     if not all(isinstance(doc[k], list) and len(doc[k]) <= 4096 for k in ("concepts", "templates")):
         raise ValueError("invalid definitions")
     concepts = [Concept.model_validate_json(encode(c), strict=True) for c in doc["concepts"]]
