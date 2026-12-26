@@ -309,10 +309,11 @@ def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_
     fresh = audit.preview()
     assert fresh["atoms"] == nxt["atoms"] - 1
     audit.start(fresh)
+    # the privacy trigger moved the epoch: nothing of the old consent is reused, every page is read again
     done = audit.finish(fresh)
-    assert done["state"] == "completed" and done["coverage"]["reused"] == 1
+    assert done["state"] == "completed" and done["coverage"]["reused"] == 0
     assert all(str(b) not in json.dumps(s) for s, _, _ in audit.calls[count:])
-    assert not any(s["anchor"] == str(a) for s, _, _ in audit.calls[count:])
+    assert any(s["anchor"] == str(a) for s, _, _ in audit.calls[count:])
     assert reports.compare({"claim": "Old"}, None, False) == "unverified"
 
 
