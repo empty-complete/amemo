@@ -14,6 +14,7 @@ import type { TeamPlace } from "../../api/queries/teamSection";
 import type { components } from "../../api/schema";
 import { Select } from "../../ui/Select";
 import { useProfileName } from "../settings/profile";
+import { Confirm } from "./Confirm";
 import { roleName, teamError } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -329,6 +330,8 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   const list = useQuery({ queryKey: key, queryFn: a.list, retry: false });
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState("");
+  // «Это автор» and «Вернуть» open a window with the full id to check by voice; only its button answers
+  const [sure, setSure] = useState<TeamAsk | null>(null);
   if (!list.data?.length) return null;
   const day = (at: string) =>
     new Date(at).toLocaleDateString(i18n.language, { day: "numeric", month: "long" });
@@ -350,6 +353,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     }
   };
+  const asWord = (ask: TeamAsk) => (ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author"));
   return (
     <section className="teamsec__part" aria-label={t("team.asks.title", { count: list.data.length })}>
       <h4 className="teamsec__head">{t("team.asks.title", { count: list.data.length })}</h4>
@@ -374,11 +378,8 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
               </span>
               <span className="cryrow__acts">
                 {ask.known ? (
-                  <Button
-                    size="sm"
-                    onPress={() => void answer(ask.id, true, ask.known === "removed" ? "readmit" : "author")}
-                  >
-                    {ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author")}
+                  <Button size="sm" onPress={() => setSure(ask)}>
+                    {asWord(ask)}
                   </Button>
                 ) : (
                   <>
@@ -411,6 +412,20 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
         <p className="crymerge__error" role="alert">
           {failure}
         </p>
+      )}
+      {sure && (
+        <Confirm
+          title={asWord(sure)}
+          text={who(sure)}
+          action={asWord(sure)}
+          onClose={() => setSure(null)}
+          run={async () => {
+            await a.answer(sure.id, true, "reader", sure.known === "removed" ? "readmit" : "author");
+            void qc.invalidateQueries({ queryKey: ["team"] });
+          }}
+        >
+          <p className="teamdlg__note teamdlg__id">{t("team.asks.uid", { id: sure.uid ?? "" })}</p>
+        </Confirm>
       )}
     </section>
   );
