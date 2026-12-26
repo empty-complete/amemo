@@ -1884,7 +1884,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             for i in range(0, len(rest), PUSH_LINKS):
                 new.append({"agent": agent, "changeset": cs, "records": [], "revisions": [],
                             "links": rest[i:i + PUSH_LINKS]})
-        new = _in_reference_order(conn, new)
+        new = _in_reference_order(conn, new, remote.crystal)
         used: set = set()
         for u in new:
             # id единицы — id локального пакета, если он ещё не занят (у сервера пакет с тем же id); иначе новый
@@ -1899,9 +1899,26 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     return len(new)
 
 
-def _in_reference_order(conn, units: list[dict]) -> list[dict]:
+def _as_rows(conn, crystal, ids) -> dict:
+    """id → строка кристалла, под которой ссылка на него уходит (ids.body_out): своя карточка — её копия, двойник —
+    строка кристалла (held). Чего кристалл не держит, остаётся как есть."""
+    from .sync_ids import held
+
+    ids = {i for i in ids if i is not None}
+    out = {i: i for i in ids}
+    wires = held(conn, crystal, ids, outside=True)
+    if wires:
+        rows = dict(conn.execute("SELECT coalesce(origin, id), id FROM atom WHERE crystal = %s "
+                                 "AND coalesce(origin, id) = ANY(%s)", (crystal, sorted(set(wires.values()), key=str)))
+                    .fetchall())
+        out.update({a: rows[w] for a, w in wires.items() if w in rows})
+    return out
+
+
+def _in_reference_order(conn, units: list[dict], crystal) -> list[dict]:
     """Единицы так, чтобы единица с записями, на которые ссылаются тела или связи другой, шла раньше неё (иначе
-    сервер отверг бы ссылку как ведущую вне кристалла). Цикл — порядок создания."""
+    сервер отверг бы ссылку как ведущую вне кристалла). Цикл — порядок создания. Ссылка на свою карточку — ссылка
+    на её копию в кристалле (_as_rows)."""
     home = {atom: i for i, u in enumerate(units) for atom in u["records"]}
     refs = _refs_of(conn, [r for u in units for r in u["revisions"]])
     ends = {}
@@ -1916,6 +1933,7 @@ def _in_reference_order(conn, units: list[dict]) -> list[dict]:
             wanted |= refs.get(atom, set())
         for link_id in u["links"]:
             wanted |= ends.get(link_id, set())
+        wanted = set(_as_rows(conn, crystal, wanted).values())
         needs.append({home[a] for a in wanted if a in home and home[a] != i})
     order, state = [], {}
 
@@ -2125,7 +2143,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     # one that went home because the server already has it (_Apply._move_back) is there: the unit may leave
     blocked -= set(held(conn, remote.crystal, blocked, outside=True))
     for unit_id, agent, recs, revs, links, before in rows:
-        waits = _depends_on(conn, recs, revs, links) & blocked
+        waits = _depends_on(conn, recs, revs, links, remote.crystal) & blocked
         if waits:
             conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s", (Jsonb(_local_report(
                 "depends_on_rejected", "not sent: it refers to a record the server refused (" +
@@ -2296,15 +2314,16 @@ def _retry_after_answer(conn, remote: Remote) -> None:
 BUSY: set[str] = set()                # имена подключений, у которых сейчас идёт обмен (для интерфейса: «обмен идёт»)
 
 
-def _depends_on(conn, recs, revs, links) -> set:
-    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий."""
+def _depends_on(conn, recs, revs, links, crystal) -> set:
+    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий; своя карточка — её
+    копия в кристалле (_as_rows)."""
     own = set(recs)
     out = set()
     for src, dst in conn.execute("SELECT src_atom, dst_atom FROM link WHERE id = ANY(%s)", (list(links),)).fetchall():
         out |= {src, dst}
     for refs in _refs_of(conn, list(revs)).values():
         out |= set(refs)
-    return out - own
+    return set(_as_rows(conn, crystal, out).values()) - own
 
 
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:
@@ -2480,6 +2499,12 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
     # local ids of rows that got one on collision go out as the server's ids, and come back as local ids
     ids = Ids(conn, remote.id, remote.crystal)
+    if path.rstrip("/").endswith("/submit") and isinstance(body, dict) and isinstance(body.get("proposals"), list):
+        # a proposed text names rows of other crystals too (the own card a source cites): they leave as the rows of
+        # this crystal that stand for them (its copy), as the exchange sends them (body_out)
+        body = {**body, "proposals": [{**p, "payload": ids.body_out(p["payload"])}
+                                      if isinstance(p, dict) and isinstance(p.get("payload"), dict) else p
+                                      for p in body["proposals"]]}
     path, body, params = ids.outward(path), ids.outward(body), ids.outward(params)
     if sign_as is not None and path == "/api/v1/submit" and isinstance(body, dict):
         try:
@@ -2573,7 +2598,8 @@ def server_numbers(conn: psycopg.Connection, proposals):
 def features(conn: psycopg.Connection, remote: Remote, *, agent: str, transport: Transport | None = None) -> dict:
     """GET /sync/state сервера — его возможности (features) перед действием, которого прежний сервер не поймёт
     (sync_docs.require_feature)."""
-    return forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent, transport=transport)
+    return forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent, transport=transport,
+                   params={"features": ",".join(CLIENT_FEATURES)})
 
 
 def installation(conn: psycopg.Connection, remote: Remote) -> str | None:
@@ -3384,9 +3410,11 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the crystal {name} already has a version of "
                             f"{', '.join(f'atm:{a}' for a in there[:5])}: compare the versions and send yours "
                             "instead of publishing", code="version_there", status=409)
-        chosen, frontier = set(start), list(start)
+        # own cards, chosen or cited, leave as copies and stay at home whole (10.8)
+        documents: set[uuid.UUID] = cards.card_ids(conn, start)
+        chosen = set(start) - documents
+        frontier = list(chosen)
         chain: set[uuid.UUID] = set()
-        documents: set[uuid.UUID] = set()           # own cards the records cite: they leave as copies (10.8)
         while frontier:
             atom_id = frontier.pop()
             targets = {r[0] for r in conn.execute(
@@ -3433,18 +3461,19 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             marks = family.marks_for(conn, a, remote.crystal) if marking else []
             conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS DISTINCT FROM %s",
                          (marks or None, a, marks or None))
-        # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
-        copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
-        moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
         # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
-        # ссылаются (_unit_body), не другие версии объекта
+        # ссылаются (_unit_body), не другие версии объекта. Раньше копий карточек: их тела держат файл, и запись в
+        # облачный кристалл без строки sync_object отказывает (records._check_closed)
         cited = sorted({uuid.UUID(o) for item in leaving["items"] for o in outgoing.objects_of(item["body"])}
                        | {r[0] for r in conn.execute(
                            "SELECT DISTINCT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
                            "WHERE c.atom_id = ANY(%s)", (sorted(chosen),)).fetchall()}, key=str)
         conn.execute("INSERT INTO sync_object (object_id, remote, origin) SELECT o.id, %s, 'local' FROM object o "
                      "WHERE o.id = ANY(%s) ON CONFLICT DO NOTHING", (remote.id, cited))
+        # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
+        copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
+        moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # everything the sending checks, before anything is final (review outgoing-8): a unit that would be refused
         # later refuses the publishing now, and the transaction leaves all as it was
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
@@ -3707,6 +3736,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
 
     cited: dict[uuid.UUID, set] = {}
 
+    # a chosen own card leaves as a copy too, as in publish (10.8): it is a document, not a record that moves
+    own = cards.card_ids(conn, start)
+    start = [a for a in start if a not in own]
     chosen = set(start)
     missing = set()
     for a in start:
@@ -3741,8 +3773,8 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
     # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
     from . import outgoing
-    docs_alone = set().union(*(cited.get(a, set()) for a in start))
-    docs_chain = set().union(*(cited.get(a, set()) for a in chain))
+    docs_alone = own.union(*(cited.get(a, set()) for a in start))
+    docs_chain = own.union(*(cited.get(a, set()) for a in chain))
     leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain)
     alone = [i for i in leaving["items"]
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
