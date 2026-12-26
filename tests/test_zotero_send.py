@@ -376,6 +376,30 @@ def test_cards_programs_0_a_sent_cloud_card_does_not_stop_later_readings(kb, sto
     assert reading()["failed"] == 0                         # the link version moved on
 
 
+def test_cards_programs_5_changes_made_in_zotero_before_the_first_refresh_reach_the_card(kb, store, docs, zotero):
+    """A sent item changed in Zotero before the first «Обновить» was taken as read: its version was stored and the
+    card kept its empty fields. Only what differs from what amemo sent reaches the card, so a type the round trip
+    loses (speech comes back as document) changes nothing."""
+    ready(kb, store, docs, zotero)
+    article = card(kb, store, docs, {"type": "article-journal", "title": "Glass fins under wind", "language": "en"})
+    talk = card(kb, store, docs, {"type": "speech", "title": "A talk on anchors", "language": "en"})
+    zotero.window = "allow"
+    with zotero.sending():
+        assert send.send(kb, store, files="none", base=zotero.base)["created"] >= 2
+    key = kb.execute("SELECT item_key FROM zotero_sent WHERE atom_id = %s", (article,)).fetchone()[0]
+    zotero.change(key, DOI="10.1234/fins.2021", abstractNote="Filled in Zotero.", title="Glass fins under wind load")
+    before = {a: kb.execute("SELECT n FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
+              for a in (article, talk)}
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    bib = kb.execute("SELECT payload->'bib' FROM atom_current WHERE atom_id = %s", (article,)).fetchone()[0]
+    assert (bib["DOI"], bib["abstract"], bib["title"]) == ("10.1234/fins.2021", "Filled in Zotero.",
+                                                           "Glass fins under wind")
+    offered = [r[0] for r in kb.execute("SELECT fields FROM card_proposal WHERE atom_id = %s", (article,))]
+    assert offered == [{"title": {"value": "Glass fins under wind load", "origin": "zotero"}}]
+    assert kb.execute("SELECT n FROM atom_current WHERE atom_id = %s", (talk,)).fetchone()[0] == before[talk]
+    assert kb.execute("SELECT count(*) FROM card_proposal WHERE atom_id = %s", (talk,)).fetchone()[0] == 0
+
+
 def test_cards_zotero_2_the_published_copy_of_a_card_does_not_go_as_a_second_item(kb, store, docs, zotero):
     """Publishing makes a second card in the cloud crystal; both went to Zotero, each with the file."""
     import uuid

@@ -2441,7 +2441,8 @@
       "already_undone": "The merge is already undone",
       "merged_again": "Cannot undo: the record was merged again",
       "edited_later": "Cannot undo: the record was edited since",
-      "status_changed": "Cannot undo: the record's status changed"
+      "status_changed": "Cannot undo: the record's status changed",
+      "edition_cited": "Cannot undo: an edition is already cited"
     },
     "choose": "The records hold different values: choose which stays",
     "from_kept": "from the one that stays",
@@ -2605,6 +2606,8 @@
       "diverged_tip": "Changed here and on the server. Choose the text.",
       "lost": "Not on the server",
       "lost_tip": "The server lost this revision. It is kept here.",
+      "file_left": "Without the file",
+      "file_left_tip": "The file could not be read and did not go: {{files}}",
       "edit_resend": "Correct",
       "resend": "Send again",
       "move_personal": "Move to a personal crystal",

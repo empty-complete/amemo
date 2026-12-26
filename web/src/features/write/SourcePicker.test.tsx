@@ -32,7 +32,10 @@ test("PDF: найти файл, выделить цитату на страни�
   const user = userEvent.setup();
   const pick = vi.fn();
   await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
-  await user.type(screen.getByRole("searchbox", { name: "Найти файл по имени, названию или автору" }), "Руковод");
+  await user.type(
+    screen.getByRole("searchbox", { name: "Найти файл по имени, названию или автору" }),
+    "Руковод",
+  );
   await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
   await user.click(screen.getByRole("button", { name: "Следующая страница" }));
   await user.click(await screen.findByRole("button", { name: "выделить на странице 2" }));

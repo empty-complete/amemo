@@ -870,7 +870,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job */
+        /** «В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job; {job, close: true} — «Убрать»: the job leaves the bar (also after «Принять» on a set) */
         post: operations["documentLookup"];
         delete?: never;
         options?: never;
@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed */
+        /** Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed, edition_cited */
         post: operations["undoMerge"];
         delete?: never;
         options?: never;
@@ -5915,7 +5915,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has). Off on a team server */
+        /** Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has), file_left (accepted without a file chosen to go, which could not be read; until the server holds it). Off on a team server */
         get: operations["listCrystalSyncRecords"];
         put?: never;
         post?: never;
@@ -9671,8 +9671,8 @@ export interface components {
             ref: string;
             label: string;
             /** @enum {string} */
-            state: "unsent" | "sent" | "rejected" | "diverged" | "lost";
-            /** @description rejected: the server's reason */
+            state: "unsent" | "sent" | "rejected" | "diverged" | "lost" | "file_left";
+            /** @description rejected: the server's reason; file_left: the names of the files that could not be read and did not go */
             reason: string | null;
             /**
              * Format: uuid
@@ -9965,7 +9965,7 @@ export interface components {
              * @description Why undo is not possible now
              * @enum {string|null}
              */
-            why?: "already_undone" | "merged_again" | "edited_later" | "status_changed" | null;
+            why?: "already_undone" | "merged_again" | "edited_later" | "status_changed" | "edition_cited" | null;
         };
         RecordMerges: {
             /** @description This record was merged into that one (the bar «Merged into») */
@@ -14200,6 +14200,8 @@ export interface operations {
                     search?: boolean;
                     /** Format: uuid */
                     job?: string;
+                    /** @enum {boolean} */
+                    close?: true;
                 };
             };
         };

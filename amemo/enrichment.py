@@ -983,7 +983,7 @@ def _apply_clarify(conn, p, context) -> dict:
         raise _Closed("withdrawn", "clarity_disabled")
     body = p["body"]
     atom_id = uuid.UUID(body["atom"][4:])
-    _, payload, _, _ = _lock_inputs(conn, p)[atom_id]
+    _, payload, _, status = _lock_inputs(conn, p)[atom_id]
     slot = body["lang"]
     words = payload["body"][slot].replace(body["before"], body["after"], 1)
     payload = {**payload, "body": {**payload["body"], slot: words}}
@@ -992,6 +992,10 @@ def _apply_clarify(conn, p, context) -> dict:
                              agent=f"model:{model}", reason=body["reason"], check_report={"clarify": context})
     if written.revisions[0].created:
         credits.from_run(conn, written.revisions[0].revision_id, p["proposer_run_id"])
+    if status == "verified":        # a person confirmed the words that stood before; these were read by a model only
+        at = conn.execute("SELECT created_at FROM changeset WHERE id = %s", (written.changeset_id,)).fetchone()[0]
+        records.set_status_locked(conn, "atom", atom_id, "auto_verified", agent=f"model:{model}", reason="clarify",
+                                  at=at, pending_body=True)
     return {"atom": body["atom"], "revision": written.revisions[0].n, "changeset_id": str(written.changeset_id)}
 
 

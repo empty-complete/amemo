@@ -50,6 +50,8 @@ async def endpoint(request):
                 return work.apply(conn, store, body["job"], picks, agent=agent)
             if set(body) == {"job"}:
                 return work.results(conn, body["job"])
+            if set(body) == {"job", "close"} and body["close"] is True:
+                return work.close(conn, body["job"])
             if set(body) - {"cards", "search"} or body.get("search", False) not in (True, False):
                 raise Refused("invalid_request", 422)
             ids = _cards(body)

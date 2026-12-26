@@ -621,6 +621,20 @@ def test_clarify_publishes_one_attributed_revision_with_original_in_history(kb):
     assert restored.value.code == "owner_restored"
 
 
+def test_a_wording_edit_takes_the_mark_of_a_person_off(kb):
+    """«Проверено» is the word of a person about the words that stood there: new words of a model do not inherit it."""
+    ref = note(kb, "checked", "Я бы бы хотел записать.")
+    records.set_status(kb, "atom", uid(ref), "verified", agent=OWNER)
+    kb.execute("UPDATE maintenance_state SET allow_clarity = true")
+    lnk, rev = linker(kb), reviewer(kb)
+    p = enrichment.propose(kb, principal=lnk, op="clarify", body={
+        "atom": ref, "revision": 1, "lang": "ru", "before": "бы бы", "after": "бы", "reason": "Remove a repeated word."})
+    accept(kb, p, rev)
+    seal(kb, lnk, rev)
+    n, payload, _kind, status = head(kb, ref)
+    assert (n, payload["body"]["ru"], status) == (2, "Я бы хотел записать.", "auto_verified")
+
+
 def test_clarify_rejects_ambiguous_spans_numbers_private_and_stale(kb):
     kb.execute("UPDATE maintenance_state SET allow_clarity = true")
     ref = note(kb, "scope", "путь 12 км, путь открыт")

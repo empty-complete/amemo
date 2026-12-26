@@ -531,6 +531,8 @@ def recheck(conn, person) -> int:
                                "AND signed IS NOT NULL AND fits IS NULL", (person,)).fetchall():
         n += verify(conn, rev)
     reclaim(conn)
+    from . import witness                   # the person's unchecked witnesses too (read-8 live-witness-4)
+    witness.rekey(conn, person)
     return n
 
 

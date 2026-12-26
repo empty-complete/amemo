@@ -709,10 +709,10 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/lookup:
     post:
-      summary: "«В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job"
+      summary: "«В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job; {job, close: true} — «Убрать»: the job leaves the bar (also after «Принять» on a set)"
       operationId: documentLookup
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "search": {"type": "boolean"}, "job": {"type": "string", "format": "uuid"}}}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "search": {"type": "boolean"}, "job": {"type": "string", "format": "uuid"}, "close": {"type": "boolean", "enum": [true]}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/LookupPlan"}, {"$ref": "#/components/schemas/LookupResults"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
@@ -3889,7 +3889,7 @@ paths:
     post:
       tags: [write]
       operationId: undoMerge
-      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed"
+      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed, edition_cited"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200":
@@ -6165,7 +6165,7 @@ paths:
     get:
       tags: [sync]
       operationId: listCrystalSyncRecords
-      summary: "Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has). Off on a team server"
+      summary: "Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has), file_left (accepted without a file chosen to go, which could not be read; until the server holds it). Off on a team server"
       responses:
         "200":
           description: OK
@@ -10018,8 +10018,8 @@ components:
       properties:
         ref: { type: string }
         label: { type: string }
-        state: { type: string, enum: [unsent, sent, rejected, diverged, lost] }
-        reason: { type: [string, "null"], description: "rejected: the server's reason" }
+        state: { type: string, enum: [unsent, sent, rejected, diverged, lost, file_left] }
+        reason: { type: [string, "null"], description: "rejected: the server's reason; file_left: the names of the files that could not be read and did not go" }
         item: { type: [string, "null"], format: uuid, description: "diverged: the open divergence item (GET /review/items/{id})" }
 
     PublishPreview:
@@ -10260,7 +10260,7 @@ components:
         at: { type: string, format: date-time }
         agent: { type: string, description: "Who merged" }
         undoable: { type: boolean }
-        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, null], description: "Why undo is not possible now" }
+        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, edition_cited, null], description: "Why undo is not possible now" }
 
     RecordMerges:
       type: object

@@ -399,7 +399,8 @@ class _Level2:
         row = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
                                 (object_id, src["object_version"])).fetchone()
         return bool(row and row[0]) and self.conn.execute(
-            "SELECT 1 FROM source_witness WHERE digest = %s AND quote_hash = %s AND verdict = ANY(%s) LIMIT 1",
+            "SELECT 1 FROM source_witness w WHERE w.digest = %s AND w.quote_hash = %s AND w.verdict = ANY(%s) "
+            f"AND {witness.counted('w')} LIMIT 1",
             (row[0], witness.quote_hash(quote), list(witness.FOUND))).fetchone() is not None
 
     def judge(self, i: int, src: dict, info, where: str, is_atom: bool) -> SourceCheck:

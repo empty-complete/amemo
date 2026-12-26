@@ -78,3 +78,15 @@ def test_a_document_with_a_card_added_again_with_an_unquoted_typo_fixed_raises_n
     revision = pg.execute("SELECT s.atom_revision_id FROM source s WHERE s.object_id = %s AND s.quote IS NOT NULL",
                           (v.object_id,)).fetchone()[0]
     assert review._stale_sources(pg, "atom", revision) == []        # a later edit of the record asks nothing either
+
+
+def test_a_newer_version_with_an_added_paragraph_is_never_shown_by_the_older_file(pg, store, tmp_path):
+    """documents-pages-1: kin() was symmetrical, so a quote from the new paragraph opened the copy of version 1."""
+    from amemo import same_text
+    file = make_pdf(tmp_path / "away" / "ветер.pdf", [TEXT])
+    v = _cited(pg, store, file)
+    make_pdf(file, [TEXT + "<p>Добавлен абзац о порывах до 12 м/с.</p>"])
+    assert moved.new_version(pg, store, v.object_id, file, agent="person:ann") == 2
+    assert pg.execute("SELECT count(*) FROM object_text_equal").fetchone()[0] == 1      # the old quotes stand in 2
+    assert same_text.kin(pg, v.object_id, 1) == [2]
+    assert same_text.kin(pg, v.object_id, 2) == []

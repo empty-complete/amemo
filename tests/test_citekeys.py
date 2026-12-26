@@ -72,6 +72,19 @@ def test_files_lists_6_a_written_bib_file_keeps_the_label_a_merged_card_brought(
     assert "{kolmogorov1941," in text and "{kolmogorov1941a," in text
 
 
+def test_cards_programs_4_a_merged_card_is_one_bibitem_for_latex_and_both_names_in_the_bib_file(kb, store, docs):
+    """A list of records gave the label a merge brought as a second \\bibitem: the work printed twice, numbered twice."""
+    from amemo import reference_list
+    from amemo.cite import bibtex
+    a = write(kb, store, docs, card(KOLMOGOROV))
+    b = write(kb, store, docs, card({**KOLMOGOROV, "title": "Локальная структура турбулентности (перевод)"}, "@d"))
+    merges.merge(kb, a, b, agent=PERSON, choices={"bib.title": "survivor", "bib.issued": "survivor"})
+    latex = reference_list.make(kb, refs=[f"atm:{a}"], use=False)["latex"]
+    assert latex.count("\\bibitem") == 1 and "{kolmogorov1941}" in latex
+    text = bibtex.write(reference_list.collect(kb, refs=[f"atm:{a}"]))
+    assert "{kolmogorov1941," in text and "{kolmogorov1941a," in text
+
+
 def test_p8_9_a_label_of_two_cards_stays_an_external_source(kb, store, docs):
     version = objects.ingest(kb, store, docs, MD, agent=PERSON)
     own = {"object": version.ref, "object_version": version.n, "digest": version.digest}

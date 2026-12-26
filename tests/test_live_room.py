@@ -366,14 +366,14 @@ def test_the_base_of_the_room_goes_out_with_its_id():
     assert room.state(a.id)["base_id"] == BASE["id"]
     _events(a)
     saved = {"id": "55555555-5555-7555-8555-555555555555", "n": 6, "payload": room.payload()}
-    hub.saved(room, saved)
+    hub.saved(room, saved, room.freeze(a.id, clock()))
     event = next(d for e, d in _events(a) if e == "room.saved")
-    assert (event["revision"], event["base_id"]) == (6, saved["id"])
+    assert (event["revision"], event["base_id"], event["by"]) == (6, saved["id"], "Anna")   # «Записано: Anna, …»
     outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 7,
                "payload": {**BASE["payload"], "body": {"ru": "строка\nещё\n"}}}
     hub.revision(RECORD, outside, by="vera")
     event = next(d for e, d in _events(a) if e == "room.revision")
-    assert (event["revision"], event["base_id"]) == (7, outside["id"])
+    assert (event["revision"], event["base_id"], event["variants"]) == (7, outside["id"], 0)
 
 
 def test_a_text_saved_alone_is_merged_from_its_frozen_version_and_doubles_no_line():

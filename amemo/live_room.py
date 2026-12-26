@@ -192,6 +192,7 @@ class Room:
         self.people: dict[str, Person] = {}
         self.held: dict[str, str] = {}            # field → conn
         self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None}
+        self.variants = 0                         # text places of the last merge where both variants stand
         self.snapshots: dict[int, Snapshot] = {}
         self.empty_since: float | None = now
         self.numbers = 0
@@ -380,6 +381,8 @@ class Room:
         keeps the room's value and is listed (left). The update that brings the room's text to the result."""
         result = merge_.merge3(ancestor, self.payload(), body)
         left = sorted({p.path.split(".")[0].split("~")[0] for p in result.places})
+        # «Два варианта: N»: the text points where both sides wrote and both stand
+        self.variants = len(result.both_added) + sum(1 for p in result.places if p.path.split(".")[0] == "body")
         merged = result.body
         body_ = merged.get("body") if isinstance(merged.get("body"), dict) else {}
         new = body_.get(self.slot) if isinstance(body_.get(self.slot), str) else ""

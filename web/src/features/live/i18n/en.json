@@ -37,6 +37,13 @@
     "copy": "Copy",
     "download": "Download",
     "show": "Show",
-    "link_by_name": "Link only as [[name]]"
+    "link_by_name": "Link only as [[name]]",
+    "waiting": "Waiting for {{name}}",
+    "agreed": "{{name}}: yes",
+    "saved": "Saved: {{name}}, {{time}}",
+    "variants": "Two variants: {{count}}",
+    "other_tab": "Open in another tab",
+    "full": "Full",
+    "not_together": "Together did not work"
   }
 }

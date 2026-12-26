@@ -23,7 +23,8 @@ export function Fill({ cards, onClose }: { cards: string[]; onClose: () => void 
   const ask = useMutation({
     mutationFn: async () => data(await api.POST("/documents/fill", { body: { cards, ask: true } })),
     onSuccess: () => {
-      for (const key of [["documents"], ["document-card"], ["doc-jobs"], ["card-proposals"]])
+      // the open card reads its fields from ["record"] (documents-pages-4)
+      for (const key of [["documents"], ["document-card"], ["doc-jobs"], ["card-proposals"], ["record"]])
         void client.invalidateQueries({ queryKey: key });
       onClose();
     },

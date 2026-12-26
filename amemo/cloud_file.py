@@ -92,6 +92,7 @@ def witnesses(conn: psycopg.Connection, revision_id) -> dict[int, dict]:
     """«Сверено у автора» / «Сверено у участника» и «Анна, 21 декабря» у источников ревизии (lit-31, литература
     10.6): по месту источника — {by: author или member, name, at}. Свой итог первым, иначе новейший (как
     witness.best). Читает строки source_witness, которые пишут lit-30a (приём) и lit-30b (recheck)."""
+    from . import witness
     if revision_id is None or conn.execute("SELECT to_regclass('source_witness')").fetchone()[0] is None:
         return {}
     row = conn.execute(
@@ -104,7 +105,7 @@ def witnesses(conn: psycopg.Connection, revision_id) -> dict[int, dict]:
     out = {}
     for position, person, at, name in conn.execute(
             "SELECT DISTINCT ON (w.position) w.position, w.person, w.checked_at, p.name FROM source_witness w "
-            "LEFT JOIN person p ON p.uid = w.person WHERE w.revision_wire = %s "
+            f"LEFT JOIN person p ON p.uid = w.person WHERE w.revision_wire = %s AND {witness.counted('w')} "
             "ORDER BY w.position, (w.person = %s) DESC, w.checked_at DESC", (wire, me)).fetchall():
         out[position] = {"by": "author" if author is not None and person == author else "member", "name": name,
                          "at": at.isoformat()}

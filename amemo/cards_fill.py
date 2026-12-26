@@ -353,7 +353,35 @@ def second_file(conn, store, card, object_id: str, version: int | None = None, *
     result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent)
     if result.state != "approved":
         raise Refused("card_rejected", 422)
+    _spare_card(conn, atom_id, oid, agent=agent)
     return True
+
+
+def _spare_card(conn, atom_id: uuid.UUID, oid: uuid.UUID, *, agent: str) -> None:
+    """After «Ещё файл» the file is held by one card (documents-pages-5): the one other whole card of the file in this
+    crystal, made by a machine (not checked, no field of a person), is joined into this card, its values left out
+    where they differ; else the two are offered as a pair. A failure leaves the file added."""
+    from . import card_pairs, merges
+    rows = conn.execute(
+        "SELECT DISTINCT a.id, a.status, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE s.object_id = %s AND s.quote IS NULL AND a.kind = 'document' "
+        "AND r.payload ? 'bib' AND a.id <> %s AND a.crystal = (SELECT crystal FROM atom WHERE id = %s) "
+        "AND a.status <> ALL(%s)", (oid, atom_id, atom_id, list(cards.RETIRED))).fetchall()
+    if len(rows) != 1:
+        return
+    other, status, body = rows[0]
+    try:
+        if status != "verified" and not any(str(v).startswith("person:") for v in (body.get("bib_by") or {}).values()):
+            me = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0]
+            conflicts = merges.plan(me, body, f"atm:{atom_id}", f"atm:{other}")["conflicts"]
+            merges.merge(conn, atom_id, other, agent=agent, choices={c["field"]: "survivor" for c in conflicts})
+            return
+        a, b = card_pairs._card(conn, atom_id), card_pairs._card(conn, other)
+        if a is not None and b is not None:
+            older, newer = sorted((a, b), key=lambda c: (c["created"], str(c["id"])))
+            card_pairs.propose(conn, older, newer, agent=agent)
+    except Exception:                              # noqa: BLE001 — the file is added; the spare card stays
+        log.warning("the spare card of a file was not joined", exc_info=True)
 
 
 # --- «Каталист» (5.6, lit-20): по нажатию «Спросить» первые страницы уходят модели ---

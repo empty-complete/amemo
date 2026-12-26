@@ -146,8 +146,12 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
             names = asked.get(card) or [citekeys.main(conn, card) or bib.get("citation-key"), *(
                 k for (k,) in conn.execute("SELECT key FROM cite_key WHERE atom_id = %s AND origin = 'merge' "
                                            "AND NOT main ORDER BY key", (card,)) if citekeys.resolve(conn, k) == card)]
+            # keys are names the article used (one \bibitem each); also are the names a merge brought, written only
+            # into a file (.bib, CSL-JSON), never as a second numbered entry (cards-programs-4)
+            used = card in asked
             out.append({"id": f"atm:{row[0]}", "bib": bib, "bib_en": row[1].get("bib_en"),
-                        "key": names[0], "keys": names[1:], "status": row[2]})
+                        "key": names[0], "keys": names[1:] if used else [], "also": [] if used else names[1:],
+                        "status": row[2]})
     return out
 
 

@@ -171,3 +171,46 @@ def test_read5_pages2_a_published_copy_does_not_take_the_file_from_the_own_card(
     note = a.write(quote, crystal=a.personal)["records"][0]["record_id"]
     body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
     assert body["sources"][0]["edition"] == f"atm:{card}"
+
+
+def _second_file(member, name="Снег.md"):
+    from amemo import objects
+    (member.docs / "Заметки").mkdir(parents=True, exist_ok=True)
+    (member.docs / "Заметки" / name).write_text(f"# Снег\n\n## Кронштейн\n\n{QUOTE}\n", encoding="utf-8")
+    return objects.ingest(member.conn, member.store, member.docs, f"Заметки/{name}", agent=member.agent)
+
+
+def test_documents_pages_5_more_file_joins_the_machine_card_of_that_file(two):
+    """«Ещё файл» left the automatic card of the second file beside it: two cards, no holder, no edition."""
+    from amemo import cards_fill, check
+    a = two["a"]
+    card, _ = own_card_and_fact(a)
+    version = _second_file(a)
+    made = check.submit(a.conn, a.store, a.docs, [check.Proposal("atom", {
+        "kind": "document", "label": {"ru": "Снег"}, "bib": {"type": "document", "title": "Снег"},
+        "sources": [{"object": version.ref, "object_version": version.n, "digest": version.digest}]})],
+        agent="model:amemo-files", crystal=a.personal)
+    assert made.state == "approved", made.report["issues"]
+    spare = made.records[0]["record_id"]
+    assert cards_fill.second_file(a.conn, a.store, card, version.ref, agent=a.agent) is True
+    assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (spare,)).fetchone()[0] == "superseded"
+    assert cards.holder(a.conn, version.object_id, version.n) == f"atm:{card}"
+
+
+def test_documents_pages_5_a_published_card_joined_into_another_keeps_its_file_at_home(two):
+    """B published (copy C), then joined into A: C counted again beside A, so the file had no holder."""
+    from amemo import merges
+    a = two["a"]
+    card_b, _ = own_card_and_fact(a)
+    second = crystals.create(a.conn, "Второй", agent="person:alex")["id"]
+    cards.publish_copy(a.conn, second, card_b, agent="person:alex")
+    card_a = a.write({"kind": "document", "label": {"ru": "Ветровые нагрузки"},     # no common key: no join by itself
+                      "bib": {"type": "book", "title": "Ветровые нагрузки"}}, crystal=a.personal)["records"][0]["record_id"]
+    pa, pb = (a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (x,)).fetchone()[0]
+              for x in (card_a, card_b))
+    conflicts = merges.plan(pa, pb, f"atm:{card_a}", f"atm:{card_b}")["conflicts"]
+    merges.merge(a.conn, card_a, card_b, agent="person:alex", choices={c["field"]: "survivor" for c in conflicts})
+    obj, version = a.conn.execute("SELECT s.object_id, s.object_version FROM source s JOIN atom_current r "
+                                  "ON r.id = s.atom_revision_id WHERE r.atom_id = %s AND s.quote IS NULL",
+                                  (card_a,)).fetchone()
+    assert cards.holder(a.conn, obj, version) == f"atm:{card_a}"

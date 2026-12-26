@@ -2439,8 +2439,12 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                 continue
             # files chosen to be sent that could not be read: the record leaves without them, and the reason names
             # them and stays after the answer (reading copies-send-4)
-            left_report = Jsonb(_local_report("file_left_here", "sent without the file " + ", ".join(
-                f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")) if left else None
+            left_report = None
+            if left:
+                report = _local_report("file_left_here", "sent without the file " + ", ".join(
+                    f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")
+                report["issues"][0]["files"] = list(dict.fromkeys(left))     # record_states names them: file_left
+                left_report = Jsonb(report)
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
                 "features": list(CLIENT_FEATURES),
@@ -4095,7 +4099,8 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
     """Записи подключённого кристалла не в обычном состоянии, для пометок в списках и на странице записи:
     unsent — сервер её не знает (sent — ушла, ответа нет); rejected — сервер отказал, с причиной из отчёта;
-    diverged — открыт пункт «расхождение» (item — его id); lost — у записи есть ревизия, которой у сервера больше нет.
+    diverged — открыт пункт «расхождение» (item — его id); lost — у записи есть ревизия, которой у сервера больше нет;
+    file_left — сервер принял запись без выбранного файла, который не прочитался при обмене (reason — имена файлов).
     Обычные записи (сервер знает, вопросов нет) не перечисляются."""
     remote = by_crystal(conn, crystal)
     if remote is None or remote.crystal is None:
@@ -4127,6 +4132,22 @@ def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
     for (atom_id,) in conn.execute("SELECT DISTINCT src_atom FROM link WHERE id = ANY(%s)",
                                    (lost_links(conn, remote),)).fetchall():
         out.setdefault(atom_id, {"state": "lost", "reason": None})
+    # accepted without a file chosen to go, which could not be read at the exchange (reading copies-files-4): named
+    # until the server holds the bytes (a later record citing the file with the tick brings them)
+    for atom_id, reason in conn.execute(
+            "SELECT a.id, o.reason FROM atom a JOIN LATERAL (SELECT u.state, u.reason FROM sync_outbox u WHERE "
+            "u.remote = %(r)s AND a.id = ANY(u.records) ORDER BY u.created_at DESC LIMIT 1) o ON true "
+            "WHERE a.crystal = %(c)s AND o.state = 'accepted' AND o.reason -> 'issues' -> 0 ->> 'code' = "
+            "'file_left_here' AND EXISTS (SELECT 1 FROM atom_current r JOIN object_version v ON v.digest IS NOT NULL "
+            "AND (EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = r.id AND s.object_id = v.object_id "
+            "AND s.object_version = v.n) OR r.payload -> 'attachments' @> jsonb_build_array(jsonb_build_object("
+            "'object', 'obj:' || v.object_id::text))) WHERE r.atom_id = a.id AND NOT EXISTS (SELECT 1 FROM "
+            "cloud_file cf WHERE cf.remote = %(r)s AND cf.digest = v.digest AND (cf.stored IS TRUE OR "
+            "cf.send IS FALSE)))", {"r": remote.id, "c": remote.crystal}).fetchall():
+        issue = ((reason or {}).get("issues") or [{}])[0]
+        files = [str(f) for f in issue.get("files") or [] if f]
+        out.setdefault(atom_id, {"state": "file_left",
+                                 "reason": (", ".join(files) or str(issue.get("message") or ""))[:2000] or None})
     labels = _labels(conn, list(out))
     return [{"ref": f"atm:{a}", "label": labels.get(a, ""), "item": None, **v} for a, v in
             sorted(out.items(), key=lambda kv: str(kv[0]))]
