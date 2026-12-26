@@ -1,5 +1,5 @@
 import { HttpResponse, http } from "msw";
-import { ApiError } from "../../api/errors";
+import type { ApiError } from "../../api/errors";
 import { server } from "../../mocks/node";
 import { addAll } from "./addBytes";
 
@@ -35,5 +35,6 @@ test("a refused file is named and the files after it are still sent", async () =
   expect(sent).toEqual(["а.pdf", "скан.pdf", "б.pdf"]);
   expect(got.added).toBe(2);
   expect(got.refused.map((r) => r.name)).toEqual(["скан.pdf"]);
-  expect((got.refused[0]?.error as ApiError).code).toBe("document_too_large");
+  const [refused] = got.refused;
+  expect((refused?.error as ApiError | undefined)?.code).toBe("document_too_large");
 });
