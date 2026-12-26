@@ -134,6 +134,22 @@ def test_a_share_with_a_private_mark_never_leaves_and_one_room_opens_in_one_tab(
     assert e.value.code == "open_elsewhere"
 
 
+def test_a_tab_that_left_its_room_holds_the_record_no_more(monkeypatch):
+    """read-9 live-screens-4: t1 joins and leaves; a question for the record reaches t2, and t2 may resume."""
+    relay, reader, asked = _relay_with_reader(monkeypatch)
+    pushed = {"t1": [], "t2": []}
+    relay.tabs = {t: types.SimpleNamespace(id=t, crystals=["crystal"], push=lambda e, d, t=t: pushed[t].append((e, d)))
+                  for t in pushed}
+    relay.post({"crystal": "crystal", "tab": "t1", "type": "room.join", "record": RECORD, "room": "R", "key": "K",
+                "client": 1})
+    relay.post({"crystal": "crystal", "tab": "t1", "type": "room.leave", "room": "R"})
+    reader._event("ask", '{"record": "wire-%s", "conn": "b"}' % RECORD)
+    assert [e for e, _ in pushed["t2"]] == ["ask"]
+    got = relay.post({"crystal": "crystal", "tab": "t2", "type": "room.resume", "record": RECORD, "key": "K",
+                      "share": {"base": "b", "payload": {}, "client": 2}})
+    assert got == {"room": "R", "key": "K"} and relay.room_tabs[RECORD] == "t2"
+
+
 def test_room_events_go_to_the_tab_of_the_room_with_local_ids(monkeypatch):
     relay, reader, asked = _relay_with_reader(monkeypatch)
     pushed = {"t1": [], "t2": []}

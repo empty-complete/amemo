@@ -1,6 +1,14 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Dialog,
   Heading,
@@ -27,7 +35,14 @@ import { dropDraft, holdSignIn, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { fetchMentions, useMentionKind } from "./mentionKind";
-import { type Draft, type FieldIssues, issuesToFields, type Template, toProposal, wikiKey } from "./proposal";
+import {
+  type Draft,
+  type FieldIssues,
+  issuesToFields,
+  type Template,
+  toProposal,
+  wikiKey,
+} from "./proposal";
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
@@ -48,7 +63,9 @@ const CLAIM_KINDS = new Set(["note", "lesson", "decision"]);
 const refsOf = (value: unknown): string[] =>
   Array.isArray(value)
     ? value
-        .map((v) => (typeof v === "string" ? v : (v as { ref?: unknown } | null)?.ref))
+        .map((v) =>
+          typeof v === "string" ? v : (v as { ref?: unknown } | null)?.ref,
+        )
         .filter((r): r is string => typeof r === "string")
     : [];
 
@@ -84,10 +101,17 @@ export interface RecordEditorProps {
 /** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
 const cardTitled = (base: Record<string, unknown> | undefined) => {
   const bib = base?.bib as { title?: unknown } | undefined;
-  return base?.kind === "document" && !!bib && typeof bib === "object" && !!bib.title;
+  return (
+    base?.kind === "document" && !!bib && typeof bib === "object" && !!bib.title
+  );
 };
 
-type Cmd = { key: string; label: string; keys?: string; run: (e: BodyEditorApi) => void };
+type Cmd = {
+  key: string;
+  label: string;
+  keys?: string;
+  run: (e: BodyEditorApi) => void;
+};
 
 /** Команды меню по правой кнопке — как в Obsidian: ссылка, «Формат», «Абзац», «Вставить», буфер обмена. */
 const FORMAT: Cmd[] = [
@@ -108,9 +132,22 @@ const PARAGRAPH: Cmd[] = [
   { key: "quote", label: "edit.t_quote", run: (e) => e.line("> ") },
 ];
 const INSERT: Cmd[] = [
-  { key: "wiki", label: "edit.t_link", keys: "K", run: (e) => e.wrap("[[", "]]") },
-  { key: "mathblock", label: "edit.t_mathblock", run: (e) => e.insert("\n$$\n\n$$\n") },
-  { key: "table", label: "edit.t_table", run: (e) => e.insert("\n| | |\n|---|---|\n| | |\n") },
+  {
+    key: "wiki",
+    label: "edit.t_link",
+    keys: "K",
+    run: (e) => e.wrap("[[", "]]"),
+  },
+  {
+    key: "mathblock",
+    label: "edit.t_mathblock",
+    run: (e) => e.insert("\n$$\n\n$$\n"),
+  },
+  {
+    key: "table",
+    label: "edit.t_table",
+    run: (e) => e.insert("\n| | |\n|---|---|\n| | |\n"),
+  },
   { key: "hr", label: "edit.t_hr", run: (e) => e.insert("\n---\n") },
 ];
 const ALL = [...FORMAT, ...PARAGRAPH, ...INSERT];
@@ -130,9 +167,16 @@ function FormatMenu({
   const { t } = useTranslation();
   const anchor = useRef<HTMLSpanElement>(null);
   const item = (c: Cmd) => (
-    <MenuItem key={c.key} id={c.key} textValue={t(c.label)} className="palette__opt ctxmenu__opt">
+    <MenuItem
+      key={c.key}
+      id={c.key}
+      textValue={t(c.label)}
+      className="palette__opt ctxmenu__opt"
+    >
       <span className="palette__label">{t(c.label).replace(/, .*$/, "")}</span>
-      {c.keys && <Keyboard className="palette__meta">{`${MOD}${c.keys}`}</Keyboard>}
+      {c.keys && (
+        <Keyboard className="palette__meta">{`${MOD}${c.keys}`}</Keyboard>
+      )}
     </MenuItem>
   );
   const sub = (id: string, label: string, list: Cmd[]) => (
@@ -144,7 +188,11 @@ function FormatMenu({
         </span>
       </MenuItem>
       <Popover className="palette ctxmenu" offset={-4}>
-        <Menu aria-label={label} className="palette__list" onAction={(k) => onPick(String(k))}>
+        <Menu
+          aria-label={label}
+          className="palette__list"
+          onAction={(k) => onPick(String(k))}
+        >
           {list.map(item)}
         </Menu>
       </Popover>
@@ -152,7 +200,12 @@ function FormatMenu({
   );
   return (
     <>
-      <span ref={anchor} aria-hidden="true" className="ctx__anchor" style={{ left: at?.x, top: at?.y }} />
+      <span
+        ref={anchor}
+        aria-hidden="true"
+        className="ctx__anchor"
+        style={{ left: at?.x, top: at?.y }}
+      />
       <Popover
         triggerRef={anchor}
         isOpen={!!at}
@@ -168,7 +221,11 @@ function FormatMenu({
           disabledKeys={hasSelection ? [] : ["cut", "copy"]}
           onAction={(k) => onPick(String(k))}
         >
-          <MenuItem id="wiki" textValue={t("edit.m_link")} className="palette__opt ctxmenu__opt">
+          <MenuItem
+            id="wiki"
+            textValue={t("edit.m_link")}
+            className="palette__opt ctxmenu__opt"
+          >
             <span className="palette__label">{t("edit.m_link")}</span>
             <Keyboard className="palette__meta">{`${MOD}K`}</Keyboard>
           </MenuItem>
@@ -177,19 +234,35 @@ function FormatMenu({
           {sub("paragraph", t("edit.m_paragraph"), PARAGRAPH)}
           {sub("insert", t("edit.m_insert"), INSERT)}
           <Separator className="ctxmenu__sep" />
-          <MenuItem id="cut" textValue={t("edit.m_cut")} className="palette__opt ctxmenu__opt">
+          <MenuItem
+            id="cut"
+            textValue={t("edit.m_cut")}
+            className="palette__opt ctxmenu__opt"
+          >
             <span className="palette__label">{t("edit.m_cut")}</span>
             <Keyboard className="palette__meta">{`${MOD}X`}</Keyboard>
           </MenuItem>
-          <MenuItem id="copy" textValue={t("edit.m_copy")} className="palette__opt ctxmenu__opt">
+          <MenuItem
+            id="copy"
+            textValue={t("edit.m_copy")}
+            className="palette__opt ctxmenu__opt"
+          >
             <span className="palette__label">{t("edit.m_copy")}</span>
             <Keyboard className="palette__meta">{`${MOD}C`}</Keyboard>
           </MenuItem>
-          <MenuItem id="paste" textValue={t("edit.m_paste")} className="palette__opt ctxmenu__opt">
+          <MenuItem
+            id="paste"
+            textValue={t("edit.m_paste")}
+            className="palette__opt ctxmenu__opt"
+          >
             <span className="palette__label">{t("edit.m_paste")}</span>
             <Keyboard className="palette__meta">{`${MOD}V`}</Keyboard>
           </MenuItem>
-          <MenuItem id="all" textValue={t("edit.m_all")} className="palette__opt ctxmenu__opt">
+          <MenuItem
+            id="all"
+            textValue={t("edit.m_all")}
+            className="palette__opt ctxmenu__opt"
+          >
             <span className="palette__label">{t("edit.m_all")}</span>
             <Keyboard className="palette__meta">{`${MOD}A`}</Keyboard>
           </MenuItem>
@@ -220,7 +293,8 @@ async function runMenu(key: string, e: BodyEditorApi) {
 function storedBodies(base: Record<string, unknown> | undefined): string[] {
   const b = base?.body;
   if (typeof b === "string") return [b];
-  if (b && typeof b === "object") return Object.values(b).filter((x): x is string => typeof x === "string");
+  if (b && typeof b === "object")
+    return Object.values(b).filter((x): x is string => typeof x === "string");
   return [];
 }
 
@@ -235,8 +309,11 @@ export function RecordEditor(p: RecordEditorProps) {
   const kindNames = useKindVocab(p.crystal);
   // the crystal the record is written to (useSubmit: the switcher's): «Уже есть» looks there; none chosen — everywhere
   const { writeId } = useCrystal();
-  const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
-  const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
+  const markLabel =
+    pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) ||
+    markKind;
+  const markName =
+    markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(p.initial);
   // the draft as of the last change, also before React renders it: Ctrl+Enter in a field reaches the window listener
   // of the previous render in the same keystroke, after the field has put its value into the draft
@@ -296,7 +373,11 @@ export function RecordEditor(p: RecordEditorProps) {
       const addAbout = via === "@" && !!aboutKey && !cur.includes(hit.ref);
       if (prev.wiki?.[key] === hit.ref && !addAbout) return prev;
       let next: Draft = { ...prev, wiki: { ...prev.wiki, [key]: hit.ref } };
-      if (addAbout && aboutKey) next = { ...next, values: { ...next.values, [aboutKey]: [...cur, hit.ref] } };
+      if (addAbout && aboutKey)
+        next = {
+          ...next,
+          values: { ...next.values, [aboutKey]: [...cur, hit.ref] },
+        };
       latest.current = next;
       saveDraft(p.draftKey, next);
       return next;
@@ -316,7 +397,10 @@ export function RecordEditor(p: RecordEditorProps) {
       tags: async (s) => {
         const lists = s
           ? [await qc.fetchQuery(q.tags(s))]
-          : await Promise.all([qc.fetchQuery(q.tags("", "recent")), qc.fetchQuery(q.tags(""))]);
+          : await Promise.all([
+              qc.fetchQuery(q.tags("", "recent")),
+              qc.fetchQuery(q.tags("")),
+            ]);
         return typedFirst([...new Set(lists.flat().map((x) => x.tag))], s);
       },
       onPick: (hit, via) => pickRef.current(hit, via),
@@ -330,13 +414,27 @@ export function RecordEditor(p: RecordEditorProps) {
     picked?: Record<string, string>,
   ) => {
     const out = { ...known };
-    const have = new Set([...Object.values(out).map((l) => l.toLowerCase()), ...Object.keys(picked ?? {})]);
+    const have = new Set([
+      ...Object.values(out).map((l) => l.toLowerCase()),
+      ...Object.keys(picked ?? {}),
+    ]);
     const want = [
-      ...new Set([...body.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].map((m) => (m[1] ?? "").trim())),
+      ...new Set(
+        [...body.matchAll(/\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g)].map((m) =>
+          (m[1] ?? "").trim(),
+        ),
+      ),
     ].filter((l) => l && !have.has(l.toLowerCase()));
     for (const label of want) {
-      const items = (await qc.fetchQuery(q.pick("atom", label)).catch(() => ({ items: [] }))).items ?? [];
-      const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === label.toLowerCase());
+      const items =
+        (
+          await qc
+            .fetchQuery(q.pick("atom", label))
+            .catch(() => ({ items: [] }))
+        ).items ?? [];
+      const hit = items.find(
+        (h) => (h.label ?? "").trim().toLowerCase() === label.toLowerCase(),
+      );
       if (hit && hit.ref !== p.recordId) out[hit.ref] = hit.label ?? label;
     }
     return out;
@@ -358,7 +456,10 @@ export function RecordEditor(p: RecordEditorProps) {
             value_text: x.value,
           })),
         },
-        ((d.values.about as string[]) ?? []).map((r) => ({ ref: r, label: labels[r] ?? r })),
+        ((d.values.about as string[]) ?? []).map((r) => ({
+          ref: r,
+          label: labels[r] ?? r,
+        })),
         d.sources as never,
         lang,
       ),
@@ -383,13 +484,17 @@ export function RecordEditor(p: RecordEditorProps) {
         extra,
         values: { ...d.values, tags: r.tags },
         sources:
-          r.quote && d.sources[0] ? [{ ...d.sources[0], quote: r.quote }, ...d.sources.slice(1)] : d.sources,
+          r.quote && d.sources[0]
+            ? [{ ...d.sources[0], quote: r.quote }, ...d.sources.slice(1)]
+            : d.sources,
       };
       change(next);
       setSource(false);
       return next;
     } catch (e) {
-      setSourceErr(t("edit.source_bad", { error: (e as Error).message.split("\n")[0] }));
+      setSourceErr(
+        t("edit.source_bad", { error: (e as Error).message.split("\n")[0] }),
+      );
       return null;
     }
   };
@@ -401,7 +506,13 @@ export function RecordEditor(p: RecordEditorProps) {
   const sharedText = p.together?.shared ?? null;
   // the editor binds the shared text once per room: its key changes with the shared text, not with each letter
   const shared = useMemo(
-    () => (sharedText ? { text: sharedText.text.toString(), extension: sharedText.extension() } : undefined),
+    () =>
+      sharedText
+        ? {
+            text: sharedText.text.toString(),
+            extension: sharedText.extension(),
+          }
+        : undefined,
     [sharedText],
   );
   const save = async () => {
@@ -414,7 +525,8 @@ export function RecordEditor(p: RecordEditorProps) {
     // while the pool answers is not lost: the lookups run again on the newer draft (answers are cached by then)
     // the labels as known now, not only when the editor opened: a late answer of the links counts
     let given: Record<string, string> = p.labels ?? {};
-    if (p.waitLabels) given = { ...given, ...(await p.waitLabels().catch(() => ({}))) };
+    if (p.waitLabels)
+      given = { ...given, ...(await p.waitLabels().catch(() => ({}))) };
     const start = { ...labels, ...given };
     let known: Record<string, string> = start;
     let tags: string[] | undefined;
@@ -425,7 +537,8 @@ export function RecordEditor(p: RecordEditorProps) {
         // a body tag the field already has, case aside, is not added a second time
         const inField = new Set(field.map((x) => x.toLowerCase()));
         const added = bodyTags(now.body).filter(
-          (x) => !openedTags.has(x.toLowerCase()) && !inField.has(x.toLowerCase()),
+          (x) =>
+            !openedTags.has(x.toLowerCase()) && !inField.has(x.toLowerCase()),
         );
         const typedTags = [...field, ...added];
         [known, tags] = await Promise.all([
@@ -446,20 +559,33 @@ export function RecordEditor(p: RecordEditorProps) {
     const resolve = (text: string) => {
       const label = text.split("|")[0] ?? text;
       return (
-        picked[wikiKey(label)] ?? Object.entries(known).find(([, l]) => wikiKey(l) === wikiKey(label))?.[0]
+        picked[wikiKey(label)] ??
+        Object.entries(known).find(
+          ([, l]) => wikiKey(l) === wikiKey(label),
+        )?.[0]
       );
     };
-    const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
+    const { proposal, links } = toProposal(draft, tpl, {
+      recordId: p.recordId,
+      base: p.base,
+      resolve,
+    });
     const about = (draft.values.about as string[]) ?? [];
     // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also
-    const named = new Set([...about, ...refsOf((proposal.payload as { about?: unknown }).about)]);
+    const named = new Set([
+      ...about,
+      ...refsOf((proposal.payload as { about?: unknown }).about),
+    ]);
     const sent = [...links, ...(p.extraLinks ?? [])].filter(
       (l) => !(l.rel === "see_also" && named.has(l.dst)),
     );
     if (p.together?.shared) {
       // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»)
       setBusy(true);
-      const done = await p.together.save(proposal.payload as Record<string, unknown>, sent);
+      const done = await p.together.save(
+        proposal.payload as Record<string, unknown>,
+        sent,
+      );
       setBusy(false);
       if (done === "saved" || done === "same") {
         // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
@@ -467,11 +593,18 @@ export function RecordEditor(p: RecordEditorProps) {
         dropDraft(p.draftKey);
         dirty.current = false;
         p.onQueued();
-      } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
+      } else
+        setSharedNote(
+          done === "moved" ? t("live.new_edit_any") : t("live.not_saved"),
+        );
       return;
     }
     submit(
-      { proposals: [proposal], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
+      {
+        proposals: [proposal],
+        links: sent,
+        ...(p.writeTo ? { crystal: p.writeTo } : {}),
+      },
       {
         label: draft.label,
         what: (pickText(tpl?.label, lang) || draft.kind).toLowerCase(),
@@ -501,7 +634,11 @@ export function RecordEditor(p: RecordEditorProps) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof Element && e.target.closest('[role="dialog"], [role="alertdialog"]')) return;
+      if (
+        e.target instanceof Element &&
+        e.target.closest('[role="dialog"], [role="alertdialog"]')
+      )
+        return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key === "Enter") {
         e.preventDefault();
@@ -510,7 +647,10 @@ export function RecordEditor(p: RecordEditorProps) {
         e.preventDefault();
         if (source) fromSource();
         else toSource();
-      } else if (e.key === "Escape" && !document.querySelector("[data-rac][role=dialog], .palette")) {
+      } else if (
+        e.key === "Escape" &&
+        !document.querySelector("[data-rac][role=dialog], .palette")
+      ) {
         cancel();
       }
     };
@@ -532,151 +672,174 @@ export function RecordEditor(p: RecordEditorProps) {
         const cross = crossRef(issues?.other ?? []);
         return cross ? <PublishOffer recordRef={cross} /> : null;
       })()}
-      {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
-      <textarea
-        className="title title--edit"
-        rows={1}
-        // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
-        readOnly={cardTitled(p.base)}
-        aria-label={t("edit.title")}
-        placeholder={t("edit.title_ph")}
-        title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
-        value={d.label}
-        aria-invalid={issues?.label ? true : undefined}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
-            e.preventDefault();
-            editor.current?.focus();
-          }
-        }}
-        onChange={(e) => change({ ...d, label: e.target.value.replace(/\n+/g, " ") })}
-      />
-      {issues?.label && (
-        <p className="fielderr" role="alert">
-          {issues.label}
-        </p>
-      )}
-      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
-      <div className="editor__kind">
-        <span className="muted">{t("record.p_kind")}</span>
-        <KindPicker
-          crystal={p.crystal}
-          value={d.kind}
-          onConfigure={p.onConfigure}
-          kinds={p.recordId ? undefined : allowed}
-          onChange={(nt: Template) => {
-            if (!p.recordId && p.onKind?.(nt.code, d)) return;
-            // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
-            const keep = Object.fromEntries(
-              Object.entries(d.values).filter(([k]) => nt.form.some((f) => f.key === k)),
-            );
-            change({ ...d, kind: nt.code, values: keep });
+      {/* while a shared text is saved nothing can be typed that the frozen version does not hold: the save would
+          close the room and drop the draft with it (read-9 live-screens-3); «Отмена» stays */}
+      <div
+        className="editor__fields"
+        inert={(busy && !!sharedText) || undefined}
+      >
+        {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
+        <textarea
+          className="title title--edit"
+          rows={1}
+          // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
+          readOnly={cardTitled(p.base)}
+          aria-label={t("edit.title")}
+          placeholder={t("edit.title_ph")}
+          title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
+          value={d.label}
+          aria-invalid={issues?.label ? true : undefined}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              editor.current?.focus();
+            }
           }}
+          onChange={(e) =>
+            change({ ...d, label: e.target.value.replace(/\n+/g, " ") })
+          }
         />
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={source}
-          onPress={() => (source ? fromSource() : toSource())}
-        >
-          <Icon name="code" />
-          {t("record.mode_source")}
-        </Button>
-      </div>
-
-      {source ? (
-        <>
-          {sourceErr && (
-            <p className="fielderr" role="alert">
-              {sourceErr}
-            </p>
-          )}
-          <Suspense fallback={<RegionState state="loading" />}>
-            <BodyEditor
-              value={sourceText}
-              onChange={setSourceText}
-              label={t("record.source_view")}
-              placeholder=""
-              suggest={suggest}
-              onSubmit={save}
-            />
-          </Suspense>
-        </>
-      ) : (
-        <>
-          <PropertyEditor
-            template={tpl}
-            draft={d}
-            labels={labels}
-            issues={issues?.fields ?? {}}
-            onChange={change}
+        {issues?.label && (
+          <p className="fielderr" role="alert">
+            {issues.label}
+          </p>
+        )}
+        {!p.recordId && (
+          <SameNameHint
+            kind={d.kind}
+            label={d.label}
+            crystal={p.writeTo ?? writeId}
+          />
+        )}
+        <div className="editor__kind">
+          <span className="muted">{t("record.p_kind")}</span>
+          <KindPicker
             crystal={p.crystal}
+            value={d.kind}
+            onConfigure={p.onConfigure}
+            kinds={p.recordId ? undefined : allowed}
+            onChange={(nt: Template) => {
+              if (!p.recordId && p.onKind?.(nt.code, d)) return;
+              // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
+              const keep = Object.fromEntries(
+                Object.entries(d.values).filter(([k]) =>
+                  nt.form.some((f) => f.key === k),
+                ),
+              );
+              change({ ...d, kind: nt.code, values: keep });
+            }}
           />
-          {tpl?.body === "none" ? (
-            <p className="muted">{t("edit.no_body")}</p>
-          ) : (
-            <div className="bodyedit">
-              <Suspense fallback={<RegionState state="loading" />}>
-                {p.together && <TogetherBar together={p.together} />}
-                {sharedNote && <p className="muted">{sharedNote}</p>}
-                <BodyEditor
-                  key={sharedText ? `shared-${sharedText.doc.clientID}` : "plain"}
-                  shared={shared}
-                  ref={editor}
-                  value={d.body}
-                  onSelection={p.onBodySelection}
-                  onChange={(v) => change({ ...d, body: v })}
-                  label={t("edit.body")}
-                  placeholder={
-                    tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph", { kind: markName })
-                  }
-                  suggest={suggest}
-                  onSubmit={save}
-                  onMenu={setMenu}
-                  live
-                />
-              </Suspense>
-              <FormatMenu
-                at={menu}
-                hasSelection={!!menu && !!editor.current?.selection()}
-                onClose={() => setMenu(null)}
-                onPick={(k) => {
-                  setMenu(null);
-                  if (k === "cut") {
-                    setCutFailed(false);
-                    void editor.current?.cut(() => setCutFailed(true));
-                    requestAnimationFrame(() => editor.current?.focus());
-                    return;
-                  }
-                  // после закрытия меню: фокус и выделение возвращаются в текст
-                  requestAnimationFrame(() => editor.current && void runMenu(k, editor.current));
-                }}
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={source}
+            onPress={() => (source ? fromSource() : toSource())}
+          >
+            <Icon name="code" />
+            {t("record.mode_source")}
+          </Button>
+        </div>
+
+        {source ? (
+          <>
+            {sourceErr && (
+              <p className="fielderr" role="alert">
+                {sourceErr}
+              </p>
+            )}
+            <Suspense fallback={<RegionState state="loading" />}>
+              <BodyEditor
+                value={sourceText}
+                onChange={setSourceText}
+                label={t("record.source_view")}
+                placeholder=""
+                suggest={suggest}
+                onSubmit={save}
               />
-              {cutFailed && (
-                <p className="fielderr" role="alert">
-                  {t("record.copy_failed")}
-                </p>
-              )}
-              {issues?.body && (
-                <p className="fielderr" role="alert">
-                  {issues.body}
-                </p>
-              )}
-            </div>
-          )}
-          <SourcesEditor
-            sources={d.sources}
-            issues={issues?.sources ?? {}}
-            onChange={(s) => change({ ...d, sources: s })}
-            onAdd={() => setPicking(true)}
-          />
-          <SourcePicker
-            open={picking}
-            onClose={() => setPicking(false)}
-            onPick={(s) => change({ ...d, sources: [...d.sources, s] })}
-          />
-        </>
-      )}
+            </Suspense>
+          </>
+        ) : (
+          <>
+            <PropertyEditor
+              template={tpl}
+              draft={d}
+              labels={labels}
+              issues={issues?.fields ?? {}}
+              onChange={change}
+              crystal={p.crystal}
+            />
+            {tpl?.body === "none" ? (
+              <p className="muted">{t("edit.no_body")}</p>
+            ) : (
+              <div className="bodyedit">
+                <Suspense fallback={<RegionState state="loading" />}>
+                  {p.together && <TogetherBar together={p.together} />}
+                  {sharedNote && <p className="muted">{sharedNote}</p>}
+                  <BodyEditor
+                    key={
+                      sharedText ? `shared-${sharedText.doc.clientID}` : "plain"
+                    }
+                    shared={shared}
+                    ref={editor}
+                    value={d.body}
+                    onSelection={p.onBodySelection}
+                    onChange={(v) => change({ ...d, body: v })}
+                    label={t("edit.body")}
+                    placeholder={
+                      tpl?.body === "required"
+                        ? t("edit.body_required")
+                        : t("edit.body_ph", { kind: markName })
+                    }
+                    suggest={suggest}
+                    onSubmit={save}
+                    onMenu={setMenu}
+                    live
+                  />
+                </Suspense>
+                <FormatMenu
+                  at={menu}
+                  hasSelection={!!menu && !!editor.current?.selection()}
+                  onClose={() => setMenu(null)}
+                  onPick={(k) => {
+                    setMenu(null);
+                    if (k === "cut") {
+                      setCutFailed(false);
+                      void editor.current?.cut(() => setCutFailed(true));
+                      requestAnimationFrame(() => editor.current?.focus());
+                      return;
+                    }
+                    // после закрытия меню: фокус и выделение возвращаются в текст
+                    requestAnimationFrame(
+                      () => editor.current && void runMenu(k, editor.current),
+                    );
+                  }}
+                />
+                {cutFailed && (
+                  <p className="fielderr" role="alert">
+                    {t("record.copy_failed")}
+                  </p>
+                )}
+                {issues?.body && (
+                  <p className="fielderr" role="alert">
+                    {issues.body}
+                  </p>
+                )}
+              </div>
+            )}
+            <SourcesEditor
+              sources={d.sources}
+              issues={issues?.sources ?? {}}
+              onChange={(s) => change({ ...d, sources: s })}
+              onAdd={() => setPicking(true)}
+            />
+            <SourcePicker
+              open={picking}
+              onClose={() => setPicking(false)}
+              onPick={(s) => change({ ...d, sources: [...d.sources, s] })}
+            />
+          </>
+        )}
+      </div>
 
       <div className="editor__foot">
         <Button className="pillbtn" onPress={save} isDisabled={busy}>
@@ -686,12 +849,17 @@ export function RecordEditor(p: RecordEditorProps) {
           {t("edit.cancel")}
         </Button>
         <span className="editor__keys">
-          <kbd>{MOD}Enter</kbd> {t("edit.k_save")} <kbd>{MOD}\\</kbd> {t("edit.k_source")} <kbd>Esc</kbd>{" "}
-          {t("edit.k_leave")}
+          <kbd>{MOD}Enter</kbd> {t("edit.k_save")} <kbd>{MOD}\\</kbd>{" "}
+          {t("edit.k_source")} <kbd>Esc</kbd> {t("edit.k_leave")}
         </span>
       </div>
 
-      <ModalOverlay isOpen={asking} onOpenChange={setAsking} isDismissable className="modal-overlay">
+      <ModalOverlay
+        isOpen={asking}
+        onOpenChange={setAsking}
+        isDismissable
+        className="modal-overlay"
+      >
         <Modal className="modal">
           <Dialog role="alertdialog" className="modal__in">
             <Heading slot="title">{t("edit.leave_title")}</Heading>

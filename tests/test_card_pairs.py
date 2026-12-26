@@ -176,3 +176,20 @@ def test_a_join_that_would_add_values_to_a_checked_card_is_only_proposed(kb, sto
     kb.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (a,))
     b = card(kb, store, docs, {**ARTICLE, "volume": "12"})
     assert status(kb, b) != "superseded" and status(kb, a) == "verified" and pairs(kb, a, b) == 1
+
+
+def test_read9_live_screens_2_the_card_the_window_showed_stays_and_gets_the_chosen_values(kb, store, docs, tmp_path):
+    """An imported card keeps its older id but is written here later: the window orders the pair by id, the server
+    by created_at. With the survivor the window showed, the values the person clicked are the ones written."""
+    from amemo import api
+    std = {"type": "standard", "number": "СП 20.13330.2016", "title": "Нагрузки и воздействия"}
+    first = file(kb, store, tmp_path, "sp20.pdf", "SP 20.13330.2016 as issued")
+    second = file(kb, store, tmp_path, "sp20-izm.pdf", "SP 20.13330.2016 with amendments 1-6")
+    a = card(kb, store, docs, {**std, "note": "Действует с 2017 года"}, file=first)
+    b = card(kb, store, docs, {**std, "note": "Изменения 1-6 учтены"}, file=second)
+    kb.execute("UPDATE atom SET created_at = created_at + interval '1 day' WHERE id = %s", (a,))  # a: older id only
+    api.card_editions(kb, a=f"atm:{b}", b=f"atm:{a}", agent=PERSON, store=store,
+                      choices={"bib.note": "retired"}, survivor=f"atm:{a}")
+    assert status(kb, b) == "superseded" and status(kb, a) != "superseded"
+    note = kb.execute("SELECT payload->'bib'->>'note' FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
+    assert note == "Изменения 1-6 учтены"

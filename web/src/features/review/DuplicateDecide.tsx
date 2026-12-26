@@ -40,7 +40,11 @@ export function DuplicateDecide({
     !!record &&
     ["standard", "legislation"].includes(bibType(record.payload) ?? "") &&
     bibType(record.payload) === bibType(pair.other.payload);
-  const send = async (answer?: "edition", choices?: Record<string, "survivor" | "retired">) => {
+  const send = async (
+    answer?: "edition",
+    choices?: Record<string, "survivor" | "retired">,
+    survivor?: string,
+  ) => {
     if (!pair || !record) return;
     await markDistinct({
       a: pair.other.ref,
@@ -48,6 +52,7 @@ export function DuplicateDecide({
       review_item: itemId,
       ...(answer ? { answer } : {}),
       ...(choices ? { choices } : {}),
+      ...(survivor ? { survivor } : {}),
     });
     refreshAfterMerge(qc);
     onDone(answer ? t("docs.pair.edition_done") : t("dup.done_different"));
@@ -107,7 +112,7 @@ export function DuplicateDecide({
           other={{ ref: pair.other.ref, label: name(pair.other.payload, pair.other.ref) }}
           kind={String((record.payload as { kind?: string }).kind ?? "")}
           onClose={() => setChoosing(false)}
-          edition={(choices) => send("edition", choices)}
+          edition={(choices, survivor) => send("edition", choices, survivor)}
         />
       )}
     </fieldset>

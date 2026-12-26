@@ -660,6 +660,52 @@ test("a shared text once written reads the record again (read-6 live-moved-4)", 
   stale.mockRestore();
 });
 
+test("nothing can be typed while a shared text is saved; «Отмена» stays (read-9 live-screens-3)", async () => {
+  let finish: (v: string) => void = () => {};
+  const together = {
+    shared: new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "R",
+      key: "K",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      post: async () => ({ ok: true, status: 200, json: null }),
+    }),
+    tick: 0,
+    question: null,
+    waiting: false,
+    apart: null,
+    ask: null,
+    answer: vi.fn(),
+    save: vi.fn(() => new Promise((r) => (finish = r))),
+    leave: vi.fn(),
+    refused: null,
+    unsaved: null,
+    goOn: vi.fn(),
+    drop: vi.fn(),
+  } as unknown as Together;
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "общий" }}
+      draftKey="shared-busy"
+      recordId={N1}
+      together={together}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  expect(title.closest("[inert]")).toBeNull();
+  await userEvent.setup().click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(title.closest("[inert]")).not.toBeNull());
+  const foot = document.querySelector(".editor__foot");
+  expect(foot).not.toBeNull();
+  expect(foot?.closest("[inert]")).toBeNull();
+  finish("moved");
+  await waitFor(() => expect(title.closest("[inert]")).toBeNull());
+});
+
 test("the title of a card with a bibliographic title cannot be typed in the note editor", async () => {
   await renderWithApp(
     <RecordEditor
