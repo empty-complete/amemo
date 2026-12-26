@@ -87,9 +87,14 @@ async fn find(app: &AppHandle) -> Result<Option<Update>, String> {
 /// Поставить найденную версию (приложение завершится — установщик запустит новую). `first_run` — ход загрузки
 /// виден в окне до мастера.
 async fn install(app: &AppHandle, update: Update, first_run: bool) -> Result<Option<String>, String> {
+    install_as(app, update, first_run, false).await
+}
+
+/// `pressed` — человек нажал «Обновить» в настройках: выключатель автообновления не мешает.
+async fn install_as(app: &AppHandle, update: Update, first_run: bool, pressed: bool) -> Result<Option<String>, String> {
     let found = update.version.clone();
     let installing = || app.state::<App>().installing.load(Ordering::SeqCst);
-    if app.state::<App>().paths.state().no_auto_update {
+    if !pressed && app.state::<App>().paths.state().no_auto_update {
         log!("доступна версия {found}; обновления выключены");
         return Ok(Some(found));
     }
@@ -149,6 +154,18 @@ where
 pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
     match find(app).await? {
         Some(update) => install(app, update, false).await,
+        None => Ok(None),
+    }
+}
+
+/// «Обновить» в настройках (команда `update_now`): проверить сейчас и поставить найденную версию, даже если
+/// автообновление выключено в меню значка. Новой нет — None; приложение перед установкой завершается.
+pub async fn check_now(app: &AppHandle) -> Result<Option<String>, String> {
+    match find(app).await? {
+        Some(update) => {
+            log!("обновление по нажатию в настройках");
+            install_as(app, update, false, true).await
+        }
         None => Ok(None),
     }
 }

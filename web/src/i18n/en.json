@@ -1349,6 +1349,8 @@
     "never": "Updates have not been checked yet",
     "available": "{{v}} is available",
     "install": "Update now",
+    "app_restarting": "amemo installs the new version and restarts",
+    "app_failed": "Not updated: {{reason}}",
     "auto": "Update automatically",
     "check": "Check now",
     "manual_docker": "In Docker, update the image",
