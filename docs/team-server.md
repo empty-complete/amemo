@@ -314,6 +314,29 @@ they are «Не встречались» until the person meets them; «Очис
 old id on the new card («Раньше вы были» · «Да»); somebody who knew the old id sees «Говорит: раньше …» · «Проверить»
 with the old card's text and joins the two by «Один человек»; a claim alone changes no name, record or right.
 
+### Signatures of texts
+
+A server with the feature `signatures` takes a signature with each new text: the member's amemo signs it with the key
+of that computer, which the member's private key vouched for (`signature` of a record in `POST /api/v1/sync/push` and
+of a proposal in `POST /api/v1/submit`). The role is set by how the text came about (`author`, `agent`, `sender`);
+the request names none. The server checks the signature over the revision it has just stored and keeps it in the same
+transaction: the answer is `signature: "kept"` or `{"refused": "<code>"}`, and the text is accepted either way. An AI
+token may sign only `agent` or `sender`. An older server gets no `signature` field.
+
+Every member's amemo checks each signature again over its own copy (`signatures` of a revision in `GET
+/api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
+or one that names another author, shows «Автор не подтверждён» ("Author not confirmed") at the name; a new id shows
+«Новый id · 24 декабря» for 30 days. The reason is in «Версии» («подпись не подходит», «другой id», «компьютер
+отозван», «не с ваших компьютеров», «без подписи»). The page of a person says «С подписью: 40 из 52» ("Signed: 40 of
+52"): their texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person
+and the card of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes
+it back. Both stay on that computer.
+
+A bundle carries the signatures of the shown revisions and `keys.jsonl` (one line per signer: the person, computer and
+cancel statements); the format stays `amem.bundle/3`, so 0.1.0a18 still reads it. An import keeps a signature only
+when it fits the written text and the record, and an id from a bundle is `waiting`, `by: import`: it is never
+accepted by itself and proves nothing about who the person is.
+
 ### What the roles do not protect against
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as
@@ -374,9 +397,15 @@ or one of the `snapshot …` lines of `backup list`; write it down before the da
 restores the same way without the two middle lines about the volume: `amemo backup restore
 /var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
 
-**After a restore every member's app shows "Access is revoked" («Доступ отозван») on purpose: the administrator makes a device invitation
-for each member on the server (`amemo team invite --member <uid>`), and each member connects the crystal again with
-it, keeping their copy and unsent records.**
+**After a restore every token is revoked and the login by key is held: members' apps show "The server was restored
+and waits for the administrator." («Сервер восстановлен, ждёт администратора.»). The administrator signs in with a
+device invitation from the command line, checks the members (Team shows "Copy of …: check the members." — «Копия от
+…: проверьте участников.»), removes or demotes anyone removed or demoted since the copy, and presses "Let in"
+(«Впустить») or runs `amemo team admit`. Then every member whose computer holds their key comes back by itself, under
+the same id, with their copy and unsent records. A member without a key on that computer needs a device invitation
+(`amemo team invite --member <uid>`) as before.**
+
+The login by key needs `AMEMO_PUBLIC_URL`: the proof of a member is signed for that address and no other.
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
@@ -562,6 +591,21 @@ A neighbour is an introduction: the page of another crystal, added by its link (
 Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server
 that goes down cuts nobody off from the others. «Назначить владельцем» makes an acting administrator the owner; the
 owner cannot be removed until another owner is named.
+
+### Moving the server to another address
+
+Before the old address goes away, the owner opens «О кристалле» in their own amemo, presses «Новый адрес», types the
+new address and presses «Подписать». Their amemo signs `{crystal, url, n, id}` with the owner's private key and puts
+the statement on the server (`PUT /api/v1/about/moved`; anyone reads it without signing in at
+`GET /api/v1/about/moved`). The text under «Заявление» can also be copied and sent to the members.
+
+Each member's amemo remembers the owner's id from the first page that names it and never takes another id from a
+later page. Only a statement signed by that id, about this crystal, with a larger number and an `https://` address
+counts. Then the crystal's row in Settings shows «Кристалл переехал: <host>» · «Перейти». Nothing moves by itself.
+«Перейти» opens the connect window on the new address. The member needs an invitation from the new server (until
+sign-in by key comes) and «Попросите приглашение» says so. The copy keeps its connection row and its unsent edits, and
+the token of the old address is never sent to the new one. If the old address is already silent, a member can press
+«Новый адрес» under the row and paste the address the owner sent: the statement is read there and checked the same way.
 
 One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both

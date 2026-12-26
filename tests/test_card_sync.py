@@ -1,0 +1,192 @@
+"""Карточки в облачном кристалле (литература, lit-32; 10.8, 10.9): сравнение в виде для отправки — без базы; пара
+по ключам — на базе (CI). П10.15, П10.16."""
+import uuid
+
+import pytest
+
+from amemo import card_sync
+
+BIB = {"type": "article-journal", "title": "Wind loads on facades", "DOI": "10.1234/wind.2020.1",
+       "issued": {"date-parts": [[2020]]}, "language": "en"}
+
+
+def card(bib=None, **rest) -> dict:
+    return {"kind": "document", "label": {"en": "Wind"}, "bib": dict(bib or BIB), **rest}
+
+
+def test_p10_16_origins_a_label_and_a_home_field_are_no_difference():
+    own = card({**BIB, "abstract": "home only", "note": "mine"}, bib_by={"title": "zotero", "DOI": "person:ann"},
+               label={"en": "wind-2020"})
+    cloud = card(bib_by={"title": "person:bob"})
+    assert card_sync.same(own, cloud)
+    assert card_sync.classify(None, own, cloud) == "same"
+
+
+def test_one_side_moved_is_changed_or_newer_and_never_a_question():
+    base = card()
+    moved = card({**BIB, "volume": "12"})
+    assert card_sync.classify(base, moved, base) == "changed"
+    assert card_sync.classify(base, base, moved) == "newer"
+    assert card_sync.classify(None, moved, base) == "changed"
+    assert card_sync.counts([(base, moved, base)] * 300 + [(base, base, moved)] * 12) == {
+        "changed": 300, "newer": 12, "clash": 0}
+
+
+def test_both_sides_merge_by_fields_and_only_the_same_field_is_to_look_at():
+    base = card()
+    own = card({**BIB, "volume": "12"})
+    cloud = card({**BIB, "page": "1-10", "language": None})
+    cloud["bib"].pop("language")
+    assert card_sync.classify(base, own, cloud) == "changed"
+    body = card_sync.merged(base, own, cloud)
+    assert body["bib"]["volume"] == "12" and body["bib"]["page"] == "1-10" and "language" not in body["bib"]
+    other = card({**BIB, "volume": "13"})
+    assert card_sync.classify(base, own, other) == "clash"
+    assert card_sync.classify(base, own, card({**BIB, "volume": "12"})) == "same"
+
+
+pytest_plugins = ["test_service_write", "test_team_service", "sync_support"]
+
+
+def _write(kb, store, docs, bib, crystal=None):
+    """Карточка человека; в кристалл crystal она пишется сразу: встреча lit-21 идёт только внутри одного кристалла."""
+    from amemo import check
+    from amemo.check import Proposal
+    from test_service_write import PERSON
+    result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@c", "kind": "document", "label": {"en": "x"},
+                                                              "bib": bib})], agent=PERSON, crystal=crystal)
+    assert result.state == "approved", result.report["issues"]
+    return uuid.UUID(result.records[0]["record_id"])
+
+
+@pytest.fixture
+def cloud_crystal(kb):
+    from amemo import crystals
+    return uuid.UUID(str(crystals.create(kb, "Облако", agent="person:ann")["id"]))
+
+
+def test_p10_15_the_same_work_from_two_computers_becomes_one_pair(kb, store, docs, cloud_crystal):
+    mine = _write(kb, store, docs, BIB)
+    theirs = _write(kb, store, docs, {**BIB, "title": "Wind loads on building facades"}, crystal=cloud_crystal)
+    other = _write(kb, store, docs, {**BIB, "DOI": "10.1234/other", "title": "Snow"}, crystal=cloud_crystal)
+    assert card_sync.find(kb, cloud_crystal, mine) == theirs
+    assert card_sync.meet(kb, cloud_crystal, mine) == theirs
+    assert card_sync.meet(kb, cloud_crystal, mine) == theirs                  # once
+    assert kb.execute("SELECT count(*) FROM version_pair WHERE mine = %s", (mine,)).fetchone()[0] == 1
+    from amemo.sync_ids import held
+    assert mine in held(kb, cloud_crystal, [mine])
+    assert other != theirs
+
+
+# --- два компьютера и облачный кристалл (CI: сервер и два участника) ---
+
+def _card_and_note(member, title="Wind loads on facades"):
+    """Своя карточка работы BIB с файлом и запись, которая цитирует файл: edition записи — эта карточка."""
+    from test_cards_publish import file_of
+    from test_service_write import QUOTE, fact
+    version = file_of(member)
+    own = {"object": version.ref, "object_version": version.n, "digest": version.digest}
+    card = member.write({"kind": "document", "label": {"en": title},
+                         "bib": {**BIB, "title": title, "abstract": "at home"}, "sources": [own]},
+                        crystal=member.personal)["records"][0]["record_id"]
+    quote = fact(sources=[{**own, "selectors": [{"type": "heading", "value": "Кронштейн"}], "quote": QUOTE}])
+    note = member.write(quote, crystal=member.personal)["records"][0]["record_id"]
+    return uuid.UUID(str(card)), uuid.UUID(str(note))
+
+
+def _cards_of_work(server) -> list:
+    return [r[0] for r in server.execute("SELECT DISTINCT k.atom_id FROM card_key k JOIN atom a ON a.id = k.atom_id "
+                                         "WHERE k.kind = 'doi' AND k.value = %s AND a.status <> 'deprecated'",
+                                         ("10.1234/wind.2020.1",)).fetchall()]
+
+
+def test_p10_15_the_second_computer_sends_a_card_already_there_and_gets_one_card(two):
+    from sync_support import publish
+    from amemo import sync
+    a, b, server = two["a"], two["b"], two["server"]
+    _, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    card_b, note_b = _card_and_note(b, "Wind loads on building facades")
+    b.exchange()
+    preview = sync.publish_preview(b.conn, b.name, [f"atm:{note_b}"])
+    assert [d["ref"] for d in preview["already_there"]] == [f"atm:{card_b}"] and preview["documents"] == []
+    done = publish(b, [note_b])
+    assert done["documents"] == []                          # no copy: the pair with the card there
+    b.exchange()
+    [cloud] = _cards_of_work(server)
+    there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note_b,)).fetchone()[0]
+    assert there["sources"][0]["edition"] == f"atm:{cloud}"
+    # the own card stays whole at home
+    home = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_b,)).fetchone()[0]
+    assert home["bib"]["abstract"] == "at home" and home["bib"]["title"] == "Wind loads on building facades"
+
+
+def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusal(two):
+    """Both publish before either exchanged: the server answers the second card_exists, the second computer pairs
+    its card with the first and its record arrives citing that card; nothing is refused."""
+    from sync_support import publish
+    a, b, server = two["a"], two["b"], two["server"]
+    card_a, note_a = _card_and_note(a)
+    card_b, note_b = _card_and_note(b)
+    publish(a, [note_a])
+    [copy_b] = [c[4:] for c in publish(b, [note_b])["documents"]]
+    a.exchange()
+    b.exchange()
+    [cloud] = _cards_of_work(server)
+    there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note_b,)).fetchone()[0]
+    assert there["sources"][0]["edition"] == f"atm:{cloud}"
+    assert b.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
+    pair = b.conn.execute("SELECT c.crystal = p.crystal, coalesce(c.origin, c.id) FROM version_pair p "
+                          "JOIN atom c ON c.id = p.cloud WHERE p.mine = %s", (card_b,)).fetchone()
+    assert pair == (True, cloud)
+    assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (copy_b,)).fetchone()[0] == "deprecated"
+
+
+def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_updates_by_one_click(two):
+    from sync_support import publish
+    from amemo import records
+    from amemo.versions import actions, store
+    a, b, server = two["a"], two["b"], two["server"]
+    card_a, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    card_b, note_b = _card_and_note(b)
+    b.exchange()
+    publish(b, [note_b])
+    b.exchange()
+    body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_a,)).fetchone()[0]
+    records.commit(a.conn, [records.Item("atom", {**body, "bib": {**body["bib"], "volume": "12"}}, card_a)],
+                   agent="model:zotero")                   # a machine changed it (Zotero «Обновить»)
+    cloud_id = a.conn.execute("SELECT crystal FROM remote WHERE name = %s", (a.name,)).fetchone()[0]
+    seen = store.summary(a.conn, cloud_id, agent=a.agent)
+    assert seen["documents"] == {"changed": 1, "newer": 0, "look": 0}
+    assert seen["counts"]["look"] == 0                      # no question, no line of records
+    run = actions.crystal_apply(a.conn, cloud_id, {"action": "send_cards"}, agent=a.agent, objects=a.store)
+    assert run["done"] == 1
+    [cloud] = _cards_of_work(server)
+    assert server.execute("SELECT payload->'bib'->>'volume' FROM atom_current WHERE atom_id = %s",
+                          (cloud,)).fetchone()[0] == "12"
+    b.exchange()
+    b_cloud = b.conn.execute("SELECT crystal FROM remote WHERE name = %s", (b.name,)).fetchone()[0]
+    assert store.summary(b.conn, b_cloud, agent=b.agent)["documents"] == {"changed": 0, "newer": 1, "look": 0}
+    actions.crystal_apply(b.conn, b_cloud, {"action": "update_cards"}, agent=b.agent, objects=b.store)
+    home = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_b,)).fetchone()[0]
+    assert home["bib"]["volume"] == "12" and home["bib"]["abstract"] == "at home"
+    assert store.summary(b.conn, b_cloud, agent=b.agent)["documents"] == {"changed": 0, "newer": 0, "look": 0}
+
+
+def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
+    """lit-31: the preview names the cited file with send false; the record leaves without the bytes; the tick on
+    sends them. An older server would get the file as before (file_choice asks files_optional)."""
+    from sync_support import publish
+    from amemo import sync
+    a, server = two["a"], two["server"]
+    _, note = _card_and_note(a)
+    preview = sync.publish_preview(a.conn, a.name, [f"atm:{note}"])
+    files = [f for item in preview["outgoing"] for f in item["files"]]
+    assert files and all(f["send"] is False for f in files) and preview["server_files"] is True
+    publish(a, [note])
+    a.exchange()
+    digest = files[0]["digests"][0]
+    assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchone() == (None,)

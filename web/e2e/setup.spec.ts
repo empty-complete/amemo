@@ -94,7 +94,7 @@ test("мастер от языка до «Готово»", async ({ page }) => {
   await page.getByRole("checkbox", { name: "Russian" }).check();
   await page.getByRole("button", { name: "Next" }).click();
 
-  await expect(page.getByRole("heading", { name: "Connect agents" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect programs" })).toBeVisible();
   await expect(page.getByLabel(/Claude app/)).toBeChecked();
   await expect(page.getByLabel(/Codex/)).not.toBeChecked();
   await page.getByRole("button", { name: "Install" }).click();

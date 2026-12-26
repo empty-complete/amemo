@@ -1256,7 +1256,9 @@
         "bundle_object_conflict",
         "bundle_pack_conflict",
         "same_thing",
-        "card_label_differs"
+        "card_label_differs",
+        "card_field_owned",
+        "add_in_amemo"
       ],
       "title": "CheckCode",
       "type": "string"

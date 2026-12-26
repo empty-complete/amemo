@@ -4,7 +4,7 @@
 // the files wait in «Файлы не переданы: 28.» with «Ссылками» and «Без файлов»; «Передать файлы» shows only when Zotero
 // said it remembers the permission.
 import { Button } from "@heroui/react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -36,11 +36,17 @@ export function SendDialog({
 }: {
   records?: string[];
   library?: string;
-  onClose: () => void;
+  /** sent: something was created, so the lists that show «В Zotero» are asked again. */
+  onClose: (sent: boolean) => void;
 }) {
   const { t, i18n } = useTranslation();
   const [mode, setMode] = useState<Mode>(() => first(library));
   const [sent, setSent] = useState<Sent | null>(null);
+  const qc = useQueryClient();
+  const close = () => {
+    if (sent) void qc.invalidateQueries({ queryKey: ["documents"] });
+    onClose(!!sent);
+  };
   const preview = useQuery({
     queryKey: ["zotero", "send", library, records ?? null],
     queryFn: async () => data(await api.POST("/zotero/send/preview", { body: { records, library } })),
@@ -73,7 +79,7 @@ export function SendDialog({
   return (
     <ModalOverlay
       isOpen
-      onOpenChange={(open) => !open && !busy && onClose()}
+      onOpenChange={(open) => !open && !busy && close()}
       isDismissable={!busy}
       className="modal-overlay"
     >
@@ -84,6 +90,27 @@ export function SendDialog({
           {p && !sent && (
             <>
               <p className="zsend__line">{t("zotero.send.there", { count: p.there })}</p>
+              {(p.waiting ?? 0) > 0 && (
+                // files of an earlier sending that did not go (a failed or cut off upload): reachable again
+                <div className="zsend__result">
+                  <p>{t("zotero.send.not_sent", { count: p.waiting })}</p>
+                  <div className="zsend__actions">
+                    {!group && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        isDisabled={busy}
+                        onPress={() => files.mutate("linked")}
+                      >
+                        {t("zotero.send.do.linked")}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => files.mutate("none")}>
+                      {t("zotero.send.do.none")}
+                    </Button>
+                  </div>
+                </div>
+              )}
               {p.files > 0 && (
                 <div className="zsend__files">
                   <span id="zsend-files">{t("zotero.send.files")}</span>
@@ -101,7 +128,7 @@ export function SendDialog({
           )}
           {sent && (
             <div className="zsend__result" role="status">
-              <p>{t("zotero.send.created", { count: sent.created ?? 0 })}</p>
+              {sent.created !== undefined && <p>{t("zotero.send.created", { count: sent.created })}</p>}
               {sent.not_sent > 0 && <p>{t("zotero.send.not_sent", { count: sent.not_sent })}</p>}
               {sent.not_linked > 0 && <p>{t("zotero.send.not_linked", { count: sent.not_linked })}</p>}
               {sent.not_sent > 0 && (
@@ -134,8 +161,8 @@ export function SendDialog({
             </p>
           )}
           <div className="zsend__actions">
-            <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
-              {t("crystals.cancel")}
+            <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+              {sent ? t("window.close") : t("crystals.cancel")}
             </Button>
             {p && !sent && (
               <Button

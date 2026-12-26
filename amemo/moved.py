@@ -20,7 +20,7 @@ from pathlib import Path
 
 import psycopg
 
-from . import held, objects, places, review, same_text
+from . import copies, held, objects, places, review, same_text
 from .ocfl_store import ObjectStore
 
 
@@ -90,6 +90,7 @@ def bind(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
     if held._sha(Path(file)) != digest:
         raise MovedError("the file has other bytes", "other_file")
     _note(conn, object_id, n, Path(file), agent)
+    recheck(conn, store, digest, agent=agent)
 
 
 def _not_found(conn, store) -> list[tuple]:
@@ -108,8 +109,56 @@ def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
         file = held._search([Path(folder)], name or "", size or 0, digest)
         if file is not None:
             _note(conn, object_id, n, file, agent)
+            recheck(conn, store, digest, agent=agent)
             found += 1
     return found, len(missing)
+
+
+UNCONFIRMED = ("fuzzy", "not_found", "no_file")       # the own check of an import did not confirm the place
+
+
+def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent: str) -> dict:
+    """The own check right after a file is bound («Указать», «Найти»; spec 7.4, П7.7): every source of this digest
+    whose verdict is not ok is judged again against the file (level2.judge_source, as an import does) and its verdict
+    written; an open item imported of a revision none of whose sources stays unconfirmed is closed (done). Failures
+    of one source do not stop the others. {"checked", "closed"}."""
+    from . import profile
+    from .check import level2
+    from .check.report import Report
+
+    checked, revisions = 0, set()
+    for t in ("atom", "entity"):
+        kind_col = "kind" if t == "atom" else "entity_class"
+        crystal_col = "x.crystal" if t == "atom" else "NULL::uuid"         # an entity belongs to no crystal
+        rows = conn.execute(
+            f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.{kind_col}, {crystal_col} "
+            f"FROM source s JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} x ON x.id = r.{t}_id "
+            "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
+            "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' ORDER BY 1, 2", (digest,)).fetchall()
+        for revision_id, position, src, kind, crystal in rows:
+            if not isinstance(src, dict):
+                continue
+            try:
+                rules = profile.rules_for_kind(conn, kind, crystal=crystal) if kind else None
+                got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
+            except Exception:                    # noqa: BLE001 — one source does not stop the others
+                continue
+            if got.verdict is None:
+                continue
+            conn.execute(f"UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = %s "
+                         f"WHERE {t}_revision_id = %s AND position = %s",
+                         (got.verdict, got.page, got.anchor, _now(), revision_id, position))
+            checked += 1
+            revisions.add((t, revision_id))
+    closed = 0
+    for t, revision_id in sorted(revisions, key=lambda r: (r[0], str(r[1]))):
+        shaky = conn.execute(f"SELECT 1 FROM source WHERE {t}_revision_id = %s AND verdict = ANY(%s) LIMIT 1",
+                             (revision_id, list(UNCONFIRMED))).fetchone()
+        if shaky is None:
+            closed += conn.execute(
+                f"UPDATE review_item SET state = 'done', closed_at = %s WHERE {t}_revision_id = %s "
+                "AND reason = 'imported' AND state IN ('queued', 'claimed')", (_now(), revision_id)).rowcount
+    return {"checked": checked, "closed": closed}
 
 
 def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID, file: Path, *,
@@ -124,11 +173,22 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         if row is not None:
             places.note(conn, object_id, row[0], Path(file), added_by=agent, at=at, st=st)
             return None
-        old = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (object_id,)).fetchone()[0]
+        # these bytes are another known personal file moved or renamed onto this path, not an edit of this one: the
+        # place goes to that file, this object's place is marked gone (note) and _not_found looks for it
+        other = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s AND NOT "
+                             "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = object_version.object_id) "
+                             f"ORDER BY {objects.personal_first(conn)}, n DESC LIMIT 1",
+                             (digest, object_id)).fetchone()
+        if other is not None:
+            places.note(conn, other[0], other[1], Path(file), added_by=agent, at=at, st=st)
+            return None
+        old =conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (object_id,)).fetchone()[0]
         n = old + 1
         conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                      "VALUES (%s, 'file', %s, %s, %s, %s)", (object_id, n, digest, st.st_size, at))
         places.note(conn, object_id, n, Path(file), added_by=agent, at=at, st=st)
+        name = conn.execute("SELECT original_name FROM object WHERE id = %s", (object_id,)).fetchone()
+        copies.follow(conn, store, object_id, n, Path(file), (name and name[0]) or Path(file).name, digest, by=agent)
         if got is not None and got is not objects._NOT_READ:
             objects._keep_text(conn, digest, got, at)
         old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
@@ -152,7 +212,10 @@ def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> di
     rows = conn.execute(
         "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p JOIN "
         "object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE p.kind = 'path' AND p.gone_at IS NULL AND "
-        "v.n = (SELECT max(n) FROM object_version w WHERE w.object_id = p.object_id)").fetchall()
+        "v.n = (SELECT max(n) FROM object_version w WHERE w.object_id = p.object_id) "
+        # an object of a cloud crystal never gets a version here: the server refuses it (object_conflict); the
+        # changed file becomes an object of its own when it is cited or added (read-4 moved-select-3)
+        "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = p.object_id)").fetchall()
     for row in rows:
         place = places.Place(*row)
         if places.reach(place) is not None:

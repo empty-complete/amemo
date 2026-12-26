@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 from amemo import api, far, limits, sync
+from amemo.ids import uuid7
 from amemo.sync import Answer
 
 pytest_plugins = ["test_service_write"]       # фикстуры kb, start
@@ -25,6 +26,40 @@ def test_a_failed_request_says_closed_gone_or_no_connection():
     assert far._failure(sync.SyncError("x", state="revoked")) == "closed"
     assert far._failure(sync.SyncError("x", status=404)) == "gone"
     assert far._failure(sync.SyncError("x", state="offline")) == "no_connection"
+
+
+def test_a_file_of_a_foreign_server_never_runs_as_a_page_of_this_service(monkeypatch):
+    import asyncio
+    import hashlib
+    from types import SimpleNamespace
+
+    from amemo.service import http_far
+    page = b"<script>fetch('/api/v1/records')</script>"
+    asked = []
+
+    class Hostile:
+        timeout = 60.0
+
+        def request(self, method, path, *, headers=None, **kw):
+            asked.append(path)
+            return Answer(200, page, "text/html")
+
+    monkeypatch.setattr(far, "brief", lambda conn, cid: SimpleNamespace(name="lab"))
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: Hostile())
+
+    async def call(request, operation):
+        return operation(None)
+    monkeypatch.setattr(http_far, "_far_call", call)
+
+    def get(digest):
+        return asyncio.run(http_far.get_object(SimpleNamespace(path_params={"id": "x", "digest": digest})))
+    with pytest.raises(far.FarError):              # the bytes are not the file that was asked for
+        get("a" * 64)
+    hexed = hashlib.sha256(page).hexdigest()
+    got = get(hexed)
+    assert asked[-1] == f"/api/v1/sync/objects/sha256:{hexed}"
+    assert got.media_type == "application/octet-stream" and got.headers["content-disposition"] == "attachment"
+    assert got.headers["content-security-policy"] == "sandbox" and got.headers["x-content-type-options"] == "nosniff"
 
 
 # --- a database ---
@@ -47,7 +82,7 @@ def brief(kb, monkeypatch, answers: dict | None = None):
     from versions_support import cloud_crystal
     lab = cloud_crystal(kb)
     kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync) VALUES "
-               "(%s, 'lab', 'https://team.example', 't', %s, 'member', false)", (uuid.uuid4(), lab))
+               "(%s, 'lab', 'https://team.example', 't', %s, 'member', false)", (uuid7(), lab))
     wire = Wire(answers or {})
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
     return lab, wire
@@ -108,8 +143,89 @@ def test_the_own_version_names_what_it_leaves_out_and_pairs_without_a_cloud_row(
     pair = kb.execute("SELECT mine, cloud, found FROM version_pair WHERE crystal = %s AND wire = %s",
                       (lab, wire)).fetchone()
     assert made["created"] and f"atm:{pair[0]}" == made["ref"] and pair[1] is None and pair[2] == "own"
-    assert far.record(kb, lab, wire, agent=PERSON, kept_only=True)["own"] == made["ref"]
+    shown = far.record(kb, lab, wire, agent=PERSON, kept_only=True)
+    assert shown["own"] == made["ref"] and shown["exposes"] == {"chats": [], "catalyst": False}
     assert far.own(kb, lab, wire, agent=PERSON)["created"] is False
+
+
+def test_a_crystal_connected_in_brief_shows_the_topics_of_its_server(kb, monkeypatch):
+    lab, wire = brief(kb, monkeypatch, {
+        "/api/v1/sync/state": (200, {"format": sync.FORMAT, "features": ["about"]}),
+        "/api/v1/about": (200, {"crystal": {"id": "x", "name": "Кухня"}, "about": None, "chosen": [],
+                                "topics": [{"name": "ножи", "tag": "ножи", "n": 38}], "records": 38})})
+    page = api.crystal_about_fresh(kb, lab, agent=PERSON)       # «Обновить», no exchange ever ran
+    assert page["brief"] is True and [t["name"] for t in page["topics"]] == ["ножи"]
+    api.crystal_about_fresh(kb, lab, agent=PERSON)
+    assert [r[1] for r in wire.requests].count("/api/v1/sync/state") == 1
+    # a server without about: the topics are its frequent tags
+    kb.execute("DELETE FROM meta WHERE key = %s", (f"versions_features:{lab}",))
+    wire.answers = {"/api/v1/sync/state": (200, {"format": sync.FORMAT, "features": []}),
+                    "/api/v1/tags": (200, [{"tag": "соль", "count": 4}])}
+    assert [t["name"] for t in api.crystal_about_fresh(kb, lab, agent=PERSON)["topics"]] == ["соль"]
+
+
+def test_a_disconnected_crystal_is_not_brief_and_gets_no_words(kb, monkeypatch):
+    from amemo import about
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/": (401, {"code": "unauthorized"})})
+    kb.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
+               "state = 'removed' WHERE crystal = %s", (lab,))     # what remote.remove keeps after «Отключить»
+    assert far.names(kb) == [] and far.search(kb, "ножи", agent=PERSON)["groups"] == []
+    assert about.kept(kb, lab)["brief"] is False
+    with pytest.raises(far.FarError):
+        far.records(kb, lab, agent=PERSON, tag="ножи")
+    with pytest.raises(sync.SyncError):                # a request of the copy kept here meets 401: still detached
+        sync.forward(kb, sync.by_crystal(kb, lab), "GET", "/api/v1/records", None, agent=PERSON)
+    assert wire.requests and kb.execute("SELECT sync_state FROM remote WHERE crystal = %s",
+                                        (lab,)).fetchone()[0] == "detached"
+
+
+def test_brief_in_the_connect_window_never_copies_and_never_hides_an_old_copy(kb, monkeypatch):
+    from amemo import remote
+    from versions_support import cloud_crystal, write
+    # an unfinished connection in brief: nobody asks it, «Завершить» sets it up without a copy
+    cid, base = uuid.uuid4(), uuid.uuid4()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role, sync, sync_state) VALUES "
+               "(%s, 'store', 'https://team.example', 't', %s, 'Склад', 'member', false, 'conflict')",
+               (uuid.uuid4(), cid))
+    wire = Wire({"/api/v1/sync/state": (200, {"format": sync.FORMAT, "base": str(base), "crystal": str(cid)})})
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
+    assert far.search(kb, "ножи", agent=PERSON)["groups"] == [] and wire.requests == []
+    assert api.remote_finish(kb, "store", agent=PERSON)["keep"] == "brief"
+    assert kb.execute("SELECT sync FROM remote WHERE name = 'store'").fetchone()[0] is False
+    # an old copy with records: «кратко» is refused before the code is spent
+    old = cloud_crystal(kb, "kitchen")
+    write(kb, _note("нож"), crystal=old)
+    monkeypatch.setattr(remote, "preview", lambda *a, **kw: {"connected": False, "detached": True, "label": "kitchen",
+                                                             "crystal": {"id": str(old), "name": "kitchen"}})
+    monkeypatch.setattr(remote, "add", lambda *a, **kw: pytest.fail("the code is spent"))
+    with pytest.raises(remote.RemoteError) as refused:
+        api.remote_connect(kb, agent=PERSON, url="https://team.example", code="c" * 20, keep="brief")
+    assert refused.value.code == "copy_here"
+
+
+def test_the_news_of_a_crystal_in_brief_ask_its_server_nothing(kb, monkeypatch):
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/": (200, {"events": []})})
+    assert api.crystal_news(kb, lab, owner=None, agent=PERSON)["events"] == []
+    api.crystal_read(kb, lab, owner=None, agent=PERSON)
+    assert wire.requests == []
+
+
+def test_the_search_in_others_asks_only_the_named_crystals_and_survives_a_broken_one(kb, monkeypatch):
+    from versions_support import cloud_crystal
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/search": (200, {"items": []})})
+    ways = {"lab": wire}
+    for name in ("parked", "store"):
+        cid = cloud_crystal(kb, name)
+        kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync) VALUES "
+                   "(%s, %s, 'https://other.example', 't', %s, 'member', false)", (uuid.uuid4(), name, cid))
+        ways[name] = Wire({})
+    ways["parked"].request = lambda *a, **kw: Answer(200, b"<html>parked</html>", "text/html")
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
+    parked = kb.execute("SELECT crystal FROM remote WHERE name = 'parked'").fetchone()[0]
+    found = far.search(kb, "ножи", agent=PERSON, crystals=[str(lab), str(parked)])
+    assert {g["crystal"]["id"]: g["state"] for g in found["groups"]} == {str(lab): "fresh",
+                                                                         str(parked): "no_connection"}
+    assert ways["store"].requests == []           # made brief after the hint was shown: not named, not asked
 
 
 def test_a_model_or_an_agent_gets_403_on_every_far_route(start):

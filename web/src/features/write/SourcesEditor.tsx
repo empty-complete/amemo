@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { Icon } from "../../ui/icons";
-import { DocumentActions } from "../source/DocumentsWidget";
+import { DocumentActions } from "../source/DocumentActions";
 import { fileType, placeText } from "../source/SourcePanel";
 import type { DraftSource } from "./proposal";
 
@@ -34,7 +34,7 @@ export function SourcesEditor({
               {fileType({ object_name: s.object_name, media_type: s.media_type ?? undefined }, i18n.language)}
             </span>
             <span className="src__main">
-              <span className="name">{s.object_name ?? s.object}</span>
+              <span className="name">{s.edition_label ?? s.object_name ?? s.object}</span>
               <span className="place">
                 {[placeText(s.selectors, t), t("source.version", { n: s.object_version })]
                   .filter(Boolean)

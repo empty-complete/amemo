@@ -111,6 +111,9 @@ def _file_of(conn, store, digest: str):
         (digest, sync_docs.team_crystal(conn))).fetchone()
     if row is None:
         raise sync_docs.SyncError("no file of the team crystal has this content", code="not_found", status=404)
+    # a version sent without its bytes, or whose bytes were taken back (lit-29, literature 10.7): no store error
+    if not sync_docs.stored(conn, sync_docs.team_crystal(conn), digest):
+        raise sync_docs.SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
     from .. import objects
     try:
         return objects.locate(conn, store, row[0], row[1])  # на сервере команды — только копии
@@ -159,6 +162,28 @@ async def sync_upload(request: Request) -> JSONResponse:
     return JSONResponse({"digest": digest, "stored": True})
 
 
+async def sync_take_back(request: Request) -> JSONResponse:
+    """«Забрать файл» (lit-31): отправитель или администратор; только человек (access.HTTP: Rule.person)."""
+    principal = _team(request)
+    digest = request.path_params["digest"]
+    if not DIGEST.fullmatch(digest):
+        raise problems.Problem(400, "bad_request", "digest: sha256:<64 hex> is required")
+    store = request.app.state.store
+    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.take_back(
+        conn, store, digest, person=principal.person, role=principal.role)))
+
+
+async def crystal_take_back(request: Request) -> JSONResponse:
+    """«Забрать файл» из своего amemo (lit-31): запрос уходит серверу облачного кристалла от имени человека."""
+    session.person_only(request, "taking a file back from a cloud crystal")
+    digest = request.path_params["digest"]
+    if not DIGEST.fullmatch(digest):
+        raise problems.Problem(400, "bad_request", "digest: sha256:<64 hex> is required")
+    store = request.app.state.store
+    return JSONResponse(await _call(request, lambda conn: api.crystal_take_back(
+        conn, request.path_params["id"], digest, store=store)))
+
+
 async def sync_push(request: Request) -> JSONResponse:
     principal = _team(request)
     chunks, size = [], 0
@@ -202,7 +227,7 @@ async def crystal_publish(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
         conn, request.path_params["id"], agent=request.state.agent, refs=body.get("refs"),
         with_links=body.get("with_links", False), digest=body.get("digest"), store=store,
-        mark=body.get("mark", True))))
+        mark=body.get("mark", True), files=body.get("files"))))
 
 
 async def personal_copy(request: Request) -> JSONResponse:
@@ -259,6 +284,37 @@ async def remote_connect(request: Request) -> JSONResponse:
     return JSONResponse(made, status_code=201)
 
 
+def _start_first(app, name: str) -> None:
+    import threading
+
+    from .. import sync
+    sync.BUSY.add(name)
+    threading.Thread(target=_first_exchange, args=(app, name), daemon=True,
+                     name=f"amemo-first-exchange-{name}").start()
+
+
+async def remote_key(request: Request) -> JSONResponse:
+    """«Подключить» у кристалла этой базы (net-10): вход по ключу по запомненному адресу или crystal.mirror. Адреса
+    из тела здесь нет: переезд (net-17) передаёт проверенный адрес в api.remote_key сам."""
+    session.person_only(request, "connecting a team crystal")
+    made = await _call(request, lambda conn: api.remote_key(conn, request.path_params["id"],
+                                                            agent=request.state.agent))
+    _start_first(request.app, made["name"])
+    return JSONResponse(made, status_code=201)
+
+
+async def remotes_key(request: Request) -> JSONResponse:
+    """«Подключить» у кристалла, которого здесь нет (net-10): адрес — только из файла ключа или ссылки, введённых
+    сейчас, или из crystal.mirror; другой — 400 address_unknown, запроса наружу нет."""
+    session.person_only(request, "connecting a team crystal")
+    from .http_v1 import _body
+    body = await _body(request)
+    made = await _call(request, lambda conn: api.remotes_key(conn, body.get("url"), body.get("crystal"),
+                                                             agent=request.state.agent))
+    _start_first(request.app, made["name"])
+    return JSONResponse(made, status_code=201)
+
+
 async def pair_link(request: Request) -> JSONResponse:
     """«Добавить компьютер» (net-10): one link for every connected crystal; the answer is not kept (no-store)."""
     session.person_only(request, "adding a computer")
@@ -279,8 +335,7 @@ async def remote_pair(request: Request) -> JSONResponse:
     agent = request.state.agent
 
     def run(conn):
-        return pair.connect(conn, body.get("link"), agent=agent, connect_one=lambda url, code: api.remote_connect(
-            conn, agent=agent, url=url, code=code))
+        return pair.connect(conn, body.get("link"), agent=agent)
     done = await _call(request, run)
     for name in done.pop("remotes", []):
         sync.BUSY.add(name)
@@ -298,6 +353,8 @@ async def remote_finish(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
     done = await _call(request, lambda conn: api.remote_finish(conn, body.get("name"), agent=request.state.agent))
+    if done.get("keep") == "brief":                  # «кратко»: no copy, no first exchange (far-5)
+        return JSONResponse(done)
     sync.BUSY.add(done["name"])
     threading.Thread(target=_first_exchange, args=(request.app, done["name"]), daemon=True,
                      name=f"amemo-first-exchange-{done['name']}").start()
@@ -323,7 +380,7 @@ async def crystal_publish_preview(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish_preview(
-        conn, request.path_params["id"], refs=body.get("refs"))))
+        conn, request.path_params["id"], refs=body.get("refs"), files=body.get("files"))))
 
 
 def _team_proxy(path: str):
@@ -350,6 +407,8 @@ ROUTES = [
     Route(f"{API}/remotes", remote_connect, methods=["POST"]),
     Route(f"{API}/remotes/finish", remote_finish, methods=["POST"]),
     Route(f"{API}/remotes/pair", remote_pair, methods=["POST"]),
+    Route(f"{API}/remotes/key", remotes_key, methods=["POST"]),
+    Route(f"{API}/crystals/{{id}}/remote/key", remote_key, methods=["POST"]),
     Route(f"{API}/identity/computers/link", pair_link, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/remote", remote_disconnect, methods=["DELETE"]),
     Route(f"{API}/crystals/{{id}}/sync/plan", crystal_sync_plan, methods=["GET"]),
@@ -364,10 +423,13 @@ ROUTES = [
     Route(f"{TEAM}/ids", _team_proxy("ids"), methods=["GET"]),
     Route(f"{TEAM}/ids/{{uid}}", _team_proxy("ids/{uid}"), methods=["POST"]),
     Route(f"{TEAM}/settings", _team_proxy("settings"), methods=["GET", "PUT"]),
+    Route(f"{TEAM}/admit", _team_proxy("admit"), methods=["POST"]),
     Route(f"{TEAM}/tokens/{{tid}}", _team_proxy("tokens/{tid}"), methods=["DELETE"]),
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),
     Route(f"{TEAM}/me", _team_proxy("me"), methods=["PUT"]),
+    Route(f"{TEAM}/asks", _team_proxy("asks"), methods=["GET"]),
+    Route(f"{TEAM}/asks/{{aid}}", _team_proxy("asks/{aid}"), methods=["POST"]),
     Route(f"{TEAM}/people", _team_proxy("people"), methods=["GET", "PUT"]),
     Route(f"{TEAM}/people/{{card}}", _team_proxy("people/{card}"), methods=["DELETE", "PUT"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
@@ -376,6 +438,8 @@ ROUTES = [
     Route(f"{API}/sync/changes", sync_changes, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_object, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_upload, methods=["PUT"]),
+    Route(f"{API}/sync/objects/{{digest}}", sync_take_back, methods=["DELETE"]),
+    Route(f"{API}/crystals/{{id}}/files/{{digest}}", crystal_take_back, methods=["DELETE"]),
     Route(f"{API}/sync/push", sync_push, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/sync", crystal_sync, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/publish", crystal_publish, methods=["POST"]),

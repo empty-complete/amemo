@@ -6,9 +6,11 @@ import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
 import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
 import { clearNotMet, crystalsOf, nameOf, PEOPLE, type PersonRow, people, peopleSettings } from "./api";
+import Card from "./Card";
 import { personPage } from "./store";
 import "./i18n/load";
 import "./people.css";
@@ -23,6 +25,16 @@ function Row({ row, you }: { row: PersonRow; you?: boolean }) {
       <Icon name="chev" size={13} />
     </button>
   );
+}
+
+/** «Вас здесь нет» · «Показать»: the own card row of the Profile, with the name of the Profile. */
+function NotHere() {
+  const me = useQuery({
+    queryKey: ["identity"],
+    queryFn: async () => data(await api.GET("/identity")),
+    retry: false,
+  });
+  return me.data ? <Card name={me.data.name} /> : null;
 }
 
 export default function People() {
@@ -45,7 +57,14 @@ export default function People() {
   const empty = !list.data.met.length && !list.data.removed && !strangerCount;
   return (
     <div className="people">
-      {list.data.me && <Row row={list.data.me} you />}
+      {list.data.me ? (
+        <Row row={list.data.me} you />
+      ) : (
+        <div className="people__nothere">
+          <span className="people__name">{t("people.not_here")}</span>
+          <NotHere />
+        </div>
+      )}
       {!empty && (
         <input
           className="fld people__find"

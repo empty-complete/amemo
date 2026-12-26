@@ -2,7 +2,7 @@
 import pymupdf
 import pytest
 
-from amemo import cards_fill, check, document_list, objects, visibility
+from amemo import cards_fill, check, document_list, objects, page_text, places, visibility
 from amemo.check import Proposal
 from test_service_write import PERSON, V1
 
@@ -30,7 +30,8 @@ def rows(kb, store, **kw) -> dict:
         return document_list.rows(kb, store, **kw)
 
 
-def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start, tmp_path):
+def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start, tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # папка тестов сама лежит во временной
     client = start(person=True)
     titled = pdf(tmp_path / "elsewhere" / "wind.pdf", title="Ветер в городе")
     bare = pdf(tmp_path / "elsewhere" / "scan_0042.pdf", text="")
@@ -75,6 +76,22 @@ def test_p5_19_a_file_held_by_an_old_edition_gets_no_second_record(kb, store, do
     held = cards_fill.from_file(kb, store, again.object_id, again.n, agent=PERSON, file=file)
     assert str(held) == str(result.records[0]["record_id"])
     assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == before and cards_count(kb) == 0
+
+
+def test_an_edition_without_edition_of_is_a_row_of_its_own_and_can_be_removed(kb, store, docs, tmp_path):
+    """cards-page-6: the file of such an edition was held, so neither it nor the edition gave a row (5.9)."""
+    file = pdf(tmp_path / "sp20.pdf", text="СП 20.13330.2016 Нагрузки и воздействия.")
+    v = objects.add_file(kb, store, file, agent=PERSON).version
+    edition = {"ref": "@e", "kind": "edition", "label": {"ru": "СП 20.13330.2016 с изм. 1–6"},
+               "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest}]}
+    result = check.submit(kb, store, docs, [Proposal("atom", edition)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    edition_id = str(result.records[0]["record_id"])
+    [row] = rows(kb, store, q="СП 20")["items"]
+    assert (row["id"], row["status"], row["object"]) == (edition_id, None, str(v.object_id))
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        assert document_list.remove(kb, [edition_id], agent=PERSON) == {"removed": 1}
+    assert rows(kb, store, q="СП 20")["items"] == []
 
 
 def test_a_file_edited_in_place_and_added_again_is_the_next_version_of_its_document(kb, store, docs, tmp_path):
@@ -142,11 +159,27 @@ def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and
     kb.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, 'free.pdf', 1, 'drop', "
                "now())", (b.digest,))
     assert document_list.remove(kb, [str(card_b), str(card_c)], agent=PERSON) == {"removed": 2}
-    listed = {r["card"] for r in rows(kb, store)["items"]}
+    page = rows(kb, store)
+    listed = {r["card"] for r in page["items"]}
     assert str(card_b) not in listed and str(card_c) not in listed and str(card_a) in listed
+    # the file of a removed card does not come back as a row without a card, and «Создать» has nothing to make
+    assert not {str(b.object_id), str(c.object_id)} & {r["object"] for r in page["items"]}
+    assert page["no_card"] == 0
     assert kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
                       (b.object_id,)).fetchone()[0] == 0
     assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (b.digest,)).fetchone()[0] == 0
     assert free.read_bytes().startswith(b"%PDF")
     assert store.head(c.object_id) == 1 and objects.locate(kb, store, c.object_id, 1).is_file()
     assert kb.execute("SELECT count(*) FROM object_held WHERE digest = %s", (b.digest,)).fetchone()[0] == 1
+
+
+def test_removed_document_is_marked_forgotten_and_a_later_read_does_not_store_its_text_again(kb, store, tmp_path):
+    # text-lookup-3: «Убрать» deleted the text without the mark, so the next read of the kept copy stored it again
+    path = pdf(tmp_path / "gone.pdf", text="Расчёт стеклопакета на снеговую нагрузку.")
+    v = objects.add_file(kb, store, path, agent=PERSON).version
+    card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=path)
+    objects.extraction(kb, store, v.object_id, v.n)
+    assert document_list.remove(kb, [str(card)], agent=PERSON) == {"removed": 1}
+    assert page_text.forgotten(kb, v.digest)
+    objects.extraction(kb, store, v.object_id, v.n)
+    assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (v.digest,)).fetchone()[0] == 0

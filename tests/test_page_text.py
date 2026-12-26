@@ -1,10 +1,18 @@
 """Текст страниц (литература, lit-11; спецификация, разделы 6.8 и 7.3): П6.19, П6.20, П7.3."""
-from amemo import objects, page_text, records, sources
+import pytest
+
+from amemo import db, objects, page_text, records, sources
 from samples import make_pdf
 
 TEXT = ("Скорость ветра на площадке измерялась в течение трёх зимних месяцев. Средняя скорость ветра на высоте "
         "десяти метров составила 4,2 м/с. Порывы до 18 м/с отмечены в январе. Данные сверены с метеостанцией.")
 QUOTE = "Средняя скорость ветра на высоте десяти метров составила 4,2 м/с."
+
+
+@pytest.fixture
+def pg(pg):
+    db.prepare(pg)                       # the kinds of the packs: a citing record is of the kind fact
+    return pg
 
 
 def _rows(pg, digest):
@@ -46,8 +54,8 @@ def test_p6_20_forgotten_text_stays_forgotten_until_a_new_quote_of_the_person(pg
     objects.add_file(pg, store, tmp_path / "docs" / "ветер.pdf", agent="person:ann")
     assert _rows(pg, digest) == [] and page_text.forgotten(pg, digest)
     # a quote of an agent does not take the mark away
-    rev = _cite(pg, version, digest, "agent:helper")
-    assert page_text.remember_quotes(pg, rev.revision_id, "agent:helper") == 0 and page_text.forgotten(pg, digest)
+    rev = _cite(pg, version, digest, "model:helper")
+    assert page_text.remember_quotes(pg, rev.revision_id, "model:helper") == 0 and page_text.forgotten(pg, digest)
     # a new quote of the person does
     rev = _cite(pg, version, digest, "person:ann")
     assert page_text.remember_quotes(pg, rev.revision_id, "person:ann") == 1
@@ -57,8 +65,8 @@ def test_p6_20_forgotten_text_stays_forgotten_until_a_new_quote_of_the_person(pg
 
 
 def test_forget_unused_keeps_cited_and_newest_versions(pg, store, tmp_path):
-    old, old_digest = _add(pg, store, tmp_path, "журнал.pdf", ("<p>Первая редакция журнала наблюдений.</p>",))
-    make_pdf(tmp_path / "docs" / "журнал.pdf", ["<p>Вторая редакция журнала наблюдений.</p>"])
+    old, old_digest = _add(pg, store, tmp_path, "журнал.pdf", (f"<p>Первая редакция журнала. {TEXT}</p>",))
+    make_pdf(tmp_path / "docs" / "журнал.pdf", [f"<p>Вторая редакция журнала. {TEXT}</p>"])
     new = objects.add_file(pg, store, tmp_path / "docs" / "журнал.pdf", agent="person:ann").version
     cited, cited_digest = _add(pg, store, tmp_path)
     _cite(pg, cited, cited_digest, "person:ann")
@@ -73,7 +81,7 @@ def test_forget_unused_keeps_cited_and_newest_versions(pg, store, tmp_path):
 
 def test_p6_19_a_scan_gets_its_text_when_recognition_appears_and_no_text_page_changes(
         pg, store, tmp_path, monkeypatch):
-    version, digest = _add(pg, store, tmp_path, "скан.pdf", ("<p>Страница с текстом.</p>", "<p>Скан.</p>"))
+    version, digest = _add(pg, store, tmp_path, "скан.pdf", (f"<p>{TEXT}</p>", "<p>Скан.</p>"))
     pg.execute("SELECT set_config('amemo.text_forget', 'on', false)")
     pg.execute("UPDATE object_text SET text = '', text_source = 'image' WHERE digest = %s AND page = 2", (digest,))
     pg.execute("SELECT set_config('amemo.text_forget', 'off', false)")

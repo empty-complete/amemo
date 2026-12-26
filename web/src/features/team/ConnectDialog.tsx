@@ -15,11 +15,13 @@ import { Icon } from "../../ui/icons";
 import { rememberCrystal } from "../crystals/choice";
 import { useProfileName } from "../settings/profile";
 import { settingsWindow } from "../settings/store";
+import { AskForm } from "./Asks";
 import { roleName } from "./words";
 import "./i18n/load";
 import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
 import { Radios } from "../../ui/Radios";
+import { type CardChoice, ConnectCard, useShowAfterConnect } from "../people/ConnectCard";
 import { CrystalSummary } from "../versions/lazy";
 
 // a link anywhere in the text (a whole message from a messenger); without a scheme it is https, as base_url takes it
@@ -139,18 +141,22 @@ type Step =
 export function ConnectDialog({
   onClose,
   offered,
+  moved = false,
 }: {
   onClose: (status?: string) => void;
   /** a link that another page put into #open=: shown as «Сервер: …» until «Продолжить» */
   offered?: string;
+  /** «Перейти» (net-17): the same crystal at the address of the owner's checked statement */
+  moved?: boolean;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
   const profile = useProfileName();
-  const [text, setText] = useState("");
+  // «Перейти» (net-17): the new address stands in the field; the invitation code is the person's
+  const [text, setText] = useState(moved && offered ? offered : "");
   const [code, setCode] = useState("");
-  const [waiting, setWaiting] = useState(offered ?? null);
+  const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
   const [rebuilt, setRebuilt] = useState<boolean | null>(null);
   const [keep, setKeep] = useState<"full" | "brief">("full");
@@ -162,6 +168,9 @@ export function ConnectDialog({
   const [page, setPage] = useState<components["schemas"]["AboutPublic"] | null>(null);
   // the rows of «Подключить» by the link of a second computer (net-10)
   const [paired, setPaired] = useState<Awaited<ReturnType<typeof remoteApi.pair>> | null>(null);
+  // «Показать визитку» is off; the card goes only after connecting and only with it on
+  const [card, setCard] = useState<CardChoice>({ on: false, about: "" });
+  const showAfter = useShowAfterConnect();
   // the number of the text in the field: an answer for an older text (a slow server, a link replaced) is dropped
   const turn = useRef(0);
   const typed = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,7 +187,9 @@ export function ConnectDialog({
   const seen = step.kind === "seen" ? step.seen : null;
   const pairing = readPair(text);
   const bare = splitLink(text) || splitAbout(text) || pairing ? "" : bareAddress(text);
-  const here = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
+  // a copy whose connection was revoked or detached is not «here»: its person may ask again
+  const held = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
+  const here = held?.remote?.state === "revoked" || held?.remote?.state === "detached" ? undefined : held;
   // «Вы там: Анна» — the name on the server stands in the field; otherwise the name of the Profile
   const shownName = name ?? (seen?.member?.name || profile.saved || "");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
@@ -203,7 +214,7 @@ export function ConnectDialog({
     setBusy(true);
     setFailure(null);
     try {
-      const got = await remoteApi.preview(url, invitation);
+      const got = await remoteApi.preview(url, invitation, moved);
       if (mine !== turn.current) return;
       setRebuilt(null);
       setName(null);
@@ -297,13 +308,17 @@ export function ConnectDialog({
         everywhere,
         member: seen?.member?.uid ?? null,
         keep,
+        moved,
       });
       setCode("");
       setText("");
       refreshTeam(qc);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
+      void showAfter(card, done.crystal.id).catch(() => undefined);
     } catch (e) {
       if (e instanceof ApiError && e.code === "connect_unfinished") setUnfinished(seen?.name ?? null);
+      // a copy is here: «целиком» first, «Хранить кратко» after it (far-5)
+      if (e instanceof ApiError && e.code === "copy_here") setKeep("full");
       fail(e);
     } finally {
       setBusy(false);
@@ -318,6 +333,7 @@ export function ConnectDialog({
       refreshTeam(qc);
       setUnfinished(null);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
+      void showAfter(card, done.crystal.id).catch(() => undefined);
     } catch (e) {
       fail(e);
     } finally {
@@ -459,6 +475,7 @@ export function ConnectDialog({
                   />
                 </label>
               )}
+              {moved && bare && !code.trim() && <p className="teamdlg__note">{t("team.ask_invite")}</p>}
               {pairing && !paired && (
                 <p className="teamdlg__seen">
                   {t("team.pair.found", { name: pairing.name, count: pairing.crystals })}
@@ -497,6 +514,7 @@ export function ConnectDialog({
                     </ul>
                   )}
                   <p>{t("about.records", { count: page.records })}</p>
+                  {!here && <AskForm link={page.link ?? splitAbout(text) ?? ""} features={page.features} />}
                 </section>
               )}
               {seen && (
@@ -543,6 +561,7 @@ export function ConnectDialog({
                   {t("team.everywhere")}
                 </small>
               )}
+              {seen && !seen.connected && seen.people && <ConnectCard value={card} onChange={setCard} />}
               {seen && !seen.connected && (
                 <fieldset className="teamdlg__field">
                   <legend id={`${ids}-keep`}>{t("team.keep")}</legend>

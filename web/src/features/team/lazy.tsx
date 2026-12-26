@@ -7,3 +7,8 @@ export const ConnectDialog = lazy(() => load().then((m) => ({ default: m.Connect
 export const LeaveDialog = lazy(() => load().then((m) => ({ default: m.LeaveDialog })));
 export const PublishDialog = lazy(() => load().then((m) => ({ default: m.PublishDialog })));
 export const TeamSection = lazy(() => load().then((m) => ({ default: m.TeamSection })));
+export const MyAsks = lazy(() => load().then((m) => ({ default: m.MyAsks })));
+// «Кристалл переехал» (net-17): the address pasted by a member, loaded on the press of «Новый адрес»
+export const MovedLook = lazy(() =>
+  import("../crystals/about/Moved").then((m) => ({ default: m.MovedLook })),
+);

@@ -1,5 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
 import Card from "./Card";
@@ -45,4 +47,64 @@ test("a locked secret asks for the password; «Убрать» asks one line and 
   await user.click(within(ask).getByRole("button", { name: w.remove }));
   await waitFor(() => expect(screen.getByText(w.not_shown)).toBeInTheDocument());
   act(() => undefined);
+});
+
+test("«Убрать» that fails says why in its window and keeps the card shown", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<Card name="Анна Петрова" />);
+  await user.click(await screen.findByRole("button", { name: w.show }));
+  const dialog = await screen.findByRole("dialog", { name: w.title });
+  await user.type(within(dialog).getByRole("textbox", { name: w.about }), "lab.example.org");
+  await user.click(within(dialog).getByRole("checkbox", { name: "Кухня" }));
+  await user.click(within(dialog).getByRole("button", { name: w.show }));
+  server.use(
+    http.post("*/api/v1/people/me/remove", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "Bad", status: 400, code: "bad" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await user.click(await screen.findByRole("button", { name: w.remove }));
+  const ask = await screen.findByRole("dialog", { name: w.remove_title });
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  expect(await within(ask).findByRole("alert")).toHaveTextContent(ru.people.failed);
+  expect(screen.getByRole("dialog", { name: w.remove_title })).toBeInTheDocument();
+});
+
+test("«Назвались вами» · «Это я» opens «Ввести ключ»", async () => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, { claims: 2 });
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.me }));
+  expect(await screen.findByRole("dialog", { name: "Ввести ключ" })).toBeInTheDocument();
+});
+
+test("«Раньше вы были» · «Да», then «Показать»: the window keeps the former id in the draft it signs", async () => {
+  const user = userEvent.setup();
+  const before = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQ";
+  peopleMock.own.draft = { about: "", where: [], was: [before] };
+  await renderWithApp(<Card name="Анна Петрова" />);
+  await user.click(await screen.findByRole("button", { name: w.show }));
+  const dialog = await screen.findByRole("dialog", { name: w.title });
+  await user.click(within(dialog).getByRole("checkbox", { name: "Кухня" }));
+  await user.click(within(dialog).getByRole("button", { name: w.show }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: w.title })).toBeNull());
+  expect(peopleMock.own.draft.was).toEqual([before]);
+});
+
+test("«Это не я» with a key saved with a password asks for it, then refuses the claim", async () => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, {
+    claims: 1,
+    locked: true,
+    id: "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0",
+    card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
+  });
+  for (const c of peopleMock.own.crystals.slice(0, 1)) c.want = true;
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.not_me }));
+  await user.type(await screen.findByLabelText(w.password), "липа-Кедр-47-ольха");
+  await user.click(screen.getByRole("button", { name: w.not_me }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: w.not_me })).toBeNull());
 });

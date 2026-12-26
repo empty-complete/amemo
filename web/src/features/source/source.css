@@ -136,9 +136,15 @@
 }
 /* весь документ: страницы друг под другом, прокрутка внутри панели */
 .pdf__doc {
+  position: relative;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+/* «В запись» под выделением на странице (lit-19) */
+.pdf__pick {
+  position: absolute;
+  z-index: 3;
 }
 .pdf__doc .pdf__page {
   display: grid;
@@ -414,4 +420,7 @@ blockquote.quote {
 /* the text around a quote (lit-11): quieter than the quote itself */
 .srcpanel__around {
   color: var(--muted);
+}
+.srcpanel__as-text {
+  align-self: flex-start;
 }

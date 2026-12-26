@@ -803,7 +803,9 @@ def _name(conn, uid: uuid.UUID) -> str | None:
 
 def _person_of(conn, id_: str) -> tuple[uuid.UUID, str | None] | None:
     row = conn.execute("SELECT k.person, p.name FROM person_key k LEFT JOIN person p ON p.uid = k.person "
-                       "WHERE k.id = %s ORDER BY k.since DESC LIMIT 1", (id_,)).fetchone()
+                       "WHERE k.id = %s ORDER BY (k.state = 'own') DESC, (k.by = 'import'), "
+                       "min(k.seen) OVER (PARTITION BY k.id, k.crystal), k.since LIMIT 1",
+                       (id_,)).fetchone()                             # the holder: presented first (people.holder)
     return (row[0], row[1]) if row else None
 
 

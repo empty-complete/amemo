@@ -2,8 +2,11 @@
 (tests/fixtures/lookup/retraction_watch.csv); копии настоящего списка в репозитории нет."""
 from pathlib import Path
 
+import pytest
+
 from amemo import check
 from amemo.check import Proposal
+from amemo.cite import lookup
 from amemo.cite.lookup import retractions, work
 from test_service_write import PERSON
 
@@ -14,6 +17,35 @@ CSV = (Path(__file__).parent / "fixtures" / "lookup" / "retraction_watch.csv").r
 def test_the_list_counts_retractions_only_and_a_later_reinstatement_takes_one_back():
     rows = retractions.index(CSV.decode())
     assert rows == {"10.5555/retracted-1": {"notice": "10.5555/notice-1", "date": "2021-03-05"}}
+
+
+def test_a_cut_download_or_a_page_that_is_not_the_list_is_refused_and_not_counted_as_none(monkeypatch):
+    # text-lookup-1: both answered «Отозвано: 0» and replaced the good copy
+    class Cut:
+        status = 200
+        headers = {"Content-Length": str(len(CSV))}
+
+        sent = False
+
+        def read1(self, amount):
+            if self.sent:
+                return b""
+            self.sent = True
+            return CSV[: len(CSV) // 2]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    monkeypatch.setattr(lookup.OPENER, "open", lambda request, timeout: Cut())
+    with pytest.raises(retractions.Unavailable) as cut:
+        retractions.download()
+    assert cut.value.state == "offline"
+    with pytest.raises(retractions.Unavailable) as page:
+        retractions.download(lambda url, headers: (200, b"<!DOCTYPE html><title>Sign in</title>"))
+    assert page.value.state == "busy"
 
 
 def test_p5_26_a_retracted_work_is_marked_and_the_check_sends_no_doi(kb, store, docs, tmp_path):

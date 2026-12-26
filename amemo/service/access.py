@@ -127,6 +127,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/tasks"): M,
     # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
+    # «Забрать файл» (lit-31): отправитель или администратор (sync_docs.take_back); только человек
+    ("DELETE", f"{V}/sync/objects/{{digest}}"): _r(MEMBER, person=True),
     # отменить пакет: участник — свой, администратор — любой
     ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
     # дубликаты (спецификация 2026-12-15-amemo-duplicates-design): видеть похожие и предложенный текст — читателю;
@@ -140,7 +142,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
-    ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
+    ("POST", f"{V}/crystals"): A, ("POST", f"{V}/crystals/defaults"): OWN, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
     # разрешённые и личные виды кристалла (участники получают список с синхронизацией, GET /sync/state)
     ("GET", f"{V}/crystals/{{id}}/kinds"): A, ("PUT", f"{V}/crystals/{{id}}/kinds"): A,
@@ -159,11 +161,16 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
     ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
     ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
+    ("POST", f"{V}/team/admit"): A,                       # «Впустить» после восстановления из копии (net-10)
     # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8): читает любой участник и токен агента;
     # меняет администратор-человек; страница за ссылкой — без входа, под общим пределом
     ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
     ("POST", f"{V}/about/links"): A, ("DELETE", f"{V}/about/links/{{lid}}"): A, ("PUT", f"{V}/about/owner"): A,
+    ("PUT", f"{V}/about/moved"): A, ("GET", f"{V}/about/moved"): PUBLIC,
     ("POST", f"{V}/about/look"): PUBLIC, ("GET", "/about"): PUBLIC,
+    # заявки (net-14, amemo/service/http_asks.py): просят без входа, под общим пределом; отвечает администратор
+    ("POST", f"{V}/asks"): PUBLIC, ("POST", f"{V}/asks/look"): PUBLIC, ("POST", f"{V}/asks/withdraw"): PUBLIC,
+    ("GET", f"{V}/team/asks"): A, ("POST", f"{V}/team/asks/{{aid}}"): A,
     ("GET", f"{V}/neighbours"): _r(READER, person=True), ("POST", f"{V}/neighbours"): A,
     ("DELETE", f"{V}/neighbours/{{nid}}"): A,
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
@@ -194,6 +201,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN,
     # файлы без пути (lit-8): «Указать папку», «Сохранить», «Удалить»; на сервере команды нет
     ("POST", f"{V}/documents/find"): OWN, ("GET", f"{V}/documents/held"): OWN,
+    ("GET", f"{V}/documents/requests"): OWN, ("POST", f"{V}/documents/requests/{{id:uuid}}/accept"): OWN,
+    ("POST", f"{V}/documents/requests/{{id:uuid}}/decline"): OWN,
     ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,
     # список литературы (литература 8.4): вещь своего amemo, на сервере команды литература выключена
     ("POST", f"{V}/references/list"): LOC, ("GET", f"{V}/references/styles"): LOC,
@@ -203,13 +212,25 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/documents/text"): OWN, ("POST", f"{V}/documents/text/forget-unused"): OWN,
     # файл переехал или изменился (lit-9): «Указать», «Проверить файлы»
     ("POST", f"{V}/objects/{{id}}/versions/{{n}}/place"): OWN, ("POST", f"{V}/documents/check"): OWN,
+    # копии по нажатию (lit-10a): «Хранить копию», «Убрать копию», «Убрать копии»
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN, ("DELETE", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN,
+    ("POST", f"{V}/documents/copies/remove"): OWN,
+    # копии в настройках и бэкап с файлами (lit-10b): счёт, «Убрать копии», «Сделать бэкап» с экрана
+    ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
+    ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
+    ("POST", f"{V}/documents/fill"): OWN,
     # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
     ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,
     ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,
+    # экспорт карточек (литература 8.1): файлы и пути этого компьютера, на сервере команды нет
+    ("POST", f"{V}/references/export"): LOC, ("GET", f"{V}/references/files"): LOC,
+    ("POST", f"{V}/references/files"): LOC, ("DELETE", f"{V}/references/files/{{id:uuid}}"): LOC,
+    ("POST", f"{V}/references/files/{{id:uuid}}/refresh"): LOC,
     ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
-    **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
+    **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",
+                                                                      "parts", "files")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
     ("POST", f"{V}/catalyst/dialogue/preview"): CAT, ("GET", f"{V}/catalyst/dialogue/mentions"): CAT,
     ("GET", f"{V}/catalyst/dialogue/badge"): CAT,
@@ -267,9 +288,14 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/connections/disconnect"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
+    ("DELETE", f"{V}/crystals/{{id}}/files/{{digest}}"): DEV,
     # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,
     # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC,
+    ("GET", f"{V}/asks"): LOC, ("DELETE", f"{V}/asks/{{aid}}"): LOC, ("POST", f"{V}/asks/{{aid}}/connect"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/asks"): LOC, ("POST", f"{V}/crystals/{{id}}/team/asks/{{aid}}"): LOC,
+    ("POST", f"{V}/remotes/key"): LOC, ("POST", f"{V}/crystals/{{id}}/remote/key"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/admit"): LOC,
     ("POST", f"{V}/remotes/pair"): LOC, ("POST", f"{V}/identity/computers/link"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
@@ -291,6 +317,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/crystals/{{id}}/about"): LOC, ("PUT", f"{V}/crystals/{{id}}/about"): LOC,
     ("GET", f"{V}/crystals/{{id}}/about/links"): LOC, ("POST", f"{V}/crystals/{{id}}/about/links"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/about/moved"): LOC, ("POST", f"{V}/crystals/{{id}}/moved"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
     # «кратко» (net-9, amemo/service/http_far.py): a crystal kept without its copy, read by a person's click
@@ -325,6 +352,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
     ("POST", f"{V}/zotero/read-files"): OWN, ("POST", f"{V}/zotero/send/preview"): OWN,
     ("POST", f"{V}/zotero/send"): OWN, ("POST", f"{V}/zotero/send/files"): OWN,
+    # выделения (литература 9.5, lit-36): выбор человека его amemo, инструментам программ не отдаются
+    ("GET", f"{V}/documents/{{id:uuid}}/highlights"): OWN, ("POST", f"{V}/highlights/{{id}}/record"): OWN,
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
@@ -368,6 +397,7 @@ def off_features(principal: team.Principal | None, *, model: bool) -> list[str]:
 
 TOOLS: dict[str, Rule] = {
     "amemo_references": LOC,        # список литературы: литература — вещь своего amemo (литература 8.4)
+    "amemo_document": LOC,          # карточка и текст документа (литература 11.1): только своему amemo
     **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
                             "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
                             "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks",
@@ -445,6 +475,7 @@ CLOUD_NEVER = frozenset({
     "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
     "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
     "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_document",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })
@@ -668,12 +699,14 @@ class Limiter:
 
 AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса (IPv6 — /64) за 5 минут; верный токен не блокируется
 JOIN_ATTEMPTS = (10, 600.0)         # отказов в приглашении с адреса за 10 минут; удачный вход не считается
+ASK_REQUESTS = (30, 60.0)           # requests without a sign-in (POST /asks, /asks/look, /asks/withdraw) a minute
 
 
 class Limits:
     def __init__(self, clock=time.monotonic) -> None:
         self.auth = Limiter(*AUTH_FAILURES, clock=clock)
         self.join = Limiter(*JOIN_ATTEMPTS, clock=clock)
+        self.asks = Limiter(*ASK_REQUESTS, clock=clock)
 
 
 class RefusalBook:

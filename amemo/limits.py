@@ -84,6 +84,12 @@ NOT_MET_ALL = 5000              # дома: «Не встречались» вс
 NOT_MET_DAYS = 60               # «Не встречались», которых столько дней нет ни на одном моём сервере, уходят
 
 
+# --- заявки (net-14, «Доступ», «Заявки») ---
+ASKS_A_DAY = 5                  # новых заявок с адреса (IPv6 — сеть /48) за сутки; дальше «Попробуйте завтра.»
+ASKS = 100                      # ждущих заявок на кристалл; дальше 429 asks_off, «Заявки не принимаются»
+ASKS_BY_LINK = 20               # ждущих по одной ссылке; новая вытесняет самую старую без принятого id
+
+
 def address_key(address: str, prefix: int = MINUTE_PREFIX) -> str:
     """Ключ предела по адресу: IPv4 (и IPv4 внутри IPv6) — адрес, IPv6 — сеть /prefix; не адрес — как есть."""
     try:
@@ -95,3 +101,8 @@ def address_key(address: str, prefix: int = MINUTE_PREFIX) -> str:
     if ip.ipv4_mapped is not None:
         return str(ip.ipv4_mapped)
     return str(ipaddress.IPv6Network((int(ip), prefix), strict=False))   # без зоны %eth0
+
+# --- свидетельства сверки (литература 10.6, lit-30a; значения — до измерения 10 главы 14) ---
+WITNESSES_UNIT = 200            # свидетельств в одной единице отправки; больше — 413 too_large
+WITNESSES_PUSH = 1000           # свидетельств во всей отправке
+WITNESS_BYTES = 24 << 10        # байт одного свидетельства на проводе (signed 4 КБ и sig 16 КБ в base64)

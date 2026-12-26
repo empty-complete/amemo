@@ -5,6 +5,7 @@ import shutil
 import pytest
 
 from amemo import moved, objects
+from amemo.ids import uuid7
 from amemo.service import tickets
 from samples import make_pdf
 
@@ -63,3 +64,49 @@ def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):
     assert client.post(url, json={"ticket": ticket}).json() == {"state": "in_place"}
     got = client.post(url, json={"ticket": ticket})
     assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"
+
+
+def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
+        pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    """П7.7: подборка без файлов — источник no_file и пункт imported; «Указать» тот же файл — своя сверка даёт ok,
+    пункт закрыт."""
+    from amemo import bundle, lookup
+    from test_bundle_import import OTHER, _export, _prepare, _seed, _source_row
+
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "bare", with_files=False)
+    r = bundle.import_(pg2, store2, tmp_path / "bare", agent=OTHER)
+    assert _source_row(pg2, refs["@m"]) == ("no_file", None)
+    [item] = [q for q in r.queued if q["reason"] == "imported"]
+    oid = lookup.get(pg2, "atom", refs["@m"])["sources"][0]["object"].split(":", 1)[1]
+    elsewhere = tmp_path / "elsewhere" / "заметка.md"
+    elsewhere.parent.mkdir()
+    shutil.copyfile(docs / "заметка.md", elsewhere)
+    moved.bind(pg2, store2, oid, 1, elsewhere, agent="person:ann")
+    assert _source_row(pg2, refs["@m"])[0] == "ok"
+    assert pg2.execute("SELECT state FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0] == "done"
+
+
+def test_a_known_file_renamed_onto_another_path_is_not_a_new_version_of_it(pg, store, tmp_path):
+    a = _add(pg, store, make_pdf(tmp_path / "work" / "a.pdf", ["<p>Отчёт А об испытаниях.</p>"]))
+    b = _add(pg, store, make_pdf(tmp_path / "work" / "b.pdf", ["<p>Отчёт Б о других испытаниях.</p>"]))
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    shutil.move(tmp_path / "work" / "a.pdf", tmp_path / "docs" / "a.pdf")
+    shutil.move(tmp_path / "work" / "b.pdf", tmp_path / "work" / "a.pdf")
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 0}
+    assert pg.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (a.object_id,)).fetchone()[0] == 1
+    assert objects.locate(pg, store, b.object_id, b.n) == tmp_path / "work" / "a.pdf"
+    assert objects.locate(pg, store, a.object_id, a.n) == tmp_path / "docs" / "a.pdf"
+
+
+def test_check_files_adds_no_version_to_a_file_of_a_cloud_crystal(pg, store, tmp_path):
+    file = make_pdf(tmp_path / "work" / "общий.pdf", ["<p>Общий отчёт облачного кристалла.</p>"])
+    v = _add(pg, store, file)
+    remote = uuid7()
+    pg.execute("INSERT INTO remote (id, name, url, token) VALUES (%s, 'team', 'https://team.example', 'amt_x')",
+               (remote,))
+    pg.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local')", (v.object_id, remote))
+    make_pdf(file, ["<p>Общий отчёт облачного кристалла, исправленный.</p>"])
+    assert moved.check_all(pg, store, agent="person:ann")["changed"] == 0
+    assert pg.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (v.object_id,)).fetchone()[0] == 1

@@ -114,24 +114,67 @@ def _state(e: Exception) -> str:
     return "refused"
 
 
-def connect(conn: psycopg.Connection, link, *, agent: str, connect_one) -> dict:
-    """«Подключить» on the second computer: every crystal of the link in turn. connect_one(url, code) is
+def _by_key(conn, c: dict, doc: dict, agent: str, key_one) -> dict | None:
+    """A crystal of the link without a usable code: the key of this computer, when this base is the person of the link
+    (the first crystal took its id) and has its key. None — not tried or refused by key: the row waits."""
+    from . import keyfile
+
+    if identity.show(conn, agent)["uid"] != doc["uid"] or keyfile._own(conn) is None:
+        return None
+    try:
+        return key_one(c["url"], c["crystal"])
+    except remote.RemoteError as e:
+        if e.code in ("unreachable", "bad_answer") or e.status >= 500:
+            raise
+        log.info("pair: %s does not take the key: %s", c["url"], e.code)
+        return None
+
+
+def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None, key_one=None) -> dict:
+    """«Подключить» on the second computer: every crystal of the link in turn. connect_one(url, code, uid) is
     api.remote_connect bound to this person (preview, remote.add with the yes, sync.attach); it returns its answer.
-    The name of the link becomes the name of the Profile when the uid of the link was taken here."""
+    The uid of the link is the yes for the device invitations of that uid only (member): a server that names another
+    person is still refused. The name of the link becomes the name of the Profile when the uid of the link was taken
+    here."""
+    from . import sync
+    if connect_one is None:
+        from . import api
+
+        def connect_one(url, code, uid):
+            return api.remote_connect(conn, agent=agent, url=url, code=code, member=uid)
+    if key_one is None:
+        from . import api
+
+        def key_one(url, crystal):
+            return api.remotes_key(conn, url, crystal, agent=agent)
+    from . import key_join
+
     doc = decode(link)
+    key_join.offer([(c["url"], c["crystal"]) for c in doc["crystals"]], uid=doc["uid"])
     rows, made = [], []
     for c in doc["crystals"]:
         name = c.get("name") if isinstance(c.get("name"), str) else None
-        here = conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> ''",
-                            (c["crystal"],)).fetchone()
+        # a revoked or detached connection is joined again (remote.preview counts it as not connected)
+        here = conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> '' "
+                            "AND coalesce(sync_state, '') <> ALL(%s)", (c["crystal"], list(sync.STOPPED))).fetchone()
         if here:
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected"})
             continue
-        if not c.get("code"):
-            rows.append({"crystal": c["crystal"], "name": name, "state": "waits"})
-            continue
         try:
-            done = connect_one(c["url"], c["code"])
+            if not c.get("code"):
+                done = _by_key(conn, c, doc, agent, key_one)
+                if done is None:
+                    rows.append({"crystal": c["crystal"], "name": name, "state": "waits"})
+                    continue
+            else:
+                try:
+                    done = connect_one(c["url"], c["code"], doc["uid"])
+                except remote.RemoteError as e:      # the code is spent or expired: the key may still let it in
+                    if e.code != "invitation_invalid":
+                        raise
+                    done = _by_key(conn, c, doc, agent, key_one)
+                    if done is None:
+                        raise
             made.append(done)
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected", "remote": done.get("name")})
         except remote.RemoteError as e:              # one crystal does not stop the others

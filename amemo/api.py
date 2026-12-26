@@ -46,6 +46,7 @@ from . import __version__, authorship, backup, bundle, check, db, folders, forms
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
+from . import cards
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1229,6 +1230,11 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
         extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+        # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19)
+        held = cards.file_cards(conn, objects.object_uuid(view["id"]))
+        names = _labels(conn, [c["id"] for c in held])
+        extra["cards"] = [{"id": c["id"], "label": names[c["id"]]["label"], "part": c["part"],
+                           "short": cards.short(c["payload"]["bib"], lang.current() or "ru")} for c in held]
         last = versions[-1]["n"] if versions else None
         if last is not None and conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is not None:
             from .zotero import files as zotero_files
@@ -1260,8 +1266,17 @@ def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> E
 
 def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
     """Файл версии (objects.locate): копия — обычный файл внутри папки объекта (инвентарь не уводит наружу), иначе
-    файл папки документов с тем же размером и отпечатком."""
+    файл папки документов с тем же размером и отпечатком. Нет байтов версии — файл другой версии с тем же текстом
+    (same_text.kin, 6.6: выделение сохранено в PDF), раньше поиска по папкам: только для показа."""
+    from . import same_text
+
     try:
+        others = same_text.kin(conn, oid, n)
+        if others:
+            for m in (n, *others):
+                found, _ = objects._find(conn, store, oid, m, ask_zotero=True)
+                if found is not None:
+                    return found
         return objects.locate(conn, store, oid, n)
     except (StoreError, OSError) as e:
         raise _store_failure(conn, store, oid, n, e) from e
@@ -1851,6 +1866,9 @@ def crystal_list(conn: psycopg.Connection) -> dict:
             from . import sync
             c["remote"] = sync.summary(conn, c["id"])
             if c["remote"] is not None:
+                from . import about as about_
+                # «Кристалл переехал» (net-17): only a statement checked by the remembered id of the owner
+                c["remote"]["moved"] = about_.moved(conn, c["id"])
                 cached = conn.execute("SELECT news FROM remote WHERE crystal = %s AND sync_state IS DISTINCT FROM "
                                       "'revoked' AND sync_state IS DISTINCT FROM 'detached'", (c["id"],)).fetchone()
                 unread = (cached[0] or {}).get("unread") if cached else None
@@ -1890,6 +1908,14 @@ def crystal_news(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
     limit = _int(limit, "limit", low=1, high=news.LIMIT_MAX)
     remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
         else None
+    if remote is not None and not remote.sync:
+        # kept in brief or disconnected: never asked in the background (spec, rule 7) — the kept news or nothing
+        # (far-6)
+        row = conn.execute("SELECT news FROM remote WHERE id = %s", (remote.id,)).fetchone()
+        kept: dict = row[0] if row and isinstance(row[0], dict) else {}
+        return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": kept.get("unread", 0),
+                "unread_all": kept.get("unread", 0), "events": kept.get("events") or [],
+                "cursor": kept.get("cursor") or "", "mark": None}
     if remote is not None:
         params = {"all": "true" if everything else "false", **({"topic": topic} if topic else {}),
                   **({"limit": limit} if limit is not None else {})}
@@ -1925,6 +1951,8 @@ def crystal_read(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
         raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
     remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
         else None
+    if remote is not None and not remote.sync:
+        return {"crystal": str(crystal), "mark": None}        # nothing is asked of a crystal in brief (far-6)
     if remote is not None:
         result = sync.forward(conn, remote, "POST", f"/api/v1/crystals/{crystal}/read",
                               {} if up_to is None else {"up_to": up_to}, agent=agent)
@@ -2042,6 +2070,12 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
                                  code="already_connected", status=409)
+    if keep == "brief" and seen["detached"] and conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM atom WHERE crystal::text = %s)", (str(seen["crystal"]["id"]),)).fetchone()[0]:
+        # an old copy with records is here: «кратко» would only clear the flag, and the copy would go stale with its
+        # unsent records; connected in full first, «Хранить кратко» asks where they go (far-5). The code is not spent
+        raise remote.RemoteError("this crystal has a copy here: connect it in full, then keep it in brief",
+                                 code="copy_here", status=409)
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
@@ -2050,6 +2084,9 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     named = seen["member"].get("uid") if isinstance(seen.get("member"), dict) else None
     made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
                       adopt=isinstance(member, str) and member == named)
+    if keep == "brief":
+        # the flag holds the choice from the start: an unfinished connection is never copied by the background (far-5)
+        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
     if name is not None:
         if name != identity.show(conn, agent)["name"]:
             identity.rename(conn, agent, name, everywhere=everywhere)
@@ -2061,11 +2098,10 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     try:
         if not seen["detached"]:
             conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s", (label, made["name"]))
-        sync.attach(conn, made["name"])
+        sync.attach(conn, made["name"], brief=keep == "brief")
     except Exception as e:                                   # noqa: BLE001 — любая: подключение остаётся видимым
         _unfinished(conn, made["name"], e)
     if keep == "brief":
-        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
         try:
             crystal_about_fresh(conn, made["crystal"], agent=agent)
         except Exception as e:                               # noqa: BLE001 — the page is read again by «Обновить»
@@ -2073,6 +2109,50 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
                                                 type(e).__name__, e)
     return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"],
             "keep": keep}
+
+
+def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None) -> dict:
+    """«Подключить» у кристалла этой базы без подключения (net-10): вход по ключу по запомненному адресу или
+    crystal.mirror. url — только адрес, уже проверенный вызывающим (утверждение переезда, net-17), никогда не адрес из
+    запроса страницы. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт», «Сервер восстановлен»)."""
+    from . import key_join, remote
+
+    _person_crystals(agent, "connects a team crystal")
+    crystal = _uuid_param(crystal_id, "crystal")
+    where = remote.base_url(url) if url is not None else key_join.address_of(conn, crystal)
+    return _key_connect(conn, where, crystal, agent=agent)
+
+
+def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
+    """«Подключить» у кристалла, которого в этой базе ещё нет (net-10): адрес — только из файла ключа или ссылки
+    amemo-add:, введённых в последние 10 минут, или из crystal.mirror; другой — 400 address_unknown без запроса
+    наружу."""
+    from . import key_join
+
+    _person_crystals(agent, "connects a team crystal")
+    where = key_join.checked_address(conn, url, crystal)
+    return _key_connect(conn, where, _uuid_param(crystal, "crystal"), agent=agent)
+
+
+def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str) -> dict:
+    from . import key_join, remote, sync
+
+    try:
+        made = key_join.connect(conn, url, crystal, agent=agent)
+    except remote.RemoteError as e:
+        if e.code in ("restored", "key_refused"):
+            key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
+        raise
+    try:
+        if conn.execute("SELECT base IS NULL FROM remote WHERE name = %s", (made["name"],)).fetchone()[0]:
+            # a crystal new here takes a free name, as «Подключить кристалл» does
+            conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s",
+                         (remote.free_label(conn, made.get("crystal_name") or made["name"]), made["name"]))
+        sync.attach(conn, made["name"])
+    except Exception as e:                                   # noqa: BLE001 — подключение остаётся видимым
+        _unfinished(conn, made["name"], e)
+    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": made.get("crystal_name")},
+            "role": made["role"], "keep": "full"}
 
 
 def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
@@ -2100,14 +2180,16 @@ def remote_finish(conn: psycopg.Connection, name, *, agent: str) -> dict:
     _person_crystals(agent, "connects a team crystal")
     name = _str(name, "name")
     remote_ = sync.get(conn, name or "")
+    keep = "full" if remote_.sync else "brief"           # chosen in the window, held by the flag (far-5)
     if remote_.base is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s",
                                                  (remote_.crystal,)).fetchone():
-        return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)}}
+        return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)},
+                "keep": keep}
     try:
-        crystal = sync.attach(conn, name)
+        crystal = sync.attach(conn, name, brief=keep == "brief")
     except Exception as e:                                   # noqa: BLE001 — то же: остаётся видимо незавершённым
         _unfinished(conn, name, e)
-    return {"name": name, "crystal": {"id": str(crystal), "name": _crystal_name(conn, crystal)}}
+    return {"name": name, "crystal": {"id": str(crystal), "name": _crystal_name(conn, crystal)}, "keep": keep}
 
 
 def _crystal_name(conn, crystal_id) -> str:
@@ -2142,13 +2224,28 @@ def crystal_sync_records(conn: psycopg.Connection, crystal_id) -> dict:
     return {"records": sync.record_states(conn, _remote_of(conn, crystal_id).crystal)}
 
 
-def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs) -> dict:
-    """Что тянет за собой публикация (sync.publish_preview), без изменений."""
+def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs, files=None) -> dict:
+    """Что тянет за собой публикация (sync.publish_preview), без изменений. files — галочки «Отправить файл»
+    (lit-31): {отпечаток: да или нет}."""
     from . import sync
 
     if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
-    return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs])
+    _files_choice(files)
+    return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs],
+                                files=files)
+
+
+def crystal_take_back(conn: psycopg.Connection, crystal_id, digest: str, *, store: ObjectStore | None = None) -> dict:
+    """«Забрать файл» (sync.take_back): байты уходят с сервера облачного кристалла."""
+    from . import sync
+    return sync.take_back(conn, _remote_of(conn, crystal_id).name, digest, store=store)
+
+
+def _files_choice(files) -> None:
+    if files is not None and (not isinstance(files, dict) or not all(
+            isinstance(k, str) and isinstance(v, bool) for k, v in files.items())):
+        raise BadRequest("files: {sha256:<64 hex>: true or false}")
 
 
 TEAM_PATHS_BASE = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
@@ -2161,7 +2258,10 @@ TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а 
 TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
 # «Люди» (net-12): администратор убирает визитку с сервера и закрывает id, открывает снова; хвост — id из 43 знаков
 TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/"), ("GET", "people"), ("PUT", "people")}
-TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS
+TEAM_ASK_PATHS = {("GET", "asks"), ("POST", "asks/")}                 # «Заявки» (net-14)
+TEAM_ADMIT_PATHS = {("POST", "admit")}                                 # «Впустить» после копии (net-10)
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS | TEAM_ASK_PATHS | \
+    TEAM_ADMIT_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
@@ -2207,7 +2307,7 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
 
 ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links"), ("DELETE", "about/links/"),
-               ("PUT", "about/owner"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
+               ("PUT", "about/owner"), ("PUT", "about/moved"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
 
 
 def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
@@ -2242,16 +2342,41 @@ def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> 
 
     _person_crystals(agent, "reads the page of a crystal")
     remote = _remote_of(conn, crystal_id)
+    here = about.kept(conn, remote.crystal)
+    brief = here["brief"]
+
+    def failed(e: sync.SyncError) -> dict:
+        if e.status in (401, 403) or e.state == "revoked":
+            return {**here, "closed": True}
+        return {**here, "no_connection": True}
+    if brief and conn.execute("SELECT 1 FROM meta WHERE key = %s",
+                              (f"versions_features:{remote.crystal}",)).fetchone() is None:
+        # kept in brief, no exchange ever read the state of the server: this click reads it once (far-0)
+        try:
+            state = sync.server_state(sync.transport_for(conn, remote.name))
+        except sync.SyncError as e:
+            if e.code != "server_old":
+                return failed(e)
+            state = {}
+        sync.remember_features(conn, remote.crystal, state)
     if not sync.server_has(conn, remote.crystal, "about"):
-        return about.kept(conn, remote.crystal)
+        if not brief:
+            return here
+        # a server without about: the topics of a crystal in brief are the frequent tags of the server
+        try:
+            tags = sync.forward(conn, remote, "GET", "/api/v1/tags", None, agent=agent,
+                                params={"limit": about.TOPICS_MAX})
+        except sync.SyncError as e:
+            return failed(e)
+        topics = [{"name": t["tag"], "tag": t["tag"], "n": t.get("count")} for t in tags or []
+                  if isinstance(t, dict) and isinstance(t.get("tag"), str)][:about.TOPICS_MAX]
+        return {**here, "topics": topics, "kept": False}
     try:
         page = sync.forward(conn, remote, "GET", "/api/v1/about", None, agent=agent)
     except sync.SyncError as e:
-        if e.status in (401, 403) or e.state == "revoked":
-            return {**about.kept(conn, remote.crystal), "closed": True}
-        return {**about.kept(conn, remote.crystal), "no_connection": True}
+        return failed(e)
     kept = about.store(conn, remote.crystal, page)
-    return {**kept, "role": remote.role, "url": remote.url, "kept": False, "brief": not remote.sync}
+    return {**kept, "role": remote.role, "url": remote.url, "kept": False, "brief": brief}
 
 
 def _about_link(link) -> tuple[str, str]:
@@ -2288,7 +2413,7 @@ def about_neighbour_look(conn: psycopg.Connection, crystal_id, neighbour_id, *, 
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
-                    digest=None, store: ObjectStore | None = None, mark=True) -> dict:
+                    digest=None, store: ObjectStore | None = None, mark=True, files=None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
@@ -2302,12 +2427,13 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest("digest: the digest of the publish preview (a string)")
     if not isinstance(mark, bool):
         raise BadRequest("mark: true or false")
+    _files_choice(files)
     # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
-                        digest=digest, store=store, mark=mark)
+                        digest=digest, store=store, mark=mark, files=files)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только
@@ -2864,7 +2990,7 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
-        view["proposed"] = pinned
+        view["proposed"] = {**pinned, **_signature_check(conn, row["revision_id"])}   # the one mark at the name
         if view["current"] is not None:
             view["proposed"]["changes"] = recipes.diff(view["current"]["payload"], view["proposed"]["payload"])
     elif row["reason"] == "source_changed":
@@ -3588,7 +3714,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
-           together: dict | None = None) -> dict:
+           together: dict | None = None, room_base: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -3601,7 +3727,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     signature differs every time) and kept on the revision it signs (text_signatures.keep; signer — the person of
     the token on a team server). typed — the person typed the texts in the editor of their own service
     (http_v1.submit after session.person_only, drafts.deliver): the batch is marked written_here author, and an edit
-    of a cloud record leaves signed as author."""
+    of a cloud record leaves signed as author.
+
+    room_base — a shared text (http_live.save): base_revision was set by its room, not by the request, so the receipt
+    leaves it out (and an atm: before record_id): a repeat of the request is the same batch."""
     signatures, proposals = _take_signatures(proposals)
     crystal = _crystal(conn, crystal)
     from . import visibility
@@ -3643,6 +3772,20 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record")
+                # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
+                # never dropped in silence (cards-page-2)
+                from . import cards
+                if isinstance(payload, dict) and proposal.get("record_id") and \
+                        cards.is_card(payload.get("kind"), payload):
+                    try:
+                        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                           (uuid.UUID(str(proposal["record_id"])),)).fetchone()
+                    except ValueError:
+                        row = None
+                    lost = cards.cut(payload, row[0] if row else None)
+                    if lost:
+                        raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
+                                       f"cloud crystal: {', '.join(lost)}", code="card_home_field")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
             # a shared text (spec «Сейчас», «Запись общего текста»): together {room, version} goes to the server as
             # it is (the base is the room's, not renumbered); the field room — a text written together, now saved
@@ -3673,7 +3816,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
     # the crystal is part of the batch only when given: digests of receipts written before it stay the same
-    digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason,
+    asked = [{**{k: v for k, v in p.items() if k != "base_revision"},
+              "record_id": str(p.get("record_id")).split(":")[-1]} if isinstance(p, dict) else p
+             for p in proposals] if room_base else proposals
+    digest = hashlib.sha256(json.dumps({"proposals": asked, "links": links or [], "reason": reason,
                                         **({"crystal": str(crystal)} if crystal is not None and not inferred_destination else {})},
                                        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     rejected = None

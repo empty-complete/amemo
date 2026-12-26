@@ -33,7 +33,7 @@ from pathlib import Path
 
 import psycopg
 
-from .. import attachments, cards, objects, sources
+from .. import attachments, cards, file_requests, objects, records, sources
 from ..cite import citekeys
 from ..ocfl_store import ObjectStore, StoreError
 from . import numbers
@@ -180,6 +180,7 @@ class _Level2:
         self.paths: dict[str, dict | str] = {}
         self.soft_quotes = False       # цитата уже сверена в другом месте (личная копия): несовпадение — предупреждение
         self.received = False          # тело получено (обмен): держатель файла не дописывается
+        self.labels: dict[tuple, list[str] | None] = {}     # подписи страниц PDF по (объект, версия)
 
     def add(self, severity: str, code: str, where: str, message: str, **details) -> None:
         self.report.add(LEVEL, severity, code, where, message, **details)
@@ -199,6 +200,9 @@ class _Level2:
             # держатель файла — для любого вида, чей источник файл, и только там, где начинается ревизия (5.9)
             if info[0] in FILE_KINDS and not src.get("edition") and not self.received and src.get("quote"):
                 self.fill_edition(src, where)
+            # печатная страница — в selectors[].label страницы, там же, где начинается ревизия (7.2)
+            if info[0] in FILE_KINDS and not self.received:
+                self.fill_printed(src, info)
             resolved.append(src)
             out.append(self.judge(i, src, info, where, is_atom))
         item.payload = {**item.payload, "sources": resolved}
@@ -232,6 +236,8 @@ class _Level2:
             path = source.get("path")
             if not path:
                 return None
+            if file_requests.absolute(path) and not self.agent.startswith("person:"):
+                return self.agent_path(source, path, where)
             if self.docs is None:            # служба без AMEMO_DOCS: путь не разобрать — ни файл, ни сайт, ни письмо
                 self.add("violation", "source_unresolved", where, "The source is not resolved: the documents folder "
                          "is not set (AMEMO_DOCS), so the source path cannot be resolved", path=path)
@@ -266,6 +272,39 @@ class _Level2:
             return None
         return dict(source)
 
+    def may_read(self, src: dict) -> bool:
+        """Текст документа в ответе сверки: человеку; программе — у файла под папкой документов или с галочкой
+        «Для AI» (раздел 11.2)."""
+        if (self.agent or "").startswith("person:"):
+            return True
+        try:
+            object_id = objects.object_uuid(src.get("object") or "")
+        except records.RecordError:
+            return False
+        if self.conn.execute("SELECT 1 FROM object_path WHERE object_id = %s", (object_id,)).fetchone():
+            return True
+        return objects.agents_allowed(self.conn, object_id)
+
+    def agent_path(self, source: dict, path: str, where: str) -> dict | None:
+        """Абсолютный путь от программы (раздел 6.12): место, которое добавил человек, у документа с галочкой «Для AI»;
+        иначе отказ add_in_amemo и строка запроса человеку (только местная сессия, только документный тип). Файл до
+        ответа человека не открывается."""
+        found = file_requests.place_for_agent(self.conn, path)
+        if found is not None:
+            return {**{k: v for k, v in source.items() if k != "digest"}, "object": found.ref,
+                    "object_version": found.n, **({"digest": found.digest} if found.digest else {})}
+        local = not self.agent.startswith("model:cloud-")
+        refused = local and file_requests.document_name(path) and file_requests.declined(self.conn, path)
+        asked = file_requests.ask(self.conn, path, self.agent) \
+            if local and file_requests.document_name(path) and not refused else None
+        self.add("violation", "add_in_amemo", where,
+                 "The file is not in amemo: the person answered No to this file — do not ask for it again"
+                 if refused else
+                 "The file is not in amemo: the person is asked to add it in Documents — repeat after their answer"
+                 if asked else "The file is not in amemo: a path from the root of the documents folder or obj: is "
+                 "required; the person adds other files in Documents", path=path)
+        return None
+
     def card_file(self, card) -> dict | None:
         """Собственный файл карточки (источник без цитаты): object, object_version, digest; нет файла — None."""
         row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()
@@ -293,6 +332,39 @@ class _Level2:
             self.add("info", "edition_filled", f"{where}.edition",
                      f"The edition is filled in from the file: {held}", edition=held)
 
+    def fill_printed(self, src: dict, info) -> None:
+        """Подпись страницы файла: из подписей PDF, иначе из поля page карточки-держателя (cards.printed). Сверка
+        по-прежнему читает страницу файла; подпись уже данная не меняется."""
+        _, name, media_type = info
+        if not (media_type == "application/pdf" or (name or "").lower().endswith(".pdf")):
+            return
+        selectors = src.get("selectors") or []
+        at = next((i for i, s in enumerate(selectors) if isinstance(s, dict) and s.get("type") == "page"
+                   and str(s.get("value", "")).isdigit()), None)
+        if at is None or selectors[at].get("label"):
+            return
+        page = int(selectors[at]["value"])
+        object_id = objects.object_uuid(src["object"])
+        key = (src["object"], src["object_version"])
+        if key not in self.labels:
+            try:
+                file = objects.locate(self.conn, self.store, object_id, src["object_version"])
+            except (objects.ObjectError, OSError):
+                file = None
+            self.labels[key] = cards.pdf_labels(file) if file is not None else None
+        bib, span = None, None
+        if isinstance(src.get("edition"), str) and src["edition"].startswith("atm:"):
+            row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                    (src["edition"][4:],)).fetchone()
+            if row is not None and isinstance(row[0], dict) and isinstance(row[0].get("bib"), dict):
+                bib, span = row[0]["bib"], cards.part_of(row[0], object_id)
+        total = self.conn.execute("SELECT f.pages FROM object_version v JOIN object_facts f ON f.digest = v.digest "
+                                  "WHERE v.object_id = %s AND v.n = %s",
+                                  (object_id, src["object_version"])).fetchone()
+        label = cards.printed(page, self.labels[key], bib, span, total[0] if total else None)
+        if label:
+            src["selectors"] = [*selectors[:at], {**selectors[at], "label": label}, *selectors[at + 1:]]
+
     # --- место ---
 
     def text(self, src: dict, where: str) -> tuple[sources.DocText | None, bool]:
@@ -301,7 +373,7 @@ class _Level2:
         key = (src["object"], src["object_version"])
         if key not in self.texts:
             try:
-                got = objects.extraction(self.conn, self.store, src["object"], src["object_version"])
+                got = objects.extraction(self.conn, self.store, src["object"], src["object_version"], from_file=True)
             except FileNotFoundError as e:             # файл ушёл между поиском и чтением — его здесь нет
                 raise objects.NotHere(f"{where}: the file is gone ({e})") from e
             except (StoreError, psycopg.Error):
@@ -385,11 +457,19 @@ class _Level2:
                                    origin="file")
             return SourceCheck(i, v.verdict, v.page, v.anchor or None, [doc.pages[n - 1] for n in found])
         if v.verdict == "fuzzy":
-            self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
-                     f"The quote is found only approximately (similarity {v.score:.0f}%); "
-                     f"the document has: «{v.anchor}»",
-                     anchor=v.anchor, page=v.page, score=round(v.score, 1))
-            return SourceCheck(i, "fuzzy", v.page, v.anchor)
+            if self.may_read(src):
+                self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
+                         f"The quote is found only approximately (similarity {v.score:.0f}%); "
+                         f"the document has: «{v.anchor}»",
+                         anchor=v.anchor, page=v.page, score=round(v.score, 1))
+            else:
+                # the check does not retell the document (literature 11.2, П11.10): a program reading a document
+                # without «Для AI» gets the verdict and the page, no text of it
+                self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
+                         f"The quote is found only approximately (similarity {v.score:.0f}%) on page {v.page}",
+                         page=v.page, score=round(v.score, 1))
+            # nor through the anchor kept in the source, which amemo_get gives back (programs-3)
+            return SourceCheck(i, "fuzzy", v.page, v.anchor if self.may_read(src) else None)
         if v.verdict == "not_found":
             if p.page in doc.image:
                 self.add(quote_sev, "quote_not_found", f"{where}.quote", f"Page {p.page} has no text "

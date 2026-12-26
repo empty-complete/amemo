@@ -1,0 +1,23 @@
+// read-5 pages-0: a card leads to the page of its PDF, where a passage goes «В запись» and the highlights are.
+import { screen } from "@testing-library/react";
+import type { components } from "../../api/schema";
+import objects from "../../mocks/fixtures/objects-b.json";
+import { renderWithApp } from "../../test/render";
+import { FileBlock } from "./FileBlock";
+import ru from "./i18n/ru.json";
+
+const pdf = (
+  Array.isArray(objects) ? objects[0] : Object.values(objects)[0]
+) as components["schemas"]["ObjectView"];
+
+test("on a card the PDF has «Читать» to the page of the file", async () => {
+  await renderWithApp(<FileBlock o={pdf} type="PDF" owner viewer />);
+  const read = await screen.findByRole("link", { name: ru.docs.file.do.read });
+  expect(read.getAttribute("href")).toContain(`/object/${pdf.id}`);
+});
+
+test("the page of the file itself does not lead to itself", async () => {
+  await renderWithApp(<FileBlock o={pdf} type="PDF" owner />);
+  await screen.findByRole("region", { name: ru.docs.file.title });
+  expect(screen.queryByRole("link", { name: ru.docs.file.do.read })).toBeNull();
+});

@@ -10,9 +10,10 @@ Zotero ни одного запроса: ни при запуске, ни по �
   read(conn, store, docs, agent=…, base=…) — прочитать отмеченное: родительский элемент — карточка, вложение —
     место; вложение без родителя — карточка только с названием. Ни одного файла не читает.
 
-Как читает (9.2): страницами по 100; без галочки «Заметки и выделения» (её нет до lit-36) просит элементы без
-заметок (itemType=-note) и всё равно пропускает заметки и выделения сам — на случай, если Zotero этот отбор не знает
-(П9.29). md5 вложения от Zotero — первый отпечаток (9.3): совпал с object_facts.md5 известного файла — это тот же
+Как читает (9.2): страницами по 100; без галочки «Заметки и выделения» просит элементы без заметок
+(itemType=-note) и всё равно пропускает заметки и выделения сам — на случай, если Zotero этот отбор не знает
+(П9.29). С галочкой (lit-36) — ещё выделения вложений одним запросом itemType=annotation (annotations.fetch); заметки
+остаются в Zotero и в исходной записи. md5 вложения от Zotero — первый отпечаток (9.3): совпал с object_facts.md5 известного файла — это тот же
 файл, у него появляется место Zotero (places.note_zotero), и он не читается (П9.17). Иначе объект пуст до первого
 открытия или цитаты (lit-35); строка такого документа — «В Zotero».
 
@@ -26,21 +27,25 @@ zotero: одна работа за раз, счёт идёт по страниц
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
 import psycopg
 
-from .. import cards, check, places
+from .. import cards, check, places, records
+from ..cite import citekeys
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import client, map as zmap
 from .client import ZOTERO_URL, ZoteroError
 
+log = logging.getLogger(__name__)
+
 JOB = "zotero"
 BATCH = 100                     # карточек в одном пакете записи
-SKIP = ("note", "annotation")   # заметки и выделения — до галочки lit-36 не читаются
+SKIP = ("note", "annotation")   # заметки и выделения не карточки; выделения читает annotations.fetch
 
 
 class ReadError(ValueError):
@@ -86,12 +91,13 @@ def settings(conn: psycopg.Connection) -> dict:
 
 
 def set_settings(conn: psycopg.Connection, body: dict) -> dict:
-    """PUT /zotero: {enabled?, picked?, whole?}. Только запоминает; к Zotero не обращается."""
+    """PUT /zotero: {enabled?, picked?, whole?, notes?}. Только запоминает; к Zotero не обращается. notes — галочка
+    «Заметки и выделения» (lit-36)."""
     if not isinstance(body, dict):
         raise ReadError("bad_request", "a JSON object is required", 400)
-    enabled, picked, whole = body.get("enabled"), body.get("picked"), body.get("whole")
-    if enabled is not None and not isinstance(enabled, bool) or whole is not None and not isinstance(whole, bool):
-        raise ReadError("bad_request", "enabled and whole: true or false", 400)
+    enabled, picked, whole, notes = body.get("enabled"), body.get("picked"), body.get("whole"), body.get("notes")
+    if any(v is not None and not isinstance(v, bool) for v in (enabled, whole, notes)):
+        raise ReadError("bad_request", "enabled, whole and notes: true or false", 400)
     if picked is not None and (not isinstance(picked, list) or len(picked) > 1000 or not all(
             isinstance(k, str) and client._KEY.fullmatch(k) for k in picked)):
         raise ReadError("bad_request", "picked: a list of keys of Zotero collections", 400)
@@ -109,6 +115,8 @@ def set_settings(conn: psycopg.Connection, body: dict) -> dict:
                          (json.dumps(list(dict.fromkeys(picked))),))
         if whole is not None:
             conn.execute("UPDATE zotero_link SET whole = %s WHERE library = 'user'", (whole,))
+        if notes is not None:
+            conn.execute("UPDATE zotero_link SET notes = %s WHERE library = 'user'", (notes,))
     return settings(conn)
 
 
@@ -222,7 +230,7 @@ def _known_file(conn, md5: str | None) -> tuple[uuid.UUID, int, str] | None:
 def _card_of(conn, library: str, item_key: str) -> uuid.UUID | None:
     row = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND item_key = %s AND atom_id IS NOT NULL "
                        "LIMIT 1", (library, item_key)).fetchone()
-    return row[0] if row else None
+    return records.follow(conn, row[0]) if row else None        # a joined card leads to the card that stays
 
 
 def _body(bib: dict, label: str, own: tuple | None, ref: str) -> dict:
@@ -241,7 +249,7 @@ def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None)
         chunk = plans[start:start + BATCH]
         with conn.transaction():
             result = check.submit(conn, store, docs, [check.Proposal("atom", p["body"]) for p in chunk], agent=agent,
-                                  card_origin="zotero", reason="Zotero")
+                                  card_origin="zotero", reason="Zotero", meet=False)
             ids = [uuid.UUID(str(r["record_id"])) for r in result.records] if result.state == "approved" else []
             for p, atom in zip(chunk, ids):
                 if keep is not None:
@@ -252,11 +260,21 @@ def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None)
         for p in chunk:
             with conn.transaction():
                 one = check.submit(conn, store, docs, [check.Proposal("atom", p["body"])], agent=agent,
-                                   card_origin="zotero", reason="Zotero")
+                                   card_origin="zotero", reason="Zotero", meet=False)
                 atom = uuid.UUID(str(one.records[0]["record_id"])) if one.state == "approved" else None
                 if atom is not None and keep is not None:
                     keep(p, atom)
             out.append(atom)
+    from .. import card_pairs
+
+    # the cards meet the others only now: the meeting reads their Zotero attachments (keep), which a join without a
+    # question must see (read-4 same-work-1)
+    for atom in out:
+        if atom is not None:
+            try:
+                card_pairs.meet(conn, atom, agent=agent)
+            except Exception:                         # noqa: BLE001 — встреча не валит запись
+                log.warning("a card did not meet the others", exc_info=True)
     return out
 
 
@@ -277,10 +295,10 @@ def _end_job(conn, job: uuid.UUID, state: str, *, total: int | None, done: int, 
 
 def _links(conn) -> list[dict]:
     _require_on(conn)
-    links = [{"library": r[0], "picked": list(r[1]), "whole": r[2], "notes": False, "server_id": r[3],
+    links = [{"library": r[0], "picked": list(r[1]), "whole": r[2], "notes": r[5], "server_id": r[3],
               "version": r[4]}
-             for r in conn.execute("SELECT library, picked, whole, server_id, version FROM zotero_link WHERE enabled "
-                                   "ORDER BY library")]
+             for r in conn.execute("SELECT library, picked, whole, server_id, version, notes FROM zotero_link WHERE "
+                                   "enabled ORDER BY library")]
     if not any(link["whole"] or link["picked"] for link in links):
         raise ReadError("zotero_nothing_picked", "pick collections or the whole library first")
     return links
@@ -317,7 +335,7 @@ def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, age
         raise
     job = job if job is not None else _start_job(conn, agent)
     totals = {"new": 0, "known": 0, "changed": 0, "gone": 0, "gone_known": True, "refresh": False, "attachments": 0,
-              "files_known": 0, "failed": 0, "complete": True}
+              "files_known": 0, "failed": 0, "complete": True, "highlights": 0, "notes_failed": False}
     try:
         for link in links:
             if not (link["whole"] or link["picked"]):
@@ -419,6 +437,14 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
         conn.execute("UPDATE zotero_link SET server_id = %s, version = %s, read_at = %s WHERE library = %s",
                      (state.server_id, None if failed else version, at, library))
         conn.execute("UPDATE doc_job SET done = done + %s WHERE id = %s", (len(plans), job))
+    if link["notes"]:
+        # выделения вложений (lit-36): не отдал — одна строка «Zotero не отдал выделения.», карточки целы
+        from . import annotations
+        got = annotations.fetch(conn, library, at=at, base=base, server_id=state.server_id)
+        if got is None:
+            totals["notes_failed"] = True
+        else:
+            totals["highlights"] += got
     if before is not None:
         totals["refresh"] = True
         gone = _gone(conn, library, version, base=base, server_id=state.server_id, at=at)
@@ -432,7 +458,7 @@ def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | No
     """Карточка элемента и версия, которую amemo видел в последний раз (строка элемента или вложения без родителя)."""
     row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s "
                        "AND atom_id IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
-    return (row[0], row[1]) if row else (None, None)
+    return (records.follow(conn, row[0]), row[1]) if row else (None, None)
 
 
 def _norm_title(value) -> str:
@@ -445,16 +471,28 @@ def _same_work(conn, library: str, bib: dict, md5s: list) -> uuid.UUID | None:
     Похожее одним названием — не она: новая карточка и обычная пара."""
     from rapidfuzz import fuzz
 
+    kind, title = bib.get("type") or "document", _norm_title(bib.get("title"))
+
+    def agrees(payload) -> bool:
+        old = payload.get("bib") if isinstance(payload, dict) and isinstance(payload.get("bib"), dict) else {}
+        old_kind = old.get("type") or "document"
+        if old_kind != kind and "document" not in (old_kind, kind):
+            return False
+        return not (title and old.get("title") and fuzz.ratio(title, _norm_title(old.get("title"))) < 90)
+    # the same file: only a card whose items are all gone, of the same type and title — a fingerprint recognises a
+    # file and never makes two works one card (5.8)
     for md5 in [m for m in md5s if isinstance(m, str)]:
-        row = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND md5 = %s AND gone_at IS NOT NULL "
-                           "AND atom_id IS NOT NULL LIMIT 1", (library, md5)).fetchone()
-        if row:
-            return row[0]
+        rows = conn.execute(
+            "SELECT DISTINCT r.atom_id, r.payload FROM zotero_item z JOIN atom_current r ON r.atom_id = z.atom_id "
+            "WHERE z.library = %s AND z.md5 = %s AND z.gone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM zotero_item l "
+            "WHERE l.atom_id = z.atom_id AND l.gone_at IS NULL)", (library, md5)).fetchall()
+        for atom_id, payload in rows:
+            if agrees(payload):
+                return atom_id
     gone = conn.execute(
         "SELECT DISTINCT r.atom_id, r.payload FROM zotero_item z JOIN atom_current r ON r.atom_id = z.atom_id "
         "WHERE z.library = %s AND z.gone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM zotero_item l WHERE "
         "l.atom_id = z.atom_id AND l.gone_at IS NULL)", (library,)).fetchall()
-    kind, title = bib.get("type") or "document", _norm_title(bib.get("title"))
     for atom_id, payload in gone:
         old = payload.get("bib") if isinstance(payload, dict) and isinstance(payload.get("bib"), dict) else {}
         old_kind = old.get("type") or "document"
@@ -486,10 +524,18 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str) -> int:
         n, payload, status = row
         fresh = zmap.bib(plan["item"]["data"])
         bib, by = dict(payload["bib"]), dict(payload.get("bib_by") or {})
+        # the label amemo or Zotero gave the card stays (8.3): Zotero's later key is only one more name of the card
+        label = bib.get("citation-key") or citekeys.main(conn, plan["atom"])
+        if label:
+            theirs = fresh.pop("citation-key", None)
+            if citekeys.valid(theirs) and theirs != label:
+                conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, false, 'import') "
+                             "ON CONFLICT DO NOTHING", (theirs, plan["atom"]))
         verified = status == "verified"
         offers: dict = {}
         if not verified:
-            for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh]:
+            for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh
+                         and k != "citation-key"]:
                 bib.pop(name, None)
                 by.pop(name, None)
         follow = {k: v for k, v in fresh.items() if by.get(k) == "zotero" and not verified}
@@ -518,8 +564,10 @@ def _offer(conn, atom_id: uuid.UUID, fields: dict) -> None:
     same = conn.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'zotero' AND fields = %s::jsonb",
                         (atom_id, json.dumps(fields, ensure_ascii=False))).fetchone()
     if same is None:
-        conn.execute("INSERT INTO card_proposal (id, atom_id, origin, fields) VALUES (%s, %s, 'zotero', %s)",
-                     (uuid7(), atom_id, json.dumps(fields, ensure_ascii=False)))
+        # the revision it is made against: a field the person changes after it makes it stale (5.10)
+        conn.execute("INSERT INTO card_proposal (id, atom_id, revision_id, origin, fields) VALUES "
+                     "(%s, %s, (SELECT id FROM atom_current WHERE atom_id = %s), 'zotero', %s)",
+                     (uuid7(), atom_id, atom_id, json.dumps(fields, ensure_ascii=False)))
 
 
 def _gone(conn, library: str, version: int | None, *, base: str, server_id: str | None,

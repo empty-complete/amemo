@@ -75,6 +75,16 @@ def test_fields_of_an_item_become_the_card_by_amemo_s_own_table():
     assert zmap.bib({"itemType": "somethingNew", "title": "X"}) == {"type": "document", "title": "X", "language": "en"}
 
 
+def test_the_title_of_an_attachment_without_a_parent_is_the_file_name_without_its_extension():
+    def title(title, filename):
+        return zmap.attachment_title({"itemType": "attachment", "title": title, "filename": filename})
+    assert title("scan-07.pdf", "scan-07.pdf") == "scan-07"            # Zotero назвал его именем файла
+    assert title("Отчёт.PDF", "otchet-17-2024.pdf") == "Отчёт"
+    assert title("", "scan-07.pdf") == "scan-07"
+    assert title("Обзор фасадов", "scan-07.pdf") == "Обзор фасадов"
+    assert title("СП 20.13330.2016", "СП 20.13330.2016") == "СП 20.13330.2016"
+
+
 # --- с базой
 
 
@@ -108,7 +118,9 @@ def test_p9_1_the_whole_library_gives_cards_and_places_without_reading_a_file(kb
     assert kb.execute("SELECT count(*) FROM card_raw WHERE format = 'zotero'").fetchone()[0] == 4
     assert not [r for r in zotero.requests if "/file" in r.path or "fulltext" in r.path]
     again = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
-    assert (again["new"], again["known"]) == (0, 4)                   # второй раз карточек не даёт
+    assert (again["new"], again["known"], again["refresh"]) == (0, 0, True)      # «Обновить»: нового нет
+    assert set(cards(kb)) == set(made)                                # второй раз карточек не даёт
+    assert kb.execute("SELECT count(DISTINCT atom_id) FROM zotero_item").fetchone()[0] == 4
 
 
 def test_p9_1_a_picked_collection_brings_its_items_with_their_attachments(kb, store, docs, zotero):
@@ -202,3 +214,23 @@ def test_an_interrupted_reading_leaves_no_card_without_its_key(kb, store, docs, 
     twice = kb.execute("SELECT item_key FROM zotero_item GROUP BY item_key "
                        "HAVING count(DISTINCT atom_id) > 1").fetchall()
     assert twice == [] and len(cards(kb)) == 4
+
+
+def test_two_items_with_one_doi_and_other_unread_files_stay_two_cards_and_become_a_pair(kb, store, docs, tmp_path):
+    lib, files = fake_zotero._load("library.json"), fake_zotero._load("files.json")
+    items = {i["key"]: i for i in lib["items"]}
+    twin = {**items["A2B3C4D5"], "key": "A3B3C4D5", "data": {**items["A2B3C4D5"]["data"], "key": "A3B3C4D5"}}
+    pdf = {**items["P2Q3R4S5"], "key": "P3Q3R4S5",
+           "data": {**items["P2Q3R4S5"]["data"], "key": "P3Q3R4S5", "parentItem": "A3B3C4D5"}}
+    lib["items"] += [twin, pdf]
+    files["P3Q3R4S5"] = {"pages": ["Another edition of the paper with other text."]}
+    with fake_zotero.serve(tmp_path, (lib, files)) as zotero:
+        turn_on(kb)
+        read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    atoms = [r[0] for r in kb.execute("SELECT DISTINCT atom_id FROM zotero_item WHERE item_key IN ('A2B3C4D5', "
+                                      "'A3B3C4D5')")]
+    assert len(atoms) == 2
+    assert kb.execute("SELECT count(*) FROM atom WHERE id = ANY(%s) AND status = 'superseded'",
+                      (atoms,)).fetchone()[0] == 0
+    assert kb.execute("SELECT count(*) FROM review_item WHERE reason = 'duplicate' AND record_id = ANY(%s)",
+                      (atoms,)).fetchone()[0] == 1

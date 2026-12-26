@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = {"not_initialised", "invitation_invalid", "identity_taken", "identity_mismatch", "last_admin", "forbidden",
-        "used", "owner"}                              # team.TeamError.STATUS with 409 or 403
+        "used", "owner", "key_refused", "restored"}   # team.TeamError.STATUS with 409 or 403
 
 
 def _codes() -> dict[str, str]:

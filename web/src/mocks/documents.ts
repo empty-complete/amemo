@@ -68,7 +68,13 @@ const START: Row[] = [
     type: "report",
     state: "not_found",
   }),
-  row(5, { label: "Каталог анкеров 2024", name: "anchors.pdf", type: "pamphlet", state: "no_place" }),
+  row(5, {
+    label: "Каталог анкеров 2024",
+    name: "anchors.pdf",
+    type: "pamphlet",
+    state: "no_place",
+    digest: "a".repeat(64),
+  }),
   row(6, { label: "Письмо о сроках поставки", name: "letter.pdf", type: "personal_communication", pages: 1 }),
   // известно только имя файла
   row(7, { label: "scan_0042", name: "scan_0042.pdf", type: "document", pages: 3 }),
@@ -252,6 +258,19 @@ export const handlersDocuments = [
     return HttpResponse.json(list(url));
   }),
   http.get("*/api/v1/documents/types", () => HttpResponse.json(TYPES)),
+  // the switch «Zotero» is off in the sample: «Отправить в Zotero» does not show (lit-34a joins)
+  http.get("*/api/v1/zotero", () =>
+    HttpResponse.json({
+      enabled: false,
+      picked: [],
+      whole: false,
+      notes: false,
+      read_at: null,
+      groups: [],
+      job: null,
+      zotero: null,
+    }),
+  ),
   // jobs with a count (lit-7): none running in the sample
   http.get("*/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
   http.get("*/api/v1/documents/:id/proposals", ({ params }) =>
@@ -293,6 +312,13 @@ export const handlersDocuments = [
       return { ...r, id: id(n), card: id(n), type: "document", status: "draft" };
     });
     return HttpResponse.json({ created, left: 0 });
+  }),
+  // «Удалить» of held bytes (lit-8): the row «Без места» goes
+  http.delete("*/api/v1/documents/held/:digest", ({ params }) => {
+    const before = rows.length;
+    rows = rows.filter((r) => r.digest !== params.digest);
+    if (rows.length === before) return problem(404, "not_found", {});
+    return HttpResponse.json({ deleted: 1 });
   }),
   http.post("*/api/v1/documents/remove", async ({ request }) => {
     const { ids } = (await request.json()) as { ids: string[] };

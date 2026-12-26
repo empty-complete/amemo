@@ -90,3 +90,7 @@ and lxml (BSD-3-Clause). The index amemo/packs/csl/index.json lists the names,
 titles, dates and parents of the styles of the same repository at the same
 commit (tools/csl_styles.py --index), under the same CC BY-SA 3.0; three style
 files of it are copied unchanged as test data in tests/fixtures/csl.
+The field tables of the export (amemo/cite/bibtex.py, ris.py, csljson.py) are amemo's own, written after the
+public descriptions of the formats: the BibTeX entry types and fields as documented with BibTeX (Oren Patashnik,
+"BibTeXing"), their biblatex aliases (the biblatex manual, sections 2.1.2 and 2.2.5), the RIS tags as published by
+Research Information Systems, and the CSL 1.0 variables (https://citationstyles.org/). No code is copied from them.

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import uuid
 
+from .. import visibility
 from . import translit
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -128,10 +129,11 @@ def uncarry(conn, survivor: uuid.UUID, retired: uuid.UUID) -> None:
 
 def resolve(conn, key: str) -> uuid.UUID | None:
     """Карточка с этим именем, если она одна среди действующих; иначе None — источник остаётся внешним."""
+    # a card hidden from the call answers like an unknown label; the count of two still holds across hidden cards
     rows = conn.execute(
-        "SELECT DISTINCT k.atom_id FROM cite_key k JOIN atom a ON a.id = k.atom_id "
+        f"SELECT DISTINCT k.atom_id, {visibility.sql('a')} FROM cite_key k JOIN atom a ON a.id = k.atom_id "
         "WHERE k.key = %s AND a.status <> ALL(%s) LIMIT 2", (key, list(RETIRED))).fetchall()
-    return rows[0][0] if len(rows) == 1 else None
+    return rows[0][0] if len(rows) == 1 and rows[0][1] else None
 
 
 # --- «Из текста» (литература, 8.3): метки из текста статьи ---

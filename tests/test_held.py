@@ -9,6 +9,7 @@ PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pag
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 ADD = "/api/v1/documents/add"
 BYTES = {"Content-Type": "application/octet-stream"}
+NOTHING = {"bound": 0, "found": 0, "total": 0, "cut": False}      # the answer of /documents/find: nothing waits
 
 
 def _pdf(tag: str) -> bytes:
@@ -73,7 +74,7 @@ def test_p6_9_a_dropped_file_found_in_a_known_place_is_in_place_one_in_the_trash
     found = _drop(client, "обзор.pdf", _pdf("review"))
     assert found["state"] == "in_place" and _held_files(tmp_path) == []
     # the person once pointed at the trash folder: a file found only there keeps its bytes held
-    assert client.post("/api/v1/documents/find", json={"paths": [str(tmp_path / "Trash")]}).json() == {"bound": 0}
+    assert client.post("/api/v1/documents/find", json={"paths": [str(tmp_path / "Trash")]}).json() == NOTHING
     trash = _drop(client, "старое.pdf", _pdf("old"))
     assert trash["state"] == "no_place" and len(_held_files(tmp_path)) == 1
     assert pg.execute("SELECT count(*) FROM object_place WHERE object_id = %s", (trash["id"],)).fetchone()[0] == 1
@@ -122,7 +123,7 @@ def test_p6_4_the_ticket_of_pick_folder_works_once(serve, pg, tmp_path):
     root.mkdir(parents=True, exist_ok=True)
     ticket = "0193b7c2-5e1a-7d40-9f2e-0000000000bb"
     (root / f"{ticket}.ready").write_text(json.dumps({"kind": "folder", "paths": [str(tmp_path / "folder")]}))
-    assert client.post("/api/v1/documents/find", json={"ticket": ticket}).json() == {"bound": 0}
+    assert client.post("/api/v1/documents/find", json={"ticket": ticket}).json() == NOTHING
     got = client.post("/api/v1/documents/find", json={"ticket": ticket})
     assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"
     model = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
@@ -153,7 +154,7 @@ def test_a_held_file_deleted_later_does_not_stop_the_snapshot(serve, pg, dsn, tm
     assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
     made = backup.snapshot(dsn, tmp_path / "objects", tmp_path / "snapshots", docs=tmp_path / "docs",
                            held=tmp_path / "state")
-    assert made["held"] == [] and len(made["objects"]["missing"]) == 1
+    assert "held" not in made and len(made["objects"]["missing"]) == 1       # held is listed only when not empty
 
 
 def test_a_dropped_file_goes_only_to_the_person_until_for_ai(serve, pg, tmp_path, monkeypatch):
@@ -200,3 +201,38 @@ def test_a_dropped_pdf_with_a_text_layer_is_read_by_its_name(serve, pg, tmp_path
     oid = _drop(client, "статья.pdf", data)["id"]
     got = client.get(f"/api/v1/objects/{oid}/versions/1/text")
     assert got.status_code == 200 and "facade" in json.dumps(got.json())
+
+
+def test_a_search_that_stops_at_the_limit_says_so(tmp_path):
+    """no-path-7: the walk of a large folder stops at its limit and says so («Укажите папку точнее»)."""
+    from amemo import held
+
+    for k in range(5):
+        (tmp_path / f"{k}.txt").write_bytes(b"x")
+    cut: list = []
+    assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=2, cut=cut) is None and cut == [True]
+    whole: list = []
+    assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=10, cut=whole) is None and whole == []
+
+
+def test_a_document_picked_in_a_temporary_folder_is_held_and_let_go_when_it_has_a_place(
+        serve, pg, tmp_path, monkeypatch):
+    """no-path-4: a path inside a temporary folder is noted and its bytes are held all the same («Без места»);
+    the same bytes added later from the documents folder let the held bytes go («На месте»)."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", (tmp_path / "Temp",))
+    (tmp_path / "Temp").mkdir()
+    (tmp_path / "docs").mkdir()
+    attachment = tmp_path / "Temp" / "вложение.pdf"
+    attachment.write_bytes(_pdf("attachment"))
+    client = _client(serve, tmp_path)
+    oid = client.post(ADD, json={"paths": [str(attachment)]}).json()["added"][0]["id"]
+    assert len(_held_files(tmp_path)) == 1
+    attachment.unlink()                                               # the system cleans its temporary folder
+    row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
+    assert row["state"] == "no_place"
+    kept = tmp_path / "docs" / "вложение.pdf"
+    kept.write_bytes(_pdf("attachment"))
+    client.post(ADD, json={"paths": [str(kept)]}).raise_for_status()
+    assert _held_files(tmp_path) == []
+    row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
+    assert row["state"] == "in_place"

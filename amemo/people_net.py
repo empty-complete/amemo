@@ -190,8 +190,8 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     if row is not None and not people.newer(fields["n"], env["signed"], row[0], row[1]) and not (
             row[1] is None and fields["n"] >= row[0]):
         return "older"
-    if _day_count(conn, kid, today) >= limits.CARD_VERSIONS_A_DAY:
-        return "later"
+    if not fields["gone"] and _day_count(conn, kid, today) >= limits.CARD_VERSIONS_A_DAY:
+        return "later"                      # a revocation is taken at once, whatever the count of the day
     public = _public_of(env, kid)
     if public is None:
         return "bad"
@@ -323,6 +323,8 @@ def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID)
     gone = 0
     with conn.transaction():
         for kid in _ids_here(conn, uid, crystal):
+            if people.holder(conn, kid, crystal) != str(uid):
+                continue                                # this id was presented here first by another uid
             if conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
                 people.threshold(conn, kid)
                 gone += 1
@@ -362,6 +364,33 @@ def _remember(conn, remote_id, has: bool) -> None:
                  "SET value = EXCLUDED.value", (Jsonb({**held, "servers": servers}),))
 
 
+READ_AGAIN_DAYS = 30                    # people-6: the list of each server is read from the start this often
+
+
+def _read_again(conn, remote_id, after):
+    """people-6: a reading from the start renews people_there.at of every card the server still lists, so «Не
+    встречались» leave only when no server of mine shows them. The day a reading from the start began is kept per
+    server in meta people; 30 days later only people_after goes back to NULL (rows are not deleted)."""
+    began = ((_meta(conn).get("servers") or {}).get(str(remote_id)) or {}).get("read_from_start")
+    today = date.today().isoformat()
+    if after is None or not began:              # a reading from the start begins (or the count starts) today
+        _note_server(conn, remote_id, read_from_start=today)
+        return after
+    if began > (date.today() - timedelta(days=READ_AGAIN_DAYS)).isoformat():
+        return after
+    _note_server(conn, remote_id, read_from_start=today)
+    conn.execute("UPDATE remote SET people_after = NULL WHERE id = %s", (remote_id,))
+    return None
+
+
+def _note_server(conn, remote_id, **fields) -> None:
+    held = (conn.execute("SELECT value FROM meta WHERE key = 'people' FOR UPDATE").fetchone() or ({},))[0] or {}
+    servers = held.get("servers") or {}
+    servers[str(remote_id)] = {**(servers.get(str(remote_id)) or {}), **fields}
+    conn.execute("INSERT INTO meta (key, value) VALUES ('people', %s) ON CONFLICT (key) DO UPDATE "
+                 "SET value = EXCLUDED.value", (Jsonb({**held, "servers": servers}),))
+
+
 def servers_with_cards(conn) -> dict[str, bool]:
     """{remote: есть ли у сервера отметка people} — по последнему обмену; неизвестно — нет ключа."""
     return {rid: bool(v.get("has")) for rid, v in (_meta(conn).get("servers") or {}).items()}
@@ -391,12 +420,37 @@ def exchange(conn: psycopg.Connection, remote, transport, state: dict) -> dict |
         return None                       # ключей на компьютере нет: список не читается, people_after на месте
     out = {"read": 0, "sent": 0, "brought": 0}
     try:
-        out["read"] = _read(conn, remote, transport, state)
+        out["read"] = _recheck_aside(conn, remote)
+        out["read"] += _read(conn, remote, transport, state)
         out["sent"] = _send_own(conn, remote, transport)
         out["brought"] = _bring(conn, remote, transport)
     except Exception as e:                # noqa: BLE001 — обмен записей важнее визиток
         log.info("cards with %s: %s", remote.name, e)
     return out
+
+
+ASIDE_DAYS = 7                             # a card set aside for its date is checked again for a week
+
+
+def _recheck_aside(conn, remote) -> int:
+    """«Проверить отложенные», the first step of the exchange (signatures-6): each card this server gave that was set
+    aside for its date goes through _take_home again. It stays aside only while its verdict is still `aside` and for
+    at most ASIDE_DAYS; the list is not read again from its place, so nothing else would bring it."""
+    n = 0
+    rows = conn.execute("SELECT id, aside, page, at FROM people_there WHERE remote = %s AND aside IS NOT NULL",
+                        (remote.id,)).fetchall()
+    for kid, aside, page, at in rows:
+        with conn.transaction():
+            conn.execute("UPDATE people_there SET aside = NULL WHERE remote = %s AND id = %s", (remote.id, kid))
+            if at < date.today() - timedelta(days=ASIDE_DAYS):
+                continue
+            try:
+                env = json.loads(aside)
+            except ValueError:
+                continue
+            if isinstance(env, dict):
+                n += _take_home(conn, remote, env, page=page or 0)
+    return n
 
 
 def _read(conn, remote, transport, state: dict) -> int:
@@ -410,6 +464,8 @@ def _read(conn, remote, transport, state: dict) -> int:
         with conn.transaction():
             forget(conn, remote.id)
         after = None
+    with conn.transaction():
+        after = _read_again(conn, remote.id, after)
     read = 0
     for _ in range(PAGES_A_EXCHANGE):
         start = after or 0
@@ -446,8 +502,8 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
     на одном моём сервере — уходит; от одного сервера до 2 000, всего до 5 000 — уходит самая старая от самого полного
     источника. Остаётся порог. Знакомые, названные мной и соединённые не вытесняются и в счёт не идут."""
     today = today or date.today()
-    conn.execute("DELETE FROM people_there WHERE NOT want AND at < %s",
-                 (today - timedelta(days=limits.NOT_MET_DAYS),))
+    aged = {r[0] for r in conn.execute("DELETE FROM people_there WHERE NOT want AND at < %s RETURNING id",
+                                       (today - timedelta(days=limits.NOT_MET_DAYS),)).fetchall()}
     own = people._own_id(conn) or ""
     rows = conn.execute(
         "SELECT c.id, c.source, EXISTS (SELECT 1 FROM people_there t WHERE t.id = c.id) FROM people_card c "
@@ -468,7 +524,10 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
         gone.append(fullest.pop(0))
         total -= 1
     for kid in gone:
-        people.threshold(conn, kid, today=today)
+        if kid in aged:                 # people-6: no server shows it any more: gone without a threshold, so a
+            conn.execute("DELETE FROM people_card WHERE id = %s", (kid,))   # later listing brings it back
+        else:
+            people.threshold(conn, kid, today=today)
     return len(gone)
 
 
@@ -487,9 +546,12 @@ def _take_home(conn, remote, env, *, page: int) -> int:
         return 0
     verdict, fields = people.judge_card(env, public)
     if verdict == "aside":
+        text = json.dumps(env)
+        if len(text) > people.CARD_MAX:
+            return 0                      # a cut text could not be read again: not kept at all
         conn.execute("INSERT INTO people_there (remote, id, aside, page) VALUES (%s, %s, %s, %s) "
                      "ON CONFLICT (remote, id) DO UPDATE SET aside = EXCLUDED.aside, page = EXCLUDED.page",
-                     (remote.id, kid, json.dumps(env)[:people.CARD_MAX], page))
+                     (remote.id, kid, text, page))
         return 0
     if verdict != "fits":
         return 0
@@ -564,7 +626,7 @@ def _send_own(conn, remote, transport) -> int:
     card = conn.execute("SELECT signed, sig, public, proof, gone FROM people_card WHERE id = %s", (kid,)).fetchone()
     try:
         if want and card is not None and card[0] is not None and not card[4] and (
-                result is None or (result == "wait" and day < date.today())):
+                result is None or (result in ("wait", "later", "bad") and day < date.today())):
             word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
             if word is None:
                 return 0
@@ -576,6 +638,11 @@ def _send_own(conn, remote, transport) -> int:
                 word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
                 if word is None:
                     return 0
+                if word not in ("kept", "same"):
+                    # the revocation was not taken (later, wait, bad …): the card goes by the token
+                    answer = transport.request("DELETE", "/api/v1/people/cards/me")
+                    if answer.status not in (200, 204, 404):
+                        return 0
             else:
                 answer = transport.request("DELETE", "/api/v1/people/cards/me")
                 if answer.status not in (200, 204, 404):

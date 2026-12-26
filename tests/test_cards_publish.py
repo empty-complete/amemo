@@ -36,7 +36,7 @@ def test_p10_37_the_preview_names_the_card_and_exactly_the_fields_that_stay_at_h
     preview = sync.publish_preview(a.conn, a.name, [f"atm:{note}"])
     [doc] = preview["documents"]
     assert doc["ref"] == f"atm:{card}" and doc["chain"] is False
-    assert doc["stays"] == ["keyword", "accessed", "URL"]
+    assert doc["stays"] == ["keyword", "accessed", "citation-key", "URL"]     # метку ставит служба, она тоже дома
     assert preview["missing"] == []                                  # карточка — не личная запись цепочки
 
 
@@ -150,3 +150,24 @@ def test_no_lit_12b_gate_is_left():
 def uuid_of(text):
     import uuid
     return uuid.UUID(str(text))
+
+
+def test_read5_pages2_a_published_copy_does_not_take_the_file_from_the_own_card(two):
+    """read-5 pages-2: after publishing the file has two cards; the own one stays the holder of new quotes."""
+    a = two["a"]
+    card, _ = own_card_and_fact(a)
+    second = crystals.create(a.conn, "Второй", agent="person:alex")["id"]
+    copy = cards.publish_copy(a.conn, second, card, agent="person:alex")
+    assert str(copy) != card
+    obj, version = a.conn.execute("SELECT s.object_id, s.object_version FROM source s JOIN atom_current r "
+                                  "ON r.id = s.atom_revision_id WHERE r.atom_id = %s AND s.quote IS NULL",
+                                  (card,)).fetchone()
+    assert cards.holder(a.conn, obj, version) == f"atm:{card}"
+    assert [c["id"] for c in cards.file_cards(a.conn, obj)] == [f"atm:{card}"]
+    quote = fact(sources=[{"object": f"obj:{obj}", "object_version": version,
+                           "digest": a.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                                                    (obj, version)).fetchone()[0],
+                           "selectors": [{"type": "heading", "value": "Кронштейн"}], "quote": QUOTE}])
+    note = a.write(quote, crystal=a.personal)["records"][0]["record_id"]
+    body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
+    assert body["sources"][0]["edition"] == f"atm:{card}"

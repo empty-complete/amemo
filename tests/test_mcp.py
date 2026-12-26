@@ -61,11 +61,11 @@ def test_tools_list_matches_spec(env, kb, mode):
         async with connect(env, mode=mode) as client:
             tools = (await client.list_tools()).tools
         assert {t.name for t in tools} == set(mcp.TOOLS)
-        assert len(mcp.TOOLS) == 41
+        assert len(mcp.TOOLS) == 42
         # П11.8: no tool adds, downloads or removes a style or writes to Zotero
         assert not [t.name for t in tools if re.search(r"style|zotero", t.name)]
         assert set({t.name: t.input_schema for t in tools}["amemo_references"]["properties"]) == {
-            "refs", "keys", "text", "style", "order", "language", "latin"}
+            "refs", "keys", "text", "style", "order", "language", "latin", "format"}
         for tool in tools:
             assert tool.description and len(tool.description) < 400, tool.name
         hints = {t.name: t.annotations.read_only_hint for t in tools}
@@ -882,3 +882,31 @@ def test_connections_log_skips_probes_and_keeps_the_client_name(env, kb, monkeyp
     sync(search)
     keys = [k for k in seen.read(state) if k.startswith(AGENT)]
     assert len(keys) == 1 and "@" in keys[0]          # the SDK client sends its clientInfo name
+
+
+def test_what_a_refused_submit_asks_of_the_person_reaches_them(env, kb, store, docs):
+    """programs-0: the file request and the proposals of a checked card were rolled back with the refusal."""
+    from amemo import check
+    from amemo.check import Proposal
+    made = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "label": {"ru": "x"},
+                                                            "bib": {"type": "book", "title": "Метеостанции"}})],
+                        agent=PERSON)
+    card = made.records[0]["record_id"]
+    kb.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card,))
+    n = kb.execute("SELECT n FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
+
+    async def main():
+        async with connect(env) as client:
+            source = {"path": "/home/ann/Загрузки/статья.pdf", "page": 1, "quote": "Кронштейн крепится к закладной"}
+            err, done = await call(client, "amemo_submit", proposals=[{"target": "atom", "payload": fact(
+                sources=[source])}])
+            assert err and done["code"] == "check_rejected"
+            err, done = await call(client, "amemo_submit", proposals=[{
+                "target": "atom", "record_id": str(card), "base_revision": n,
+                "payload": {"kind": "document", "bib": {"edition": "2"}}}])
+            assert err and done["code"] == "check_rejected"
+    sync(main)
+    assert kb.execute("SELECT path FROM file_request WHERE state = 'open'").fetchall() == [
+        ("/home/ann/Загрузки/статья.pdf",)]
+    assert kb.execute("SELECT fields FROM card_proposal WHERE atom_id = %s AND state = 'open'",
+                      (card,)).fetchone()[0]["edition"]["value"] == "2"

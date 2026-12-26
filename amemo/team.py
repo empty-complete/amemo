@@ -63,7 +63,9 @@ ACTIONS = ("team_init", "invite", "device_invite", "device_invite_for_member", "
            "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel",
            "people_close", "people_open", "people_brought",
            # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8)
-           "about_change", "link_create", "link_close", "neighbour_add", "neighbour_remove", "owner_change")
+           "about_change", "link_create", "link_close", "neighbour_add", "neighbour_remove", "owner_change",
+           # новый адрес, подписанный владельцем (net-17)
+           "moved_put")
 
 
 class TeamError(ValueError):
@@ -71,7 +73,9 @@ class TeamError(ValueError):
 
     STATUS = {"not_initialised": 409, "invitation_invalid": 403, "identity_taken": 409, "identity_mismatch": 409,
               "last_admin": 409, "not_found": 404, "bad_request": 400, "forbidden": 403, "used": 409,
-              "owner": 409, "too_many": 429, "hidden_character": 400}
+              "owner": 409, "too_many": 429, "hidden_character": 400,
+              # вход по ключу (net-10, amemo/key_join.py)
+              "key_refused": 403, "restored": 409, "too_large": 413, "proof_invalid": 400}
 
     def __init__(self, message: str, *, code: str, extra: dict | None = None):
         super().__init__(message)
@@ -387,9 +391,14 @@ def pass_on(conn: psycopg.Connection) -> bool:
     return bool(row and row[0] == "true")
 
 
-def team_settings(conn: psycopg.Connection) -> dict:
+def team_settings(conn: psycopg.Connection, *, admin: bool = False) -> dict:
+    """«Приглашают»; администратору ещё held — сервер восстановлен из копии и ждёт «Впустить» (net-10)."""
     _require(conn)
-    return {"pass_on": pass_on(conn)}
+    out: dict = {"pass_on": pass_on(conn)}
+    if admin:
+        from . import key_join
+        out["held"] = key_join.held(conn)
+    return out
 
 
 def set_pass_on(conn: psycopg.Connection, on, *, actor: uuid.UUID | None, address: str | None = None,
@@ -653,6 +662,7 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
         if person is not None and uid_state(conn, person) in ("author", "service") \
                 and _admits(conn, row[6], row[3], person):
             answer["you"] = {"author": _authored(conn, person)}
+    answer["people"] = True                   # визитки (net-12): окно подключения показывает «Показать визитку»
     return answer
 
 
@@ -771,6 +781,12 @@ def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, r
     человек сервера становятся участником под своим uid (агент — свободный, не агент службы), исключённый
     возвращается той же строкой member с ролью приглашения; иначе и участнику — 409 identity_taken, код цел."""
     name = _name(name)
+    # an invitation made by «Принять» on a request: the member gets the name the administrator accepted, not the one
+    # the joining amemo sends (its Profile name, asks-pair-1)
+    accepted = conn.execute("SELECT a.name FROM invitation i JOIN access_ask a ON a.id = i.ask WHERE i.id = %s",
+                            (invitation,)).fetchone()
+    if accepted is not None and accepted[0]:
+        name = _name(accepted[0])
     # приглашение для uid (author, или detail.person до 0062) берёт только этот uid: браузер без uid и чужой uid —
     # identity_mismatch, код цел; иначе его держатель вошёл бы под новым uid и сжёг приглашение автора
     bound = conn.execute("SELECT author FROM invitation WHERE id = %s", (invitation,)).fetchone()[0]

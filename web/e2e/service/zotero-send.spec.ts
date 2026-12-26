@@ -109,3 +109,46 @@ test.describe("a remembered permission", () => {
     await expect(result.getByText(/^Файлы не переданы/)).toHaveCount(0);
   });
 });
+
+test.describe("the chosen rows and the card", () => {
+  fakeZotero(["--window", "allow"]);
+
+  test("«Отправить в Zotero» in the bar sends only the chosen card; the row then opens it in Zotero", async ({
+    page,
+  }) => {
+    const name = `send-bar-${Date.now()}`;
+    await addDocument(page, name);
+    // the switch on and the library read: the button shows only then
+    await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
+    await page.goto("./documents");
+    // the row box is the app's Check: its input lies under the drawn box, the person presses the label
+    await page.getByRole("checkbox", { name }).locator("xpath=ancestor::label[1]").click();
+    await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
+    const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
+    // exactly the chosen card: one to create
+    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
+    await dialog.getByText("Без файлов", { exact: true }).click();
+    await dialog.getByRole("button", { name: "Создать 1" }).click();
+    await expect(dialog.getByRole("status").getByText("Создано: 1.")).toBeVisible({ timeout: 30_000 });
+    await dialog.getByRole("button", { name: "Закрыть" }).click();
+    await expect(dialog).toHaveCount(0);
+    const row = page.locator(".docs-row").filter({ hasText: name });
+    await expect(row.getByRole("link", { name: "В Zotero" })).toHaveAttribute(
+      "href",
+      /^zotero:\/\/select\/library\/items\/[A-Z0-9]{8}$/,
+    );
+  });
+
+  test("«Отправить в Zotero» on the card sends this card", async ({ page }) => {
+    const name = `send-card-${Date.now()}`;
+    await addDocument(page, name);
+    await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
+    await page.goto("./documents");
+    await page.locator(".docs-row").filter({ hasText: name }).getByRole("link").first().click();
+    await page.locator(".card-page").getByRole("button", { name: "Отправить в Zotero" }).click();
+    const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
+    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
+    await dialog.getByRole("button", { name: "Отмена" }).click();
+    await expect(dialog).toHaveCount(0);
+  });
+});

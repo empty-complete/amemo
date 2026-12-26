@@ -384,12 +384,15 @@ def verify(conn, revision, *, record_wire: str | None = None) -> int:
     """Шаги 2–4 копии над строками ревизии с пустым fits: подпись над строкой как пришла (ключом компьютера, который
     она называет), вид и поля, uid — человек ревизии или его прежний uid, `text` посчитан здесь. fits true / false
     (why bad); набор незнаком или ключа ещё нет — остаётся пустым (проверится, когда ключ придёт). Число проверенных."""
-    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id) FROM atom_revision r "
+    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id), a.crystal FROM atom_revision r "
                        "JOIN changeset cs ON cs.id = r.changeset_id JOIN atom a ON a.id = r.atom_id "
                        "WHERE r.id = %s", (revision,)).fetchone()
     if row is None:
         return 0
-    payload, person, record = row
+    payload, person, record, crystal = row
+    if crystal is not None:             # people-4: signed over the body as sent, before taken ids were replaced
+        from .sync_ids import records_as_sent
+        payload = records_as_sent(conn, crystal, payload)
     record = record_wire or str(record)
     n = 0
     for person_id, role_, signed, sig in conn.execute(
@@ -428,6 +431,10 @@ def check(conn, revision) -> dict | None:
     rows = conn.execute(
         "SELECT s.person, s.role, s.id, s.key, s.fits, s.why, s.waiting, s.first_seen FROM revision_signature s "
         "WHERE s.revision = %s ORDER BY s.first_seen", (revision,)).fetchall()
+    # people-3: the word of a crystal holds only for its own texts; a bundle's waiting row proves nothing
+    home = conn.execute("SELECT a.crystal FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE r.id = %s",
+                        (revision,)).fetchone()
+    home = home[0] if home else None
     for person, role_, id_, key, fits, why, waiting, first_seen in rows:
         if role_ == "none":
             if why == "elsewhere":
@@ -437,11 +444,12 @@ def check(conn, revision) -> dict | None:
             return {"mark": "unconfirmed", "why": "bad", "date": None}
         if fits is None:
             continue                                    # ключ ещё не заверен, unchecked — без пометки
-        known = conn.execute("SELECT id, state, since FROM person_key WHERE person = %s "   # a bundle's word loses
-                             "ORDER BY (by = 'import') DESC, since", (person,)).fetchall()
-        mine = {k: (state, since) for k, state, since in known}
-        if id_ in mine and mine[id_][0] == "barred":
-            return {"mark": "unconfirmed", "why": "other_id", "date": None}
+        known = conn.execute("SELECT id, state, since, crystal, seen FROM person_key WHERE person = %s "
+                             "AND (crystal = %s OR crystal IS NULL) AND NOT (by = 'import' AND state = 'waiting') "
+                             "ORDER BY (by = 'import') DESC, since", (person, home)).fetchall()  # a bundle's word loses
+        mine = {k: (state, since) for k, state, since, _, _ in known}
+        if id_ in mine and mine[id_][0] == "barred" and mine[id_][1] < first_seen:
+            return {"mark": "unconfirmed", "why": "other_id", "date": None}     # people-1: only texts after it
         cancelled = conn.execute("SELECT cancelled FROM computer_key WHERE id = %s AND key = %s",
                                  (id_, key)).fetchone()
         if cancelled and cancelled[0] is not None and cancelled[0] < first_seen:
@@ -452,11 +460,21 @@ def check(conn, revision) -> dict | None:
         if waiting is not None:
             return {"mark": "new_id", "why": "waiting", "date": waiting.isoformat()}
         state, since = mine.get(id_, (None, None))
-        if state in ("accepted", "bound") and since is not None and any(
-                s == "replaced" for s, _ in mine.values()) \
+        if state in ("accepted", "bound") and since is not None and _had_former(known, id_) \
                 and (datetime.now(timezone.utc) - since).days < NEW_ID_DAYS:
             return {"mark": "new_id", "why": "waiting", "date": since.date().isoformat()}
     return None
+
+
+def _had_former(known: list, id_: str) -> bool:
+    """people-0: the person had an id before id_: a replaced one, or one barred in the same crystal that was known
+    here before id_ (a device link of the administrator, «Принять» without a signed replacement). A strange id,
+    seen after id_ and declined, is no former one."""
+    if any(state == "replaced" for _, state, _, _, _ in known):
+        return True
+    rows = [(crystal, seen) for k, state, _, crystal, seen in known if k == id_ and state in ("accepted", "bound")]
+    return any(state == "barred" and seen < at and (c is None or crystal is None or c == crystal)
+               for _, state, _, crystal, seen in known for c, at in rows)
 
 
 def sign_line(conn, revision, recorded_at: datetime | None = None) -> dict | None:
@@ -525,33 +543,50 @@ def _server_signs(conn, crystal) -> bool:
 
 def unsigned(conn, crystal, revision, *, complete: bool) -> bool:
     """Копия получила ревизию без подписи: строка none («без подписи»), если id человека в этом кристалле здесь уже
-    был. Решается один раз, при получении. При первом полном чтении (remote.complete = false) для текстов старше
-    seen этого id строка не пишется: новый участник иначе увидел бы неподписанными все старые записи."""
-    if not _server_signs(conn, crystal):
+    был. Решается один раз, при получении. При первом полном чтении (remote.complete = false) строка не пишется: id
+    приходит вместе со старыми текстами, и новый участник увидел бы неподписанными все старые записи. По времени это
+    не решить: seen в копии — время сервера (person_keys._take_id)."""
+    if not complete or not _server_signs(conn, crystal):
         return False
     if conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s", (revision,)).fetchone():
         return False
-    row = conn.execute("SELECT cs.person, r.recorded_at, (SELECT min(k.seen) FROM person_key k WHERE "
-                       "k.person = cs.person AND (k.crystal = %s OR k.crystal IS NULL)) FROM atom_revision r "
-                       "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.id = %s", (crystal, revision)).fetchone()
-    if row is None or row[0] is None or row[2] is None:
-        return False
-    person, recorded, seen = row
-    if not complete and recorded < seen:
+    row = conn.execute("SELECT cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+                       "WHERE r.id = %s AND EXISTS (SELECT 1 FROM person_key k WHERE k.person = cs.person "
+                       "AND (k.crystal = %s OR k.crystal IS NULL))", (revision, crystal)).fetchone()
+    if row is None:
         return False
     conn.execute("INSERT INTO revision_signature (revision, person, role) VALUES (%s, %s, 'none') "
-                 "ON CONFLICT (revision, person, role) DO NOTHING", (revision, person))
+                 "ON CONFLICT (revision, person, role) DO NOTHING", (revision, row[0]))
     return True
 
 
+def own_ids(conn, uid) -> set[str]:
+    """people-0: the ids this computer knows as mine without the word of a server: rows decided here (crystal NULL:
+    own, accepted, replaced) and every id reached from them by a stored signed replacement (next_signed). A row
+    `bound` written only because a server said so is not among them: the server, or an administrator with a device
+    link, could name any key."""
+    known = {r[0] for r in conn.execute("SELECT id FROM person_key WHERE person = %s AND crystal IS NULL "
+                                        "AND state IN ('own', 'accepted', 'replaced')", (uid,)).fetchall()}
+    steps = conn.execute("SELECT id, next_id FROM person_key WHERE person = %s AND next_id IS NOT NULL "
+                         "AND next_signed IS NOT NULL", (uid,)).fetchall()
+    grew = True
+    while grew:
+        grew = False
+        for old, new in steps:
+            if old in known and new not in known:
+                known.add(new)
+                grew = True
+    return known
+
+
 def _proved(conn, revision, uid, changeset) -> bool:
-    """Признак, что текст мой: верная подпись моего ключа, заверенного и не отозванного раньше first_seen; или id
-    пакета — моя единица (sync_outbox.id) или written_here sent."""
-    if conn.execute(
+    """Признак, что текст мой: верная подпись моего ключа (own_ids), заверенного и не отозванного раньше first_seen;
+    или id пакета — моя единица (sync_outbox.id) или written_here sent."""
+    mine = sorted(own_ids(conn, uid))
+    if mine and conn.execute(
             "SELECT 1 FROM revision_signature s JOIN computer_key c ON c.id = s.id AND c.key = s.key "
-            "AND c.signed IS NOT NULL WHERE s.revision = %s AND s.fits AND s.id IN (SELECT id FROM person_key "
-            "WHERE person = %s AND state IN ('own', 'accepted', 'bound', 'replaced')) "
-            "AND (c.cancelled IS NULL OR c.cancelled >= s.first_seen)", (revision, uid)).fetchone():
+            "AND c.signed IS NOT NULL WHERE s.revision = %s AND s.fits AND s.id = ANY(%s) "
+            "AND (c.cancelled IS NULL OR c.cancelled >= s.first_seen)", (revision, mine)).fetchone():
         return True
     return changeset is not None and conn.execute(
         "SELECT 1 FROM sync_outbox WHERE id = %(c)s UNION ALL SELECT 1 FROM written_here WHERE changeset = %(c)s "
@@ -563,6 +598,9 @@ def elsewhere(conn, crystal, revision, *, uid, changeset, recorded_at) -> bool:
     ключа в этом кристалле, на сервере без signatures, пока ждёт ответа «Ноутбук ваш?» или мой id ждёт здесь."""
     if not _server_signs(conn, crystal):
         return False
+    if not conn.execute("SELECT 1 FROM person_key WHERE person = %s AND crystal IS NULL AND state = 'own'",
+                        (uid,)).fetchone():
+        return False                    # no own key here yet (a second computer before «Это вы?»): nothing to prove
     rows = conn.execute("SELECT id, state, crystal, seen FROM person_key WHERE person = %s "
                         "AND (crystal = %s OR crystal IS NULL)", (uid, crystal)).fetchall()
     if not rows:

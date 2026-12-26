@@ -66,6 +66,45 @@ const MergeDialog = lazy(() => import("./MergeDialog"));
 /** A record of kind document opens as a card (literature, lit-18): its own screen, loaded on request. */
 const CardPage = lazy(() => import("../documents/card/CardPage"));
 
+/** The parts of a record a person writes that the card screen does not show. */
+const OWN_PARTS = [
+  "body",
+  "summary_plain",
+  "description",
+  "content",
+  "tags",
+  "attachments",
+  "about",
+  "aliases",
+  "codes",
+  "qualifiers",
+  "basis",
+  "derived_from",
+  "scope",
+  "valid_from",
+  "valid_to",
+  "external_ids",
+  "edition_of",
+];
+
+const filled = (v: unknown): boolean =>
+  v != null &&
+  v !== "" &&
+  !(Array.isArray(v) && v.length === 0) &&
+  !(typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0);
+
+/** The person's own service: the card addresses (/documents/…) are off on a team server and in a shared service. */
+const ownService = (s: { owner?: boolean; role?: unknown } | undefined) => !!s?.owner && !s.role;
+
+/** A record of kind document opens as the card screen alone only when that screen shows all of it: a text, a quote, a
+ * tag or another part a person wrote keeps the note, and the card is drawn inside it (lit-18, «Не сломать»). */
+function cardOnly(view: View): boolean {
+  const p = view.payload as Record<string, unknown>;
+  if (p.kind !== "document") return false;
+  if (OWN_PARTS.some((k) => filled(p[k]))) return false;
+  return !view.sources.some((s) => s.quote) && !view.attachments?.length;
+}
+
 type View = components["schemas"]["RecordView"];
 export type RecordMode = "human" | "source" | "agent" | "versions";
 
@@ -368,8 +407,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     },
   });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
+  // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
+  // again: the refusal itself asks for the comparison
   const conflict =
-    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow) ? draft : null;
+    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues.stale)
+      ? draft
+      : null;
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
@@ -793,6 +836,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   !summary && <p className="muted">{t("record.no_body")}</p>
                 )}
                 <PropertyView recordRef={view.ref} />
+                {/* a document with a text of its own: the note, and its bibliography under the text */}
+                {kind === "document" && ownService(session.data) && (
+                  <Suspense fallback={null}>
+                    <CardPage view={view} inNote />
+                  </Suspense>
+                )}
                 <div className="widgets">
                   <SourcesWidget sources={view.sources} active={active} onActive={setActive} />
                   <AttachmentsWidget
@@ -916,6 +965,7 @@ export function RecordPage({
   // the screen «Версии» replaces the history fold and the bare page of an old revision: ?revision=n opens that dot
   const versions = view === "versions" || !!revision;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
+  const session = useQuery(q.session());
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
@@ -924,7 +974,7 @@ export function RecordPage({
         <VersionsView key={recordRef} recordRef={recordRef} at={at} atN={revision} step={step} base={base} />
       </Suspense>
     );
-  if (rec.isPending) return <RegionState state="loading" />;
+  if (rec.isPending || session.isPending) return <RegionState state="loading" />;
   if (rec.isError) {
     return (
       <RegionState
@@ -934,7 +984,8 @@ export function RecordPage({
       />
     );
   }
-  if (view === "human" && (rec.data.payload as { kind?: unknown }).kind === "document")
+  // the addresses of cards are the person's own: a server page and a shared service show the record as a note
+  if (view === "human" && cardOnly(rec.data) && ownService(session.data))
     return (
       <Suspense fallback={<RegionState state="loading" />}>
         <CardPage key={rec.data.ref} view={rec.data} />

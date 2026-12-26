@@ -16,7 +16,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import records
+from . import cards, records, visibility
 from .cite import citekeys
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -57,24 +57,29 @@ def _with_tag(conn, tag: str) -> list[uuid.UUID]:
 
 def _card_row(conn, atom_id) -> tuple | None:
     """(id, bib, статус) действующей карточки или None."""
+    # a card hidden from the call (a private card, another crystal) is not a card here: its text never reaches a list
     row = conn.execute("SELECT a.id, c.payload, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s)",
-                       (atom_id, list(RETIRED))).fetchone()
+                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s) "
+                       f"AND {visibility.sql('a')}", (atom_id, list(RETIRED))).fetchone()
     return row if row and isinstance(row[1].get("bib"), dict) else None
 
 
 def _holder_card(conn, holder) -> uuid.UUID | None:
+    # a card joined into another (merged_into) leads to the card that stays: the quote still names the joined one
+    holder = records.follow(conn, holder)
     if _card_row(conn, holder):
         return holder
     row = conn.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (holder,)).fetchone()
-    return row[0] if row and _card_row(conn, row[0]) else None
+    card = records.follow(conn, row[0]) if row else None
+    return card if card is not None and _card_row(conn, card) else None
 
 
 def _file_card(conn, object_id) -> uuid.UUID | None:
     rows = conn.execute(
         "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
-        "AND s.object_id = %s AND s.quote IS NULL LIMIT 2", (list(RETIRED), object_id)).fetchall()
+        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} AND {cards.not_copy()} LIMIT 2",
+        (list(RETIRED), object_id)).fetchall()
     return rows[0][0] if len(rows) == 1 else None
 
 
@@ -91,7 +96,8 @@ def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
         for object_id, holder in conn.execute(
                 "SELECT s.object_id, s.edition_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
                 "WHERE r.atom_id = %s ORDER BY s.position", (record_id,)).fetchall():
-            add(_holder_card(conn, holder) if holder is not None else _file_card(conn, object_id))
+            card = _holder_card(conn, holder) if holder is not None else None
+            add(card if card is not None or object_id is None else _file_card(conn, object_id))
     return out
 
 
@@ -102,6 +108,7 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
     given = [x for x in (refs, folder, tag, keys, text) if x not in (None, [], "")]
     if len(given) != 1:
         raise ListError("bad_request", "one of refs, folder, tag, keys or text is required")
+    asked: dict = {}                    # card → the names the text or keys used for it, in order
     if refs:
         ids = cards_of_records(conn, _ids(conn, list(refs)[:MAX_RECORDS]))
     elif folder:
@@ -118,6 +125,8 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
                 if missing is not None:
                     missing.append(str(key))
                 continue
+            if str(key) not in asked.setdefault(card, []):
+                asked[card].append(str(key))
             if card not in ids:
                 ids.append(card)
     out = []
@@ -125,8 +134,16 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
         row = _card_row(conn, card)
         if row:
             bib = row[1]["bib"]
+            if not bib.get("title") and not bib.get("number"):
+                # a card made from a file without a title: shown and printed under the file name, as on the screen
+                from . import cards
+                stem = cards._stem(cards.own_file(conn, row[1]))
+                bib = {**bib, "title": stem} if stem else bib
+            # the label \bibitem prints: the name the article used, else the card's own one; a received body carries
+            # none, its label lives only in cite_key (with a tail when the name was taken)
+            names = asked.get(card) or [citekeys.main(conn, card) or bib.get("citation-key")]
             out.append({"id": f"atm:{row[0]}", "bib": bib, "bib_en": row[1].get("bib_en"),
-                        "key": bib.get("citation-key"), "status": row[2]})
+                        "key": names[0], "keys": names[1:], "status": row[2]})
     return out
 
 

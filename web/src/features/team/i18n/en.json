@@ -31,7 +31,7 @@
     "disconnect_unsent": "Not on the server ({{count}}). They go when you connect again:",
     "disconnect_do": "Disconnect",
     "disconnected": "The crystal “{{name}}” is disconnected.",
-    "sync_off_done": "Synchronisation of “{{name}}” is off.",
+    "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {
       "mark": "Mark: also in crystal “{{crystal}}”",
       "title": "Publish to a cloud crystal",
@@ -170,7 +170,8 @@
         "key_add": "computer added",
         "people_close": "card removed",
         "people_open": "card allowed",
-        "people_brought": "cards from outside"
+        "people_brought": "cards from outside",
+        "moved_put": "new address"
       },
       "confirm": "Confirm",
       "failed": "That did not work. {{error}}",
@@ -200,7 +201,10 @@
       "invite_too_many": "Delete an invitation you do not need.",
       "ai_too_many": "Revoke a token you do not use.",
       "together": "Together with it:",
-      "computers_there": "Computers are in Profile"
+      "computers_there": "Computers are in Profile",
+      "cards_outside": "Cards from outside: {{n}}",
+      "copy_of": "Copy of {{date}}: check the members.",
+      "let_in": "Let in"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",
@@ -227,7 +231,13 @@
       "bad_name": "This name cannot be used.",
       "identity_remote": "This amemo has another id. Ask for an invitation for a new member.",
       "used": "This invitation is already used.",
-      "hidden_character": "Remove the hidden character."
+      "hidden_character": "Remove the hidden character.",
+      "proof_invalid": "The signature was not accepted, update amemo.",
+      "clock": "Check the computer clock.",
+      "key_refused": "A link from the administrator is needed.",
+      "restored": "The server was restored and waits for the administrator.",
+      "address_link": "Paste the link again.",
+      "address_file": "Open the file again."
     },
     "link": "Link",
     "from_browser": "Server: {{host}}",
@@ -257,7 +267,19 @@
         "citation-key": "cite label",
         "URL": "address",
         "call-number": "call number"
-      }
+      },
+      "already": "Already in cloud: {{count}}",
+      "changed": "Documents: {{count}} changed",
+      "newer": "Documents: {{count}} newer",
+      "look": "To look at: {{count}}",
+      "sent": "Sent: {{count}}.",
+      "taken": "Updated: {{count}}.",
+      "do": {
+        "send": "Send",
+        "update": "Update",
+        "send_file": "Send file"
+      },
+      "files": "Files"
     },
     "ids": {
       "title": "New ids",
@@ -284,6 +306,31 @@
       "waits": "{{crystal}}: waits for the first computer",
       "closed": "{{crystal}}: access closed",
       "new_link": "A new link is needed."
-    }
+    },
+    "ask": {
+      "name": "Name",
+      "note": "Message",
+      "do": "Ask",
+      "sent": "Request sent",
+      "off": "Requests are not accepted",
+      "old": "The server is older.",
+      "member": "You are here already",
+      "waiting": "{{crystal}} · waiting",
+      "withdraw": "Withdraw",
+      "accepted": "{{crystal}} · accepted",
+      "declined": "{{crystal}} · declined",
+      "closed": "{{crystal}} · request closed",
+      "drop": "Remove"
+    },
+    "asks": {
+      "title": "Requests: {{count}}",
+      "role": "Role: {{role}}",
+      "accept": "Accept",
+      "decline": "Decline",
+      "by_link": "by the link “{{label}}”",
+      "calls": "Calls themselves: {{name}}",
+      "no_addresses": "The server does not see addresses"
+    },
+    "ask_invite": "Ask for an invitation"
   }
 }

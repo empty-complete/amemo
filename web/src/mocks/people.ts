@@ -129,6 +129,7 @@ function page(who: string) {
     me: false,
     ids: [],
     same_id: null,
+    signed: { n: 40, all: 52 },
     card: null,
     claim: null,
     claims: 0,
@@ -164,6 +165,17 @@ export const peopleHandlers = [
     o.id = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
     o.card = { name: db.person.name, about: o.draft.about ?? null, at: "2026-12-24", gone: false };
     for (const c of o.crystals) c.want = (o.draft.where ?? []).includes(c.remote);
+    return HttpResponse.json(ownView());
+  }),
+  http.post("/api/v1/people/me/deny", async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { opener?: { password?: string } };
+    const o = peopleMock.own as Own & { claims?: number };
+    if (o.locked && !body.opener)
+      return HttpResponse.json(
+        { type: "about:blank", title: "The key is needed", status: 409, code: "key_needed" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
+    o.claims = 0;
     return HttpResponse.json(ownView());
   }),
   http.post("/api/v1/people/me/remove", () => {

@@ -23,9 +23,13 @@ const path = (id: string) => ({ params: { path: { id } } });
 export const remoteApi = {
   /** «Добавить компьютер» on the second computer: every crystal of the link amemo-add:…, a row for each (net-10). */
   pair: async (link: string) => data(await api.POST("/remotes/pair", { body: { link } })),
+  /** «Подключить» for a crystal of this base without a connection: the login by key (net-10). */
+  key: async (crystal: string) =>
+    data(await api.POST("/crystals/{id}/remote/key", { params: { path: { id: crystal } } })),
   /** What the invitation gives; the code is not spent. */
-  preview: async (url: string, code: string) =>
-    data(await api.POST("/remotes/preview", { body: { url, code } })),
+  /** moved — the same crystal at a new address (net-17 «Перейти»): the copy keeps its row and unsent edits */
+  preview: async (url: string, code: string, moved = false) =>
+    data(await api.POST("/remotes/preview", { body: moved ? { url, code, moved } : { url, code } })),
   /** name — the field «Имя»; everywhere — the line «Имя изменится везде.» was on the screen. */
   connect: async (
     url: string,
@@ -36,6 +40,7 @@ export const remoteApi = {
       everywhere?: boolean;
       member?: string | null;
       keep?: "full" | "brief";
+      moved?: boolean;
     } = {},
   ) =>
     data(
@@ -48,6 +53,7 @@ export const remoteApi = {
           everywhere: !!opts.everywhere,
           member: opts.member ?? null,
           keep: opts.keep ?? "full",
+          ...(opts.moved ? { moved: true } : {}),
         },
       }),
     ),
@@ -69,8 +75,14 @@ export const remoteApi = {
         params: { path: { id: crystal }, query: { action } },
       }),
     ),
-  publishPreview: async (crystal: string, refs: string[]) =>
-    data(await api.POST("/crystals/{id}/publish/preview", { ...path(crystal), body: { refs } })),
+  /** files — the ticks «Отправить файл» (lit-31): {digest: true or false}; a document not named stays at home. */
+  publishPreview: async (crystal: string, refs: string[], files?: Record<string, boolean>) =>
+    data(
+      await api.POST("/crystals/{id}/publish/preview", {
+        ...path(crystal),
+        body: { refs, ...(files ? { files } : {}) },
+      }),
+    ),
   /** A divergence item: confirmed — take the other text; refuted — keep the current one. */
   resolve: async (item: string, outcome: "confirmed" | "refuted") =>
     data(await api.POST("/review/items/{id}/resolve", { params: { path: { id: item } }, body: { outcome } })),
@@ -85,11 +97,24 @@ export const remoteApi = {
       }),
     ),
   /** digest — of the preview the person saw (digest; digest_with_links with withLinks): required. */
-  publish: async (crystal: string, refs: string[], withLinks: boolean, digest: string, mark = true) =>
+  publish: async (
+    crystal: string,
+    refs: string[],
+    withLinks: boolean,
+    digest: string,
+    mark = true,
+    files?: Record<string, boolean>,
+  ) =>
     data(
       await api.POST("/crystals/{id}/publish", {
         ...path(crystal),
-        body: { refs, with_links: withLinks, digest, ...(mark ? {} : { mark: false }) },
+        body: {
+          refs,
+          with_links: withLinks,
+          digest,
+          ...(mark ? {} : { mark: false }),
+          ...(files ? { files } : {}),
+        },
       }),
     ),
 };
@@ -113,6 +138,17 @@ export const aboutApi = {
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
   look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),
+  /** net-17: the statement at an address the person pasted, checked by the remembered owner id */
+  moved: async (crystal: string, url: string) =>
+    data(await api.POST("/crystals/{id}/moved", { ...path(crystal), body: { url } })).moved,
+  /** net-17 «Подписать»: the owner signs the new address; the server takes it when it answers */
+  signMoved: async (crystal: string, url: string, window: string, password?: string) =>
+    data(
+      await api.POST("/crystals/{id}/about/moved", {
+        ...path(crystal),
+        body: password ? { url, window, opener: { password } } : { url, window },
+      }),
+    ),
   addNeighbour: async (crystal: string, page: components["schemas"]["AboutPublic"]) =>
     data(
       await api.POST("/crystals/{id}/neighbours", {
@@ -155,10 +191,10 @@ export const teamQ = {
       gcTime: 0,
       retry: false,
     }),
-  publishPreview: (crystal: string, refs: string[]) =>
+  publishPreview: (crystal: string, refs: string[], files?: Record<string, boolean>) =>
     queryOptions({
-      queryKey: ["publish-preview", crystal, refs],
-      queryFn: () => remoteApi.publishPreview(crystal, refs),
+      queryKey: ["publish-preview", crystal, refs, files ?? null],
+      queryFn: () => remoteApi.publishPreview(crystal, refs, files),
       gcTime: 0,
       retry: false,
     }),

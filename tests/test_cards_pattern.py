@@ -35,6 +35,17 @@ def test_p5_22_isbns_with_a_right_check_digit_all_kept_and_thesis_words_give_the
     assert got["type"] == "thesis" and got["genre"] == "автореферат" and got["issued"] == {"date-parts": [[2017]]}
 
 
+def test_the_largest_text_without_letters_is_not_a_title():
+    """Шрифт без кириллицы: вместо букв точки; такое название заменило бы верное из свойств PDF."""
+    from amemo.cards_fill import _largest
+
+    def page(*spans):
+        return {"blocks": [{"lines": [{"spans": [{"size": size, "text": text} for size, text in spans]}]}]}
+    assert _largest(page((20, "········ ········ ·· ·····"), (10, "Station 5"))) is None
+    assert _largest(page((40, "2017"), (10, "Wind loads"))) is None
+    assert _largest(page((20, "Ветер в городе"), (10, "Журнал, 2017"))) == "Ветер в городе"
+
+
 def test_an_added_article_gets_its_title_year_and_doi_by_pattern_without_the_net(kb, store, docs, tmp_path):
     import pymupdf
 

@@ -43,6 +43,8 @@ export function useTeamSettings(place: TeamPlace) {
   return {
     api,
     passOn: q.data?.pass_on ?? false,
+    /** The server was restored from a copy and holds the login by key until «Впустить» (net-10). */
+    held: q.data?.held ?? null,
     older: q.isError && serverOlder(q.error),
     known: q.isSuccess,
     /** /team/settings failed for another reason than an older server: shown with «Повторить» where it matters. */
@@ -60,6 +62,50 @@ export function limitError(e: unknown, t: (k: string) => string, word: string): 
 export function ServerOlder() {
   const { t } = useTranslation();
   return <p className="teamsec__note">{t("team.error.server_old")}</p>;
+}
+
+/** A restored server (net-10): «Копия от …: проверьте участников.» · «Впустить» lets the members in by key again. */
+export function CopyOf({
+  api,
+  place,
+  held,
+}: {
+  api: TeamInvitesApi;
+  place: TeamPlace;
+  held: { at?: string; copied_at?: string | null };
+}) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState("");
+  const when = held.copied_at ?? held.at;
+  const admit = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await api.admit();
+      void qc.invalidateQueries({ queryKey: settingsKey(place) });
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="teamsec__invite" data-held>
+      <p className="teamsec__note">
+        {t("team.section.copy_of", { date: when ? formatDate(when, i18n.language) : "" })}
+      </p>
+      <Button size="sm" variant="primary" isPending={busy} onPress={() => void admit()}>
+        {t("team.section.let_in")}
+      </Button>
+      {failure && (
+        <p className="crymerge__error" role="alert">
+          {failure}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** «Приглашают: администраторы / все» — an administrator's setting. */

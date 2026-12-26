@@ -1,3 +1,6 @@
+// «Управление документом» of a file (the source panel, the page of a file, sources in an edit): its records and their
+// graph, a new version, a recheck of a quote, an address and archiving. Until lit-17b it also made the side panel
+// «Документы»; the page «Документы» lists the documents now.
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -276,7 +279,6 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
                 {t("documents.consequences", {
                   version: preview.version,
                   revisions: preview.revisions,
-                  bytes: preview.bytes_freed,
                 })}{" "}
                 {preview.url}
               </p>
@@ -329,37 +331,5 @@ export function DocumentActions({ id, ...context }: { id: string } & DocumentCon
         <Actions key={owner + id + doc.data.version} doc={doc.data} owner={owner} {...context} />
       )}
     </>
-  );
-}
-
-export function DocumentsPanel() {
-  const { t } = useTranslation();
-  const owner = useDocumentOwner();
-  const docs = useInfiniteQuery({
-    queryKey: ["documents", owner],
-    enabled: !!owner,
-    initialPageParam: 0,
-    gcTime: 0,
-    queryFn: async ({ pageParam }) =>
-      // with offset the service answers the earlier list of files (DocumentList)
-      data(await api.GET("/documents", { params: { query: { offset: pageParam } } })) as S["DocumentList"],
-    getNextPageParam: (last) => last.next ?? undefined,
-  });
-  if (!owner) return null;
-  if (docs.error) return <p role="alert">{errorText(docs.error, t("chat.offline"))}</p>;
-  return (
-    <section>
-      {docs.data?.pages
-        .flatMap((p) => p.items)
-        .map((doc) => (
-          <Actions key={doc.id + doc.version} doc={doc} owner={owner} />
-        ))}
-      {docs.hasNextPage && (
-        <button type="button" onClick={() => void docs.fetchNextPage()}>
-          {t("documents.more")}
-        </button>
-      )}
-      {docs.data && !docs.data.pages[0]?.items.length && <p>{t("documents.empty")}</p>}
-    </section>
   );
 }

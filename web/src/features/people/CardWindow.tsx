@@ -28,7 +28,9 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
   const [password, setPassword] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const keep = () => keepDraft({ about, where }).catch(() => undefined);
+  // people-2: «Раньше вы были …» · «Да» lives in draft.was until the card is signed: the window carries it on
+  const was = own.draft.was ?? [];
+  const keep = () => keepDraft({ about, where, was }).catch(() => undefined);
   const close = () => {
     void keep();
     onClose();
@@ -37,7 +39,7 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
     setBusy(true);
     setError("");
     try {
-      await keepDraft({ about, where });
+      await keepDraft({ about, where, was });
       await showCard(password !== null ? { password } : undefined);
       await qc.invalidateQueries({ queryKey: PEOPLE });
       onClose();
@@ -52,9 +54,11 @@ export function CardWindow({ own, name, onClose }: { own: OwnCard; name: string;
               ? t("people.card.name_long")
               : code === "later"
                 ? t("people.card.tomorrow")
-                : password !== null
-                  ? t("people.card.wrong_password")
-                  : t("people.failed"),
+                : code === "key_elsewhere"
+                  ? t("people.card.elsewhere")
+                  : password !== null
+                    ? t("people.card.wrong_password")
+                    : t("people.failed"),
         );
     } finally {
       setBusy(false);

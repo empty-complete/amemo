@@ -126,6 +126,30 @@ def where(conn: psycopg.Connection, object_id: uuid.UUID, n: int) -> dict | None
     return {"library": library, "item": row[0], "attachment": key, "trash": row[1]}
 
 
+def items(conn: psycopg.Connection, cards: list, objects: list) -> tuple[dict, dict]:
+    """Элементы Zotero строк «Документов» и карточки: ({карточка: место}, {файл: место}), место — {library, item,
+    trash} для «В Zotero» (zotero://select) и строки «В корзине Zotero.». Карточка — прочитанная из Zotero или
+    отправленная туда; файл — по своему вложению. Ушедший из Zotero элемент не назван; база до 0073 — пусто."""
+    if not (cards or objects) or conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
+        return {}, {}
+    by_card: dict = {}
+    by_object: dict = {}
+    for atom_id, object_id, library, item, trash in conn.execute(
+            "SELECT atom_id, object_id, library, item_key, trashed_at IS NOT NULL FROM zotero_item "
+            "WHERE gone_at IS NULL AND (atom_id = ANY(%s) OR object_id = ANY(%s)) ORDER BY seen_at",
+            (list(cards), list(objects))):
+        place = {"library": library, "item": item, "trash": trash}
+        if atom_id is not None:
+            by_card[atom_id] = place
+        if object_id is not None:
+            by_object[object_id] = place
+    for atom_id, library, item in conn.execute(
+            "SELECT atom_id, library, item_key FROM zotero_sent WHERE sent_at IS NOT NULL AND atom_id = ANY(%s)",
+            (list(cards),)):
+        by_card.setdefault(atom_id, {"library": library, "item": item, "trash": False})
+    return by_card, by_object
+
+
 def held_digest(conn: psycopg.Connection, digest: str) -> bool:
     """У какой-нибудь версии этого отпечатка есть живое место Zotero: страницы его в object_text не пишутся (6.8)."""
     if conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is None:
@@ -296,31 +320,35 @@ def _step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
         version = objects.add_zotero_file(conn, ctx.store, file, agent=params["agent"], library=library, key=key)
     except (ZoteroError, FileRefused, objects.ObjectError, OSError, ValueError):
         return i + 1, False
+    # the attachment counts as read only when its card holds the file: a refused source is tried again (same-work-1)
+    if not _cite(conn, ctx.store, library, item_key, version, agent=params["agent"]):
+        return i + 1, False
     conn.execute("UPDATE zotero_item SET object_id = %s, n = %s, path_seen = %s WHERE library = %s AND item_key = %s "
                  "AND attachment_key = %s", (version.object_id, version.n, str(file), library, item_key, key))
-    _cite(conn, ctx.store, library, item_key, version, agent=params["agent"])
     return i + 1, True
 
 
-def _cite(conn, store, library: str, item_key: str, version, *, agent: str) -> None:
-    """Источник карточки элемента — прочитанный файл (новая ревизия), если его там ещё нет."""
-    from .. import check
+def _cite(conn, store, library: str, item_key: str, version, *, agent: str) -> bool:
+    """Источник карточки элемента — прочитанный файл (новая ревизия), если его там ещё нет. Карточка, объединённая с
+    другой, ведёт к остающейся. False — источник не записан (ревизию отклонили)."""
+    from .. import check, records
     atom = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND item_key = %s AND atom_id IS NOT NULL "
                         "LIMIT 1", (library, item_key)).fetchone()
     if atom is None:
-        return
-    row = conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (atom[0],)).fetchone()
+        return True
+    card = records.follow(conn, atom[0])
+    row = conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()
     if row is None:
-        return
+        return True
     n, payload = row
     ref = f"obj:{version.object_id}"
     if any(s.get("object") == ref for s in payload.get("sources") or []):
-        return
+        return True
     body = {k: v for k, v in payload.items() if k != "bib_by"}       # происхождение полей ставит сама запись
     body["sources"] = [*(payload.get("sources") or []),
                        {"object": ref, "object_version": version.n, "digest": version.digest}]
-    check.submit(conn, store, store.docs, [check.Proposal("atom", body, record_id=atom[0], base_revision=n)],
-                 agent=agent, card_origin="zotero", reason="Zotero")
+    return check.submit(conn, store, store.docs, [check.Proposal("atom", body, record_id=card, base_revision=n)],
+                        agent=agent, card_origin="zotero", reason="Zotero").state == "approved"
 
 
 doc_jobs.register("zotero_files", _step)

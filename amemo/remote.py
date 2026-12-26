@@ -549,6 +549,9 @@ def taken(conn: psycopg.Connection, url: str, crystal_id, *, moved: bool = False
             return None
         if moved and (not held[1] or held[2] in sync.STOPPED):
             return None
+        if moved and _announced(conn, crystal_id, url):
+            # the owner's checked statement names this address (net-17): the copy moves with its unsent edits
+            return None
         if moved:
             return "the copy of this crystal still exchanges with its address: turn it off first"
         return ("it is the copy of another team server's crystal on this device (if this is the same server at a new "
@@ -564,6 +567,16 @@ def taken(conn: psycopg.Connection, url: str, crystal_id, *, moved: bool = False
                     "a new address, connect again with moved)")
         return "it is a crystal of this device, not a copy of this server's crystal"
     return None
+
+
+def _announced(conn: psycopg.Connection, crystal_id, url: str) -> bool:
+    """The checked statement of a new address (about.moved) names exactly this address."""
+    from . import about
+    try:
+        found = about.moved(conn, crystal_id)
+    except about.AboutError:
+        return False
+    return bool(found) and found["url"] == url
 
 
 def rebuilt(conn: psycopg.Connection, url: str, crystal_id, sample=None) -> dict | None:
@@ -736,6 +749,8 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
             # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
             # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
             "repeat": bool(seen.get("repeat")),
+            # визитки: прежний сервер их не знает — переключателя «Показать визитку» нет
+            "people": seen.get("people") is True,
             # «Вы автор 412 записей» и «Вы там: Анна» — как назвал сервер (прежний сервер их не называет)
             **({"you": seen["you"]} if isinstance(seen.get("you"), dict) else {}),
             **({"member": seen["member"]} if isinstance(seen.get("member"), dict) else {}),
@@ -786,7 +801,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         raise RemoteError(f"the server names another crystal, but it looks made again from the copy "
                           f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
                           "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
-                          status=409)
+                          status=409, extra={"name": question["name"]})
     # приглашение устройства человека, чей id там другой («Вы там: Анна», «Доступ»): «Подключить» берёт тот id
     # (identity.adopt) — после входа, а отказы adopt (identity_taken; подключения под своим id — identity_remote)
     # приходят до того, как код потрачен. Свои записи переходят на тот id вместе с человеком (ON UPDATE CASCADE)

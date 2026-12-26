@@ -94,7 +94,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
   ["conflict", { state: "conflict", error: "the base differs" }, /не подошёл\. Обмен повторится сам/],
   ["detached", { state: "detached", sync: false }, /подключите кристалл снова/],
   ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите схему сервера/],
-  ["off", { sync: false, state: null }, /Включите синхронизацию/],
+  ["off", { sync: false, state: null }, /Кратко\./],
 ];
 
 test.each(CASES)("state %s: its own icon, words and next step", async (state, over, next) => {
@@ -110,6 +110,19 @@ test.each(CASES)("state %s: its own icon, words and next step", async (state, ov
     within(row).getByRole("img", { name: /Облачный кристалл на https:\/\/team\.example\.org/ }),
   ).toBeInTheDocument();
   expect(row).toHaveTextContent("участник");
+});
+
+test("a crystal in brief says one word, and a disconnected one is not in brief", async () => {
+  connectTeam({ sync: false, state: null });
+  const { unmount } = await renderWithApp(<CrystalsSection />);
+  let line = (await teamRow()).querySelector(".teamrow__do p");
+  expect(line?.textContent).toBe("Кратко.");
+  unmount();
+  connectTeam({ sync: false, state: "detached" });
+  await renderWithApp(<CrystalsSection />);
+  line = (await teamRow()).querySelector(".teamrow__do p");
+  expect(line?.textContent).not.toMatch(/Кратко/);
+  expect(screen.queryByRole("button", { name: "Хранить целиком" })).toBeNull();
 });
 
 test("records not sent are counted on the row; partial offers to send lost revisions again", async () => {
@@ -293,15 +306,13 @@ test("turning off lists records not sent and asks for a personal crystal", async
   await renderWithApp(<CrystalsSection />);
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
-  await user.click(await screen.findByRole("menuitem", { name: "Выключить синхронизацию" }));
-  const dialog = await screen.findByRole("dialog", { name: /Выключить синхронизацию «Метеостанция»/ });
-  expect(await within(dialog).findByText(/удалится: 12 записей/)).toBeInTheDocument();
-  expect(within(dialog).getByText(/Этих записей нет на сервере \(2\)/)).toBeInTheDocument();
-  expect(within(dialog).getByText("Замер ветра")).toBeInTheDocument();
-  expect(within(dialog).getByText("Отчёт за ноябрь")).toBeInTheDocument();
+  await user.click(await screen.findByRole("menuitem", { name: "Хранить кратко" }));
+  const dialog = await screen.findByRole("dialog", { name: "Хранить «Метеостанция» кратко?" });
+  expect(await within(dialog).findByText(/Копия удалится: 12 записей/)).toBeInTheDocument();
+  expect(within(dialog).getByText("Не отправлены: 2")).toBeInTheDocument();
   expect(selectTrigger("Личный кристалл", dialog)).toHaveTextContent(db.crystals[0]?.name ?? "");
-  await user.click(within(dialog).getByRole("button", { name: "Выключить и удалить копию" }));
-  expect(await screen.findByText("Синхронизация «Метеостанция» выключена.")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Хранить кратко" }));
+  expect(await screen.findByText("«Метеостанция» хранится кратко.")).toBeInTheDocument();
 });
 
 test("turning off is blocked while sent records wait for the answer", async () => {
@@ -311,10 +322,10 @@ test("turning off is blocked while sent records wait for the answer", async () =
   await renderWithApp(<CrystalsSection />);
   const row = await teamRow();
   await user.click(within(row).getByRole("button", { name: /Действия с кристаллом/ }));
-  await user.click(await screen.findByRole("menuitem", { name: "Выключить синхронизацию" }));
+  await user.click(await screen.findByRole("menuitem", { name: "Хранить кратко" }));
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(ru.team.off_blocked_in_flight);
-  expect(within(dialog).getByRole("button", { name: "Выключить и удалить копию" })).toBeDisabled();
+  expect(within(dialog).getByRole("button", { name: "Хранить кратко" })).toBeDisabled();
 });
 
 test("disconnect keeps the copy and says so", async () => {

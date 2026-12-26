@@ -1,15 +1,16 @@
-import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
-import { DocumentActions } from "./DocumentsWidget";
+import { type Bib, names, openLink, plainText, yearOf } from "../documents/card/bib";
+import { DocumentActions } from "./DocumentActions";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";
@@ -19,6 +20,7 @@ import "./source.css";
 
 const DocxView = lazy(() => import("./DocxView"));
 const PdfPage = lazy(() => import("./PdfPage"));
+const KeepCopy = lazy(() => import("./KeepCopy"));
 
 type Source = components["schemas"]["SourceView"];
 type Selector = { type: string; value?: unknown; label?: string };
@@ -58,7 +60,9 @@ export function fileType(
 export function placeText(selectors: unknown[] | undefined, t: TFunction) {
   const parts: string[] = [];
   for (const s of (selectors ?? []) as Selector[]) {
-    if (s.type === "page") parts.push(t("source.page", { n: s.label ?? s.value }));
+    // печатная страница — «с. 114», без подписи — «стр. файла 3» (7.2): сверка читает страницу файла
+    if (s.type === "page")
+      parts.push(s.label ? t("source.page_printed", { n: s.label }) : t("source.page_file", { n: s.value }));
     else if (s.type === "slide") parts.push(t("source.slide", { n: s.label ?? s.value }));
     else if (s.type === "sheet") parts.push(t("source.sheet", { name: s.value }));
     else if (s.type === "range") parts.push(String(s.value));
@@ -91,6 +95,7 @@ function Viewer({ s }: { s: Source }) {
   const page = Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
   const kind = fileKind(s);
   const quotes = useMemo(() => (s.quote ? [s.quote] : []), [s.quote]);
+  const [asText, setAsText] = useState(false);
   if (s.object_kind === "web" || s.object_kind === "message" || s.verdict === "no_file") {
     return s.quote ? (
       <blockquote className="quote">{s.quote}</blockquote>
@@ -99,10 +104,28 @@ function Viewer({ s }: { s: Source }) {
     );
   }
   if (kind === "pdf") {
+    // «Текст страницы» (spec, chapter 12): the words of the page instead of its picture; for a document from Zotero
+    // the service takes Zotero's text, then the file, and keeps neither (6.8)
     return (
-      <Suspense fallback={<RegionState state="loading" />}>
-        <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
-      </Suspense>
+      <>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="srcpanel__as-text"
+          aria-pressed={asText}
+          onPress={() => setAsText((v) => !v)}
+        >
+          <Icon name="text" />
+          {t("source.page_text")}
+        </Button>
+        {asText ? (
+          <TextFragment id={s.object} version={s.object_version} page={page ?? 1} quotes={quotes} />
+        ) : (
+          <Suspense fallback={<RegionState state="loading" />}>
+            <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
+          </Suspense>
+        )}
+      </>
     );
   }
   if (sel(s, "range") || sel(s, "sheet")) return <SheetSource s={s} />;
@@ -132,6 +155,35 @@ function SheetSource({ s }: { s: Source }) {
     (c) => c.range,
   );
   return <SheetPreview id={s.object} version={s.object_version} sheets={sheets} cited={cited} />;
+}
+
+/** The card that holds the cited file (lit-19): the source reads «Иванов, 2020, с. 12»; when the file is not here,
+ * the DOI or address of the work is a link that opens only on a press, nothing is asked before (П6.32). */
+function CardLine({ s }: { s: Source }) {
+  const { t } = useTranslation();
+  const ref = s.edition?.startsWith("atm:") || s.edition?.startsWith("ent:") ? s.edition : "";
+  const card = useQuery({ ...q.record(ref), enabled: !!ref });
+  const bib = (card.data?.payload as { bib?: Bib } | undefined)?.bib;
+  if (!bib || typeof bib !== "object") return null;
+  const who = names(bib.author ?? bib.editor)[0];
+  const head = (who && (who.family || who.literal)) || plainText(bib["title-short"] ?? bib.title);
+  const pageSel = sel(s, "page");
+  const page = pageSel
+    ? pageSel.label
+      ? t("source.page_printed", { n: pageSel.label })
+      : t("source.page_file", { n: pageSel.value })
+    : "";
+  const link = s.verdict === "no_file" ? openLink(bib) : null;
+  return (
+    <>
+      <p className="srcpanel__card">{[head, yearOf(bib), page].filter(Boolean).join(", ")}</p>
+      {link && (
+        <a className="srcpanel__link" href={link} target="_blank" rel="noreferrer noopener">
+          {link}
+        </a>
+      )}
+    </>
+  );
 }
 
 /** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
@@ -179,6 +231,8 @@ export function SourcePanel({
   onActive: (i: number) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -238,7 +292,13 @@ export function SourcePanel({
           </span>
         </div>
         <VerdictText verdict={s.verdict} />
+        {own && s.verdict === "no_text" && (
+          <Suspense fallback={null}>
+            <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
+          </Suspense>
+        )}
         {s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>}
+        <CardLine s={s} />
       </header>
       <div className="srcpanel__view">
         <Viewer key={`${s.object}-${active}`} s={s} />

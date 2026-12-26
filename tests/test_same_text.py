@@ -1,9 +1,18 @@
 """Тот же текст для цитирования (литература, lit-9; спецификация, раздел 6.6): П6.12, П6.13."""
-from amemo import moved, objects, records
+import pytest
+
+from amemo import api, db, moved, objects, records
 from samples import make_pdf
 
 TEXT = "<p>Средняя скорость ветра на высоте десяти метров составила 4,2 м/с.</p>"
 QUOTE = "Средняя скорость ветра на высоте десяти метров составила 4,2 м/с."
+CHANGED = "<p>Скорость ветра пересчитана по новым данным трёх станций: теперь это 3,9 м/с.</p>"
+
+
+@pytest.fixture
+def pg(pg):
+    db.prepare(pg)                       # the kinds of the packs: a citing record is of the kind fact
+    return pg
 
 
 def _cited(pg, store, file):
@@ -33,12 +42,15 @@ def test_p6_12_the_same_text_with_other_bytes_is_a_new_version_without_questions
     assert pg.execute("SELECT count(*) FROM object_text_equal").fetchone()[0] == 1
     assert _items(pg) == 0
     assert pg.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == revisions
+    # the records still cite version 1: its page opens from the file of version 2, and «Показать в папке» finds it
+    assert api._copy(pg, store, v.object_id, 1) == file
+    assert objects.edition_file(pg, store.docs, v.object_id, 1) == file
 
 
 def test_p6_13_a_changed_text_gives_source_changed(pg, store, tmp_path):
     file = make_pdf(tmp_path / "away" / "ветер.pdf", [TEXT])
     v = _cited(pg, store, file)
-    make_pdf(file, ["<p>Скорость ветра пересчитана: 3,9 м/с.</p>"])
+    make_pdf(file, [CHANGED])
     assert moved.new_version(pg, store, v.object_id, file, agent="person:ann") == 2
     assert pg.execute("SELECT count(*) FROM object_text_equal").fetchone()[0] == 0
     assert _items(pg) == 1
@@ -50,5 +62,5 @@ def test_check_files_counts_changed_and_not_found(pg, store, tmp_path):
     gone = make_pdf(tmp_path / "away" / "пропал.pdf", ["<p>Этот файл исчезнет.</p>"])
     objects.add_file(pg, store, gone, agent="person:ann")
     gone.unlink()
-    make_pdf(file, ["<p>Скорость ветра пересчитана: 3,9 м/с.</p>"])
+    make_pdf(file, [CHANGED])
     assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 1, "changed": 1}
