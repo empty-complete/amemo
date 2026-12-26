@@ -163,10 +163,15 @@ def join(conn: psycopg.Connection, proof, *, device=None, server: str | None, ad
         except (TypeError, ValueError):
             raise _invalid("uid") from None
         id_, key = claim.get("id"), claim["key"]
-        # присланные отзывы — до решения: отозванный ключ не входит даже своим последним доказательством
+        # присланные отзывы — до решения: отозванный ключ не входит даже своим последним доказательством. Отзыв id
+        # или ключа, которых этот сервер у этого uid не знает (прежний id до «Новый ключ»), решения не меняет и
+        # пропускается (read-7 keys-people-2)
         for env in statements:
             if isinstance(env, dict) and (keys.parse_signed(env.get("signed")) or {}).get("what") == "cancel":
-                person_keys.apply_cancel(conn, uid, env)
+                try:
+                    person_keys.apply_cancel(conn, uid, env)
+                except person_keys.KeysRefused:
+                    continue
         member = conn.execute("SELECT m.role, p.name, p.agent FROM member m JOIN person p ON p.uid = m.person "
                               "WHERE m.person = %s AND m.removed_at IS NULL", (uid,)).fetchone()
         if member is None or not keys.valid_id(id_):

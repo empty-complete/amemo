@@ -48,6 +48,16 @@ def test_a_bound_member_joins_by_key_and_the_old_tokens_of_that_computer_go(kb, 
     assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'join_key'").fetchone()[0] == 2
 
 
+def test_a_cancel_of_a_former_id_this_server_never_knew_does_not_stop_the_login(kb, world):
+    """read-7 keys-people-2: a stolen laptop revoked under the old id, then «Новый ключ», then this crystal joined."""
+    anna = world["member"]
+    who, former = _bound(kb, anna), Who(77)
+    proof = _proof(kb, anna["uid"], who, nonce="nonce-old-cancel")
+    proof["keys"].append(former.cancel(0))
+    proof["public"] = {**proof["public"], **former.public()}
+    assert _join(kb, proof)["member"]["uid"] == anna["uid"]
+
+
 @pytest.mark.parametrize("change", ["server", "crystal", "clock", "nonce", "signature"])
 def test_the_proof_holds_for_this_server_this_crystal_and_this_moment(kb, world, change):
     anna = world["member"]
