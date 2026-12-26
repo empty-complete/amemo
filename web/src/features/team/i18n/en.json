@@ -322,7 +322,8 @@
       "declined": "{{crystal}} · declined",
       "closed": "{{crystal}} · request closed",
       "drop": "Remove",
-      "to": "To: {{host}}"
+      "to": "To: {{host}}",
+      "here": "Ask here"
     },
     "asks": {
       "title": "Requests: {{count}}",

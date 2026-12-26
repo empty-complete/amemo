@@ -322,7 +322,8 @@
       "declined": "{{crystal}} · отказ",
       "closed": "{{crystal}} · заявка закрыта",
       "drop": "Убрать",
-      "to": "Кому: {{host}}"
+      "to": "Кому: {{host}}",
+      "here": "Попросить здесь"
     },
     "asks": {
       "title": "Заявки: {{count}}",
