@@ -72,6 +72,7 @@ def test_a_taken_file_answers_with_a_plain_line(two):
     from amemo.service import http_v1
     b = two["b"]
     _, digest = _sent_file(two)
+    b.exchange()                                   # the file was in the cloud crystal for B before it was taken back
     sync.take_back(two["a"].conn, two["a"].name, digest, store=two["a"].store)
     b.exchange()
     [(oid, n)] = b.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchall()
