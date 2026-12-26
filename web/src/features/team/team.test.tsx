@@ -579,7 +579,8 @@ test("an administrator: members with role, devices, an invitation shown once, th
   await user.click(within(invitations).getByRole("button", { name: "Пригласить" }));
   expect(await within(invitations).findByText(/https:\/\/team\.example\.org\/join#/)).toBeInTheDocument();
   expect(within(invitations).getByText(ru.team.section.once)).toBeInTheDocument();
-  const log = screen.getByRole("region", { name: "Журнал доступа" });
+  await user.click(screen.getByRole("button", { name: "Журнал" }));
+  const log = await screen.findByRole("region", { name: "Журнал" });
   expect(await within(log).findByText(/создано приглашение/)).toBeInTheDocument();
 });
 
@@ -614,7 +615,7 @@ test("a member who is not an administrator sees only their own devices and can a
   );
   expect(await screen.findByText(ru.team.section.members_admin_only)).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: "Участники" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "Журнал доступа" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Журнал" })).not.toBeInTheDocument();
   const mine = await screen.findByRole("region", { name: "Мои устройства" });
   expect(await within(mine).findByText("ноутбук")).toBeInTheDocument();
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();
