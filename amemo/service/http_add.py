@@ -91,8 +91,11 @@ def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
 async def add_endpoint(request):
     session.person_only(request, "Adding a document")
     agent = request.state.agent
-    body = await _body(request)
     settings = request.app.state.settings
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "application/octet-stream":
+        from .http_held import add_bytes
+        return await add_bytes(request, agent)          # bytes without a path: dropped or picked (lit-8)
+    body = await _body(request)
     if set(body) == {"ticket"}:
         try:
             kind, paths = tickets.take(settings.state, body["ticket"])

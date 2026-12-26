@@ -32,6 +32,7 @@ import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
 import { useMigrationOpen } from "../crystals/migrationView";
 import { personKinds, sentence } from "../kinds/shown";
+import Card from "../people/Card";
 import People from "../people/People";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";
@@ -60,6 +61,10 @@ import "./settings.css";
 import "../palette/palette.css";
 import "./i18n/load";
 
+// Zotero (literature, lit-34a): optional, its section and texts load only when the section is shown
+const ZoteroSection = lazy(() =>
+  import("../zotero/ZoteroSection").then((m) => ({ default: m.ZoteroSection })),
+);
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
 const KeeperSettings = lazy(() =>
   import("../keeper/KeeperSettings").then((m) => ({ default: m.KeeperSettings })),
@@ -518,6 +523,13 @@ function useSections(onMine: () => void): Section[] {
                 wide: true,
                 render: () => <Identity />,
               },
+              // «Визитка» (net-12): under «Мой id» and «Личный ключ»
+              {
+                id: "person-card",
+                label: t("settings.card"),
+                wide: true,
+                render: () => <Card name={session.data?.person?.name ?? ""} />,
+              },
             ]
           : session.data?.role
             ? [{ id: "person-key", label: t("identity.key"), render: () => <ServerKeyLine /> }]
@@ -577,6 +589,23 @@ function useSections(onMine: () => void): Section[] {
           hint: `${t("docset.docs")} ${t("docset.search")} ${t("docset.ocr")}`,
           bare: true,
           render: () => <DocumentSettings />,
+        },
+      ],
+    },
+    {
+      id: "zotero",
+      icon: "archive",
+      title: "Zotero",
+      items: [
+        {
+          id: "zotero",
+          label: "Zotero",
+          bare: true,
+          render: () => (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <ZoteroSection />
+            </Suspense>
+          ),
         },
       ],
     },

@@ -468,3 +468,19 @@ def test_a_record_that_is_a_version_in_another_cloud_crystal_is_published_and_it
     shown = b.conn.execute(f"SELECT {view.folded_sql('a')} FROM atom a WHERE a.id = %s", (cy,)).fetchone()[0]
     assert shown
     assert "version_elsewhere" not in Path(sync.__file__).read_text(encoding="utf-8")
+
+
+def test_an_unticked_box_sends_no_marks_left_from_an_earlier_publishing(two):
+    """network-7: a record that came home with marks from another cloud crystal and is published with the box unticked
+    leaves without them."""
+    from versions_support import write
+    from amemo.versions import family
+
+    b = two["b"]
+    m = write(b.conn, doc("Вернулась домой"), agent=b.agent)
+    b.conn.execute("UPDATE atom SET same = %s WHERE id = %s", ([family.mark(uuid7())], m))
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{m}"])
+    sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest=preview["digest"],
+                 transport=b.transport, mark=False)
+    assert crystal_of(b.conn, m) == str(b.crystal)
+    assert b.conn.execute("SELECT same FROM atom WHERE id = %s", (m,)).fetchone()[0] is None

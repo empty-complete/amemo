@@ -170,3 +170,35 @@ def test_python_heads_and_the_sql_fold_say_the_same(kb):
     shown = {r[0] for r in kb.execute(f"SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND {view.folded_sql('a')}",
                                       ([ra, rb],))}
     assert shown == {ra, rb} - set(family.heads(kb, [ra, rb]))
+
+
+def test_two_marked_rows_of_one_crystal_settle_again_without_breaking_the_slot(kb):
+    # network-0: a later settle of one of them sees the other, folded row under the same record
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    h = row(kb, a, note("Отметка"))
+    u1 = row(kb, b, note("Отметка"), same=[family.mark(h)])
+    u2 = row(kb, b, note("Отметка"), same=[family.mark(h)])
+    family.settle(kb, [u1, u2])
+    family.settle(kb, [u2])
+    assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NOT NULL").fetchone()[0] == 1
+    assert sorted(listed(kb)) == sorted([f"atm:{h}", f"atm:{u2}"])
+
+
+def test_a_circle_of_four_family_rows_keeps_one_row_shown(kb):
+    # network-1: the circle X -> Y -> Z -> H -> X is seen although the rows loaded first do not close it
+    c, a, d = cloud_crystal(kb, "c"), cloud_crystal(kb, "a"), cloud_crystal(kb, "d")
+    x, z, h, y = (row(kb, cr, note("Круг")) for cr in (c, c, a, d))
+    cr_of = {x: c, z: c, h: a, y: d}
+
+    def link(tail, head, found):
+        kb.execute("INSERT INTO atom_family (id, crystal, wire, atom, head_crystal, head_wire, head, found) "
+                   "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                   (uuid7(), cr_of[tail], tail, tail, cr_of[head], head, head, found))
+    link(z, h, "same")
+    link(y, z, "same")
+    link(x, y, "same")
+    link(h, x, "id")
+    family._fold(kb, {y, z})
+    family._fold(kb, {x, h})
+    assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NULL").fetchone()[0] == 1
+    assert len(set(listed(kb)) & {f"atm:{r}" for r in (x, y, z, h)}) == 1

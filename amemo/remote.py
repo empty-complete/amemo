@@ -201,6 +201,37 @@ def _open(request, timeout):
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 
 
+def stream(url: str, token: str, *, params: dict | None = None, timeout: float = 45.0):
+    """An open connection to a connected server for the channel of who edits («Сейчас», «Канал»): GET with the token,
+    by the rules of _open (system certificates, the proxy of the environment, a redirect is an error). Answer: the
+    response, read by lines, and its watch — watch.kill() closes the connection from another thread. timeout is per
+    read: the server sends a comment line every 15 s, so a silent connection is a broken one."""
+    from urllib.parse import urlencode
+
+    request = urllib.request.Request(url.rstrip("/") + "/api/v1/live" + (("?" + urlencode(params)) if params else ""),
+                                     method="GET", headers={"Accept": "text/event-stream", "Cache-Control": "no-cache"})
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    watch = _Watch()
+    request.amemo_watch = watch
+    return _open(request, timeout), watch
+
+
+def send(url: str, token: str, path: str, body: dict, *, timeout: float = 10.0):
+    """One message of the channel to a connected server (POST, JSON): the status and the body of the answer, at most
+    OUTSIDE_MAX bytes. No connection — OSError."""
+    import json as json_
+
+    request = urllib.request.Request(url.rstrip("/") + path, method="POST",
+                                     data=json_.dumps(body, ensure_ascii=False).encode(),
+                                     headers={"Content-Type": "application/json", "Accept": "application/json"})
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    try:
+        with _open(request, timeout) as response:
+            return response.status, read_bounded(response, limits.OUTSIDE_MAX)
+    except urllib.error.HTTPError as e:
+        return e.code, error_body(e)
+
+
 class RemoteError(team.TeamError):
     """Неверный адрес или имя, ответ сервера с отказом (его code и статус), нет связи; для CLI — как TeamError."""
 
@@ -911,7 +942,8 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
                          "WHERE name = %s)", (old[0],))
             conn.execute("DELETE FROM sync_parked WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
             conn.execute("DELETE FROM sync_fetch WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
-            from . import sync
+            from . import people_net, sync           # список визиток — тоже с начала (net-12)
+            people_net.forget(conn, conn.execute("SELECT id FROM remote WHERE name = %s", (old[0],)).fetchone()[0])
             sync.mirror(conn, conn.execute("SELECT id FROM remote WHERE name = %s", (old[0],)).fetchone()[0])
         return get(conn, old[0])
     rid = uuid7()

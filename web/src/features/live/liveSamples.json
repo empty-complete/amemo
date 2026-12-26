@@ -1,0 +1,34 @@
+{
+  "about": "Shared samples of the shared text (spec «Сейчас», «Комната»): each start text with edits gives the result in the Python room (tests/test_live_room.py) and in the editor of the app. Positions count characters of the text as Python counts them (code points); private: the text must be refused.",
+  "samples": [
+    { "name": "empty", "start": "", "edits": [[0, 0, "Первая строка"]], "result": "Первая строка" },
+    {
+      "name": "emoji",
+      "start": "Ветер 😀 сильный",
+      "edits": [[8, 0, "очень "], [6, 2, "🌬️ "]],
+      "result": "Ветер 🌬️ очень сильный"
+    },
+    { "name": "accent", "start": "за́мок", "edits": [[3, 0, "-"], [0, 1, "З"]], "result": "За́-мок" },
+    {
+      "name": "crlf",
+      "start": "одна\r\nдве\r\n",
+      "edits": [[6, 3, "три"], [11, 0, "четыре"]],
+      "result": "одна\r\nтри\r\nчетыре"
+    },
+    { "name": "erase all", "start": "всё стереть", "edits": [[0, 11, ""]], "result": "" },
+    {
+      "name": "private",
+      "start": "текст",
+      "edits": [[5, 0, " < Private >тайна"]],
+      "result": null,
+      "private": true
+    },
+    {
+      "name": "private closing",
+      "start": "текст",
+      "edits": [[0, 0, "</PRIVATE>"]],
+      "result": null,
+      "private": true
+    }
+  ]
+}

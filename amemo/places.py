@@ -29,6 +29,8 @@ amemo не копирует файл, который цитирует: он за
     данных, состояния и настроек amemo; без частей, начинающихся с точки; у файла — документный тип, по первым байтам,
     где у типа есть подпись. Вернуть путь, который этот процесс открывает; иначе PathRefused с кодом отказа.
 
+  counts(path) — место, которое считается (раздел 6.7): не временная папка, не корзина и не папка amemo.
+
 Место доверяется только после сверки отпечатка: note зовут, когда отпечаток файла только что взят из его байтов.
 Модуль ничего не пишет на диск."""
 from __future__ import annotations
@@ -350,6 +352,27 @@ def _insert(conn, object_id, n: int, where: Form, size: int, mtime: int | None, 
     return place_id
 
 
+def note_zotero(conn: psycopg.Connection, object_id: uuid.UUID, n: int, library: str, attachment_key: str, *,
+                at: datetime) -> uuid.UUID:
+    """Место Zotero версии (object_id, n): вложение attachment_key библиотеки library («user», «group:<id>»), вид
+    места zotero (литература 9.3, lit-34a). Пишется без чтения файла, когда md5 вложения от Zotero совпал с
+    object_facts.md5 известного файла. Живое место с тем же ключом у другой версии уходит (gone_at): файл вложения
+    сменился. Путь к файлу здесь не хранится: его каждый раз называет Zotero (lit-35)."""
+    key = f"{library}/{attachment_key}"
+    row = conn.execute("SELECT id, object_id, n FROM object_place WHERE kind = 'zotero' AND key = %s "
+                       "AND gone_at IS NULL FOR UPDATE", (key,)).fetchone()
+    if row is not None:
+        if (row[1], row[2]) == (object_id, n):
+            conn.execute("UPDATE object_place SET seen_at = %s WHERE id = %s", (at, row[0]))
+            return row[0]
+        conn.execute("UPDATE object_place SET gone_at = %s WHERE id = %s", (at, row[0]))
+    place_id = uuid7()
+    conn.execute("INSERT INTO object_place (id, object_id, n, kind, value, key, added_by, added_at, seen_at) "
+                 "VALUES (%s, %s, %s, 'zotero', %s, %s, 'zotero', %s, %s)",
+                 (place_id, object_id, n, key, key, at, at))
+    return place_id
+
+
 def _inside(path: Path, root: Path | None) -> bool:
     if root is None:
         return False
@@ -410,3 +433,33 @@ def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro
         raise PathRefused(f"{text}: not a document (pdf, djvu, epub, doc, docx, rtf, odt, xls, xlsx, xlsm, ods, ppt, "
                           "pptx, odp)", "path_not_document")
     return target
+
+
+def _temp_roots() -> tuple[Path, ...]:
+    import tempfile
+    roots = {Path(tempfile.gettempdir()), Path("/tmp"), Path("/var/tmp"), Path.home() / ".local" / "share" / "Trash"}
+    for env in ("TEMP", "TMP", "LOCALAPPDATA"):
+        value = os.environ.get(env)
+        if value:
+            roots.add(Path(value) / "Temp" if env == "LOCALAPPDATA" else Path(value))
+    return tuple(roots)
+
+
+TEMP_ROOTS: tuple[Path, ...] = _temp_roots()      # временные папки и корзины; тесты подменяют
+AMEMO_ROOTS: list[Path] = []                       # папки amemo (данные, состояние): служба вписывает свои
+DOCS_ROOTS: list[Path] = []                        # папка документов: считается всегда, где бы ни лежала
+
+
+def counts(path) -> bool:
+    """Место считается: файл в папке документов; иначе — не во временной папке, не в корзине (Trash, $Recycle.Bin)
+    и не в папке amemo."""
+    target = Path(path)
+    try:
+        real = target.resolve()
+    except OSError:
+        real = target
+    if any(_inside(real, root) for root in DOCS_ROOTS):
+        return True
+    if any(part.lower() in ("$recycle.bin", ".trash", ".trashes") for part in real.parts):
+        return False
+    return not any(_inside(real, root) or _inside(target, root) for root in (*TEMP_ROOTS, *AMEMO_ROOTS))

@@ -98,6 +98,12 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # и предложения — только это устройство; требования облачного кристалла к клиентам — только сервер
     "card_key": (DERIVED, None), "cite_key": (LOCAL, None), "card_raw": (LOCAL, None), "card_proposal": (LOCAL, None),
     "sync_need": (SERVER, None),
+    # Zotero по желанию (0073, литература 4.5): связь с библиотекой, элементы и выделения, отправленное, окружение
+    # цитат документов из Zotero — только это устройство, строки бэкапа, в обмен не идут
+    "zotero_link": (LOCAL, None), "zotero_item": (LOCAL, None), "zotero_annotation": (LOCAL, None),
+    "zotero_sent": (LOCAL, None), "quote_around": (LOCAL, None),
+    # стили списков (0075, литература 8.7): вещь этого компьютера — в бэкап с базой, в обмен никогда
+    "bib_style": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
@@ -119,7 +125,9 @@ COLUMNS: dict[str, dict[str, str]] = {
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
                                           "reviewed_by", "reviewed_at")}
                      # 0059: origin and origin_hash map the server's id and hash; parents are wire ids
-                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED, "origin_n": LOCAL},
+                     | {"origin": LOCAL, "origin_hash": LOCAL, "parents": SYNCED, "origin_n": LOCAL}
+                     # 0065: who saved a shared text together («Сейчас», «Данные»)
+                     | {"together": SYNCED},
     "source": {c: SYNCED for c in ("id", "atom_revision_id", "position", "object_id", "object_version", "selectors",
                                    "quote", "edition_id", "role", "verdict", "page", "anchor", "checked_at")},
     "catalyst_credit": {c: SYNCED for c in ("revision", "writer", "person", "role", "observed_model", "effort",
