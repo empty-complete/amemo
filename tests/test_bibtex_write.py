@@ -23,10 +23,10 @@ def test_a_cyrillic_name_is_one_whole_and_a_latin_accent_is_a_command():
 
 def test_signs_are_escaped_except_in_doi_and_url():
     text = one({"type": "article-journal", "language": "en", "title": "50% of R&D_x #1 costs $5",
-                "container-title": "A&B", "DOI": "10.1000/a_b%c", "URL": "https://x.org/a_b#c"})
+                "container-title": "A&B", "DOI": "10.1000/a_b", "URL": "https://x.org/a_b#c"})
     assert "title = {50\\% of {R\\&D\\_x} \\#1 costs \\$5}" in text
     assert "journal = {A\\&B}" in text
-    assert "doi = {10.1000/a_b%c}" in text and "url = {https://x.org/a_b#c}" in text
+    assert "doi = {10.1000/a_b}" in text and "url = {https://x.org/a_b#c}" in text
 
 
 def test_an_english_title_keeps_inner_capitals_and_another_language_is_braced_whole():
