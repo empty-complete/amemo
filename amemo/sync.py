@@ -2142,7 +2142,8 @@ def _local_report(code: str, message: str) -> dict:
                                                   "message": message}]}
 
 
-def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, state: dict | None = None) -> dict:
+def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, state: dict | None = None,
+         again: bool = True) -> dict:
     """Отправить единицы unsent и sent (sent — ответа не было: тот же id) по порядку, по агенту пакета (модель —
     заголовком X-Amemo-Agent, как у POST /submit). Ответ — в одной транзакции: accepted — записи, ревизии и связи
     известны серверу; rejected — причина у единицы. Отказ сервера одной единице (4xx, слишком большое тело или файл,
@@ -2162,6 +2163,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     rows = conn.execute("SELECT id, agent, records, revisions, links, state FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
     sent = accepted = rejected = 0
+    met = 0                                     # units answered card_exists that wait again with the pair (lit-32)
     # записи отклонённых единиц, которые больше нигде не ждут отправки: единица, что на них ссылается, не уходит
     blocked = {r[0] for r in conn.execute(
         "SELECT DISTINCT r FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %(id)s AND o.state = 'rejected' "
@@ -2276,6 +2278,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, remote.id, kind))
                     _signed_here(conn, ids, unit_id, revs, body, got)
                     _retry_after_answer(conn, remote)
+                elif _card_exists(conn, remote, unit_id, recs, revs, links, got.get("report")):
+                    met += 1                   # one work from two computers: not a refusal (lit-32)
                 else:
                     rejected += 1
                     report = got.get("report") or _local_report("rejected", "refused")
@@ -2283,7 +2287,55 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     # the records the report names stay refused; the rest of the unit goes again by itself
                     blocked |= _split_refused(conn, remote, unit_id, body, recs, revs, links, report)
                     _retry_after_answer(conn, remote)
+    if met and again:
+        # the unit goes once more at once, without its own copy of the card; a second card_exists waits for the
+        # next exchange (literature 10.8)
+        more = push(conn, name, transport, store=store, state=state, again=False)
+        sent, accepted, rejected = sent + more["sent"], accepted + more["accepted"], rejected + more["rejected"]
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> bool:
+    """lit-32 (литература 10.8): сервер ответил card_exists — у работы уже есть карточка в кристалле. Не отказ: своя
+    неушедшая копия карточки уходит из кристалла (весь её текст есть в своей карточке), своя карточка встаёт в пару
+    с названной, и единица ждёт снова новой единицей (у прежнего id на сервере есть отказ) без копии: ссылки на
+    карточку уходят с id облачной (sync_ids.held). Названной карточки здесь ещё нет — единица ждёт следующего обмена
+    целиком. Вернуть True, когда ответ — card_exists."""
+    from . import card_sync
+    from .sync_ids import Ids
+    issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict) and i.get("code") == "card_exists"]
+    details = issues[0].get("details") if issues else None
+    if not isinstance(details, dict) or not details.get("record") or not details.get("card"):
+        return False
+    copy = conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND coalesce(origin, id)::text = %s",
+                        (list(recs), str(details["record"]))).fetchone()
+    pair = conn.execute("SELECT mine FROM version_pair WHERE cloud = %s AND crystal = %s",
+                        (copy[0], remote.crystal)).fetchone() if copy else None
+    named = Ids(conn, remote.id, remote.crystal).record(details["card"])
+    recs, revs = list(recs), list(revs)
+    if copy is not None and pair is not None and named is not None:
+        with local_writes(conn):
+            conn.execute("DELETE FROM version_pair WHERE mine = %s AND crystal = %s", (pair[0], remote.crystal))
+            records._ensure_agent(conn, SYNC_AGENT)
+            records._lock(conn, "atom", copy[0])
+            records.set_status_locked(conn, "atom", copy[0], "deprecated", agent=SYNC_AGENT,
+                                      reason="the cloud crystal already holds a card of this work",
+                                      at=datetime.now(timezone.utc))
+            card_sync.meet(conn, remote.crystal, pair[0], cloud=named)
+        gone = {r[0] for r in conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (copy[0],)).fetchall()}
+        recs = [r for r in recs if r != copy[0]]
+        revs = [r for r in revs if r not in gone]
+        waits = None
+    else:
+        waits = _local_report("card_exists", "not sent yet: the cloud crystal already holds a card of this work; "
+                                             "it comes with the next exchange")
+    row = conn.execute("DELETE FROM sync_outbox WHERE id = %s RETURNING changeset, agent", (unit_id,)).fetchone()
+    if recs or links:
+        conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, state, reason, "
+                     "created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, 'unsent', %s, clock_timestamp())",
+                     (uuid7(), remote.id, row[0], row[1], recs, revs, list(links),
+                      Jsonb(waits) if waits else None))
+    return True
 
 
 def _signed_here(conn, ids, unit_id, revs, body: dict, got: dict) -> None:
@@ -3415,7 +3467,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
     version_moved. Цепочка, тела, отпечаток и всё, что проверит отправка (файлы, связи), считаются под блокировкой
     записей в той же транзакции, что и перенос: правка в другом окне ждёт её конца или отказывает публикации, и отказ
     оставляет всё как было."""
-    from . import crystals, outgoing
+    from . import card_sync, crystals, outgoing
 
     from .sync_ids import held
 
@@ -3480,6 +3532,9 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
+        # one work from two computers (lit-32): an own card whose work the cloud crystal holds already gets no copy;
+        # it becomes a pair with that card, and the records cite it by that card's id (sync_ids.held)
+        documents -= card_sync.meet_all(conn, remote.crystal, documents)
         leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal, documents=documents)
         try:
             outgoing.require_allowed(leaving["items"])
@@ -3812,21 +3867,28 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
 
     # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
     # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
-    from . import outgoing
+    from . import card_sync, outgoing
     docs_alone = own.union(*(cited.get(a, set()) for a in start))
     docs_chain = own.union(*(cited.get(a, set()) for a in chain))
-    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain)
+    doc_labels = _labels(conn, list(docs_chain))
+    shown = {"records": [row(a) for a in start],
+             "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
+             "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)]}
+    # one work from two computers (lit-32): the pairs publish would make are made here only for the preview and taken
+    # back with it, so the bodies, the refusals and the digest are those of publish; such a card does not leave
+    with conn.transaction(force_rollback=True):
+        met = card_sync.meet_all(conn, remote.crystal, docs_chain)
+        docs_alone, docs_chain = docs_alone - met, docs_chain - met
+        leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain)
     alone = [i for i in leaving["items"]
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
-    doc_labels = _labels(conn, list(docs_chain))
     server = conn.execute("SELECT value FROM meta WHERE key = %s",
                           (f"versions_features:{remote.crystal}",)).fetchone()
-    return {"name": name, "records": [row(a) for a in start],
+    return {"name": name, **shown,
             "documents": [{"ref": f"atm:{i['record']}", "label": doc_labels.get(i["record"], ""),
                            "stays": i["stays"], "chain": i["record"] not in docs_alone}
                           for i in leaving["items"] if i.get("document")],
+            "already_there": [{"ref": f"atm:{d}", "label": doc_labels.get(d, "")} for d in sorted(met, key=str)],
             "server_cards": ("cards" in server[0]) if server else None,
-            "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
-            "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)],
             "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
             "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}

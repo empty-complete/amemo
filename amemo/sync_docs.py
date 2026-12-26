@@ -995,6 +995,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                     if there:
                         raise _Undo(_report("version_there", "the crystal already holds these records: send a version "
                                                              "instead", there=there))
+                    same_work = _card_exists(conn, crystal, unit["records"])
+                    if same_work:
+                        raise _Undo(_report("card_exists", "the crystal already holds a card of this work: cite it "
+                                                           "instead of sending a second one", **same_work))
                     if proposals:
                         result = check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
                                               provider=provider, on_semantic_error="skip", crystal=crystal,
@@ -1052,6 +1056,21 @@ def _keep_signatures(conn, records_: list[dict], *, person, agent: str, crystal)
                                                 wire_body=row[1], person=person, crystal=crystal,
                                                 agent_token=not agent.startswith("person:"))
     return out
+
+
+def _card_exists(conn, crystal, records_: list[dict]) -> dict | None:
+    """lit-32 (литература 10.8): новая карточка работы, карточку которой кристалл уже держит, не пишется; ответ
+    card_exists называет обе: record — присланная, card — та, что есть. Это не отказ записи: клиент ставит пару, и
+    единица уходит снова без второй карточки. Две разные работы сами в одну не сводятся (card_sync.same_work)."""
+    from . import card_sync
+    for r in records_:
+        if r["base"] is not None or r["propose"] or not cards.is_card(r["payload"].get("kind"), r["payload"]):
+            continue
+        other = card_sync.find_body(conn, crystal, r["payload"])
+        if other is not None and other != r["id"]:
+            wire = conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s", (other,)).fetchone()[0]
+            return {"record": str(r["id"]), "card": str(wire)}
+    return None
 
 
 def _card_status(conn, records_: list[dict], *, agent: str) -> None:
