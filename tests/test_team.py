@@ -331,9 +331,10 @@ def test_wrong_codes_are_indistinguishable(kb):
 def test_invitation_is_single_use(kb):
     initialised(kb)
     invitation = team.invite(kb, role="reader")
-    team.join(kb, invitation["code"], name="Boris")
+    team.join(kb, invitation["code"], name="Boris", device="laptop")
+    # another device (the same one repeats a lost answer within REJOIN_WINDOW: test_a_browser_repeats_…)
     with pytest.raises(team.TeamError, match=team.INVALID):
-        team.join(kb, invitation["code"], name="Boris again")
+        team.join(kb, invitation["code"], name="Boris again", device="phone")
 
 
 def test_device_invitation_keeps_the_member_and_their_role(kb):
@@ -495,7 +496,7 @@ def test_two_connections_cannot_use_one_code_twice(kb, dsn):
 
             def take(conn, name):
                 try:
-                    results.append(team.join(conn, code, name=name)["member"]["name"])
+                    results.append(team.join(conn, code, name=name, device=name)["member"]["name"])
                 except team.TeamError as e:
                     results.append(e.code)
             threads = [threading.Thread(target=take, args=(kb, "Vera")),
@@ -524,7 +525,8 @@ def test_an_author_only_uid_joins_with_an_invitation_for_that_uid(kb, store, doc
     with pytest.raises(team.TeamError) as e:                    # держатель обычного кода — не автор
         team.join(kb, plain, name="Mallory", uid=str(olga), device="laptop")
     assert e.value.code == "identity_taken" and e.value.extra == {"reason": "known"}
-    assert "2" not in str(e.value) and "Ольга" not in str(e.value)       # ни числа записей, ни прежнего имени
+    said = str(e.value).replace(str(olga), "")
+    assert "2" not in said and "Ольга" not in said                     # ни числа записей, ни прежнего имени
     made = team.invite(kb, role="member", author=str(olga), actor=world["admin"])
     assert made["author"] == str(olga)
     for stranger in (None, str(ids.uuid7())):                   # браузер без uid и чужой uid — не она, код цел

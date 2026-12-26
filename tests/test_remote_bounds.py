@@ -338,7 +338,7 @@ JOINED = (b'{"token": "amt_' + b"a" * 43 + b'", "token_id": "01938a4c-0000-7000-
           b'"role": "member"}, "crystal": {"id": "01938a4c-0000-7000-8000-000000000003", "name": "T"}}')
 
 
-def _flaky_join(answers: list, seen: list):
+def _flaky_join(answers: list, seen: list, preview: bytes = PREVIEW):
     """Предпросмотр — первый раз ответ, дальше 403 (код использован); вход — по очереди из answers: None — обрыв
     до тела, иначе (статус, тело)."""
     previews = []
@@ -349,7 +349,7 @@ def _flaky_join(answers: list, seen: list):
             seen.append((self.path, json.loads(body)))
             if self.path.endswith("/join/preview"):
                 previews.append(1)
-                status, out = (200, PREVIEW) if len(previews) == 1 else \
+                status, out = (200, preview) if len(previews) == 1 else \
                     (403, b'{"code": "invitation_invalid", "detail": "the invitation code is not valid"}')
             else:
                 answer = answers.pop(0)
@@ -383,7 +383,9 @@ def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monk
     joins = [body for path, body in seen if path.endswith("/api/v1/join")]
     assert len(joins) == 2 and joins[0] == joins[1] and joins[0]["device"] == "laptop"
     seen.clear()
-    url = serve(_flaky_join([None, None, None], seen))
+    # another crystal: the first one is connected now, and the same id would be refused as crystal_taken first
+    other = PREVIEW.replace(b"000000000003", b"000000000033")
+    url = serve(_flaky_join([None, None, None], seen, other))
     waited.clear()
     with pytest.raises(remote.RemoteError) as e:
         remote.add(pg, url, "d" * 64, agent="person:gleb", device="laptop")

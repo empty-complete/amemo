@@ -177,6 +177,9 @@ class _Answer:
 
     read = read1
 
+    def close(self) -> None:                     # HTTPError closes its body (tempfile closer) when it is collected
+        self.stream.close()
+
     def __enter__(self):
         return self
 
