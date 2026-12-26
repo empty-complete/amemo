@@ -1890,6 +1890,14 @@ def crystal_news(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
     limit = _int(limit, "limit", low=1, high=news.LIMIT_MAX)
     remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
         else None
+    if remote is not None and not remote.sync:
+        # kept in brief or disconnected: never asked in the background (spec, rule 7) — the kept news or nothing
+        # (far-6)
+        kept = conn.execute("SELECT news FROM remote WHERE id = %s", (remote.id,)).fetchone()
+        kept = kept[0] if kept and isinstance(kept[0], dict) else {}
+        return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": kept.get("unread", 0),
+                "unread_all": kept.get("unread", 0), "events": kept.get("events") or [],
+                "cursor": kept.get("cursor") or "", "mark": None}
     if remote is not None:
         params = {"all": "true" if everything else "false", **({"topic": topic} if topic else {}),
                   **({"limit": limit} if limit is not None else {})}
@@ -1925,6 +1933,8 @@ def crystal_read(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
         raise BadRequest("crystal: the UUID of a crystal is required (GET /crystals)")
     remote = sync.by_crystal(conn, crystal) if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] \
         else None
+    if remote is not None and not remote.sync:
+        return {"crystal": str(crystal), "mark": None}        # nothing is asked of a crystal in brief (far-6)
     if remote is not None:
         result = sync.forward(conn, remote, "POST", f"/api/v1/crystals/{crystal}/read",
                               {} if up_to is None else {"up_to": up_to}, agent=agent)

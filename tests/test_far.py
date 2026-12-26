@@ -203,6 +203,13 @@ def test_brief_in_the_connect_window_never_copies_and_never_hides_an_old_copy(kb
     assert refused.value.code == "copy_here"
 
 
+def test_the_news_of_a_crystal_in_brief_ask_its_server_nothing(kb, monkeypatch):
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/": (200, {"events": []})})
+    assert api.crystal_news(kb, lab, owner=None, agent=PERSON)["events"] == []
+    api.crystal_read(kb, lab, owner=None, agent=PERSON)
+    assert wire.requests == []
+
+
 def test_a_model_or_an_agent_gets_403_on_every_far_route(start):
     from test_service_write import V1
     some = uuid.uuid4()

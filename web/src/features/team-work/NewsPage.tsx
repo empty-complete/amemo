@@ -120,7 +120,11 @@ export function NewsPage({ all = false }: { all?: boolean }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const { id, crystals, labels } = useCrystal();
-  const shown = useMemo(() => (id ? crystals.filter((c) => c.id === id) : crystals), [id, crystals]);
+  // a crystal kept in brief (or disconnected) is never asked in the background: no news query for it (far-6)
+  const shown = useMemo(
+    () => (id ? crystals.filter((c) => c.id === id) : crystals).filter((c) => !c.remote || c.remote.sync),
+    [id, crystals],
+  );
   const [limit, setLimit] = useState(NEWS_PAGE);
   const answers = useQueries({
     queries: shown.map((c) => tw.news(c.id, all, limit)),
