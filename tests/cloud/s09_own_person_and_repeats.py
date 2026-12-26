@@ -133,7 +133,9 @@ def run(world):
         check(petr.has(before), "the record made before the link is gone", before)
         log(f"the record made before: {json.dumps(petr.record(before), ensure_ascii=False)[:300]}")
         world.report.append("- a device link in an amemo of another id: one press, the id came from the server")
-    with step("a device link in an amemo with connections under its own id: a short refusal, the code is kept"):
+    with step("a device link in an amemo that has this crystal under its own id: refused, the code is kept"):
+        # the stand has one cloud crystal, so «already connected» comes first; the refusal for connections to other
+        # crystals under the own id (identity_remote) is proven in tests/test_join_review.py
         ruth = world.member("ruth", "Рут")
         ruth.connect(server.invite(role="member"))
         link = server.invite(member=olya.uid)
@@ -141,7 +143,7 @@ def run(world):
             ruth.post("/api/v1/remotes", {"url": URL, "code": _code(link), "label": "Олин сервер"})
             check(False, "a device link of Olya was accepted by a computer with connections under its own id")
         except HTTPError as e:
-            check(e.code == "identity_remote", "the refusal does not name identity_remote", e.body)
+            check(e.code == "already_connected", "the refusal does not name already_connected", e.body)
         unused = server.sql(f"SELECT count(*) FROM invitation WHERE member = '{olya.uid}' AND used_at IS NULL "
                             "AND expires_at > now()").strip()
         check(unused == "1", "the refused device invitation was used up", unused)
