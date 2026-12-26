@@ -14,10 +14,11 @@ push (задача 6) — новые записи и связи участник
 """
 from __future__ import annotations
 
+import json
 import uuid
 from dataclasses import dataclass
 
-from . import cards, copies
+from . import cards, copies, limits
 from .catalyst import credits
 
 import psycopg
@@ -257,6 +258,14 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
                                          (_ids(atoms), crystal)).fetchall()}
     rev_rows = [r for r in rev_rows if r["record"] in inside]
     kept_revisions = {r["id"] for r in rev_rows}
+    witness_people: set = set()
+    if "files_optional" in features:                 # witnesses of a revision go only to a client that named it
+        from . import witness
+        given = witness.of_revisions(conn, kept_revisions)
+        for r in rev_rows:
+            if r["id"] in given:
+                r["witnesses"] = given[r["id"]]
+        witness_people = witness.people(conn, kept_revisions)
     reviews = [r for r in reviews if r["revision"] in kept_revisions]
     links = [link for link in links if link["src"] in inside and link["dst"] in inside]
     records = _record_rows(conn, _ids(inside))
@@ -277,7 +286,7 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
         agents |= {r["created_by"], r["claimed_by"]} | ({r["verification"]["agent"]} if r["verification"] else set())
     # люди — только те, на кого ссылаются документы порции (авторы пакетов, агенты журналов и пунктов): не все,
     # кого знает сервер
-    people = {c["person"] for c in cs_rows}
+    people = {c["person"] for c in cs_rows} | witness_people
     # строка журнала о человеке без других изменений (ключи, имя) доходит сама: люди и из refs["person"], у кого в
     # кристалле есть пакет
     named = _ids(refs.get("person", ()))
@@ -560,7 +569,7 @@ def _check_unit(unit) -> dict:
     """Форма единицы push; лишние поля — ошибка (статус, человек, решения проверки не передаются)."""
     if not isinstance(unit, dict):
         raise SyncError("units[]: an object is required", code="bad_request")
-    extra = set(unit) - {"id", "reason", "records", "links", "objects"}
+    extra = set(unit) - {"id", "reason", "records", "links", "objects", "witnesses"}
     if extra:
         raise SyncError(f"units[]: fields that a push does not carry: {', '.join(sorted(extra))}", code="bad_request")
     out = {"id": _fresh(unit.get("id"), "units[].id"), "reason": unit.get("reason")}
@@ -571,7 +580,15 @@ def _check_unit(unit) -> dict:
             or len(records_) > RECORDS_MAX or len(links_) > LINKS_MAX or len(objects_) > OBJECTS_MAX:
         raise SyncError(f"units[]: records up to {RECORDS_MAX}, links up to {LINKS_MAX}, objects up to "
                         f"{OBJECTS_MAX}", code="bad_request")
-    if not records_ and not links_:
+    witnesses_ = unit.get("witnesses") or []
+    if not isinstance(witnesses_, list) or not all(isinstance(w, dict) for w in witnesses_):
+        raise SyncError("units[].witnesses: a list of witnesses", code="bad_request")
+    if len(witnesses_) > limits.WITNESSES_UNIT or any(len(json.dumps(w)) > limits.WITNESS_BYTES for w in witnesses_):
+        raise SyncError(f"units[].witnesses: up to {limits.WITNESSES_UNIT}, each up to {limits.WITNESS_BYTES} bytes",
+                        code="too_large", status=413)
+    out["witnesses"] = witnesses_
+    # a unit may carry witnesses alone: a late check of a member (literature 10.6, lit-30a)
+    if not records_ and not links_ and not witnesses_:
         raise SyncError("units[]: nothing to send", code="bad_request")
     out["records"] = []
     for r in records_:
@@ -964,6 +981,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
     if not isinstance(units, list) or not 1 <= len(units) <= UNITS_MAX:
         raise SyncError(f"units: from 1 to {UNITS_MAX}", code="bad_request")
     checked = [_check_unit(u) for u in units]
+    if sum(len(u["witnesses"]) for u in checked) > limits.WITNESSES_PUSH:
+        raise SyncError(f"witnesses: up to {limits.WITNESSES_PUSH} in one push", code="too_large", status=413)
     if any(r["checked"] for u in checked for r in u["records"]) and not agent.startswith("person:"):
         raise SyncError("units[].records[].checked: only a person marks a card as right", code="bad_request")
     sweep_uploads(state_dir)
@@ -981,6 +1000,12 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                 "report": _report("id_taken", "this batch id belongs to another batch")})
                     continue
                 out.append(_answer(conn, uid, replayed=True))
+                continue
+            if not unit["records"] and not unit["links"]:
+                # the third road (lit-30a): witnesses alone, no batch of records; each is answered
+                out.append({"id": str(uid), "state": "accepted", "replayed": False, "report": None, "records": [],
+                            "witnesses": _keep_witnesses(conn, unit["witnesses"], person=person, agent=agent,
+                                                         crystal=crystal)})
                 continue
             # base — ревизия, которую участник отправляет снова после восстановления сервера: правка существующей
             # записи от этой ревизии сервера, со своим id и номером (если сервер с тех пор не ушёл вперёд)
@@ -1042,6 +1067,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                 links=link_ids)
             used: list = []
             kept: dict[str, str] = {}
+            witnessed: list[str] = []
             try:
                 with conn.transaction(), records.preset(given):    # точка сохранения: отказ откатывает и объекты
                     if foreign:
@@ -1077,15 +1103,19 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         _card_status(conn, unit["records"], agent=agent)
                         kept = _keep_signatures(conn, unit["records"], person=person, agent=agent,
                                                 crystal=crystal)
+                        witnessed = _keep_witnesses(conn, unit["witnesses"], person=person, agent=agent,
+                                                    crystal=crystal)
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
             except _Undo as undo:
-                used, kept = [], {}
+                used, kept, witnessed = [], {}, []
                 with records.preset(given):
                     records.reject(conn, agent=agent, check_report=undo.report, reason=unit["reason"])
             answer = _answer(conn, uid, replayed=False)
             if kept:
                 answer["signatures"] = kept
+            if witnessed:
+                answer["witnesses"] = witnessed
             out.append(answer)
             for path in used:                    # файл стал объектом: присланная копия больше не нужна
                 try:
@@ -1093,6 +1123,15 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                 except OSError:
                     pass
     return {"format": FORMAT, "units": out}
+
+
+def _keep_witnesses(conn, items: list, *, person, agent: str, crystal) -> list[str]:
+    """lit-30a: witnesses of a unit, each kept or refused in order; the records are written in any case. A check is
+    a person's: a token of a model keeps none."""
+    from . import witness
+    if not agent.startswith("person:"):
+        return [witness.REFUSED] * len(items)
+    return [witness.take(conn, item, person=person, crystal=crystal) for item in items]
 
 
 def _keep_signatures(conn, records_: list[dict], *, person, agent: str, crystal) -> dict[str, str]:
