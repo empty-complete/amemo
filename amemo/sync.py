@@ -1640,13 +1640,30 @@ def _withdrawn(a: str) -> str:
 
 
 def _drop_withdrawn(conn: psycopg.Connection, remote: Remote) -> None:
-    """Take withdrawn records of the crystal, their revisions and retired links, and links touching them, out of the
-    units not yet sent; a unit left empty goes. The caller holds the lock of the remote."""
-    gone = {r[0] for r in conn.execute(f"SELECT a.id FROM atom a WHERE a.crystal = %s AND {_withdrawn('a')}",
-                                       (remote.crystal,)).fetchall()}
+    """Take withdrawn records of the crystal out of the units not yet sent. The caller holds the lock of the remote."""
+    _take_out(conn, remote.id, {r[0] for r in conn.execute(
+        f"SELECT a.id FROM atom a WHERE a.crystal = %s AND {_withdrawn('a')}", (remote.crystal,)).fetchall()})
+
+
+def withdraw(conn: psycopg.Connection, moved: list[dict]) -> None:
+    """Records moved out of a connected crystal before the server had them (crystals.move answers): out of the units
+    not yet sent, or the rest of such a unit would never leave (review-train-1)."""
+    out: dict = {}
+    for m in moved:
+        if m["moved"]:
+            out.setdefault(uuid.UUID(m["from"]), set()).add(uuid.UUID(m["ref"].removeprefix("atm:")))
+    for crystal, atoms in out.items():
+        remote = conn.execute("SELECT id FROM remote WHERE crystal = %s FOR UPDATE", (crystal,)).fetchone()
+        if remote is not None:
+            _take_out(conn, remote[0], atoms)
+
+
+def _take_out(conn: psycopg.Connection, remote_id, gone: set) -> None:
+    """Records gone, their revisions, links touching them and retired links out of the units of remote_id not yet
+    sent; a unit left empty goes."""
     for unit_id, recs, revs, links in conn.execute(
             "SELECT id, records, revisions, links FROM sync_outbox WHERE remote = %s AND state = 'unsent'",
-            (remote.id,)).fetchall():
+            (remote_id,)).fetchall():
         dead = {r[0] for r in conn.execute(
             "SELECT id FROM link WHERE id = ANY(%s) AND (retired_at IS NOT NULL OR src_atom = ANY(%s) "
             "OR dst_atom = ANY(%s))", (list(links), list(gone), list(gone))).fetchall()} if links else set()

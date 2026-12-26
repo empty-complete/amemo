@@ -2398,6 +2398,7 @@ def crystal_move(conn: psycopg.Connection, crystal_id, refs, *, agent: str) -> d
         # text: taking them out is always possible (audit move-out-of-cloud-rejected; the guard's own promise)
         with sync.local_writes(conn):
             moved = crystals.move(conn, target, refs, agent=agent)
+            sync.withdraw(conn, moved)
         return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
     moved = crystals.move(conn, crystal_id, refs, agent=agent)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}

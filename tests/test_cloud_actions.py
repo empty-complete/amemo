@@ -222,6 +222,21 @@ def test_an_unsent_cloud_record_moves_out_after_access_was_revoked(member_app, t
     assert moved.status_code == 200, moved.text
 
 
+def test_the_rest_of_a_waiting_unit_leaves_after_one_record_moved_out(member_app, two):
+    # review-train-1 [sync]: the moved record stayed in its outgoing unit, and the others of the unit never left
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    made = a.write(doc("Уйдёт домой"), doc("Уйдёт на сервер"))
+    home, rest = (uuid.UUID(str(r["record_id"])) for r in made["records"])
+    sync.queue_units(a.conn, sync.get(a.conn, a.name))          # one unit waits with both
+    moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{home}"]}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    a.transport.cut = False
+    a.exchange()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (rest,)).fetchone()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (home,)).fetchone() is None
+
+
 def test_a_record_the_server_has_is_not_moved_out_but_copied(member_app, two):
     a = two["a"]
     record = rid(a.write(doc("Уже на сервере")))
