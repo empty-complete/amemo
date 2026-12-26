@@ -9,6 +9,7 @@
     "silent": "Zotero did not answer.",
     "collections": "Collections",
     "whole": "Whole library",
+    "notes": "Notes and highlights",
     "new": "New: {{count}}",
     "failed": "Not read: {{count}}",
     "do": {

@@ -147,6 +147,10 @@ test("the column works from the keyboard, expanded and as a rail", async ({ page
   await expect(keeper).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("link", { name: /^Новое/ })).toBeFocused();
+  for (const name of ["Изменения", "Документы"]) {
+    await page.keyboard.press("Tab");
+    await expect(nav.getByRole("link", { name, exact: true })).toBeFocused();
+  }
   await page.keyboard.press("Tab");
   const library = nav.getByRole("link", { name: "Библиотека", exact: true });
   await expect(library).toBeFocused();

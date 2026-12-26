@@ -159,12 +159,16 @@ test("длинное дерево прокручивается между шап
     expect(gap).toBeGreaterThanOrEqual(0);
     expect(gap).toBeLessThan(32);
     await expect(actions.getByRole("button", { name: /Профиль$/ })).toBeInViewport({ ratio: 1 });
-    // only the library tree scrolls; the items above it stay put
-    expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+    // the previous height may have moved a column that does not fit a low window: start from its top
+    await content.evaluate((el) => {
+      el.scrollTop = 0;
+    });
     const scroll = await tree.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
       return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
     });
+    // only the library tree scrolls; the items above it stay put
+    expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
     expect(scroll.height).toBeGreaterThanOrEqual(
       await resources.evaluate((el) => el.getBoundingClientRect().height),
     );

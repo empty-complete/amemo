@@ -112,13 +112,25 @@ def _norm(text: str) -> str:
     return re.sub(r"\s+", "", text).casefold()
 
 
+DATES = ("issued", "accessed", "original-date", "event-date", "submitted", "available-date")
+
+
 def _render(entries: list[tuple[str, dict]], style_source, locale: str | None, style_id: str) -> list[tuple[str, str]]:
     from citeproc import Citation, CitationItem, CitationStylesBibliography, CitationStylesStyle, formatter
     from citeproc.source.json import CiteProcJSON
     ids = [f"c{i}" for i in range(len(entries))]
     items = json.loads(json.dumps([{**bib, "id": key} for key, (_, bib) in zip(ids, entries)], ensure_ascii=False))
+    from . import gost
     for item in items:
         item.setdefault("type", "document")
+        for name in DATES:                      # a date typed by hand ({raw: «2020 г.»}) as date-parts
+            value = item.get(name)
+            if isinstance(value, dict) and not value.get("date-parts") and not value.get("literal"):
+                parts = gost.date_parts(value)
+                if parts:
+                    item[name] = parts
+                else:
+                    item.pop(name)
         if not item.get("language") and any("CYRILLIC" in unicodedata.name(ch, "") for ch in str(item.get("title"))):
             item["language"] = "ru"             # заглавные буквы английских названий — не для русских
     with warnings.catch_warnings():

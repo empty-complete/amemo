@@ -13,6 +13,9 @@ _LATEX = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "$": r"\$", "&": r"
           "_": r"\_", "^": r"\textasciicircum{}", "~": r"\textasciitilde{}"}
 
 
+_URL_CODES = {ch: f"%{ord(ch):02X}" for ch in "\\{}^ "}
+
+
 def latex_escape(text: str) -> str:
     return "".join(_LATEX.get(ch, ch) for ch in text)
 
@@ -41,15 +44,19 @@ class Rich:
         out = []
         for text, style in self.parts:
             esc = html.escape(text, quote=True)
-            out.append({"i": f"<i>{esc}</i>", "b": f"<b>{esc}</b>",
-                        "url": f'<a href="{esc}">{esc}</a>'}.get(style, esc))
+            # a link only to the web: javascript: and other schemes of a received card stay text
+            link = style == "url" and text.lower().startswith(("http://", "https://"))
+            out.append(f'<a href="{esc}">{esc}</a>' if link else
+                       {"i": f"<i>{esc}</i>", "b": f"<b>{esc}</b>"}.get(style, esc))
         return "".join(out)
 
     def latex(self) -> str:
         out = []
         for text, style in self.parts:
             if style == "url":
-                out.append(r"\url{" + text.replace("%", r"\%").replace("#", r"\#") + "}")
+                # \ { } ^ of a hostile address would close \url{} and run a command: percent-encoded first
+                safe = "".join(_URL_CODES.get(ch, ch) for ch in text)
+                out.append(r"\url{" + safe.replace("%", r"\%").replace("#", r"\#") + "}")
                 continue
             esc = latex_escape(text)
             out.append({"i": rf"\textit{{{esc}}}", "b": rf"\textbf{{{esc}}}"}.get(style, esc))

@@ -1,5 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
 import { peopleMock } from "../../mocks/people";
 import { renderWithApp } from "../../test/render";
 import ru from "./i18n/ru.json";
@@ -42,4 +44,33 @@ test("«Один человек с…» joins two rows, «Разделить» p
   expect(await screen.findByRole("button", { name: ru.people.separate })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: ru.people.separate }));
   await waitFor(() => expect(screen.queryByRole("button", { name: ru.people.separate })).toBeNull());
+});
+
+test("«Мой прежний id» on a card of nobody here puts its id into the own draft", async () => {
+  const user = userEvent.setup();
+  const OLD = "K7QFxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxA";
+  server.use(
+    http.get(`*/api/v1/people/${OLD}`, () =>
+      HttpResponse.json({
+        who: OLD,
+        name: "Анна",
+        num: null,
+        label: null,
+        met: [],
+        removed: false,
+        also: [],
+        me: false,
+        ids: [{ id: OLD, now: true, by: null }],
+        like: null,
+        same_id: null,
+        card: { name: "Анна", about: "", at: "2026-03-03", gone: false },
+        claim: null,
+        claims: 0,
+      }),
+    ),
+  );
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(OLD));
+  await user.click(await screen.findByRole("button", { name: ru.people.my_old_id }));
+  await waitFor(() => expect(peopleMock.own.draft.was).toEqual([OLD]));
 });

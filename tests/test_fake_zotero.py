@@ -232,7 +232,7 @@ def test_p2_4_post_outside_sending_fails_the_test(tmp_path):
 
 def test_p2_4_post_inside_sending_passes(zotero):
     with zotero.sending():
-        assert ask(zotero, "/api/local/authorize", method="POST", body=b"")[0] == 200
+        assert _authorize(zotero)[0] == 200
     assert zotero.violations == []
 
 
@@ -240,7 +240,8 @@ def test_p2_4_post_inside_sending_passes(zotero):
 
 
 def _authorize(fake):
-    status, _, body = ask(fake, "/api/local/authorize", method="POST", body=b"")
+    status, _, body = ask(fake, "/api/local/authorize", method="POST", body=b'{"appName": "amemo"}',
+                          headers={"Zotero-Server-ID": fake.server_id, "Content-Type": "application/json"})
     return status, json.loads(body) if status == 200 else None
 
 
@@ -255,7 +256,7 @@ def test_write_once_key_expires_after_first_write(zotero):
         assert status == 200 and grant["remember"] is False
         status, _, body = _write(zotero, grant["key"], [{"key": "Z2Z3Z4Z5", "itemType": "book", "title": "Новая"}])
         assert status == 200 and json.loads(body)["success"] == {"0": "Z2Z3Z4Z5"}     # ключ amemo принят
-        assert _write(zotero, grant["key"], [{"itemType": "book", "title": "Ещё"}])[0] == 403
+        assert _write(zotero, grant["key"], [{"itemType": "book", "title": "Ещё"}])[0] == 401
         zotero.window = "always"
         _, grant = _authorize(zotero)
         assert grant["remember"] is True

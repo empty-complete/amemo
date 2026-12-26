@@ -58,7 +58,8 @@ jobs:
 
   # A job that hangs is stopped at timeout-minutes, well above its usual time (tests: 14 to 20 minutes before
   # pytest-xdist); a test that runs longer than 300 s prints the stacks of its process (faulthandler_timeout), so the
-  # log shows where it hangs.
+  # log shows where it hangs, and ends that process (faulthandler_exit_on_timeout): xdist names the test as failed and
+  # goes on with the others.
   # the suite in parts that run at the same time, each with its own database (tools/test_shard.py); the checks that are
   # not pytest run once, in part 1. The required check is the job test below: it passes only when every part passed
   tests:
@@ -129,9 +130,9 @@ jobs:
           wc -l part.txt
           mapfile -t files < <(xargs -a part.txt ls -S)      # largest files first: none of them starts last
           set +e
-          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -n 2 --dist loadfile -m "not serial and not scale" "${files[@]}" | tee pytest.log
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true -n 2 --dist loadfile -m "not serial and not scale" "${files[@]}" | tee pytest.log
           first=${PIPESTATUS[0]}
-          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m "serial and not scale" "${files[@]}" | tee -a pytest.log
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true -m "serial and not scale" "${files[@]}" | tee -a pytest.log
           second=${PIPESTATUS[0]}
           set -e
           echo "not serial: $first, serial: $second"      # serial 5: none of these files has a serial test

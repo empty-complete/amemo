@@ -46,6 +46,7 @@ from . import __version__, authorship, backup, bundle, check, db, folders, forms
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
+from . import cards
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1229,6 +1230,11 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
         extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+        # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19)
+        held = cards.file_cards(conn, objects.object_uuid(view["id"]))
+        names = _labels(conn, [c["id"] for c in held])
+        extra["cards"] = [{"id": c["id"], "label": names[c["id"]]["label"], "part": c["part"],
+                           "short": cards.short(c["payload"]["bib"], lang.current() or "ru")} for c in held]
         last = versions[-1]["n"] if versions else None
         if last is not None and conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is not None:
             from .zotero import files as zotero_files

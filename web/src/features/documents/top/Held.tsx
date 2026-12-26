@@ -29,9 +29,13 @@ export function Top(_: TopProps) {
     setAsking(false);
     void client.invalidateQueries({ queryKey: ["documents"] });
   };
+  // the answer stays on the line: «Найдено 2 из 5» while files still wait, «Укажите папку точнее» when the search
+  // stopped at the limit of a folder
   const find = useMutation({
-    mutationFn: async (body: { ticket: string } | { paths: string[] }) =>
-      data(await api.POST("/documents/find", { body })),
+    mutationFn: async (body: { ticket: string } | { paths: string[] }) => ({
+      ...data(await api.POST("/documents/find", { body })),
+      asked: waiting.data?.count ?? 0,
+    }),
     onSuccess: done,
   });
   const save = useMutation({
@@ -88,6 +92,12 @@ export function Top(_: TopProps) {
             {t("docs.held.do.pick")}
           </Button>
         </form>
+      )}
+      {find.data && find.data.bound < find.data.asked && (
+        <p role="status">
+          {t("docs.find.found", { found: find.data.bound, total: find.data.asked })}
+          {find.data.cut && ` · ${t("docs.held.narrower")}`}
+        </p>
       )}
       {oldApp && <p role="status">{t("docs.old_app")}</p>}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}

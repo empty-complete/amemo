@@ -25,7 +25,7 @@ def run(world):
     team = world.team("Анна", "Борис")
     anna, boris = team.members
     with step("Anna makes her private key; the exchange presents her id and the key of the computer"):
-        anna.post("/api/v1/identity/make", {})
+        anna.make_key()
         anna.exchange()
         features = anna.sql(f"SELECT value FROM meta WHERE key = 'versions_features:{anna.team_id}'")
         check("signatures" in features, "the server does not take signatures", features)
