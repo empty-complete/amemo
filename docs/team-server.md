@@ -305,6 +305,29 @@ removes a card from the server and closes its id with `DELETE /api/v1/team/peopl
 (access log `people_close`, `people_open`). Readers lay their own card; nobody brings the cards of others in this
 release step, AI tokens get 403 on every card address, and cards are not in search, MCP or the Catalyst.
 
+### Signatures of texts
+
+A server with the feature `signatures` takes a signature with each new text: the member's amemo signs it with the key
+of that computer, which the member's private key vouched for (`signature` of a record in `POST /api/v1/sync/push` and
+of a proposal in `POST /api/v1/submit`). The role is set by how the text came about (`author`, `agent`, `sender`);
+the request names none. The server checks the signature over the revision it has just stored and keeps it in the same
+transaction: the answer is `signature: "kept"` or `{"refused": "<code>"}`, and the text is accepted either way. An AI
+token may sign only `agent` or `sender`. An older server gets no `signature` field.
+
+Every member's amemo checks each signature again over its own copy (`signatures` of a revision in `GET
+/api/v1/sync/changes`, the keys in the person document). A right signature shows nothing. A text the server changed,
+or one that names another author, shows «Автор не подтверждён» ("Author not confirmed") at the name; a new id shows
+«Новый id · 24 декабря» for 30 days. The reason is in «Версии» («подпись не подходит», «другой id», «компьютер
+отозван», «не с ваших компьютеров», «без подписи»). The page of a person says «С подписью: 40 из 52» ("Signed: 40 of
+52"): their texts in this computer's cloud crystals since their id is known here. «Один человек с…» between a person
+and the card of another id accepts that id here, so its signatures under that person carry no mark; «Разделить» takes
+it back. Both stay on that computer.
+
+A bundle carries the signatures of the shown revisions and `keys.jsonl` (one line per signer: the person, computer and
+cancel statements); the format stays `amem.bundle/3`, so 0.1.0a18 still reads it. An import keeps a signature only
+when it fits the written text and the record, and an id from a bundle is `waiting`, `by: import`: it is never
+accepted by itself and proves nothing about who the person is.
+
 ### What the roles do not protect against
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as

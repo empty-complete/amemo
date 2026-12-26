@@ -8798,6 +8798,11 @@ components:
                     why: { type: string, enum: [name] }
                     since: { type: [string, "null"], format: date }
             same_id: { type: "null", description: "Comes with the ids of people (net-6)" }
+            signed:
+              type: [object, "null"]
+              description: "net-11: «С подписью: n из all» — texts of the person in my cloud crystals since the id is known here; n with a right signature. null — the id is not known or no such texts"
+              required: [n, all]
+              properties: { n: { type: integer, minimum: 0 }, all: { type: integer, minimum: 1 } }
             card:
               description: "The business card of this person held here (net-12); gone — revoked: «Card not shown»"
               oneOf:

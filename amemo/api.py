@@ -2864,7 +2864,7 @@ def review_item(conn: psycopg.Connection, item_id, *, owner=True) -> dict:
     if row["reason"] in COMPARED:
         current = conn.execute(f"SELECT id FROM {t}_current WHERE {t}_id = %s", (row["record_id"],)).fetchone()
         view["current"] = _revision(conn, t, current[0]) if current else None
-        view["proposed"] = pinned
+        view["proposed"] = {**pinned, **_signature_check(conn, row["revision_id"])}   # the one mark at the name
         if view["current"] is not None:
             view["proposed"]["changes"] = recipes.diff(view["current"]["payload"], view["proposed"]["payload"])
     elif row["reason"] == "source_changed":

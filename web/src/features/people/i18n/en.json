@@ -27,6 +27,7 @@
     "not_here": "You are not here",
     "of": "of {{date}}",
     "on_card": "On the card: {{name}}",
+    "signed": "Signed: {{n}} of {{all}}",
     "card_gone": "Card not shown",
     "card": {
       "title": "Business card",

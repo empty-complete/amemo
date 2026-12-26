@@ -165,6 +165,9 @@ function Body({ who }: { who: string }) {
             </p>
           ),
         )}
+        {p.signed && (
+          <p className="people__muted">{t("people.signed", { n: p.signed.n, all: p.signed.all })}</p>
+        )}
         {p.also.map((a) => (
           <p key={a.who} className="people__muted">
             {nameOf(a)}{" "}
