@@ -325,10 +325,11 @@ def test_export_changes_nothing_and_is_repeatable(world, tmp_path, store):
     assert {k: v for k, v in a.items() if k != "created_at"} == {k: v for k, v in b.items() if k != "created_at"}
 
 
-def test_with_files_a_store_that_is_away_is_bundle_error(world, tmp_path, monkeypatch):
+def test_with_files_a_store_that_is_away_is_bundle_error(world, docs, tmp_path, monkeypatch):
     from amemo import objects
     from amemo.ocfl_store import ObjectStore
     pg, refs = world
+    (docs / "заметка.md").unlink()                      # its place is read before the store
     monkeypatch.setattr(objects, "volume_away", lambda *_args: True)
     with pytest.raises(bundle.BundleError, match="is not copied from the store"):
         bundle.export(pg, store=ObjectStore(tmp_path / "empty"), folder=tmp_path / "b",
@@ -336,9 +337,10 @@ def test_with_files_a_store_that_is_away_is_bundle_error(world, tmp_path, monkey
     assert not (tmp_path / "b").exists()
 
 
-def test_with_files_a_file_that_is_not_here_is_left_out_and_named(world, tmp_path):
+def test_with_files_a_file_that_is_not_here_is_left_out_and_named(world, docs, tmp_path):
     from amemo.ocfl_store import ObjectStore
     pg, refs = world
+    (docs / "заметка.md").unlink()
     manifest = bundle.export(pg, store=ObjectStore(tmp_path / "empty"), folder=tmp_path / "b",
                              selection=bundle.Selection(refs=(refs["@m"],)), agent=PERSON, with_files=True)
     assert manifest["warnings"] == ["1 files are not here and are left out: заметка.md v1"]

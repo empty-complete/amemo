@@ -656,3 +656,18 @@ def test_unless_synced_cli(home, env, claude, capsys):
     code = cli.main(["install", "codex", "--unless-synced", "--json"], env=env)
     captured = capsys.readouterr()
     assert code == 2 and "--unless-synced" in captured.out + captured.err
+
+
+@posix_stub
+def test_unless_synced_keeps_claude_code_disconnected_after_the_person_pressed_disconnect(home, env, claude, capsys,
+                                                                                          tmp_path):
+    from amemo.agents import connections
+
+    env = {**env, "AMEMO_STATE": str(tmp_path / "state")}
+    assert connections.disconnect("claude-code", env, tmp_path / "state").ok
+    code = cli.main(["install", "claude-code", "--unless-synced", "--json"], env=env)
+    out = json.loads(capsys.readouterr().out)
+    assert code == 0 and out["synced"] is False and out["changed"] is False
+    assert not (home / ".claude.json").exists() or "amemo" not in (read_json(home / ".claude.json").get("mcpServers") or {})
+    assert connections.connect("claude-code", env, state_dir=tmp_path / "state").ok
+    assert not connections.turned_off(env, tmp_path / "state")     # connected again: the start-up check works as before

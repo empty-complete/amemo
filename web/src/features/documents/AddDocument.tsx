@@ -29,15 +29,17 @@ export function AddDocument() {
   const [oldApp, setOldApp] = useState(false);
   const add = useMutation({
     mutationFn: async (body: Body) => data(await api.POST("/documents/add", { body })),
-    onSuccess: (_, body) => {
-      if ("paths" in body && body.paths[0]) keep("docs-folder", folderOf(body.paths[0]));
+    onSuccess: (got, body) => {
+      if ("paths" in body && body.paths[0])
+        keep("docs-folder", got.job ? body.paths[0] : folderOf(body.paths[0]));
       void client.invalidateQueries({ queryKey: ["documents"] });
+      if (got.job) void client.invalidateQueries({ queryKey: ["doc-jobs"] });
     },
   });
-  const press = async () => {
+  const press = async (kind: "files" | "folder") => {
     if (!app) return;
     try {
-      const ticket = await pickFiles("files");
+      const ticket = await pickFiles(kind);
       if (ticket) add.mutate({ ticket });
     } catch (e) {
       if (e instanceof OldApp) setOldApp(true);
@@ -53,10 +55,22 @@ export function AddDocument() {
   return (
     <div className="docs-add">
       {app ? (
-        <Button size="sm" onPress={() => void press()} isDisabled={add.isPending || oldApp}>
-          <Icon name="plus" />
-          {t("docs.do.add")}
-        </Button>
+        <div className="docs-add__buttons">
+          <Button size="sm" onPress={() => void press("files")} isDisabled={add.isPending || oldApp}>
+            <Icon name="plus" />
+            {t("docs.do.add")}
+          </Button>
+          {/* a folder with its subfolders: one job with a count, «Стоп» and «Продолжить» (lit-7) */}
+          <Button
+            size="sm"
+            variant="secondary"
+            onPress={() => void press("folder")}
+            isDisabled={add.isPending || oldApp}
+          >
+            <Icon name="folder" />
+            {t("docs.do.folder")}
+          </Button>
+        </div>
       ) : (
         <form className="docs-add__path" onSubmit={submit}>
           <label>

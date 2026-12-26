@@ -5655,7 +5655,7 @@ const scenes = {
     const win = page.locator(".setwin");
     const row = win.locator(".settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in"); // the window «Настройки» under it is a dialog too
     await dialog.waitFor();
     const fields = dialog.locator('input[type="password"]');
     if ((await fields.count()) === 2) {
@@ -5678,7 +5678,7 @@ const scenes = {
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in");
     await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
     await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
     await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
@@ -5694,7 +5694,7 @@ const scenes = {
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in");
     await dialog.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "83-key-enter", { dialog: await box(dialog) });

@@ -12,6 +12,7 @@ import { DocsNotice } from "../features/documents/Notice";
 import { personPage, usePersonPage } from "../features/people/store";
 import { useSettingsWindow } from "../features/settings/store";
 import { StatusBar } from "../features/statusbar/StatusBar";
+import { OfferedConnect } from "../features/team/offer";
 import { ReloadBanner } from "../features/updates/ReloadBanner";
 import { UndoToasts } from "../features/write/UndoToast";
 import { ColumnGrip } from "../ui/ColumnGrip";
@@ -150,6 +151,8 @@ function Shell() {
       <StatusBar onChat={openChat} />
       <UndoToasts />
       <SettingsLazy />
+      {/* inside the router: the summary of the connect dialog holds router links */}
+      <OfferedConnect />
       <PersonLazy />
       <SignIn />
     </div>
