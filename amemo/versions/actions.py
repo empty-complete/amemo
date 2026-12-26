@@ -10,6 +10,7 @@ stoppable and resumable; one undo takes back the whole action, its revisions and
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import uuid
@@ -604,6 +605,13 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
     # a new record of a person is verified or waits for review (check.run takes only these two): an unchecked cloud
     # text — draft, auto_verified, needs_review — gives an own version on review, as the personal copy does (M18)
     status = "verified" if dot["status"] == "verified" else "needs_review"
+    if objects is not None:
+        # a file the exchange still owes, with no text read: the own version waits, as personal_copy does
+        # (second reading r2-lost-12-own-version)
+        try:
+            api._files_arrived(conn, objects, f"atm:{cloud_id}", dot["payload"])
+        except api.Conflict as e:
+            raise VersionError(str(e), code="copy_file_missing", status=409) from None
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 17))", (f"own atm:{cloud_id} {target}",))
         # looked for under the lock: two clicks at once make one own version (actions-5); a pair marked «это разные
@@ -928,9 +936,12 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
             if objects is None:
                 continue
             try:
-                data = objects.content(object_id, version).read_bytes()
+                from .. import objects as objects_mod
+                data = objects_mod.locate(conn, objects, object_id, version).read_bytes()   # a copy or the file in place
             except Exception:                      # noqa: BLE001 — no bytes here: the server answers object_missing
                 continue
+            if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+                continue                           # the file changed after locate: not these bytes (review paths-2)
             sync._call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data)
     except sync.SyncError as e:
         # the bytes did not arrive, and no proposal was posted: nothing is sent, no answer and no mark on a file

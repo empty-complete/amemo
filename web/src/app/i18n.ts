@@ -51,4 +51,19 @@ export async function changeLocale(locale: Locale) {
   document.documentElement.lang = locale;
 }
 
+type Bundles = Partial<Record<Locale, object>>;
+
+// The one way a feature adds its strings. A module that the entry chunk evaluates (not only a lazy chunk) may run
+// before setupI18n() has called init(): i18next has no store then and addResourceBundle throws, so the application
+// stays blank. Before init the strings wait for the "initialized" event; after it they are added at once.
+export function addStrings(bundles: Bundles, instance: typeof i18n = i18n): void {
+  const add = () => {
+    for (const [locale, bundle] of Object.entries(bundles)) {
+      instance.addResourceBundle(locale, "translation", bundle, true, false);
+    }
+  };
+  if (instance.isInitialized) add();
+  else instance.once("initialized", add);
+}
+
 export { i18n };

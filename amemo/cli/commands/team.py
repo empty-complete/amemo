@@ -70,16 +70,19 @@ def run_init(ctx, args) -> int:
     from ... import team
 
     _person(ctx)
-    result = team.init(ctx.connect(), days=args.days)
+    result = team.init(ctx.connect(), days=args.days, store=ctx.store(), agent=ctx.settings.agent)
     if result.get("invitation"):
         result["invitation"]["link"] = _link(ctx, result["invitation"]["code"])
 
     def text(r: dict) -> str:
+        left = r.get("not_copied") or []
+        files = ("\nFile versions not copied into the store (not found, or not next in a row): "
+                 + ", ".join(f"{v['name'] or 'obj:' + v['object']} v{v['n']}" for v in left)) if left else ""
         if r["created"]:
             return "Team mode is on: the tokens file is no longer read (restart the service).\n" + \
-                _shown(ctx, r["invitation"])
+                _shown(ctx, r["invitation"]) + files
         return (f"Team mode is on since {r['since']}: {r['admins']} administrator(s), {r['admin_invitations']} "
-                f"unused administrator invitation(s). No new invitation was made.")
+                f"unused administrator invitation(s). No new invitation was made.") + files
     ctx.emit(result, text)
     return 0
 

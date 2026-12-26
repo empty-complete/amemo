@@ -30,7 +30,7 @@ const VERDICT: Record<Verdict, [IconName, "ok" | "wait" | "bad" | "quiet"]> = {
   by_locator: ["warn", "wait"],
   unresolved: ["cross", "bad"],
   not_found: ["cross", "bad"],
-  no_file: ["cross", "bad"],
+  no_file: ["dash", "quiet"],
   no_text: ["dash", "quiet"],
   external: ["dash", "quiet"],
   error: ["cross", "bad"],
@@ -66,6 +66,12 @@ export function placeText(selectors: unknown[] | undefined, t: TFunction) {
   return parts.join(", ");
 }
 
+// без файла и без текста — не ошибка, а состояние: тихая черта и слово о файле
+const STATE: Partial<Record<Verdict, string>> = {
+  no_file: "source.state.not_here",
+  no_text: "source.state.only_in_file",
+};
+
 export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | undefined }) {
   const { t } = useTranslation();
   const v: Verdict = verdict ?? "none";
@@ -73,7 +79,7 @@ export function VerdictText({ verdict }: { verdict: Source["verdict"] | null | u
   return (
     <span className="status" data-tone={tone}>
       <Icon name={icon} />
-      {t(`source.verdict.${v}`)}
+      {t(STATE[v] ?? `source.verdict.${v}`)}
     </span>
   );
 }
@@ -201,6 +207,7 @@ export function SourcePanel({
           </span>
         </div>
         <VerdictText verdict={s.verdict} />
+        {s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>}
       </header>
       <div className="srcpanel__view">
         <Viewer key={`${s.object}-${active}`} s={s} />

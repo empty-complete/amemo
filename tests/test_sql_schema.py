@@ -51,6 +51,13 @@ NOT_ENUM = {
     ("version_pair", "found"),
     ("version_answer", "answer"),
     ("mirror_object", "origin"),  # объект копии (0059): тот же признак, что sync_object.origin, и переживает копию базы
+    # файлы на месте (0070): вид и сторона места, раскладка и происхождение копии, откуда придержанный файл,
+    # запрос файла, работа со счётом — местные таблицы, не поля схемы записи
+    ("object_place", "kind"), ("object_place", "host"),
+    ("object_copy", "layout"), ("object_copy", "origin"),
+    ("object_held", "source"),
+    ("file_request", "host"), ("file_request", "state"),
+    ("doc_job", "state"),
     ("catalyst_destination", "purpose"),
     ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено

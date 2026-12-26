@@ -4,7 +4,9 @@
     - такое содержимое (digest) уже есть — та же версия; путь запоминается за её объектом, если он ещё ничей;
     - путь известен, содержимое новое — следующая версия объекта этого пути; ревизии со ссылкой на прежние
       версии получают пункт source_changed (review.on_new_version) в той же транзакции;
-    - иначе — новый объект. Файл копируется в хранилище один раз.
+    - иначе — новый объект. Личная база файл не копирует, и запись прямо в облачный кристалл (_team_file) тоже:
+      место файла записывается (places.note, object_place), байты версии находит locate (копия, место, потом папка
+      документов). Копирует сервер команды.
   store_file(conn, store, file, name, agent=…) — файл не из папки документов (вложение перенесённой заметки) →
     объект и версия по тем же правилам содержимого, но без пути в object_path.
   web(conn, url) / message(conn, title) — объект без файла: одна версия без digest.
@@ -12,7 +14,10 @@
     другой файл: ObjectError path_taken) и ingest; docs_root — папка документов или ObjectError docs_unavailable.
   adopt(conn, store, record, files=…, agent=…) — объект из подборки с тем же id, его версии и файлы, какие пришли.
   resolve_sources(conn, store, docs, payload, agent=…) — path источников тела → object, object_version, digest.
-  text(conn, store, object_id, n) — текст версии по страницам, в NFC; кэш object_text по digest.
+  locate(conn, store, object_id, n) — файл версии: копия в хранилище, потом записанное место этого отпечатка (размер и
+    время те же — без чтения), потом файл папки документов с тем же размером и отпечатком; file_state — copy, in_place или not_found; had_copies, init_store, earlier_copies — о копиях.
+  text(conn, store, object_id, n) — текст версии по страницам, в NFC; object_text по digest — не кэш: его строки
+    меняет и удаляет только сессия с настройкой amemo.text_forget (0070, триггер amemo_text_guard).
   extraction(conn, store, object_id, n) — то же с отметками OCR (sources.Extracted): какие страницы распознаны,
     какие — сканы без текстового слоя, которые нечем было распознать (text_source image); такой кэш не вечен —
     когда OCR появляется, текст извлекается заново.
@@ -32,8 +37,8 @@ id объекта в этих функциях и в lookup — UUID или сс
 остаётся, даже если пакет потом отклонят. Записи объектов идут по очереди под одной рекомендательной блокировкой:
 номер версии и копию в хранилище два процесса не делят. Порядок — строки базы, копия, фиксация: сбой копии
 откатывает строки; сбой фиксации оставляет в хранилище версию, которую повтор примет или откатит
-(amemo/ocfl_store.py). Корень хранилища создаётся первой записью файла; если файлы в базе уже есть, а корня
-нет, — ошибка: папка данных не подключена.
+(amemo/ocfl_store.py). Корень хранилища создаётся первой копией (init_store); если у базы были копии (had_copies:
+версия, которой locate не находит), а корня нет, — ошибка: папка данных не подключена.
 """
 from __future__ import annotations
 
@@ -44,6 +49,8 @@ import mimetypes
 import os
 import posixpath
 import re
+import shutil
+import threading
 import unicodedata
 import uuid
 from dataclasses import dataclass
@@ -52,7 +59,7 @@ from pathlib import Path, PurePosixPath
 
 import psycopg
 
-from . import extract, model_v1, review, sources
+from . import extract, model_v1, places, review, sources
 from .ids import uuid7
 from .ocfl_store import ObjectStore, StoreError
 from .records import as_uuid
@@ -195,6 +202,327 @@ def _add_path(conn, path: str, object_id: uuid.UUID, at: datetime) -> None:
                  "ON CONFLICT (path) DO NOTHING", (path, object_id, at))
 
 
+# --- где лежит файл версии (литература, lit-1: файл не копируется) ---
+#
+# Личная база больше не копирует файл из папки документов: версия помнит digest и размер, путь — object_path.
+# locate находит байты версии: копия в хранилище (прежние копии и копии обмена), потом записанные места этого
+# отпечатка (object_place, lit-3: размер и время те же — файл не перечитывается), потом файл в папке документов с тем
+# же размером и отпечатком — по путям любого объекта, у которого есть версия с этим digest. На сервере команды байты
+# всегда копия: там locate смотрит только копии.
+
+_DIGESTS: dict[str, tuple[int, int, int, str]] = {}   # память процесса: путь → (размер, mtime_ns, inode, digest)
+_DIGESTS_MAX = 4096
+_DIGESTS_LOCK = threading.Lock()
+
+
+class NotHere(StoreError):
+    """У версии нет копии, и в папке документов нет файла с её содержимым."""
+
+
+def _remember(file: Path, st: os.stat_result, digest: str) -> None:
+    with _DIGESTS_LOCK:
+        if len(_DIGESTS) >= _DIGESTS_MAX:
+            _DIGESTS.pop(next(iter(_DIGESTS)))
+        _DIGESTS[str(file)] = (st.st_size, st.st_mtime_ns, st.st_ino, digest)
+
+
+def _file_digest(file: Path, size: int | None) -> str | None:
+    """digest файла, если его размер равен size (None — размер неизвестен); не читается — None. Хэш считается,
+    только когда размер подошёл, и только когда путь, размер и mtime_ns не дают digest, прочитанный в последний раз."""
+    try:
+        st = file.stat()
+    except OSError:
+        return None
+    if size is not None and st.st_size != size:
+        return None
+    got = _DIGESTS.get(str(file))
+    if got is not None and got[:3] == (st.st_size, st.st_mtime_ns, st.st_ino):
+        return got[3]
+    try:
+        with open(file, "rb") as f:
+            digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
+            after = os.fstat(f.fileno())
+    except OSError:
+        return None
+    if (after.st_size, after.st_mtime_ns) == (st.st_size, st.st_mtime_ns):   # файл менялся, пока читался, — не помнить
+        _remember(file, st, digest)
+    return digest
+
+
+def _copy_file(store: ObjectStore, object_id, n: int, digest: str | None = None) -> Path | None:
+    """Копия версии в хранилище: обычный файл внутри папки объекта (инвентарь не уводит наружу), или None. digest —
+    копия считается, только когда digest версии в инвентаре тот же (версия, оставшаяся в хранилище после сбоя или
+    восстановления одной базы, — чужая редакция)."""
+    if digest is not None and store.version_digest(object_id, n) != digest:
+        return None
+    try:
+        path = store.content(object_id, n)
+        resolved = path.resolve()
+        if resolved.is_relative_to(store.object_dir(object_id).resolve()) and resolved.is_file():
+            return resolved
+    except (StoreError, OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def _in_docs(conn, docs: Path | None, digest: str, size: int | None, among: list | None = None) -> Path | None:
+    """Файл папки документов с этим содержимым: пути объектов, у которых есть версия с этим digest (among — только
+    этих объектов), сначала последние; размер, потом отпечаток."""
+    if docs is None:
+        return None
+    try:
+        root = Path(docs).resolve()
+    except OSError:
+        return None
+    if not _is(Path.is_dir, root):
+        return None
+    where, args = ("AND p.object_id = ANY(%s)", (digest, list(among))) if among is not None else ("", (digest,))
+    rows = conn.execute("SELECT p.path FROM object_path p WHERE p.object_id IN (SELECT object_id FROM object_version "
+                        f"WHERE digest = %s) {where} ORDER BY p.added_at DESC, p.path", args).fetchall()
+    for (rel,) in rows:
+        file = _locate(root, rel)
+        if file is not None and _file_digest(file, size) == digest:
+            return file
+    return None
+
+
+def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list | None = None,
+          ) -> tuple[Path | None, str | None]:
+    """(байты версии, откуда: copy или in_place) или (None, None); версии без файла — ObjectError."""
+    row = conn.execute("SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s",
+                       (object_id, n)).fetchone()
+    if row is None:
+        raise ObjectError(f"obj:{object_id}: no version {n}", code="not_found")
+    digest, size = row
+    if digest is None:
+        raise ObjectError(f"obj:{object_id}: version {n} has no file (a web page or a message)", code="invalid")
+    found = _copy_file(store, object_id, n, digest)
+    if found is not None:
+        return found, "copy"
+    limit, args = ("AND object_id = ANY(%s)", (digest, object_id, n, list(among))) if among is not None \
+        else ("", (digest, object_id, n))
+    for other, m in conn.execute(f"SELECT object_id, n FROM object_version WHERE digest = %s AND NOT (object_id = %s "
+                                 f"AND n = %s) {limit} ORDER BY {personal_first(conn)}, n LIMIT 8", args).fetchall():
+        found = _copy_file(store, other, m, digest)
+        if found is not None:
+            return found, "copy"
+    server = _team_server(conn)
+    if not server or _before_team(conn, object_id, n):
+        kin = None if among is None else [object_id, *among]
+        if not server:
+            # записанные места этого отпечатка (lit-3): размер и время те же — без чтения файла
+            for place in places.live(conn, digest, among=kin):
+                found = places.reach(place, digest_of=_file_digest)
+                if found is not None:
+                    return found, "in_place"
+        # сервер команды читает папку документов только для версий, записанных до режима команды, и только по
+        # известному пути (object_path), никогда по пути из запроса (рецензия lost-3)
+        found = _in_docs(conn, store.docs, digest, size, kin)
+        if found is not None:
+            return found, "in_place"
+    return None, None
+
+
+def edition_file(conn: psycopg.Connection, docs: Path | None, object_id: uuid.UUID, n: int) -> Path | None:
+    """Файл папки документов с содержимым версии n (размер, потом отпечаток) по путям этого объекта, или None.
+    Только папка документов, никогда хранилище: «Показать в папке» не показывает копию."""
+    row = conn.execute("SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s",
+                       (object_id, n)).fetchone()
+    if row is None or row[0] is None:
+        return None
+    return _in_docs(conn, docs, row[0], row[1], [object_id])
+
+
+def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
+           among: list | None = None) -> Path:
+    """Файл версии n: копия в хранилище, потом файл папки документов с тем же размером и отпечатком (правила — выше).
+    among — объекты, у которых можно взять те же байты (None — любые с этим digest); сама версия — всегда. Нет
+    версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere."""
+    object_id = object_uuid(object_id)
+    found, _ = _find(conn, store, object_id, n, among=among)
+    if found is None:
+        raise NotHere(f"obj:{object_id}: no copy of version {n} and no file with its content in the documents folder")
+    return found
+
+
+def file_state(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int) -> str | None:
+    """Состояние файла версии: copy, in_place, not_found; у версии без файла — None."""
+    try:
+        _, how = _find(conn, store, object_uuid(object_id), n)
+    except ObjectError:
+        return None
+    return how or "not_found"
+
+
+def had_copies(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = True) -> bool:
+    """Есть версия файла, у которой есть или была копия: до таблицы object_copy (lit-10a) — версия, которой locate
+    не находит. Там, где сегодня «в базе есть файлы» значит «хранилище обязано быть»: пустая папка хранилища при
+    потерянных копиях — неподключённый том. pulled=False — без файлов, которые пришли из облачного кристалла и ещё
+    не скачаны (fetch_files)."""
+    # a base born keeping files in place (db.prepare) that never made a store root has no copy to lose: a file that
+    # was edited or deleted in place is not a lost copy (PR 277 round: one deleted file blocked every later copy)
+    marks = dict(conn.execute("SELECT key, value FROM meta WHERE key IN ('files_in_place', 'store_made')").fetchall())
+    if "files_in_place" in marks and "store_made" not in marks:
+        return False
+    skip = "" if pulled else ("AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id "
+                              "AND so.origin = 'pulled')")
+    for object_id, n in conn.execute(f"SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL {skip} "
+                                     "ORDER BY v.object_id, v.n").fetchall():
+        found, _ = _find(conn, store, object_id, n)
+        if found is None:
+            return True
+    return False
+
+
+def volume_away(conn: psycopg.Connection, store: ObjectStore) -> bool:
+    """Корня хранилища нет, а у базы есть версия, которой locate не находит: это неподключённый том, а не ушедший
+    файл (как у бэкапа и ответа 503); экспорт тогда отказывает, а не идёт молча без файлов."""
+    return not (store.root / "0=ocfl_1.1").is_file() and had_copies(conn, store)
+
+
+def not_here(conn: psycopg.Connection, store: ObjectStore) -> int:
+    """Сколько версий файлов locate не находит ни копией, ни на месте (для сообщений init и doctor)."""
+    count = 0
+    for object_id, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest IS NOT NULL "
+                                     "ORDER BY object_id, n").fetchall():
+        found, _ = _find(conn, store, object_id, n)
+        count += found is None
+    return count
+
+
+def init_store(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = True) -> None:
+    """Корень хранилища перед копией (под OBJECTS_LOCK): есть — проверить; нет — создать, если копий не было
+    (had_copies). Дорогой обход had_copies идёт, только когда корня нет."""
+    if (store.root / "0=ocfl_1.1").is_file():
+        store.init(create=False)
+    else:
+        store.init(create=not had_copies(conn, store, pulled=pulled))
+    _store_made(conn)
+
+
+def _store_made(conn) -> None:
+    """The base has had a store root: from now on a missing root is a volume that is not connected."""
+    conn.execute("INSERT INTO meta (key, value) VALUES ('store_made', 'true'::jsonb) ON CONFLICT (key) DO NOTHING")
+
+
+def earlier_copies(conn: psycopg.Connection, store: ObjectStore) -> bool:
+    """В хранилище этой базы лежит хотя бы одна копия версии файла: по хранилищу и таблицам, без чтения файлов.
+    Для уведомления «amemo больше не копирует файлы.»; на сервере команды — False."""
+    if _team_server(conn) or not (store.root / "0=ocfl_1.1").is_file():
+        return False
+    for object_id, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest IS NOT NULL "
+                                     "ORDER BY object_id, n"):
+        if store.head(object_id) >= n:
+            return True
+    return False
+
+
+def free_name(docs: Path, name: str, conn=None, object_id: uuid.UUID | None = None) -> str:
+    """Путь в «Загрузках» для файла name, которого там ещё нет: «Загрузки/имя», «Загрузки/имя (2)» … Имя свободно,
+    только когда его нет ни на диске, ни в object_path у другого объекта (conn; файл того пути мог уйти, а строка
+    осталась — новая версия по нему не нашлась бы)."""
+    name = _nfc(PurePosixPath(_clean(name)).name) or "file"
+    stem, dot, ext = name.rpartition(".")
+    if not dot or not stem:
+        stem, ext = name, ""
+    for i in range(1, 10_000):
+        candidate = name if i == 1 else f"{stem} ({i}){'.' + ext if ext else ''}"
+        key = f"{UPLOADS}/{candidate}"
+        if _locate(docs, key, Path.exists) is not None:
+            continue
+        if conn is not None:
+            owner = conn.execute("SELECT object_id FROM object_path WHERE path = %s", (key,)).fetchone()
+            if owner is not None and owner[0] != object_id:
+                continue
+        return key
+    raise ObjectError(f"{UPLOADS}: no free name for {name}")
+
+
+def to_uploads(conn, docs: Path | None, object_id: uuid.UUID, src: Path, name: str, digest: str,
+               at: datetime) -> str | None:
+    """Файл версии, которая не встаёт в хранилище следом за последней копией (хранилище требует версии подряд):
+    в «Загрузки» папки документов со своим путём в object_path и местом файла, чтобы ничего не пропало. Нет папки документов
+    или запись не удалась — None (вызывающий предупреждает). Тот же файл уже лежит по такому пути — он и берётся."""
+    if docs is None or not _is(Path.is_dir, Path(docs)):
+        return None
+    root = Path(docs).resolve()
+    # the same file already kept for this object under «Загрузки»: it is taken, so every caller may repeat
+    # (second reading r2-objects-1)
+    for (rel,) in conn.execute("SELECT path FROM object_path WHERE object_id = %s AND path LIKE %s "
+                               "ORDER BY added_at, path", (object_id, f"{UPLOADS}/%")).fetchall():
+        file = _locate(root, rel)
+        if file is not None and _file_digest(file, None) == digest:
+            return rel
+    tmp = None
+    try:
+        key = free_name(root, name, conn, object_id)
+        target = sources.safe_join(root, key)
+        if target is None:
+            return None
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f".{target.name}.{uuid.uuid4().hex[:8]}.part")
+        shutil.copyfile(src, tmp)
+        if _file_digest(tmp, None) != digest:
+            return None
+        try:
+            os.link(tmp, target)                  # не затирает файл, который успел появиться по этому пути
+        except OSError as e:
+            if e.errno not in NO_LINKS:
+                return None
+            if os.path.lexists(target):
+                return None
+            os.replace(tmp, target)
+    except (OSError, ObjectError):
+        return None
+    finally:
+        if tmp is not None:
+            tmp.unlink(missing_ok=True)
+    _add_path(conn, key, object_id, at)          # имя свободно и в object_path (free_name): строка — этого объекта
+    if not _team_server(conn):
+        # место файла (lit-3): версия этих байт у объекта уже записана (adopt, fetch_files, keep_bytes)
+        row = conn.execute("SELECT n FROM object_version WHERE object_id = %s AND digest = %s ORDER BY n DESC LIMIT 1",
+                           (object_id, digest)).fetchone()
+        if row is not None:
+            places.note(conn, object_id, row[0], target, added_by="import", at=at)
+    return key
+
+
+def _has_copy(conn, store: ObjectStore, object_id: uuid.UUID, n: int, digest: str) -> bool:
+    """У версии есть копия в хранилище: своя или другой версии с тем же digest (файл на месте — не копия)."""
+    if _copy_file(store, object_id, n, digest) is not None:
+        return True
+    return any(_copy_file(store, o, m, digest) is not None for o, m in conn.execute(
+        "SELECT object_id, n FROM object_version WHERE digest = %s AND NOT (object_id = %s AND n = %s)",
+        (digest, object_id, n)).fetchall())
+
+
+def _store_in_row(store: ObjectStore, object_id: uuid.UUID, n: int, file: Path, name: str, digest: str, *,
+                  user: str, message: str) -> bool:
+    """Version n into the store, with the same file under the missing numbers before it (the store keeps versions in
+    a row; no row names those places, and _copy_file takes a place only when its digest is the version's). False —
+    the store already holds n or more: nothing is written (second reading r2-lost-3-gap, readers-4)."""
+    head = store.head(object_id)
+    if head >= n:
+        return False
+    for gap in range(head + 1, n):
+        store.add_version(object_id, gap, Path(file), name, digest, user=user, message=f"{message}, place of version {gap}")
+    store.add_version(object_id, n, Path(file), name, digest, user=user, message=message)
+    return True
+
+
+def keep_bytes(conn, store: ObjectStore, object_id: uuid.UUID, n: int, file: Path, name: str, digest: str, *,
+               agent: str, at: datetime) -> None:
+    """Байты известной версии, у которой нет копии, — в хранилище следом за последней копией, иначе в «Загрузки».
+    Не удалось ни то ни другое — ObjectError: вызывающий не сообщает об успехе, а байты не теряются молча."""
+    if _has_copy(conn, store, object_id, n, digest):
+        return
+    if _store_in_row(store, object_id, n, Path(file), name or "file", digest, user=agent, message=f"amemo: {name}"):
+        return
+    if to_uploads(conn, store.docs, object_id, Path(file), name or "file", digest, at) is None:
+        raise ObjectError(f"{name}: the file is known, but its bytes could not be kept (no copy of version {n} "
+                          "and no documents folder to put it in)")
+
+
 def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, *, agent: str) -> Version:
     """Файл из папки документов → объект и версия (правила — в описании модуля)."""
     _require_autocommit(conn)
@@ -209,26 +537,39 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
     name = _nfc(file.name)          # имя самого файла: у ссылки без расширения текст извлекался бы как у «без текста»
     try:
         with open(file, "rb") as f:
+            before = os.fstat(f.fileno())
             digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
-            size = os.fstat(f.fileno()).st_size
+            st = os.fstat(f.fileno())
+            size = st.st_size
     except OSError as e:
         raise ObjectError(f"{path}: the file is not readable ({e.strerror or e})") from e
+    if (before.st_size, before.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
+        # файл записывали, пока считался digest: такого содержимого не было ни у одного файла
+        raise ObjectError(f"{path}: the file is changing — cite it again when it is written")
+    _remember(file, st, digest)                        # locate не перечитает файл, пока он тот же
     with conn.transaction():
         # агент — до блокировки объектов, как в submit (разд. 7.5, шаг 1): пункты новой версии пишутся от его имени
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)
-        # под блокировкой: корень создаёт и чинит после сбоя один процесс. Создаётся он, только пока в базе нет
-        # файлов: пустая папка при файлах в базе — неподключённый том, а не новое хранилище
-        has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
-        store.init(create=not has_files)
+        # копия — только на сервере команды (участники берут байты оттуда, http_sync); личная база файл отмечает
+        # и не копирует, и у записи прямо в облачный кристалл тоже: место файла записано, его байты находит locate
+        copies = _team_server(conn)
+        if copies:
+            # под блокировкой: корень создаёт и чинит после сбоя один процесс (init_store)
+            init_store(conn, store)
         team = TEAM_OBJECTS.get()
         if team is not None:
             # командная запись: свой объект копии; путь документов остаётся за личным объектом
-            return _team_file(conn, store, team, file, name, digest, size, at, agent)
+            return _team_file(conn, store, team, file, name, digest, size, at, agent, copy=copies, st=st)
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
                            f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
             _add_path(conn, key, row[0], at)
+            if copies:
+                # сервер команды отдаёт участникам только копии: известная версия без копии получает её сейчас
+                keep_bytes(conn, store, row[0], row[1], file, name, digest, agent=agent, at=at)
+            else:
+                places.note(conn, row[0], row[1], file, added_by=agent, at=at, st=st)
             return Version(row[0], row[1], digest, "file", created=False)
         row = conn.execute("SELECT object_id FROM object_path WHERE path = %s", (key,)).fetchone()
         if row is not None:
@@ -244,15 +585,23 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         if n > 1:
             # в той же транзакции: версия и пункты пересмотра фиксируются вместе (разд. 8.8)
             review.on_new_version(conn, object_id, n, agent=agent, at=at)
-        store.add_version(object_id, n, file, name, digest, user=agent, message=f"amemo: {key}")
+        if copies and not _store_in_row(store, object_id, n, file, name, digest, user=agent, message=f"amemo: {key}"):
+            # the store holds n already (a try that failed after its copy): the same content is taken, other is not
+            store.add_version(object_id, n, file, name, digest, user=agent, message=f"amemo: {key}")
+        else:
+            places.note(conn, object_id, n, file, added_by=agent, at=at, st=st)
     return Version(object_id, n, digest, "file", created=True)
 
 
-def _team_file(conn, store, remote, file: Path, name: str, digest: str, size: int, at, agent: str) -> Version:
+def _team_file(conn, store, remote, file: Path, name: str, digest: str, size: int, at, agent: str, *,
+               copy: bool, st: os.stat_result | None = None) -> Version:
     """Файл командной записи (под OBJECTS_LOCK вызывающего): объект копии с этим содержимым или новый объект с одной
-    версией и своей копией в хранилище."""
+    версией. copy — байты копируются в хранилище (сервер команды, вложение перенесённой заметки: другого дома у
+    файла нет); иначе записывается место файла (lit-3), и запись в облачный кристалл копии не оставляет."""
     row = _team_object(conn, remote, "file", digest=digest)
     if row is not None:
+        if not copy:
+            places.note(conn, row[0], row[1], file, added_by=agent, at=at, st=st)
         return Version(row[0], row[1], digest, "file", created=False)
     object_id = uuid7()
     conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) VALUES (%s, 'file', %s, %s, %s)",
@@ -260,7 +609,10 @@ def _team_file(conn, store, remote, file: Path, name: str, digest: str, size: in
     conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                  "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, size, at))
     _own(conn, remote, object_id)
-    store.add_version(object_id, 1, file, name, digest, user=agent, message=f"amemo: team copy of {name}")
+    if copy:
+        store.add_version(object_id, 1, file, name, digest, user=agent, message=f"amemo: team copy of {name}")
+    else:
+        places.note(conn, object_id, 1, file, added_by=agent, at=at, st=st)
     return Version(object_id, 1, digest, "file", created=True)
 
 
@@ -281,14 +633,15 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)
-        has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
-        store.init(create=not has_files)
+        init_store(conn, store)
         team = TEAM_OBJECTS.get()
         if team is not None:
-            return _team_file(conn, store, team, Path(file), name, digest, size, at, agent)
+            return _team_file(conn, store, team, Path(file), name, digest, size, at, agent, copy=True)
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
                            f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
+            # известный digest — ещё не копия (файл на месте мог уйти): вложение из чужой папки amemo хранит само
+            keep_bytes(conn, store, row[0], row[1], Path(file), name, digest, agent=agent, at=at)
             return Version(row[0], row[1], digest, "file", created=False)
         object_id = uuid7()
         conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) "
@@ -424,7 +777,8 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
         if not isinstance(n, int) or isinstance(n, bool) or n < 1:
             raise ObjectError(f"{label}: version number {n!r} — an integer from 1 is required")
     versions = sorted(record.get("versions") or [], key=lambda v: v["n"])
-    paths = [_nfc(path) for path in record.get("logical_paths") or []]
+    # «\\» — «/» до проверки: \\host\share\x.pdf становится //host/share/x.pdf и отклоняется как абсолютный
+    paths = [_nfc(_clean(path)) for path in record.get("logical_paths") or []]
     for path in paths:
         _check_relative(path)                    # путь из чужой базы — тоже от корня папки документов вниз
     warnings: list[str] = []
@@ -435,9 +789,7 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
             if kind == "file":
                 # под блокировкой, как у ingest, и даже без файлов в подборке: версии с digest в базе означают
                 # корень хранилища — иначе следующая копия (ingest, adopt с файлом) сочла бы его неподключённым
-                has_files = conn.execute(
-                    "SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
-                store.init(create=not has_files)
+                init_store(conn, store)
             row = conn.execute("SELECT kind, original_name, media_type, url FROM object WHERE id = %s",
                                (object_id,)).fetchone()
             if row is None:
@@ -486,13 +838,19 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                     copies.append((n, Path(file), digest))
             for n, file, digest in copies:
                 head = store.head(object_id)
-                if n in have and head >= n:
-                    continue                             # версию и её копию база знала до вызова
+                if n in have and _copy_file(store, object_id, n, digest) is not None:
+                    continue                             # версию и её копию база знала до вызова (не место другой версии)
                 # версия новая для базы, а копия уже есть (сбой прошлой попытки после копии): add_version сам
                 # примет то же содержимое или откатит иное — как у ingest
-                if head < n - 1:
-                    warnings.append(f"{label}: the file of version {n} is not copied — the store has no copy of version "
-                                    f"{head + 1}; sources of this version will stay without a file")
+                if head != n - 1 and not (head == n and n not in have):
+                    if _find(conn, store, object_id, n)[0] is not None:
+                        continue                         # эти байты здесь уже есть: копия или файл на месте
+                    # хранилище требует версии подряд: файл ложится в «Загрузки» со своим путём, ничего не пропадает
+                    name = record.get("original_name") or file.name
+                    if to_uploads(conn, store.docs, object_id, file, name, digest, at) is None:
+                        warnings.append(f"{label}: the file of version {n} is not kept — the store has no copy of "
+                                        f"version {n - 1} and the documents folder is unavailable; sources of this "
+                                        "version will stay without a file")
                     continue
                 store.add_version(object_id, n, file, record.get("original_name") or file.name, digest,
                                   user=agent, message=f"amemo: adopt {label}")
@@ -543,6 +901,47 @@ def message(conn: psycopg.Connection, title: str) -> Version:
 def _team_server(conn) -> bool:
     from . import team
     return team.initialised(conn)
+
+
+def _before_team(conn, object_id: uuid.UUID, n: int) -> bool:
+    """Версия записана до того, как база стала сервером команды (meta.team.since)."""
+    row = conn.execute("SELECT date_trunc('second', v.recorded_at) <= (SELECT (value ->> 'since')::timestamptz FROM meta "
+                       "WHERE key = 'team') "
+                       "FROM object_version v WHERE v.object_id = %s AND v.n = %s", (object_id, n)).fetchone()
+    return bool(row and row[0])
+
+
+def copy_in_place(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> list[dict]:
+    """Перед режимом команды: каждая версия, найденная на месте, — копией в хранилище, по порядку номеров, пока номера
+    идут подряд (хранилище держит версии подряд). Ответ — версии, которые скопировать не удалось: {object, n, name}.
+    Отказа нет: старая редакция часто ушла навсегда (рецензия lost-3, readers-4)."""
+    _require_autocommit(conn)
+    left: list[dict] = []
+    with conn.transaction():
+        _lock(conn)
+        # the person turns the base into a team server: the root is made even when an old edition is gone (had_copies
+        # cannot tell a lost copy from a file edited in place until lit-10a); what is not copied is listed
+        store.init(create=True)
+        _store_made(conn)
+        rows = conn.execute("SELECT v.object_id, v.n, v.digest, o.original_name FROM object_version v "
+                            "JOIN object o ON o.id = v.object_id WHERE v.digest IS NOT NULL "
+                            "ORDER BY v.object_id, v.n").fetchall()
+        for object_id, n, digest, name in rows:
+            if _copy_file(store, object_id, n, digest) is not None:
+                continue
+            found, how = _find(conn, store, object_id, n)
+            if found is not None:
+                try:
+                    if _store_in_row(store, object_id, n, found, name or "file", digest, user=agent,
+                                     message="amemo team init: the file in place is copied"):
+                        continue
+                except StoreError as e:
+                    # the store could not be written (a full or read-only disk): team mode is not switched on, a
+                    # rerun skips what is copied already (second reading r2-team-1)
+                    if isinstance(e.__cause__, OSError):
+                        raise
+            left.append({"object": str(object_id), "n": n, "name": name})
+    return left
 
 
 def require_accepted(conn, path: str) -> None:
@@ -614,6 +1013,15 @@ def text(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
     return extraction(conn, store, object_id, n).pages
 
 
+def _from_cache(cached: list) -> sources.Extracted:
+    """Текст версии из строк object_text (page, text, text_source)."""
+    if cached[0][0] == 0:
+        return sources.Extracted(None, ocr_unavailable=cached[0][2] == "image")
+    image = frozenset(page for page, _, src in cached if src == "image")
+    return sources.Extracted([t for _, t, _ in cached], frozenset(page for page, _, src in cached if src == "ocr"),
+                             image, bool(image))
+
+
 def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int) -> sources.Extracted:
     """Текст версии с отметками OCR (sources.Extracted; pages None — текста нет или объект без файла), в NFC.
     Кэш object_text по digest хранит и происхождение страницы (text_source): layer — текстовый слой, ocr —
@@ -621,21 +1029,36 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
     image строится заново, как только OCR становится доступен (sources.ocr_languages)."""
     _require_autocommit(conn)
     object_id = object_uuid(object_id)
-    row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (object_id, n)).fetchone()
+    row = conn.execute("SELECT v.digest, o.original_name FROM object_version v JOIN object o ON o.id = v.object_id "
+                       "WHERE v.object_id = %s AND v.n = %s", (object_id, n)).fetchone()
     if row is None:
         raise ObjectError(f"obj:{object_id}: no version {n}", code="not_found")
-    digest = row[0]
+    digest, name = row
     if digest is None:
         return sources.Extracted(None)
     cached = conn.execute("SELECT page, text, text_source FROM object_text WHERE digest = %s ORDER BY page",
                           (digest,)).fetchall()
     if cached and not (any(src == "image" for _, _, src in cached) and sources.ocr_languages()):
-        if cached[0][0] == 0:
-            return sources.Extracted(None, ocr_unavailable=cached[0][2] == "image")
-        image = frozenset(page for page, _, src in cached if src == "image")
-        return sources.Extracted([t for _, t, _ in cached], frozenset(page for page, _, src in cached if src == "ocr"),
-                                 image, bool(image))
-    got = sources.extract_text(store.content(object_id, n))
+        return _from_cache(cached)
+    try:
+        file = locate(conn, store, object_id, n)
+    except NotHere:
+        if cached:                  # байтов здесь нет, а текст прочитан раньше: он и служит, распознавать нечего
+            return _from_cache(cached)
+        raise
+    # чтение выбирается по имени версии, а не по имени пути, который нашёл locate: те же байты под «a.pdf.bak»
+    got = sources.extract_text(file, PurePosixPath(name).suffix if name else None)
+    if got.pages is None and cached and cached[0][0] != 0:
+        return _from_cache(cached)  # чтение без страниц не заменяет прочитанные страницы (П6.18)
+    # текст пишется только для тех же байт: размер и время места — для открытия и показа, не для записи текста
+    try:
+        same = _digest(file) == digest
+    except OSError:
+        same = False
+    if not same:
+        if cached:
+            return _from_cache(cached)
+        raise NotHere(f"obj:{object_id} v{n}: the file found has other bytes")
     if got.pages is not None:
         got.pages = [_nfc(p.replace("\x00", "")) for p in got.pages]   # NUL в тексте PostgreSQL не хранит; NFC — после
         rows = [(digest, i + 1, t, "ocr" if i + 1 in got.ocr else "image" if i + 1 in got.image else "layer")
@@ -644,7 +1067,11 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         rows = [(digest, 0, "", "image" if got.ocr_unavailable else "none")]
     with conn.transaction(), conn.cursor() as cur:
         if cached:                                                 # сканы без OCR — теперь с ним
+            # текст страниц — не кэш (0070, amemo_text_guard): прежний заменяется только в транзакции нового чтения
+            # тех же байт, и настройка живёт до её конца
+            cur.execute("SELECT set_config('amemo.text_forget', 'on', true)")
             cur.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
+            cur.execute("SELECT set_config('amemo.text_forget', 'off', true)")
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
     return got
@@ -715,7 +1142,7 @@ def sheet(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | s
         raise ObjectError(f"obj:{object_id}: no version {n}", code="not_found")
     if row[0] is None:
         raise ObjectError(f"obj:{object_id}: version {n} has no file", code="invalid")
-    file = store.content(object_id, n)            # StoreError — не «не книга»: _BAD_FILE ловит и RuntimeError
+    file = locate(conn, store, object_id, n)      # StoreError — не «не книга»: _BAD_FILE ловит и RuntimeError
     try:
         wb = load_workbook(file, read_only=True, data_only=True)
     except (InvalidFileException, *extract._BAD_FILE) as e:

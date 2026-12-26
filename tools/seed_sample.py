@@ -236,7 +236,7 @@ def main(argv=None) -> int:
             print("amemo: в базе уже есть записи — образец пишется в пустую базу (или --force)", file=sys.stderr)
             return 2
         try:
-            result = seed(conn, ObjectStore(s.data), s.docs, s.agent)
+            result = seed(conn, ObjectStore(s.data, s.docs), s.docs, s.agent)
         except api.CheckRejected as e:
             print(f"amemo: {e}", file=sys.stderr)
             for issue in e.issues:

@@ -18,6 +18,8 @@ rule fails tests/test_versions_merge.py as it fails tests/test_merges.py):
   removed) plus what either side added; never a question;
 - content: values by property with their qualifiers (merges' value key), formula and table: one place each;
 - map: external_ids, one place per key;
+- bib: the card of a document, one place per field: the value in bib, its Latin form in bib_en and its origin in
+  bib_by are chosen together;
 - own: key, provenance, confidence and scope.visibility always stay own; ref is dropped.
 
 Two values are compared in one form, the form of content.version_key: NFC, texts without spaces at line ends and blank
@@ -60,7 +62,7 @@ from ..migrate import writer
 from . import content
 
 _FROM_MERGES = {"skip": "drop", "survivor": "own", "same": "single", "label": "lang", "union": "set", "text": "text",
-                "content": "content", "map": "map", "single": "single"}
+                "content": "content", "map": "map", "single": "single", "bib": "bib"}
 _DIFFERENT_HERE = {"confidence": "own", "scope": "scope", "summary_plain": "lang", "retrieval_context": "lang"}
 RULES: dict[str, str] = {f: _DIFFERENT_HERE.get(f, _FROM_MERGES[r]) for f, r in merges.FIELD_RULES.items()}
 SCOPE_RULES = {"project": "single", "discipline": "single", "visibility": "own"}
@@ -726,6 +728,17 @@ def _replay(base: dict, own: dict, cloud: dict, renames_own: Sequence[tuple[str,
     return base, own, cloud
 
 
+def _bib(run: _Run, base: Mapping, own: Mapping, cloud: Mapping) -> dict:
+    """The card: one place per bib field, holding its value, Latin form and origin together."""
+    fb, fo, fc = merges.bib_fields(dict(base)), merges.bib_fields(dict(own)), merges.bib_fields(dict(cloud))
+    out = {}
+    for name in sorted({*fb, *fo, *fc}):
+        value = run.place(f"bib.{name}", fb.get(name), fo.get(name), fc.get(name))
+        if value not in EMPTY:
+            out[name] = value
+    return {part: block for part, block in merges.bib_blocks(out).items() if block}
+
+
 # --- the merge ---
 
 def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mapping[str, Any], *,
@@ -765,6 +778,10 @@ def merge3(base: Mapping[str, Any] | None, own: Mapping[str, Any], cloud: Mappin
             value = _content(run, b, o, c)
         elif rule == "map":
             value = _map(run, name, b, o, c)
+        elif rule == "bib":
+            if name == "bib":
+                body.update(_bib(run, base, own, cloud))
+            continue
         elif rule == "scope":
             value = _map(run, name, b, o, c, SCOPE_RULES)
         else:

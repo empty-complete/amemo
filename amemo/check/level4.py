@@ -27,7 +27,7 @@ import uuid
 
 from rapidfuzz import fuzz
 
-from .. import duplicates, embed, lang, names, records, recipes, search, vocab
+from .. import cards, duplicates, embed, lang, names, records, recipes, search, vocab
 from ..records import PREFIX
 from .level1 import CODE_FIELD, Batch, Prepared
 from .report import Report
@@ -72,7 +72,10 @@ def check(conn, batch: Batch, report: Report, *, provider=None,
     check_semantic_error(on_semantic_error)
     if same_thing not in SAME_THING_MODES:
         raise ValueError(f"same_thing {same_thing!r}: allowed values are {', '.join(SAME_THING_MODES)}")
-    items = [it for it in batch.items if it.ok and it.target in CODE_FIELD]
+    # карточки встречаются только по своим ключам (cards.keys, 5.8): каналы названий, текста и векторов их не видят,
+    # и «Нагрузки и воздействия» двух сводов правил не сталкиваются (5.7)
+    items = [it for it in batch.items if it.ok and it.target in CODE_FIELD
+             and not (it.target == "atom" and cards.is_card(it.code, it.payload))]
     edited = {(it.target, it.record_id) for it in items if it.record_id is not None}
     if _names_channel(conn, items, report, mode=same_thing, crystal=crystal):
         return []                     # пакет отклонён по названию: эмбеддинг не нужен

@@ -5,7 +5,8 @@ ui у decision и parameter (1.4.0); 1.4.1 — только заголовок �
 1.4.5 — в amemo-answer: сначала память — до поиска в сети и по файлам, в том числе когда собирают сведения;
 1.4.6 — поиск внутри объекта (about) и марка с опечаткой; base_revision, revision_stale и «ответ потерялся — сначала
 проверь» в amemo-remember; 2.0.0 — классы сущностей стали видами атомов семьи object, абстрактный шаблон object;
-2.1.0 — naming у видов (как вид называет вещь) и вид связи merged_into (спецификация дубликатов)."""
+2.1.0 — naming у видов (как вид называет вещь) и вид связи merged_into (спецификация дубликатов);
+2.2.0 — селектор part: диапазон страниц файла в собственном источнике карточки (литература 4.1)."""
 from amemo import packs
 from amemo.check import templates
 
@@ -17,7 +18,8 @@ def _codes(scheme):
 
 
 def test_core_version():
-    assert CORE.version == "2.1.0"
+    assert CORE.version == "2.2.0"
+    assert "part" in _codes("selector_type")
 
 
 def test_core_new_codes():

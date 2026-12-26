@@ -378,3 +378,15 @@ blockquote.quote {
   min-height: 12rem;
   box-shadow: var(--surface-shadow);
 }
+
+/* где лежит файл версии (FileState): «Не найден» — тоном ожидания, а не красным */
+.file-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: var(--s-sm);
+  color: var(--muted);
+}
+.file-state-in_place {
+  color: var(--foreground);
+}

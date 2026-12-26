@@ -25,7 +25,7 @@ type Status = components["schemas"]["Status"];
 const STATUSES: Status[] = ["verified", "auto_verified", "needs_review", "draft", "deprecated", "superseded"];
 type Result = {
   id: string;
-  summary: { format?: string; counts?: Record<string, number> };
+  summary: { format?: string; counts?: Record<string, number>; warnings?: string[] };
   download: string;
   report: string | null;
 };
@@ -176,6 +176,21 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
                 objects: c.objects ?? 0,
               })}
         </p>
+        {!!res.summary.warnings?.length && (
+          <>
+            <h3>{t("bundles.warnings")}</h3>
+            <ul className="issues">
+              {res.summary.warnings.map((w) => (
+                <li key={w}>
+                  <span className="status" data-tone="wait">
+                    <Icon name="warn" />
+                  </span>
+                  {w}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
         <div className="editor__foot">
           <FileLink className="pillbtn" href={res.download} download={zipName(title, res.id)}>
             {t("bundles.download")}

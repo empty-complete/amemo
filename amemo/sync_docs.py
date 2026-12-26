@@ -642,10 +642,9 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
 
     given = {o["id"]: o for o in objects_}
     objects_mod._lock(conn)
-    # корень хранилища — как у objects.ingest: создаётся, только пока в базе нет файлов (иначе пустая папка — это
-    # неподключённый том)
-    has_files = conn.execute("SELECT EXISTS (SELECT 1 FROM object_version WHERE digest IS NOT NULL)").fetchone()[0]
-    store.init(create=not has_files)
+    # корень хранилища — как у objects.ingest: создаётся, только пока у базы не было копий (had_copies; иначе пустая
+    # папка — это неподключённый том)
+    objects_mod.init_store(conn, store)
     used = []
     created: set = set()
     for object_id, n in sorted(wanted):
@@ -681,8 +680,25 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
             path = _staged(state_dir, digest, person)
             if not path.is_file():
                 return "file_missing", used
+            head = store.head(object_id)
+            # the store may already hold this number from a unit that was refused or died before its commit (the
+            # rows rolled back, the store did not): the same bytes are taken as they are; only a store ahead of n
+            # with other bytes under n is a conflict (second reading r2-sync-1)
+            held = head >= n and store.version_digest(object_id, n) == digest
+            if object_id in created and head > n and not held:
+                return "object_conflict", used
             conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                          "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, path.stat().st_size))
+            if held and head > n:
+                used.append(path)
+                continue
+            if object_id in created:
+                # a record that cites version 2 of a file whose version 1 never left the person's computer: the store
+                # keeps versions in a row, so the same file stands under the missing numbers (stored once, no row
+                # names them) and version n follows (review paths-4)
+                for gap in range(head + 1, n):
+                    store.add_version(object_id, gap, path, o.get("original_name") or "file", digest, user=agent,
+                                      message=f"amemo sync: obj:{object_id}, place of version {gap}")
             store.add_version(object_id, n, path, o.get("original_name") or "file", digest, user=agent,
                               message=f"amemo sync: obj:{object_id}")
             used.append(path)
@@ -818,7 +834,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                                       "first"))
                     if proposals:
                         result = check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
-                                              provider=provider, on_semantic_error="skip", crystal=crystal)
+                                              provider=provider, on_semantic_error="skip", crystal=crystal,
+                                              received=True)      # правило 6: полученное тело не дописывается
                         if result.state == "rejected":
                             raise _Undo(result.report)
                         for record in unit["records"]:

@@ -24,6 +24,7 @@ import psycopg
 
 from . import __version__, bundle, lookup
 from .ids import uuid7
+from .objects import NotHere, ObjectError, locate, volume_away
 from .ocfl_store import StoreError
 
 FORMAT = "amemo.notes-md/1"
@@ -141,6 +142,7 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
     object_ids = {bundle._ref_uuid(s["object"]) for ss in found.values() for s in ss}
     objects = {o: lookup.get_object(conn, o) for o in sorted(object_ids)}
     file_of: dict[tuple[uuid.UUID, int], str] = {}
+    missing: list[str] = []
     links = bundle._links(conn, set(atoms))
 
     work = out.parent / f".{out.name}.{uuid7()}.part"
@@ -157,8 +159,17 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     target = work / rel
                     target.parent.mkdir(parents=True, exist_ok=True)
                     try:
-                        shutil.copyfile(store.content(o["id"], v["n"]), target)
-                    except (StoreError, OSError) as e:
+                        shutil.copyfile(locate(conn, store, o["id"], v["n"]), target)      # копия или файл на месте
+                    except NotHere as e:
+                        if volume_away(conn, store):
+                            raise bundle.BundleError(f"obj:{oid} version {v['n']}: the file is not copied from the "
+                                                     f"store: {bundle._reason(e)}") from e
+                        # файла здесь нет: заметки выходят без него, ссылка не ведёт в пустоту (рецензия lost-5)
+                        del file_of[(oid, v["n"])]
+                        target.unlink(missing_ok=True)
+                        missing.append(f"{o.get('original_name') or 'obj:' + str(oid)} v{v['n']}")
+                        continue
+                    except (StoreError, ObjectError, OSError) as e:
                         raise bundle.BundleError(f"obj:{oid} version {v['n']}: the file is not copied from the store: "
                                                  f"{bundle._reason(e)}") from e
         counts = {"notes": 0, "files": len(file_of) if with_files else 0}
@@ -227,6 +238,9 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
             part.unlink(missing_ok=True)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    if missing:
+        manifest = {**manifest, "warnings": [f"{len(missing)} files are not here and are left out: "
+                                             + ", ".join(missing)]}
     return manifest
 
 

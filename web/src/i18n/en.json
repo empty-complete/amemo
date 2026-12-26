@@ -518,7 +518,7 @@
       "by_locator": "Place not confirmed by a quote",
       "unresolved": "Place not found",
       "not_found": "Quote is not in the file",
-      "no_file": "File is not in the crystal",
+      "no_file": "File is not here",
       "no_text": "File has no text",
       "external": "External source, not checked",
       "error": "Check failed",
@@ -573,7 +573,17 @@
     "this_record": "this record",
     "slide": "slide {{n}}",
     "slide_of": "Slide {{n}} of {{count}}",
-    "no_slides": "The slides have no text"
+    "no_slides": "The slides have no text",
+    "state": {
+      "in_place": "In place",
+      "copy": "Copy",
+      "not_found": "Not found",
+      "not_here": "File is not here",
+      "only_in_file": "Only in file"
+    },
+    "check": {
+      "unchecked": "Not checked"
+    }
   },
   "card": {
     "tab_card": "Card",
@@ -1519,6 +1529,7 @@
       "no_text": "The file has no text: the place is not checked",
       "external_source": "The source is a web page or a message: the place is not checked",
       "source_error": "Text extraction failed",
+      "source_unchecked": "Source not checked",
       "numbers_unchecked": "Nothing to check the numbers against: the sources have no fragment",
       "label_long": "The label is over 80 characters: put the claim in the text",
       "edition_filled": "The edition is filled in from the file",
@@ -1638,6 +1649,7 @@
       "copy_file_missing": "The file has not arrived yet. Copy after the exchange",
       "settings": "The settings file cannot be changed",
       "edition_not_in_documents": "This edition's file is not in the documents folder",
+      "file_missing": "This edition's file is not here",
       "access_revoked": "Access to the server is closed.",
       "already_connected": "This crystal is already connected.",
       "already_queued": "The record is already waiting to be sent.",

@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from "react";
 
 let open = false;
+let shown = false; // the wizard is on screen, opened by hand or by itself: other notices wait for it
 const subs = new Set<() => void>();
 const emit = () => {
   for (const fn of subs) fn();
@@ -25,4 +26,20 @@ export const useWizardOpen = () =>
     },
     () => open,
     () => open,
+  );
+
+export function setWizardShown(value: boolean) {
+  if (shown === value) return;
+  shown = value;
+  emit();
+}
+
+export const useWizardShown = () =>
+  useSyncExternalStore(
+    (fn) => {
+      subs.add(fn);
+      return () => subs.delete(fn);
+    },
+    () => shown,
+    () => shown,
   );

@@ -104,7 +104,31 @@ FIELD_RULES: dict[str, str] = {
     "edition_of": "single", "valid_from": "single", "valid_to": "single", "rank": "single", "scope": "single",
     "basis": "single", "confidence": "single",
     "provenance": "survivor",       # происхождение остающейся; происхождение второй остаётся в её истории
+    # карточка документа (литература 4.1): значение поля, его латинская форма и происхождение — одно место
+    "bib": "bib", "bib_en": "bib", "bib_by": "bib",
 }
+BIB = ("bib", "bib_en", "bib_by")
+
+
+def bib_fields(body: dict) -> dict[str, dict]:
+    """Поля карточки по имени поля bib: {поле: {bib: …, bib_en: …, bib_by: …}} — только непустые части."""
+    out: dict[str, dict] = {}
+    for part in BIB:
+        block = body.get(part)
+        if isinstance(block, dict):
+            for name, value in block.items():
+                if value not in (None, [], {}, ""):
+                    out.setdefault(name, {})[part] = value
+    return out
+
+
+def bib_blocks(fields: dict[str, dict]) -> dict[str, dict]:
+    """Обратно к трём блокам тела; пустой блок не пишется."""
+    out: dict[str, dict] = {}
+    for name, parts in fields.items():
+        for part, value in (parts or {}).items():
+            out.setdefault(part, {})[name] = value
+    return out
 EMPTY = (None, [], {}, "")
 
 
@@ -237,6 +261,19 @@ def plan(a: dict, b: dict, a_ref: str, b_ref: str, choices: dict | None = None) 
                     if value not in EMPTY:
                         out[part] = value
                 body[field] = out
+        elif rule == "bib":
+            if field != "bib":
+                continue                                # латинская форма и происхождение идут вместе с полем
+            mine, theirs = bib_fields(a), bib_fields(b)
+            merged = dict(mine)
+            for name, parts in theirs.items():
+                merged[name] = single(f"bib.{name}", mine.get(name), parts)
+            blocks = bib_blocks(merged)
+            for part in BIB:
+                if blocks.get(part):
+                    body[part] = blocks[part]
+                else:
+                    body.pop(part, None)
         elif rule == "single":
             value = single(field, va, vb)
             if value not in EMPTY:

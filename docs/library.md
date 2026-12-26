@@ -35,7 +35,7 @@ conn = db.connect("postgresql://amemo:amemo@127.0.0.1:5435/amemo")
 db.prepare(conn)                                  # migrations and the core vocabulary
 
 docs = Path("my-docs")                            # the folder with your source files
-store = ObjectStore(Path("amemo-objects"))         # cited files, kept by content hash
+store = ObjectStore(Path("amemo-objects"), docs)   # earlier copies; files are read where they lie
 (docs / "pgvector").mkdir(parents=True, exist_ok=True)
 (docs / "pgvector" / "README.md").write_text(
     "## HNSW\n\nvector - up to 2,000 dimensions, halfvec - up to 4,000 dimensions\n")
@@ -54,7 +54,7 @@ result = check.submit(conn, store, docs, [Proposal("atom", fact)], agent="model:
 print(result.state, result.records[0]["status"])  # approved draft
 ```
 
-Levels 1–4 passed and the file was copied into the store. The atom stays a `draft` until the semantic
+Levels 1–4 passed; the file was marked by its digest and stays in `my-docs`. The atom stays a `draft` until the semantic
 review (level 5) or a person confirms it.
 
 **3. Try to cite something the file doesn't say**
@@ -82,8 +82,8 @@ The sections below cover the rest.
 - **Atoms** — typed statements (fact, term, method, decision, question, lesson,
   requirement, parameter). Things atoms talk about (project, document, edition,
   organization, person, place, software, topic) are atoms of the `object` family too.
-- **Objects** — source files and references, stored by content digest (OCFL):
-  a copy linked from a source is kept forever.
+- **Objects** — source files and references, known by content digest: a file stays where it lies, amemo keeps
+  its digest and path; copies made by earlier versions stay in the OCFL store.
 - **Links** — typed relations between atoms (a named thing — project, document, artifact — is an atom of a preset kind of family `object`), with end-pair rules,
   symmetry and retirement instead of deletion.
 - **Revisions** — nothing is overwritten: every change is a new revision with

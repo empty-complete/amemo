@@ -111,8 +111,9 @@ class Audit:
 
 
 @pytest.fixture
-def audit(serve, pg, monkeypatch):
-    client = serve()
+def audit(serve, pg, monkeypatch, tmp_path):
+    # documents of these tests lie in tmp_path without a copy (lit-1): the service reads them there
+    client = serve({"AMEMO_DOCS": str(tmp_path)})
     assert client.post(PREVIEW, json={}).status_code == 403
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     accounts.add(pg, "openai", "Revision account", "fixture-key")

@@ -35,11 +35,19 @@ def problem(response, status: int, code: str, path: str, method: str = "get") ->
 
 
 @pytest.fixture
+def serve(serve, docs):
+    """Служба с папкой документов фикстуры docs: личная база файл не копирует, служба читает его там (lit-1)."""
+    def start(env=None, **kw):
+        return serve({"AMEMO_DOCS": str(docs), **(env or {})}, **kw)
+    return start
+
+
+@pytest.fixture
 def wind(pg, docs, tmp_path):
     """Небольшая база: площадка ← станция ← датчик (part_of), факт о датчике с источником в PDF, урок, связь,
     папка, статус, пункт аудита; объекты — PDF, заметка .md, книга xlsx, переписка и страница сайта."""
     db.prepare(pg)
-    store = ObjectStore(tmp_path / "objects")              # то же хранилище, что у службы (AMEMO_DATA фикстуры serve)
+    store = ObjectStore(tmp_path / "objects", docs)        # то же хранилище, что у службы (AMEMO_DATA фикстуры serve)
     make_xlsx(docs / XLSX, {"Нагрузки": [["Район", "w0, кПа"], ["II", 0.3], ["III", 0.38]]})
     pdf = objects.ingest(pg, store, docs, PDF, agent=PERSON)
     note = objects.ingest(pg, store, docs, NOTE, agent=PERSON)
@@ -761,6 +769,7 @@ def test_object_view(serve, wind, pg):
     assert body["logical_paths"] == [PDF] and body["pages"] == 3 and body["sheets"] is None
     [version] = body["versions"]
     assert (version["n"], version["cited_by"]) == (1, 1) and version["digest"].startswith("sha256:")
+    assert version["state"] == "in_place"                     # файл на месте, копии нет (lit-1)
     [cited] = body["cited_by"]
     assert cited["record"] == {"ref": wind.w0, "label": "Давление ветра для района II", "kind": "fact"}
     assert (cited["version"], cited["quote"]) == (1, QUOTE)
@@ -820,39 +829,54 @@ def test_object_content(serve, wind, docs):
     problem(client.get(f"{V1}/objects/{oid(wind.pdf)}/versions/2147483648/content"), 400, "bad_request", path)
 
 
-def test_store_without_its_root_is_503(serve, wind, tmp_path):
-    """AMEMO_DATA без корня OCFL — том данных не подключён: это недоступность службы, а не «нет файла»."""
+def test_store_without_its_root_reads_files_in_place(serve, wind, tmp_path):
+    """П6.37: AMEMO_DATA без корня OCFL, а все файлы базы на месте — копий не было, файлы читаются оттуда."""
     client = serve({"AMEMO_DATA": str(tmp_path / "другое-хранилище")})
     url = f"{V1}/objects/{{}}/versions/1/{{}}"
-    for tail, object_id, params in (("content", wind.pdf, None), ("text", wind.pdf, None),
-                                    ("sheet", wind.book, {"name": "Нагрузки"})):
-        body = problem(client.get(url.format(oid(object_id), tail), params=params), 503, "store_unavailable",
-                       f"/objects/{{id}}/versions/{{n}}/{tail}")
-        assert "AMEMO_DATA" in body["detail"] and str(tmp_path) not in body["detail"]   # путь — только в журнал
+    assert client.get(url.format(oid(wind.pdf), "content")).status_code == 200
+    assert contract.check(client.get(url.format(oid(wind.pdf), "text")), "/objects/{id}/versions/{n}/text")["pages"]
+    assert client.get(url.format(oid(wind.book), "sheet"), params={"name": "Нагрузки"}).status_code == 200
 
 
-def test_copy_missing_from_the_store_is_404_and_logged(serve, wind, caplog):
-    """Корень хранилища есть, а копии нет (удалили вручную) или копия — ссылка за пределы папки объекта: 404
-    с подсказкой и предупреждение в журнале службы, а не 500. Текст, уже извлечённый в кэш, отдаётся и без копии."""
-    wind.store.content(wind.pdf.object_id, 1).unlink()
-    wind.store.content(wind.book.object_id, 1).unlink()
+def test_store_without_its_root_is_503_when_copies_were_made(serve, wind, tmp_path):
+    """AMEMO_DATA без корня OCFL, а у базы были копии, которых нигде больше нет, — том данных не подключён: это
+    недоступность службы, а не «нет файла»."""
+    picture = tmp_path / "picture.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n fixture")
+    kept = objects.store_file(wind.conn, wind.store, picture, "picture.png", agent=PERSON)
+    client = serve({"AMEMO_DATA": str(tmp_path / "другое-хранилище")})
+    body = problem(client.get(f"{V1}/objects/{oid(kept)}/versions/1/content"), 503, "store_unavailable",
+                   "/objects/{id}/versions/{n}/content")
+    assert "AMEMO_DATA" in body["detail"] and str(tmp_path) not in body["detail"]      # путь — только в журнал
+
+
+def test_file_not_here_is_404_and_logged(serve, wind, docs, tmp_path, caplog):
+    """Файл ушёл из папки документов, копии нет, или копия — ссылка за пределы папки объекта: 404 с подсказкой и
+    предупреждение в журнале службы, а не 500. Текст, уже извлечённый в кэш, отдаётся и без файла (П6.14)."""
+    (docs / PDF).unlink()
+    (docs / XLSX).unlink()
     objects.text(wind.conn, wind.store, wind.note.object_id, 1)
-    note = wind.store.content(wind.note.object_id, 1)
-    outside = wind.store.root.parent / "чужой.md"
-    note.rename(outside)
-    note.symlink_to(outside)
+    (docs / NOTE).unlink()
+    picture = tmp_path / "picture.png"
+    picture.write_bytes(b"\x89PNG\r\n\x1a\n fixture")
+    kept = objects.store_file(wind.conn, wind.store, picture, "picture.png", agent=PERSON)
+    copy = wind.store.content(kept.object_id, 1)
+    outside = wind.store.root.parent / "чужой.png"
+    copy.rename(outside)
+    copy.symlink_to(outside)
     client = serve()
     url = f"{V1}/objects/{{}}/versions/1/{{}}"
     with caplog.at_level("WARNING", logger="amemo.service"):
         for tail, object_id, params in (("content", wind.pdf, None), ("text", wind.pdf, None),
                                         ("content", wind.book, None), ("sheet", wind.book, {"name": "Нагрузки"}),
-                                        ("content", wind.note, None)):
+                                        ("content", wind.note, None), ("content", kept, None)):
             body = problem(client.get(url.format(oid(object_id), tail), params=params), 404, "not_found",
                            f"/objects/{{id}}/versions/{{n}}/{tail}")
-            assert "restore" in body["detail"] and str(wind.store.root) not in body["detail"]
-    assert caplog.text.count("the store has no copy of version 1") == 5
-    assert str(wind.store.root) in caplog.text                          # где именно — в журнале службы
+            assert "is not here" in body["detail"] and str(wind.store.root) not in body["detail"]
+    assert caplog.text.count("is not here") >= 6
     assert contract.check(client.get(url.format(oid(wind.note), "text")), "/objects/{id}/versions/{n}/text")["pages"]
+    view = contract.check(client.get(f"{V1}/objects/{oid(wind.pdf)}"), "/objects/{id}")
+    assert view["versions"][0]["state"] == "not_found"
 
 
 def test_object_text(serve, wind):

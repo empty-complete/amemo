@@ -9,6 +9,7 @@ from psycopg.types.json import Jsonb
 from .. import objects, private, visibility
 from ..agents import chat
 from ..ids import uuid7
+from ..ocfl_store import StoreError
 from . import browser, dialogue, evidence, jobs, orchestrator, scope, tariffs
 from .browser_policy import domain
 from .dispatch import Outcome, Refused, Step, StepType
@@ -398,7 +399,10 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         for doc in inputs["documents"]:
             if store is None:
                 raise Refused("document_unavailable", 409)
-            pages = objects.text(conn, store, doc["object"], doc["version"])
+            try:
+                pages = objects.text(conn, store, doc["object"], doc["version"])
+            except (StoreError, OSError):
+                raise Refused("source_unavailable", 409) from None      # файла здесь нет (рецензия readers-11)
             for page_no, page in enumerate((pages or [])[:3], 1):
                 if private.marked(page):
                     raise Refused("source_unavailable", 403)

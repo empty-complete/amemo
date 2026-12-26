@@ -1,5 +1,6 @@
-"""Объекты источников на PostgreSQL 18: файл копируется в хранилище один раз, изменённый даёт следующую версию,
-старый источник открывает свою копию; страницы сайтов и переписка; текст по digest; отметки статуса."""
+"""Объекты источников на PostgreSQL 18: файл из папки документов отмечается и не копируется (lit-1), изменённый даёт
+следующую версию; прежние копии и вложения читаются из хранилища; страницы сайтов и переписка; текст по digest;
+отметки статуса."""
 import copy
 import json
 import os
@@ -39,27 +40,26 @@ def docs(tmp_path):
 
 @pytest.fixture
 def store(tmp_path):
-    return ObjectStore(tmp_path / "objects")
+    return ObjectStore(tmp_path / "objects", tmp_path / "docs")
 
 
 def files_in(store) -> list:
     return sorted(p for p in store.root.rglob("*") if p.is_file() and "/content/" in p.as_posix())
 
 
-def test_file_is_copied_once(kb, docs, store):
+def test_file_is_marked_and_not_copied(kb, docs, store):
     first = objects.ingest(kb, store, docs, PDF, agent=AGENT)
     again = objects.ingest(kb, store, docs, PDF, agent=AGENT)
     assert first.created and not again.created
     assert (again.object_id, again.n, again.digest) == (first.object_id, 1, first.digest)
-    assert len(files_in(store)) == 1
-    assert store.content(first.object_id, 1).read_bytes() == (docs / PDF).read_bytes()
+    assert not store.root.exists()                                  # П2.1: хранилище копий пусто, корня нет вовсе
+    assert objects.locate(kb, store, first.object_id, 1) == (docs / PDF).resolve()
+    assert objects.file_state(kb, store, first.object_id, 1) == "in_place"
     record = lookup.get_object(kb, first.object_id)
     model_v1.ObjectRecord.model_validate_json(json.dumps(record), strict=True)          # выдача — в формате схемы
     assert record["logical_paths"] == [PDF] and record["kind"] == "file" and record["media_type"] == "application/pdf"
     assert record["versions"] == [{"n": 1, "digest": first.digest, "size": (docs / PDF).stat().st_size,
                                    "recorded_at": record["versions"][0]["recorded_at"]}]
-    ok, log = validate(store.root)
-    assert ok, log
 
 
 def test_store_file_keeps_a_file_from_outside_the_documents_folder(kb, docs, store, tmp_path):
@@ -90,19 +90,25 @@ def test_same_content_at_another_path_is_the_same_version(kb, docs, store):
     assert (copy.object_id, copy.n, copy.created) == (first.object_id, 1, False)
     assert lookup.get_object(kb, first.object_id)["logical_paths"] == ["Архив/СП 99 копия.pdf", PDF]
     assert lookup.object_by_path(kb, "Архив/СП 99 копия.pdf") == first.ref
-    assert len(files_in(store)) == 1
+    assert files_in(store) == []
+    (docs / PDF).unlink()                                           # второй путь того же файла — тоже место
+    assert objects.locate(kb, store, first.object_id, 1) == (docs / "Архив" / "СП 99 копия.pdf").resolve()
 
 
-def test_changed_file_gets_next_version_and_old_copy_stays(kb, docs, store):
+def test_changed_file_gets_next_version_and_read_text_stays(kb, docs, store):
+    """Файл изменили на месте: следующая версия. Байтов первой здесь больше нет (копии нет), а прочитанный её текст
+    остаётся и сверяет цитаты (П6.14)."""
     old = (docs / PDF).read_bytes()
     first = objects.ingest(kb, store, docs, PDF, agent=AGENT)
+    pages = objects.text(kb, store, first.object_id, 1)
     (docs / PDF).write_bytes(old + "\n% ред. 2".encode())
     second = objects.ingest(kb, store, docs, PDF, agent=AGENT)
     assert (second.object_id, second.n, second.created) == (first.object_id, 2, True)
-    assert store.content(first.object_id, 1).read_bytes() == old
     assert [v["n"] for v in lookup.get_object(kb, first.object_id)["versions"]] == [1, 2]
-    ok, log = validate(store.root)
-    assert ok, log
+    assert objects.file_state(kb, store, first.object_id, 1) == "not_found"
+    assert objects.file_state(kb, store, first.object_id, 2) == "in_place"
+    assert objects.text(kb, store, first.object_id, 1) == pages
+    assert files_in(store) == []
 
 
 def test_file_returned_to_old_content_reuses_old_version(kb, docs, store):
@@ -113,7 +119,8 @@ def test_file_returned_to_old_content_reuses_old_version(kb, docs, store):
     (docs / PDF).write_bytes(old)
     back = objects.ingest(kb, store, docs, PDF, agent=AGENT)
     assert (back.n, back.created) == (1, False)
-    assert store.head(first.object_id) == 2
+    assert kb.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (first.object_id,)).fetchone()[0] == 2
+    assert objects.file_state(kb, store, first.object_id, 1) == "in_place"
 
 
 @pytest.mark.parametrize("path, message", [
@@ -137,34 +144,60 @@ def test_failed_rows_leave_no_copy(kb, docs, store):
 
 
 def test_failed_copy_leaves_no_rows(kb, docs, store, monkeypatch):
+    """Копия вложения (store_file) не записалась — строк нет."""
     def broken(*args, **kwargs):
         raise OSError("диск переполнен")
 
     monkeypatch.setattr(store, "add_version", broken)
     with pytest.raises(OSError):
-        objects.ingest(kb, store, docs, PDF, agent=AGENT)
+        objects.store_file(kb, store, docs / PDF, "СП 99.pdf", agent=AGENT)
     assert kb.execute("SELECT count(*) FROM object").fetchone()[0] == 0
     monkeypatch.undo()
-    assert objects.ingest(kb, store, docs, PDF, agent=AGENT).created
+    assert objects.store_file(kb, store, docs / PDF, "СП 99.pdf", agent=AGENT).created
 
 
-def test_missing_store_with_files_in_db_is_refused(kb, docs, store):
-    """Хранилище пропало (пустая папка данных вместо тома), а база знает файлы: новый корень молча не создаётся —
-    иначе копии новых файлов ушли бы в пустую папку, а старые файлы второй раз уже не скопировались бы."""
-    objects.ingest(kb, store, docs, PDF, agent=AGENT)
+def test_ingest_needs_no_store(kb, docs, store, monkeypatch):
+    """Личная база файл не копирует: ни корня хранилища, ни add_version."""
+    def broken(*args, **kwargs):
+        raise AssertionError("личная база файл не копирует")
+
+    monkeypatch.setattr(store, "add_version", broken)
+    assert objects.ingest(kb, store, docs, PDF, agent=AGENT).created and not store.root.exists()
+
+
+def test_missing_store_with_lost_copies_is_refused(kb, docs, store, tmp_path):
+    """Хранилище пропало (пустая папка данных вместо тома), а у базы были копии, которых нигде больше нет: новый
+    корень молча не создаётся — иначе новые копии ушли бы в пустую папку. Файл папки документов отмечается и так:
+    ему хранилище не нужно (П6.37)."""
+    outside = tmp_path / "vault" / "схема.png"
+    outside.parent.mkdir()
+    outside.write_bytes(b"\x89PNG fixture")
+    objects.store_file(kb, store, outside, "схема.png", agent=AGENT)
     shutil.rmtree(store.root)
+    other = tmp_path / "vault" / "план.png"
+    other.write_bytes(b"\x89PNG other")
     with pytest.raises(StoreError, match="no store root"):
-        objects.ingest(kb, store, docs, "Заметки/узел.md", agent=AGENT)
-    with pytest.raises(StoreError, match=r"sources\[0\]: .*: no store root"):      # сбой сервера, не данных
-        objects.resolve_sources(kb, store, docs, {"sources": [{"path": "Заметки/узел.md"}]}, agent=AGENT)
-    assert kb.execute("SELECT count(*) FROM object").fetchone()[0] == 1 and not store.root.exists()
+        objects.store_file(kb, store, other, "план.png", agent=AGENT)
+    assert objects.ingest(kb, store, docs, "Заметки/узел.md", agent=AGENT).created
+    assert objects.had_copies(kb, store) and not store.root.exists()
+
+
+def test_missing_store_with_files_in_place_is_created(kb, docs, store, tmp_path):
+    """Все файлы базы лежат на месте: копий не было, первая копия создаёт корень (П6.37)."""
+    objects.ingest(kb, store, docs, PDF, agent=AGENT)
+    picture = tmp_path / "picture.png"
+    picture.write_bytes(b"\x89PNG pasted")
+    assert not objects.had_copies(kb, store)
+    assert objects.store_file(kb, store, picture, "picture.png", agent=AGENT).created and store.root.exists()
+    ok, log = validate(store.root)
+    assert ok, log
 
 
 def test_first_file_after_web_page_creates_the_store(kb, docs, store):
-    """Объекты без файлов не в счёт: страница сайта до первого файла не мешает создать корень хранилища."""
+    """Объекты без файлов не в счёт: страница сайта до первой копии не мешает создать корень хранилища."""
     objects.web(kb, "https://example.org/")
     objects.message(kb, "Письмо")
-    assert objects.ingest(kb, store, docs, PDF, agent=AGENT).created and store.root.exists()
+    assert objects.store_file(kb, store, docs / PDF, "СП 99.pdf", agent=AGENT).created and store.root.exists()
 
 
 def test_concurrent_ingest_of_one_file_gives_one_object(kb, docs, store):
@@ -340,8 +373,9 @@ def test_resolve_sources_names_the_failing_source(kb, docs, store):
         objects.resolve_sources(kb, store, docs, payload, agent=AGENT)
 
 
-def test_old_source_opens_its_own_copy(kb, docs, store):
-    """Атом ссылается на v1, файл изменили, новая ревизия — на v2: источник первой ревизии открывает копию v1."""
+def test_old_source_keeps_its_version_and_read_text(kb, docs, store):
+    """Атом ссылается на v1, файл изменили, новая ревизия — на v2: источник первой ревизии остаётся на v1; байтов v1
+    здесь больше нет, а прочитанный текст v1 остаётся (lit-1)."""
     old = (docs / PDF).read_bytes()
 
     def fact(codes):
@@ -351,6 +385,8 @@ def test_old_source_opens_its_own_copy(kb, docs, store):
     first = commit(kb, [Item("atom", objects.resolve_sources(kb, store, docs, fact(["t1"]), agent=AGENT))],
                    agent=AGENT)
     record_id = first.revisions[0].record_id
+    v1 = lookup.revision_sources(kb, "atom", first.revisions[0].revision_id)[0]["object"]
+    pages = objects.text(kb, store, v1, 1)
     (docs / PDF).write_bytes(old + b"%2")
     body = {k: v for k, v in fact(["t1", "ред. 2"]).items() if k != "ref"}
     commit(kb, [Item("atom", objects.resolve_sources(kb, store, docs, body, agent=AGENT), record_id=record_id)],
@@ -361,7 +397,8 @@ def test_old_source_opens_its_own_copy(kb, docs, store):
     assert (old_source["object"], old_source["object_version"]) == (new_source["object"], 1)
     assert new_source["object_version"] == 2
     object_id = old_source["object"].split(":", 1)[1]
-    assert store.content(object_id, 1).read_bytes() == old
+    assert objects.file_state(kb, store, object_id, 1) == "not_found"
+    assert objects.text(kb, store, object_id, 1) == pages
     assert "path" not in lookup.get(kb, "atom", record_id)["sources"][0]          # путь не входит в тело ревизии
 
 

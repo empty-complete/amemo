@@ -12,7 +12,8 @@ fuzzy       цитата найдена нечётким поиском (опе�
 by_locator  цитаты нет, страница найдена по локатору («табл. 11.1»)
 unresolved  цитаты нет, локатор не помог
 not_found   цитата не найдена — новый атом не записывается
-no_file     путь похож на файл, но файла нет — новый атом не записывается
+no_file     файла здесь нет (ни копии, ни файла на месте) и текста не сохранено — не ошибка: цитата остаётся,
+            источник тихий, без значка
 no_text     у файла нет текста: скан без OCR, .doc, .ppt, повреждённый или слишком большой файл …
 external    источник — название, а не файл (письмо, сайт)
 error       сбой при чтении или сверке файла (ошибка PyMuPDF и т. п.) — фоновая сверка его больше не повторяет,
@@ -41,8 +42,9 @@ MIN_CHARS_PER_PAGE = 50   # меньше в среднем — у PDF нет т�
 OCR_LANGUAGES = "rus+eng"  # языки tesseract по умолчанию (settings.DEFAULT_OCR_LANGUAGES); свои — ocr_languages
 
 # значок сверки для kb_get и веб-интерфейса; verdict-ов без значка в словаре нет
+# no_file, no_text и external тихие: значка нет
 MARKS = {"ok": "✓", "moved": "✓", "by_locator": "✓", "fuzzy": "≈",
-         "not_found": "⚠", "unresolved": "⚠", "no_file": "⚠", "error": "⚠"}
+         "not_found": "⚠", "unresolved": "⚠", "error": "⚠"}
 
 # расширения документов; остальное после точки («.ru», «.by», «.2016») — часть названия
 DOC_SUFFIXES = {
@@ -111,6 +113,14 @@ def as_page(value) -> int | None:
 def safe_join(root: Path, rel: str) -> Path | None:
     """Путь внутри root или None, если rel выводит наружу (../, абсолютный путь, сам root, ссылка наружу).
     Может вернуть и папку — вызывающий проверяет is_file()."""
+    # путь с диском или корнем (C:\x, \\host\share\x, //host/share/x) уводит наружу ещё до resolve(): resolve()
+    # на Windows уже обратился бы к чужому хосту — такой путь не трогается вовсе
+    try:
+        native = Path(rel)
+    except (TypeError, ValueError):
+        return None
+    if native.drive or native.root:
+        return None
     root = root.resolve()
     try:
         p = (root / rel).resolve()
@@ -124,11 +134,13 @@ def extract_pages(file: Path) -> list[str] | None:
     return extract_text(file).pages
 
 
-def extract_text(file: Path) -> Extracted:
+def extract_text(file: Path, suffix: str | None = None) -> Extracted:
     """Текст файла по страницам с отметками OCR. Страница PDF без текстового слоя (короче MIN_CHARS_PER_PAGE
     знаков), но с картинкой — скан: она распознаётся tesseract через PyMuPDF, если есть языковые данные
-    (ocr_setup); иначе остаётся как есть и попадает в image. Сбой самого распознавания — OcrError."""
-    suffix = file.suffix.lower()
+    (ocr_setup); иначе остаётся как есть и попадает в image. Сбой самого распознавания — OcrError.
+    suffix — расширение, по которому выбирается чтение (по умолчанию — расширение file): те же байты могут лежать
+    под другим именем («договор.pdf.bak»), а читаются по имени версии."""
+    suffix = (suffix or file.suffix).lower()
     if suffix in (".md", ".txt"):
         return Extracted([file.read_text(encoding="utf-8", errors="replace")])
     if suffix in (".xlsx", ".xlsm"):

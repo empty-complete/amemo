@@ -32,7 +32,7 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "atom_about": (DERIVED, None), "atom_derived": (DERIVED, None), "atom_property": (DERIVED, None),
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
     "search_code": (DERIVED, None), "embedding": (DERIVED, None), "embedding_model": (LOCAL, None),
-    "object_text": (DERIVED, None), "object_status": (LOCAL, None), "task": (LOCAL, None),
+    "object_text": (LOCAL, None), "object_status": (LOCAL, None), "task": (LOCAL, None),
     "record_name": (DERIVED, None),
     # своё устройство
     "object_path": (LOCAL, None), "crystal": (LOCAL, None), "crystal_log": (LOCAL, None),
@@ -68,6 +68,12 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # versions of one record (0059): pairs of an own record and its cloud version, and the person's answers — this
     # computer only, part of the backup, never sent
     "version_pair": (LOCAL, None), "version_answer": (LOCAL, None), "mirror_object": (LOCAL, None),
+    # files in place (literature, 0070): places of files, copies, facts read from the bytes, held files, equal texts,
+    # the box «Для AI», requests for a file, works with a count — this computer only, rows of the backup, never sent;
+    # object_text is no longer a cache that is built again: it is kept here and guarded (amemo_text_guard)
+    "object_place": (LOCAL, None), "object_copy": (LOCAL, None), "object_facts": (LOCAL, None),
+    "object_held": (LOCAL, None), "object_text_equal": (LOCAL, None), "object_agents": (LOCAL, None),
+    "file_request": (LOCAL, None), "doc_job": (LOCAL, None),
     # Каталист разбирает очередь (0043): его вердикты, групповые решения, служебная память, найденные заметки
     "catalyst_verdict": (LOCAL, None), "review_batch": (LOCAL, None), "review_batch_item": (LOCAL, None),
     "catalyst_destination": (LOCAL, None), "catalyst_consent": (LOCAL, None),
@@ -82,6 +88,10 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "read_mark": (LOCAL, None),
     # подтверждение привязки репозитория человеком — только это устройство
     "project_trust": (LOCAL, None),
+    # карточки документов (0071, литература 4.3): ключи выводятся из блока bib тела; имена-метки, записи как пришли
+    # и предложения — только это устройство; требования облачного кристалла к клиентам — только сервер
+    "card_key": (DERIVED, None), "cite_key": (LOCAL, None), "card_raw": (LOCAL, None), "card_proposal": (LOCAL, None),
+    "sync_need": (SERVER, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),

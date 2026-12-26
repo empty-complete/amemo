@@ -188,6 +188,7 @@ for (const theme of ["light", "dark"]) {
     ([l, t]) => {
       localStorage.setItem("amemo.locale", l);
       localStorage.setItem("amemo.theme", t);
+      localStorage.setItem("amemo.remember.docs-notice", "1"); // the one-time lit-1 notice is not a README picture
     },
     [lang, theme],
   );

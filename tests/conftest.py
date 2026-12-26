@@ -276,18 +276,19 @@ def serve(dsn, tmp_path):
 
 @pytest.fixture
 def store(tmp_path):
-    """Хранилище объектов OCFL во временной папке теста (корень создаёт первая запись файла)."""
+    """Хранилище объектов OCFL во временной папке теста (корень создаёт первая копия). Папка документов — та же, что
+    у фикстуры docs: личная база файл не копирует, objects.locate читает его там (lit-1)."""
     from amemo.ocfl_store import ObjectStore
 
-    return ObjectStore(tmp_path / "objects")
+    return ObjectStore(tmp_path / "objects", tmp_path / "docs")
 
 
 @pytest.fixture
 def store2(tmp_path):
-    """Хранилище объектов второй базы (pg2)."""
+    """Хранилище объектов второй базы (pg2): другой компьютер, своя папка документов."""
     from amemo.ocfl_store import ObjectStore
 
-    return ObjectStore(tmp_path / "objects2")
+    return ObjectStore(tmp_path / "objects2", tmp_path / "docs2")
 
 
 @pytest.fixture

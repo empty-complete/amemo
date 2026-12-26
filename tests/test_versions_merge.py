@@ -24,7 +24,9 @@ def test_every_schema_field_has_a_rule():
     assert set(merge.RULES) == set(model_v1.AtomPayload.model_fields)
     assert set(merge.SCOPE_RULES) == set(model_v1.Scope.model_fields)
     assert set(merge.CONTENT_RULES) == set(model_v1.Content.model_fields)
-    assert set(merge.RULES.values()) <= {"drop", "own", "single", "lang", "text", "set", "content", "map", "scope"}
+    assert set(merge.RULES.values()) <= {"drop", "own", "single", "lang", "text", "set", "content", "map", "scope",
+                                         "bib"}
+    assert {merge.RULES[f] for f in ("bib", "bib_en", "bib_by")} == {"bib"}
     for field in ("key", "provenance", "confidence"):
         assert merge.RULES[field] == "own"
 
@@ -454,3 +456,41 @@ def test_a_line_added_at_one_point_by_both_stands_once():
 def test_a_line_one_side_wrote_twice_stays_twice():
     out = merge.merge3(body("A"), body("A\nX\nX"), body("A\nB"))
     assert out.done and out.body["body"]["ru"].split("\n").count("X") == 2
+
+
+def card(title, title_en=None, by="person", **more):
+    out = {"kind": "document", "label": {"ru": "Метеостанции"}, "bib": {"type": "book", "title": title, **more},
+           "bib_by": {"type": "person", "title": by}}
+    if title_en:
+        out["bib_en"] = {"title": title_en}
+    return out
+
+
+def test_a_card_field_its_latin_form_and_origin_are_one_place():
+    base = card("Метеостанции", "Meteostantsii")
+    own = card("Метеостанции России", "Meteostantsii Rossii")
+    cloud = card("Метеостанции мира", "Meteostantsii mira", by="crossref")
+    out = merge.merge3(base, own, cloud)
+    assert where(out) == ["bib.title"]
+    place = out.places[0]
+    assert place.own == {"bib": "Метеостанции России", "bib_en": "Meteostantsii Rossii", "bib_by": "person"}
+    assert place.cloud == {"bib": "Метеостанции мира", "bib_en": "Meteostantsii mira", "bib_by": "crossref"}
+    chosen = merge.merge3(base, own, cloud, choices={place.path: "cloud"})
+    assert chosen.done
+    assert chosen.body["bib"]["title"] == "Метеостанции мира" and chosen.body["bib_en"] == {"title": "Meteostantsii mira"}
+    assert chosen.body["bib_by"]["title"] == "crossref" and chosen.body["bib"]["type"] == "book"
+
+
+def test_card_fields_changed_on_one_side_each_need_no_choice():
+    base = card("Метеостанции")
+    own = card("Метеостанции", publisher="Гидрометеоиздат")
+    cloud = card("Метеостанции", page="120-131")
+    out = merge.merge3(base, own, cloud)
+    assert out.places == [] and out.done
+    assert out.body["bib"] == {"type": "book", "title": "Метеостанции", "publisher": "Гидрометеоиздат",
+                               "page": "120-131"}
+
+
+def test_a_body_without_a_card_merges_as_before():
+    out = merge.merge3(body(), body(), body(text="один\nдва"))
+    assert not {"bib", "bib_en", "bib_by"} & set(out.body)

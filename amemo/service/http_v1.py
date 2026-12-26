@@ -383,7 +383,7 @@ def get_changes(request: Request) -> JSONResponse:
 
 def get_object(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.object_view(conn, request.path_params["id"]))
+        return JSONResponse(api.object_view(conn, request.path_params["id"], request.app.state.store))
 
 
 def get_object_content(request: Request) -> FileResponse:
@@ -749,6 +749,7 @@ async def document_settings(request: Request) -> JSONResponse:
             doc_settings.fetch(state.settings, body)
             with doc_settings.LOCK:
                 state.settings = doc_settings.change(state.settings, body)
+                state.store.docs = state.settings.docs      # objects.locate ищет файлы без копии уже в новой папке
         try:
             await run_in_threadpool(run)
         except doc_settings.DocSettingsError as e:
@@ -781,7 +782,8 @@ async def download_search_model(request: Request) -> JSONResponse:
 def doc_settings_view(state, conn, request: Request) -> dict:
     from .. import doc_settings
 
-    return doc_settings.view(conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))
+    return doc_settings.view(conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None),
+                             store=state.store)
 
 
 def merge_preview(request: Request) -> JSONResponse:
