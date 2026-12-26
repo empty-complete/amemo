@@ -15,6 +15,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
 import { FileBlock } from "../documents/FileBlock";
+import { fileVersion } from "../documents/fileVersion";
 import { Highlights } from "../documents/Highlights";
 import { Body } from "../record/Body";
 import { DocumentActions } from "./DocumentActions";
@@ -129,7 +130,8 @@ function ObjectView_({ o }: { o: Obj }) {
   const own = !!session.data?.owner && !session.data?.role;
   const { copy, message } = useCopy(t("record.copy_failed"));
   const navigate = useNavigate();
-  const last = o.versions[o.versions.length - 1];
+  // a file put back to earlier bytes: the version at its path is read and quoted (documents-lookup-3)
+  const last = fileVersion(o);
   // the file itself is not here: no preview reads its bytes (a text preview still serves from the stored text)
   const file = last && last.state !== "not_found" ? last : undefined;
   const path = o.logical_paths?.[0] ?? o.url ?? null;

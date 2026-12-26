@@ -7,8 +7,8 @@ import { ObjectPage, unparsed } from "./ObjectPage";
 import { parseRange } from "./SheetPreview";
 
 vi.mock("./PdfPage", () => ({
-  default: ({ page, quotes }: { page: number; quotes: string[] }) => (
-    <div>
+  default: ({ url, page, quotes }: { url: string; page: number; quotes: string[] }) => (
+    <div data-url={url}>
       PDF, страница {page}, цитат {quotes.length}
     </div>
   ),
@@ -87,6 +87,28 @@ test("a version whose file is not here gets no preview of its bytes", async () =
     expect(within(preview).getByText("Файла здесь нет")).toBeInTheDocument();
   } finally {
     sheet.versions.forEach((v, i) => {
+      v.state = kept[i];
+    });
+  }
+});
+
+test("a file put back to earlier bytes is read on its page: the version at its path (documents-lookup-3)", async () => {
+  const manual = db.objects[MANUAL] as unknown as {
+    back?: number;
+    versions: [{ state?: string }, { state?: string }];
+  };
+  const kept = manual.versions.map((v) => v.state);
+  manual.back = 1;
+  manual.versions[0].state = "in_place";
+  manual.versions[1].state = "not_found";
+  try {
+    await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+    const pdf = await screen.findByText(/PDF, страница/);
+    expect(pdf.getAttribute("data-url")).toContain("/versions/1/");
+    expect(screen.queryByText("Файла здесь нет")).toBeNull();
+  } finally {
+    delete manual.back;
+    manual.versions.forEach((v, i) => {
       v.state = kept[i];
     });
   }
