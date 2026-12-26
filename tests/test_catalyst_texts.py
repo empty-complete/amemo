@@ -18,6 +18,8 @@ STATES = {"executor_failed", "busy", "waiting_budget", "waiting_user", "unconfir
 
 # modules a Catalyst route reaches outside the Catalyst folders (the memory routes write through agents.memory)
 REACHED = ("agents/memory.py",)
+# routes of documents raise the same Refused, but their screens read error.code of the app (test_refusal_texts.py)
+APP_TEXTS = ("http_add.py", "http_cards.py", "http_copies.py", "http_requests.py", "http_zotero.py")
 CODE = re.compile(r"[a-z]+(?:_[a-z]+)*")
 
 
@@ -49,7 +51,7 @@ def server_codes():
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
-            if name == "Refused" and node.args:
+            if name == "Refused" and node.args and path.name not in APP_TEXTS:
                 codes |= set(_strings(node.args[0], names))
             if scoped:
                 for keyword in node.keywords:

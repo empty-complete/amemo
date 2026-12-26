@@ -3,6 +3,25 @@
     "notice": {
       "no_copy": "amemo no longer copies files.",
       "kept": "Earlier copies are in place."
+    },
+    "title": "Documents",
+    "do": {
+      "add": "Add"
+    },
+    "empty": "No documents.",
+    "added": "Added: {{count}}",
+    "path": "Path",
+    "old_app": "Update the app.",
+    "file": {
+      "title": "File",
+      "info": "{{type}} · {{pages}} pp. · {{size}}",
+      "do": {
+        "more": "More",
+        "open": "Open",
+        "reveal": "In folder",
+        "ai": "For AI"
+      },
+      "fingerprint": "Fingerprint"
     }
   }
 }

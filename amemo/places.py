@@ -24,6 +24,11 @@ amemo не копирует файл, который цитирует: он за
     известного места этого отпечатка (жёсткая или символическая ссылка), нового места не даёт; файл изменился на
     месте — прежняя строка уходит (gone_at) и остаётся следом прежней версии, живая строка — новая.
 
+  allowed(path, forbidden=…, side=…) — правило пути раздела 6.2 для пути, который прислал человек (браузер без
+    приложения) или билет окна выбора: абсолютный; обычный файл или папка после перевода стороны; не внутри папок
+    данных, состояния и настроек amemo; без частей, начинающихся с точки; у файла — документный тип, по первым байтам,
+    где у типа есть подпись. Вернуть путь, который этот процесс открывает; иначе PathRefused с кодом отказа.
+
 Место доверяется только после сверки отпечатка: note зовут, когда отпечаток файла только что взят из его байтов.
 Модуль ничего не пишет на диск."""
 from __future__ import annotations
@@ -51,6 +56,23 @@ _MNT = re.compile(r"/mnt/([A-Za-z])(?:/(.*))?", re.S)
 _WSL_SHARE = re.compile(r"//(?:wsl\.localhost|wsl\$)/([^/]+)(?:/(.*))?", re.S | re.I)
 _WSL_VALUE = re.compile(r"([^/:][^/]*?):(/.*)", re.S)
 _WSL_ROOT = re.compile(r"\\\\(?:wsl\.localhost|wsl\$)\\([^\\]+)\\?", re.I)    # вывод wslpath -w /
+
+
+# документные типы правила пути (раздел 6.2) и подписи их первых байтов; у rtf, odt и прочих zip — подпись zip
+DOCUMENT_TYPES = frozenset({".pdf", ".djvu", ".epub", ".doc", ".docx", ".rtf", ".odt", ".xls", ".xlsx", ".xlsm",
+                            ".ods", ".ppt", ".pptx", ".odp"})
+_ZIP, _OLE = b"PK\x03\x04", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+SIGNATURES = {".pdf": (b"%PDF-",), ".djvu": (b"AT&TFORM",), ".rtf": (b"{\\rtf",),
+              **{ext: (_ZIP,) for ext in (".epub", ".docx", ".odt", ".xlsx", ".xlsm", ".ods", ".pptx", ".odp")},
+              **{ext: (_OLE,) for ext in (".doc", ".xls", ".ppt")}}
+
+
+class PathRefused(ValueError):
+    """Путь не проходит правило раздела 6.2; code — код отказа службы."""
+
+    def __init__(self, message: str, code: str):
+        super().__init__(message)
+        self.code = code
 
 
 class NoDistro(ValueError):
@@ -347,3 +369,65 @@ def note_zotero(conn: psycopg.Connection, object_id: uuid.UUID, n: int, library:
                  "VALUES (%s, %s, %s, 'zotero', %s, %s, 'zotero', %s, %s)",
                  (place_id, object_id, n, key, key, at, at))
     return place_id
+
+
+def _inside(path: Path, root: Path | None) -> bool:
+    if root is None:
+        return False
+    try:
+        return path.is_relative_to(Path(root).resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def document_type(file: Path) -> bool:
+    """Файл документного типа: расширение из DOCUMENT_TYPES и первые байты его подписи."""
+    ext = file.suffix.lower()
+    if ext not in DOCUMENT_TYPES:
+        return False
+    try:
+        with open(file, "rb") as f:
+            head = f.read(16)
+    except OSError:
+        return False
+    return any(head.startswith(sig) for sig in SIGNATURES.get(ext, (b"",)))
+
+
+def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro: str | None = None,
+            folder: bool = False) -> Path:
+    """Путь, присланный человеком, по правилу раздела 6.2 → путь, который открывает этот процесс. forbidden — папки
+    amemo (данные, состояние, настройки): ни путь, ни то, куда он ведёт, не внутри них. folder — папка допустима
+    (её файлы проверяет вызывающий по document_type). Отказы (PathRefused.code): path_invalid — не абсолютный, пустой,
+    с частью на точку или с другой стороны; path_not_found — нет такого файла или папки; path_not_document — файл не
+    документного типа или папка там, где ждут файл; path_in_amemo — внутри папок amemo."""
+    if not isinstance(path, str) or not path.strip() or "\0" in path:
+        raise PathRefused("a path is required", "path_invalid")
+    text = path.strip()
+    try:
+        where = form(text, side=side, distro=distro)
+    except (ValueError, NoDistro) as e:
+        raise PathRefused(str(e), "path_invalid") from None
+    parts = [part for part in re.split(r"[\\/]", where.value.split(":", 1)[-1] if where.host == "wsl" else where.value)
+             if part]
+    if any(part.startswith(".") for part in parts):
+        raise PathRefused(f"{text}: a part of the path starts with a dot", "path_invalid")
+    local = path_of(where.host, where.value, side=side, distro=distro)
+    if local is None:
+        raise PathRefused(f"{text}: this side cannot reach the path", "path_invalid")
+    target = Path(local)
+    try:
+        real = target.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise PathRefused(f"{text}: no such file or folder", "path_not_found") from None
+    if any(_inside(real, root) or _inside(target, root) for root in forbidden):
+        raise PathRefused(f"{text}: a folder of amemo itself", "path_in_amemo")
+    if real.is_dir():
+        if not folder:
+            raise PathRefused(f"{text}: a folder, a file is expected", "path_not_document")
+        return target
+    if not real.is_file():
+        raise PathRefused(f"{text}: not a regular file", "path_not_found")
+    if not document_type(real):
+        raise PathRefused(f"{text}: not a document (pdf, djvu, epub, doc, docx, rtf, odt, xls, xlsx, xlsm, ods, ppt, "
+                          "pptx, odp)", "path_not_document")
+    return target

@@ -62,6 +62,9 @@ NOT_ENUM = {
     ("doc_job", "state"),
     # Zotero (0073): что стало с файлом отправленной карточки, откуда окружение цитаты — местные таблицы
     ("zotero_sent", "file"), ("quote_around", "origin"),
+    # карточка документа (0071): вид ключа, формат и состояние присланных данных, откуда ключ ссылки, чего ждёт обмен
+    ("card_key", "kind"), ("card_raw", "format"), ("card_proposal", "state"), ("cite_key", "origin"),
+    ("sync_need", "need"),
     ("catalyst_destination", "purpose"),
     ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено

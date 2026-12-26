@@ -202,7 +202,8 @@
     "library": "Библиотека",
     "collapse": "Свернуть колонку",
     "expand": "Развернуть колонку",
-    "news": "Новое"
+    "news": "Новое",
+    "documents": "Документы"
   },
   "folders": {
     "expand_folder": "Раскрыть «{{name}}»",
@@ -580,7 +581,10 @@
       "copy": "Копия",
       "not_found": "Не найден",
       "not_here": "Файла здесь нет",
-      "only_in_file": "Только в файле"
+      "only_in_file": "Только в файле",
+      "changing": "Меняется",
+      "no_access": "Нет доступа",
+      "not_downloaded": "Не скачан"
     },
     "check": {
       "unchecked": "Не сверено"
@@ -1661,6 +1665,7 @@
       "access_revoked": "Доступ к серверу закрыт.",
       "already_connected": "Этот кристалл уже подключён.",
       "already_queued": "Запись уже ждёт отправки.",
+      "batch_mixed": "Часть пакета — в облачном кристалле. Отмените его записи по одной.",
       "binding_exists": "Папка уже связана с другим кристаллом.",
       "binding_invalid": "Файл связи папки не читается.",
       "busy": "Идёт другое действие. Подождите.",
@@ -1738,7 +1743,14 @@
       "zotero_silent": "Zotero не ответил.",
       "zotero_forbidden": "Включите доступ в Zotero.",
       "zotero_version": "Эта версия Zotero не поддержана.",
-      "zotero_other": "Это другой Zotero."
+      "zotero_other": "Это другой Zotero.",
+      "ticket_unavailable": "Выбор устарел. Выберите снова.",
+      "ticket_required": "Только через окно выбора.",
+      "path_invalid": "Нужен полный путь.",
+      "path_not_found": "Файла нет.",
+      "path_not_document": "Это не документ.",
+      "path_in_amemo": "Это папка amemo.",
+      "not_readable": "Файл не читается."
     }
   },
   "roles": {
