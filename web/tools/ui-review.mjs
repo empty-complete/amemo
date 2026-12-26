@@ -1643,7 +1643,12 @@ async function fakeVersions(page, ref, st) {
     if (route.request().method() !== "GET") return route.fallback();
     const real = await route.fetch();
     const view = await real.json();
-    return json(route, { ...view, ...(st.record ? { versions: st.record() } : {}) });
+    // route.fetch goes to the service past the earlier routes: the crystal fakeTeam gives the record comes here
+    return json(route, {
+      ...view,
+      ...(st.crystal ? { crystal: st.crystal } : {}),
+      ...(st.record ? { versions: st.record() } : {}),
+    });
   });
   await page.route(
     (u) => under(u, ""),
@@ -3553,6 +3558,7 @@ const scenes = {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
     await fakeVersions(page, ref, {
+      crystal: { id: teamId(0), name: NAMES[0] },
       record: () => ({
         total: 1,
         other: null,
