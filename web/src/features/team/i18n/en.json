@@ -320,7 +320,8 @@
       "accepted": "{{crystal}} · accepted",
       "declined": "{{crystal}} · declined",
       "closed": "{{crystal}} · request closed",
-      "drop": "Remove"
+      "drop": "Remove",
+      "to": "To: {{host}}"
     },
     "asks": {
       "title": "Requests: {{count}}",
