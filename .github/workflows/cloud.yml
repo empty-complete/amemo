@@ -50,7 +50,7 @@ jobs:
     services:
       # the members' own databases (one per member, made by the scenarios); the server has its own in compose
       members-pg:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
         ports: ["5434:5432"]
         options: >-
@@ -153,7 +153,7 @@ jobs:
         range: [s01-s09, s10-s29, l01]
     services:
       members-pg:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
         ports: ["5434:5432"]
         options: >-
@@ -268,7 +268,7 @@ jobs:
     timeout-minutes: 25
     services:
       members-pg:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
         ports: ["5434:5432"]
         options: >-
@@ -329,7 +329,7 @@ jobs:
         seed: [1, 2, 3]
     services:
       members-pg:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
         ports: ["5434:5432"]
         options: >-
@@ -378,7 +378,7 @@ jobs:
     timeout-minutes: 25
     services:
       members-pg:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: members, POSTGRES_USER: members, POSTGRES_PASSWORD: members}
         ports: ["5434:5432"]
         options: >-

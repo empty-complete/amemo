@@ -5626,7 +5626,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Открыть» a file of a cloud crystal (lit-31): the bytes come from the server into the view cache (at most 1 GB, not a copy), checked against the digest before anything opens them; then the content address gives them. Taken back — 404 file_taken; closed to the person — 403 file_closed; another file — 409 other_file. Only a person. Off on a team server */
+        /** «Открыть» a file of a cloud crystal (lit-31): the bytes come from the server into the view cache (at most 1 GB, not a copy), checked against the digest before anything opens them; then the content address gives them. Taken back — 404 file_taken; never sent — 404 not_sent; closed to the person — 403 file_closed; another file — 409 other_file. Only a person. Off on a team server */
         post: operations["viewCloudFile"];
         delete?: never;
         options?: never;

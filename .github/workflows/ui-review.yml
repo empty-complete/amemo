@@ -34,7 +34,7 @@ jobs:
           || '[{"theme":"light","viewport":"desktop"},{"theme":"dark","viewport":"phone"}]') }}
     services:
       db:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
         ports: ["5432:5432"]
         options: >-
