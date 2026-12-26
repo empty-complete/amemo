@@ -1587,6 +1587,7 @@
       "507": "No space left"
     },
     "code": {
+      "card_home_field": "This field does not go to a cloud crystal",
       "kept_in_full": "The crystal is kept in full.",
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",

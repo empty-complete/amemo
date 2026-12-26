@@ -3698,6 +3698,20 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record")
+                # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
+                # never dropped in silence (cards-page-2)
+                from . import cards
+                if isinstance(payload, dict) and proposal.get("record_id") and \
+                        cards.is_card(payload.get("kind"), payload):
+                    try:
+                        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                           (uuid.UUID(str(proposal["record_id"])),)).fetchone()
+                    except ValueError:
+                        row = None
+                    lost = cards.cut(payload, row[0] if row else None)
+                    if lost:
+                        raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
+                                       f"cloud crystal: {', '.join(lost)}", code="card_home_field")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
             # a shared text (spec «Сейчас», «Запись общего текста»): together {room, version} goes to the server as
             # it is (the base is the room's, not renumbered); the field room — a text written together, now saved

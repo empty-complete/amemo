@@ -78,3 +78,24 @@ test("«Нет» closes one proposal; «Принять все» takes every open
   await user.click(screen.getByRole("button", { name: "Принять все" }));
   expect(asked.at(-1)).toEqual({ path: "accept", body: { items: [{ id: P1 }, { id: P2 }] } });
 });
+
+test("proposed tags from Zotero show as one line «Теги: 2»", async () => {
+  server.use(
+    http.get(`/api/v1/documents/${CARD}/proposals`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: P1,
+            card: CARD,
+            origin: "zotero",
+            created: "2026-12-26T10:00:00Z",
+            fields: [],
+            tags: ["a", "b"],
+          },
+        ],
+      }),
+    ),
+  );
+  await renderWithApp(<Proposals card={CARD} code="book" onChanged={() => {}} />);
+  expect(await screen.findByText("Теги: 2")).toBeInTheDocument();
+});
