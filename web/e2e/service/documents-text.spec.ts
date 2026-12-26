@@ -1,5 +1,5 @@
 // lit-11: the text of pages. «Забыть текст» on the page of a document takes its text away for good (the box asks
-// first); in the settings «Текст: …» shows the stored text and «Забыть лишний» forgets the text of versions no record
+// first); in the settings «Текст документов: …» shows the stored text and «Очистить» forgets the text of versions no record
 // cites that are not the newest.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ const pdf = (text: string) =>
       "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
 
-test("«Забыть текст» on a document and «Забыть лишний» in the settings", async ({ page }) => {
+test("«Забыть текст» on a document and «Очистить» in the settings", async ({ page }) => {
   const folder = filesFolder("text");
   const file = join(folder, "wind-survey.pdf");
   writeFileSync(file, pdf("Wind survey of the site, three winter months"));
@@ -35,8 +35,8 @@ test("«Забыть текст» on a document and «Забыть лишний�
     .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Документы и поиск", exact: true }).press("Enter");
-  await expect(settings.getByText(/^Текст: /)).toBeVisible();
+  await expect(settings.getByText(/^Текст документов: /)).toBeVisible();
   const unused = page.waitForResponse((r) => r.url().endsWith("/documents/text/forget-unused") && r.ok());
-  await settings.getByRole("button", { name: "Забыть лишний" }).click();
+  await settings.getByRole("button", { name: "Очистить", exact: true }).click();
   await unused;
 });

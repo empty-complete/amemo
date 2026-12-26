@@ -194,7 +194,8 @@ function Body({ who }: { who: string }) {
       </div>
       <div className="people__page">
         {p.label && <p className="people__muted">{nameOf({ ...p, label: null })}</p>}
-        <p>{where ? t("people.met_in", { crystals: where }) : t("people.not_met")}</p>
+        {/* about oneself «Не встречались» says nothing */}
+        {(where || !p.me) && <p>{where ? t("people.met_in", { crystals: where }) : t("people.not_met")}</p>}
         {p.card &&
           (p.card.gone ? (
             <p className="people__muted">{t("people.card_gone")}</p>

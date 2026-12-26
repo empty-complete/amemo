@@ -19,7 +19,8 @@ test("only the main crystal: its count, the mark, a hint and a merge that is off
     return all;
   });
   expect(main).toHaveTextContent("Основной");
-  expect(main).toHaveTextContent("основной");
+  // the badge «основной» goes: the name already says it
+  expect(within(main as HTMLElement).queryByText("основной")).toBeNull();
   expect(main).toHaveTextContent(/\d+ запис/);
   expect(within(main as HTMLElement).getByRole("button", { name: /нельзя влить/ })).toBeDisabled();
   expect(within(main as HTMLElement).getByRole("button", { name: "Переименовать" })).toBeEnabled();
@@ -153,9 +154,7 @@ test("projects: the person of the local service binds a folder, replaces another
   expect(db.projects[0]?.crystal).toBe(WORK);
   await user.click(within(form).getByRole("button", { name: "Заменить" }));
   await waitFor(() => expect(db.projects.map((p) => p.crystal_name)).toEqual(["Основной"]));
-  expect(
-    await screen.findByText("Папка привязана к «Основной». Закоммитьте .amemo.toml."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Привязано к «Основной».")).toBeInTheDocument();
   const list = await screen.findByRole("list", { name: "Проекты" });
   const [row] = within(list).getAllByRole("listitem");
   await user.click(within(row as HTMLElement).getByRole("button", { name: "Отвязать" }));
@@ -164,7 +163,7 @@ test("projects: the person of the local service binds a folder, replaces another
     within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
   );
   await waitFor(() => expect(db.projects).toEqual([]));
-  expect(await screen.findByText("Папка отвязана. Закоммитьте удаление .amemo.toml.")).toBeInTheDocument();
+  expect(await screen.findByText("Папка отвязана.")).toBeInTheDocument();
 });
 
 test("projects: without the local service there is nothing to bind", async () => {
