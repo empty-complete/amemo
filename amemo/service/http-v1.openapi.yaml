@@ -8819,6 +8819,7 @@ components:
               invited_at: { type: [string, "null"], format: date-time, description: "A refused join waits as a request: when its invitation was made" }
               uid: { type: string, format: uuid, description: "A known uid the request names (a refused join)" }
               known: { type: string, enum: [author, removed], description: "What the server knows of that uid" }
+              role: { type: string, enum: [reader, member, admin], description: "With a known uid: the role accepting it gives" }
               records: { type: integer, minimum: 0, description: "Records of that uid" }
               removed_at: { type: [string, "null"], format: date-time }
               proven: { type: boolean, description: "The request is signed by the accepted id of that uid; false — the uid is only named" }

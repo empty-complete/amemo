@@ -425,7 +425,7 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       {sure && (
         <Confirm
           title={asWord(sure)}
-          text={who(sure)}
+          text={`${who(sure)} · ${roleName(t, sure.role ?? "reader")}`}
           action={asWord(sure)}
           onClose={() => setSure(null)}
           run={async () => {

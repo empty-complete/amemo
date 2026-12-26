@@ -68,7 +68,7 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
       await p.getByRole("table", { name: "Очередь по причинам" }).waitFor();
     },
   ],
-  ["виды атомов", "./kinds", async () => {}],
+  ["виды записей", "./kinds", async () => {}],
   ["конструктор видов", "./kinds?view=templates", async () => {}],
   [
     "«+ Источник»",

@@ -218,6 +218,26 @@ def test_p10_15_the_second_computer_sends_a_card_already_there_and_gets_one_card
     assert home["bib"]["abstract"] == "at home" and home["bib"]["title"] == "Wind loads on the facades"
 
 
+def test_a_link_to_a_card_the_crystal_has_already_is_not_promised_to_stay_home(two):
+    """read-11: publish pairs the card with the one there, so the link leaves; the window said it stays."""
+    from sync_support import doc, publish
+    from amemo import sync
+    a, b, server = two["a"], two["b"], two["server"]
+    _, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    card_b, _ = _card_and_note(b, "Wind loads on the facades")
+    b.exchange()
+    note = b.write(doc("Смотри статью", ref="@y"), links=[{"rel": "see_also", "src": "@y", "dst": f"atm:{card_b}"}],
+                   crystal=b.personal)["records"][0]["record_id"]
+    preview = sync.publish_preview(b.conn, b.name, [f"atm:{note}"])
+    assert [d["ref"] for d in preview["already_there"]] == [f"atm:{card_b}"] and preview["home_links"] == []
+    publish(b, [uuid.UUID(str(note))])
+    b.exchange()
+    assert sync.links_home(b.conn, b.crystal) == set()
+    assert server.execute("SELECT count(*) FROM link WHERE src_atom = %s", (note,)).fetchone()[0] == 1
+
+
 def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusal(two):
     """Both publish before either exchanged: the server answers the second card_exists, the second computer pairs
     its card with the first and its record arrives citing that card; nothing is refused."""
@@ -242,10 +262,9 @@ def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusa
 def test_read10_exchange_cards_0_the_record_waiting_with_its_card_leaves_after_it_once_the_pull_brought_it(two):
     """B has read the server before (cursor above 0), so its exchange pushes before it pulls: the card waits, and in
     the second push of the same exchange it still goes before the record that cites it."""
-    from sync_support import publish
-    from test_service_write import fact
+    from sync_support import doc, publish
     a, b, server = two["a"], two["b"], two["server"]
-    a.write(fact())
+    a.write(doc("Записано раньше"))
     a.exchange()
     b.exchange()
     assert b.conn.execute("SELECT cursor FROM remote WHERE name = %s", (b.name,)).fetchone()[0] > 0

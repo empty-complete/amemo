@@ -115,7 +115,7 @@ test("своя заметка правится: заголовок → нова�
   expect(
     await screen.findByRole("heading", { level: 1, name: "Проверить мачту после бури" }),
   ).toBeInTheDocument();
-  expect(screen.getByText("ревизия 2")).toBeInTheDocument();
+  expect(screen.getByText("версия 2")).toBeInTheDocument();
 });
 
 test("a #tag written in the body joins the tags in the pool's spelling; # completes from the pool", async () => {
