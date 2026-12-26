@@ -66,7 +66,7 @@ export interface SharedOptions {
   /** A change refused for a private mark or the length: the text stays on this screen. */
   onRefused?: (code: string) => void;
   /** The room was made again from this text: build the editor again from the room (join). */
-  onRebuild?: () => void;
+  onRebuild?: (room: string) => void;
 }
 
 const b64 = (u: Uint8Array) => {
@@ -92,6 +92,8 @@ export class SharedText {
   ended: Ended | null = null;
   private pending: Uint8Array[] = [];
   private rebuild = false;
+  /** The room opened for this editor once (room.open): only then its document holds the text. */
+  opened = false;
   private flushing = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private awareTimer: ReturnType<typeof setTimeout> | null = null;
@@ -162,15 +164,18 @@ export class SharedText {
     const given = this.o.share();
     const share = {
       ...given,
-      payload: this.rebuild ? this.payload(given) : given.payload,
+      // a document the room never opened is empty: its text is the draft's, never ""
+      payload: this.rebuild && this.opened ? this.payload(given) : given.payload,
       client: this.doc.clientID,
     };
     const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });
     if (!back.ok) return this.fail(back);
+    // a room made again has a new id: the next messages and the save go to it
+    if (typeof back.json?.room === "string") this.o.room = back.json.room;
     if (this.rebuild) {
       this.pending = [];
       this.state = "closed";
-      this.o.onRebuild?.();
+      this.o.onRebuild?.(this.o.room);
     }
   }
 
@@ -192,6 +197,8 @@ export class SharedText {
     if (this.rebuild) return; // this editor is built again from the room
     if (event === "room.open") {
       if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
+      if (typeof data.room === "string") this.o.room = data.room;
+      this.opened = true;
       this.state = "open";
       this.version = Number(data.version ?? 0);
       this.people = (data.people as RoomPerson[] | undefined) ?? [];

@@ -15,7 +15,8 @@ import "./i18n/load";
 /** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
 export const SHOWN = true;
 const RETRY = 5000; // ms: offline, the room is asked again this often
-const KEEP = 1000; // ms: the draft of this computer follows the text this often
+const KEEP = 1000;
+const REBUILD = 1000; // ms between building the editor again and joining the room made again // ms: the draft of this computer follows the text this often
 
 /** The draft of a shared text on this computer (GET/PUT/DELETE /api/v1/live/drafts/{ref}). */
 export interface SharedDraft {
@@ -106,13 +107,20 @@ export function useTogether(i: TogetherInput): Together {
           payload: input.current.draft(),
           slot: input.current.slot,
         }),
-        onChange: () => setTick((n) => n + 1),
+        onChange: () => {
+          // the room's id can change (room.open of a room made again): the draft and the save follow it
+          if (current.current === inst) key.current = { room: inst.o.room, key: inst.o.key };
+          setTick((n) => n + 1);
+        },
         onRefused: (code) => setRefused(code),
-        onRebuild: () => {
-          void make(room, roomKey).then((next) => {
-            setShared(next);
-            void next.enter("join");
-          });
+        // the room was made again (a restart, a closed room): its new id, after a pause, so a refusal never loops
+        onRebuild: (again) => {
+          setTimeout(() => {
+            void make(again, roomKey).then((next) => {
+              setShared(next);
+              void next.enter("join");
+            });
+          }, REBUILD);
         },
       });
       key.current = { room, key: roomKey };

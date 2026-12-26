@@ -225,7 +225,8 @@ describe("SharedText", () => {
         rebuilt += 1;
       },
     });
-    e.text.insert(0, "набрано");
+    e.receive("room.open", { room: "room-1", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
+    e.text.insert(0, "набрано"); // the room was open before the break: these are its letters
     await e.enter("join");
     const share = sent[1]?.share as { payload: { body: { ru: string } } };
     expect(sent.map((b) => b.type)).toEqual(["room.join", "room.resume"]);
@@ -269,5 +270,40 @@ describe("ids in a shared text", () => {
   it("addedIds counts an id once more as added", () => {
     expect(addedIds(`${SERVER}`, `${SERVER} ${SERVER}`)).toEqual([SERVER]);
     expect(addedIds(`${SERVER} x`, `x ${SERVER}`)).toEqual([]);
+  });
+});
+
+describe("a room made again (read-3 together-send-0)", () => {
+  it("takes the new id of the room and never sends an unopened document as the text", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let rebuiltWith: string | null = null;
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "old-room",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: { body: { ru: "текст черновика" } }, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        if (body.type === "room.join") return { ok: false, status: 404, json: null, code: "no_room" };
+        return ok({ room: "new-room", left: [] });
+      },
+      onRebuild: (room) => {
+        rebuiltWith = room;
+      },
+    });
+    await e.enter("join"); // never opened: the server restarted before room.open came
+    const share = sent[1]?.share as { payload: { body: { ru: string } } };
+    expect(share.payload.body.ru).toBe("текст черновика");
+    expect(e.o.room).toBe("new-room");
+    expect(rebuiltWith).toBe("new-room");
+  });
+
+  it("room.open of a room made again gives its id", () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    a.receive("room.open", { room: "room-2", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
+    expect(a.o.room).toBe("room-2");
   });
 });

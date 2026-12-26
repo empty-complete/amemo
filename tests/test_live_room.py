@@ -547,3 +547,16 @@ def test_letters_typed_between_the_freeze_and_the_save_keep_their_person():
     boris.take(room.doc.get_update())
     again = room.freeze("b", 1)
     assert again.with_ == ["anna"] and again.touched
+
+
+def test_a_resume_answers_the_id_of_the_room_also_when_it_was_made_again():
+    """read-3 together-send-0: a room made again by resume has a new id, which reached the client only in room.open,
+    and the app never took it from there."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    base = {"current": BASE, "ancestor": BASE["payload"]}
+    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "после рестарта"}}, "client": 7}
+    made = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": share}, base)
+    assert made == {"room": hub.rooms[RECORD].id, "left": []}
+    again = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": "k", "share": share}, base)
+    assert again["room"] == hub.rooms[RECORD].id
