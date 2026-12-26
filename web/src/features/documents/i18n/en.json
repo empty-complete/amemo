@@ -236,6 +236,15 @@
       },
       "edition_done": "Two editions of one work."
     },
+    "request": {
+      "title": "File requests",
+      "named": "{{client}} asks for: {{name}}",
+      "unnamed": "AI asks for: {{name}}",
+      "do": {
+        "add": "Add",
+        "no": "No"
+      }
+    },
     "selected_one": "{{count}} selected",
     "selected_other": "{{count}} selected",
     "remove": {

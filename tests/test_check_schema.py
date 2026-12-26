@@ -20,6 +20,7 @@ CHECK_CODES = {
     "duplicate", "related",
     "basis_author_model", "basis_without_rule", "confidence_person", "bundle_pack_missing", "bundle_key_collision",
     "bundle_object_conflict", "bundle_pack_conflict", "deprecated_target", "same_thing", "card_label_differs",
+    "card_field_owned", "add_in_amemo",
 }
 
 REPORT = {

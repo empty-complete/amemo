@@ -236,6 +236,15 @@
       },
       "edition_done": "Две редакции одной работы."
     },
+    "request": {
+      "title": "Запросы файлов",
+      "named": "{{client}} просит: {{name}}",
+      "unnamed": "AI просит: {{name}}",
+      "do": {
+        "add": "Добавить",
+        "no": "Нет"
+      }
+    },
     "selected_one": "Выбран {{count}}",
     "selected_few": "Выбрано {{count}}",
     "selected_many": "Выбрано {{count}}",
