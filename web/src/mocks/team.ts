@@ -290,10 +290,14 @@ function teamRoutes(prefix: string) {
     http.get(`${prefix}/log`, () => HttpResponse.json({ entries: team.log })),
     // «Новые id» (net-6): nothing waits unless a test says so
     http.get(`${prefix}/ids`, () => HttpResponse.json({ waiting: [], same: [] })),
+    // requests to join by a crystal link (net-14): none waits unless a test says so
+    http.get(`${prefix}/asks`, () => HttpResponse.json({ asks: [] })),
   ];
 }
 
 export const handlersTeam = [
+  // the requests this person sent by a crystal link (net-14): the status bar asks on every page
+  http.get("/api/v1/asks", () => HttpResponse.json({ asks: [] })),
   http.post("/api/v1/remotes/preview", async ({ request }) => {
     const { url, code } = (await request.json()) as { url: string; code: string };
     if (/^http:\/\//i.test(url)) return problem(400, "not_https");
