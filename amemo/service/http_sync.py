@@ -82,7 +82,11 @@ def _file_of(conn, store, digest: str):
     if row is None:
         raise sync_docs.SyncError("no file of the team crystal has this content", code="not_found", status=404)
     from .. import objects
-    return objects.locate(conn, store, row[0], row[1])      # на сервере команды — только копии
+    try:
+        return objects.locate(conn, store, row[0], row[1])  # на сервере команды — только копии
+    except objects.NotHere:
+        # a version found nowhere (not copied at team init): 404 as the other readers; a broken store stays 500
+        raise sync_docs.SyncError("the server does not hold this file", code="not_found", status=404) from None
 
 
 async def sync_object(request: Request) -> FileResponse:

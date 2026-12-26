@@ -560,18 +560,24 @@ def _file_versions(conn: psycopg.Connection) -> list[dict]:
 
 
 def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
-    """Версии файла, которые вправе лежать без копии (lit-1): у объекта с версией того же digest есть путь в папке
-    документов (object_path). Только в личной базе: на сервере команды байты всегда копия."""
+    """Версии файла, которые вправе лежать без копии: у объекта с версией того же digest есть путь в папке документов
+    (object_path, lit-1) или записанное место файла этого отпечатка (object_place, lit-3: запись прямо в облачный
+    кристалл). Только в личной базе: на сервере команды байты всегда копия."""
     from . import team
 
     # на сервере команды — только версии, записанные до режима команды (их файл мог остаться на месте, lost-3)
     # since is written to the second: a version of that last second counts as before
+    server = team.initialised(conn)
     before = ("AND date_trunc('second', v.recorded_at) <= (SELECT (value ->> 'since')::timestamptz FROM meta "
-              "WHERE key = 'team')"
-              if team.initialised(conn) else "")
+              "WHERE key = 'team')" if server else "")
+    # место файла (lit-3) пишет только личная база
+    place = ("OR EXISTS (SELECT 1 FROM object_place q JOIN object_version u ON u.object_id = q.object_id AND u.n = q.n "
+             "WHERE u.digest = v.digest)") if not server and conn.execute(
+        "SELECT to_regclass('object_place')").fetchone()[0] else ""
     return {(str(object_id), n) for object_id, n in conn.execute(
-        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND EXISTS (SELECT 1 FROM "
-        "object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) " + before)}
+        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND (EXISTS (SELECT 1 FROM "
+        f"object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) {place}) "
+        + before)}
 
 
 def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, versions: list[dict],

@@ -3879,8 +3879,11 @@ const scenes = {
     const ref = await find("Ниже −40 °C показания Т-1");
     const id = ref.split(":")[1];
     await page.route(
-      (url) =>
-        url.pathname.endsWith(`/api/v1/records/${ref}`) || url.pathname.endsWith(`/api/v1/records/${id}`),
+      // the page asks /records/atm%3A<id>: the colon comes encoded
+      (url) => {
+        const path = decodeURIComponent(url.pathname);
+        return path.endsWith(`/api/v1/records/${ref}`) || path.endsWith(`/api/v1/records/${id}`);
+      },
       async (route) => {
         if (route.request().method() !== "GET") return route.continue();
         const res = await route.fetch();

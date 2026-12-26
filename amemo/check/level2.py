@@ -131,7 +131,7 @@ def check(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, batch
           agent: str, soft_quotes: bool = False, received: bool = False) -> dict[str, list[SourceCheck]]:
     """Уровень 2 над разобранной пачкой: замечания — в report, итоги — по меткам записей. StoreError — наружу.
     docs None — папка документов не настроена: источник с path — source_unresolved (спецификация 4, разд. 2)."""
-    if store.docs is None and docs is not None:
+    if store is not None and store.docs is None and docs is not None:
         # хранилище без папки документов (прежний вызов библиотеки): файл на месте читается из той папки, что дана
         store = ObjectStore(store.root, docs)
     run = _Level2(conn, store, docs, report, agent)

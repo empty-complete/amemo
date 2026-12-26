@@ -283,6 +283,7 @@ def copied(kb, store, docs, name="Заметки/узел.md"):
     """База как после 0.1.0a18: у версии есть копия в хранилище, а файл на месте потом изменён — без хранилища версии
     больше нигде нет (lit-1 копий не делает, поэтому копия кладётся здесь)."""
     version = objects.ingest(kb, store, docs, name, agent=PERSON)
+    kb.execute("DELETE FROM meta WHERE key = 'files_in_place'")     # 0.1.0a18 did not know this mark
     store.init(create=True)
     store.add_version(version.object_id, 1, docs / name, "узел.md", version.digest, user=PERSON, message="0.1.0a18")
     (docs / name).write_text("# Узел\n\nДругая редакция.\n", encoding="utf-8")

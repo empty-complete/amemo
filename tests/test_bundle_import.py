@@ -1173,3 +1173,21 @@ def test_m5_a_bundle_with_a_merge_round_trips(pg, pg2, monkeypatch, store, store
     assert done.counts["created"] == 2 and done.counts["links"] >= 1     # пункты проверки ввезённого — не ошибка
     assert pg2.execute("SELECT count(*) FROM link WHERE rel = 'merged_into' AND src_atom = %s AND dst_atom = %s "
                        "AND retired_at IS NULL", (b, a)).fetchone()[0] == 1
+
+
+def test_bytes_of_a_bundle_are_kept_for_a_local_version_whose_file_is_gone(pg, pg2, monkeypatch, store, store2, docs,
+                                                                          tmp_path):
+    # second reading r2-readers-1-bundle: the same file known here under another id, cited in place and deleted
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "b")
+    docs2 = store2.docs
+    docs2.mkdir(parents=True, exist_ok=True)
+    (docs2 / "заметка.md").write_bytes((docs / "заметка.md").read_bytes())
+    local = objects.ingest(pg2, store2, docs2, "заметка.md", agent=OTHER)
+    (docs2 / "заметка.md").unlink()
+    with pytest.raises(objects.NotHere):
+        objects.locate(pg2, store2, local.object_id, local.n)
+    got = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    assert got.counts["created"] >= 1
+    assert objects.locate(pg2, store2, local.object_id, local.n).read_bytes() == (docs / "заметка.md").read_bytes()

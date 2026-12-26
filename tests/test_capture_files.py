@@ -118,7 +118,7 @@ def test_snapshot_restores_attachment_content_and_revision(pgdb, docs, store, tm
         proposal["payload"]["attachments"] = [{"object": f"obj:{scan.object_id}", "object_version": scan.n}]
         ref = api.submit(source, store, docs, agent=OWNER, proposals=[proposal])["records"][0]["ref"]
         expected = api.record(source, ref)["attachments"]
-    snapshot = backup.snapshot(source_dsn, store.root, tmp_path / "snapshot")
+    snapshot = backup.snapshot(source_dsn, store.root, tmp_path / "snapshot", docs=docs)
     # the file lies in the documents folder without a copy: it stays outside the snapshot (lit-1)
     assert [v["object"] for v in snapshot["objects"]["outside"]] == [str(scan.object_id)]
     restored_store = ObjectStore(tmp_path / "restored", docs)

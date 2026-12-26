@@ -282,6 +282,7 @@ for (const [name, scene] of Object.entries(scenes)) {
     ([l]) => {
       localStorage.setItem("amemo.locale", l);
       localStorage.setItem("amemo.theme", "light");
+      localStorage.setItem("amemo.remember.docs-notice", "1"); // the one-time lit-1 notice is not a README picture
     },
     [lang],
   );

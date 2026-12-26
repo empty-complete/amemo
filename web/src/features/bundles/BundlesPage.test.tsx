@@ -1,5 +1,7 @@
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { ExportForm } from "./ExportForm";
 
@@ -43,4 +45,26 @@ test("по умолчанию — подборка amemo с файлами; «Д
   expect(screen.queryByText("Отчёт для чтения")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Собрать подборку" }));
   expect(await screen.findByText(/заметок · \d+ объектов · \d+ файлов/)).toBeInTheDocument();
+});
+
+test("files left out of the bundle are named under the numbers", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.post("/api/v1/bundles/export", () =>
+      HttpResponse.json({
+        id: "b1",
+        summary: {
+          format: "amem.bundle/1",
+          counts: { atoms: 2, links: 0, objects: 1 },
+          warnings: ["1 files are not here and are left out: отчёт.pdf v1"],
+        },
+        download: "/api/v1/bundles/b1/download",
+        report: null,
+      }),
+    ),
+  );
+  await renderWithApp(<ExportForm />, "/bundles");
+  await user.click(await screen.findByRole("button", { name: "Собрать подборку" }));
+  expect(await screen.findByText("Предупреждения")).toBeInTheDocument();
+  expect(screen.getByText("1 files are not here and are left out: отчёт.pdf v1")).toBeInTheDocument();
 });
