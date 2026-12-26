@@ -250,9 +250,45 @@ paths:
       summary: "Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. The answer names no path."
       operationId: documentAdd
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string"}}}}}}}
+      parameters: [{"name": "name", "in": "query", "schema": {"type": "string"}, "description": "With bytes: the name of the file"}, {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["drop", "picker", "capture"]}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string"}}}}}, "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentAdded"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/find:
+    post:
+      summary: "«Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser."
+      operationId: documentFind
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/held:
+    get:
+      summary: "Files waiting for a place: their number and bytes (lit-8)"
+      operationId: documentHeld
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["count", "size"], "properties": {"count": {"type": "integer"}, "size": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/held/save:
+    post:
+      summary: "«Сохранить»: the held bytes go to «Загрузки» of the documents folder as an ordinary file with a place; no copy in the store (lit-8)"
+      operationId: documentHeldSave
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"digests": {"type": "array", "items": {"type": "string"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["saved"], "properties": {"saved": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/held/{digest}:
+    delete:
+      summary: "«Удалить»: erase the held bytes of a file without a place; a file records cite is kept (409 records with their count)"
+      operationId: documentHeldDelete
+      tags: [maintenance]
+      parameters: [{"name": "digest", "in": "path", "required": true, "schema": {"type": "string"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/jobs:
     get:
@@ -5907,8 +5943,8 @@ components:
     ResearchDecision: {"type": "object", "additionalProperties": false, "required": ["id", "fingerprint", "decision", "client_key"], "properties": {"id": {"type": "string", "format": "uuid"}, "fingerprint": {"type": "string"}, "decision": {"type": "string", "enum": ["once", "skip", "permit_day", "revoke", "auto"]}, "client_key": {"type": "string"}}}
     ResearchDecisionResult: {"type": "object", "additionalProperties": false, "required": [], "properties": {"id": {"type": "string", "format": "uuid"}, "thread": {"type": "string", "format": "uuid"}, "state": {"type": "string"}, "version": {"type": "integer"}, "status": {"type": "string"}}}
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
-    DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", null]}}}
-    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
+    DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", "no_place", null]}, "digest": {"type": ["string", "null"]}}}
+    DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
     DocJob: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "state", "total", "done", "failed", "started_at", "stopped_at", "finished_at"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string"}, "state": {"type": "string", "enum": ["running", "stopped", "done", "failed"]}, "total": {"type": ["integer", "null"]}, "done": {"type": "integer"}, "failed": {"type": "integer"}, "started_at": {"type": "string", "format": "date-time"}, "stopped_at": {"type": ["string", "null"], "format": "date-time"}, "finished_at": {"type": ["string", "null"], "format": "date-time"}}}
     DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
     DocumentGraph:
@@ -8162,7 +8198,7 @@ components:
         size: { type: [integer, "null"] }
         recorded_at: { type: string, format: date-time }
         cited_by: { type: integer }
-        state: { type: [string, "null"], enum: [copy, in_place, not_found, null], description: "Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла" }
+        state: { type: [string, "null"], enum: [copy, in_place, not_found, no_place, null], description: "Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла" }
 
     ObjectView:
       type: object

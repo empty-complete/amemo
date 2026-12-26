@@ -325,6 +325,12 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
         found = _in_docs(conn, store.docs, digest, size, kin)
         if found is not None:
             return found, "in_place"
+        if not server:
+            # придержанные байты файла без пути (lit-8): строка «Без места»
+            from . import held
+            found = held.file_of(digest)
+            if found is not None:
+                return found, "no_place"
     return None, None
 
 
@@ -699,6 +705,32 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
                          "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, st.st_size, at))
             version = Version(object_id, 1, digest, "file", created=True)
         places.note(conn, version.object_id, version.n, file, added_by=agent, at=at, st=st)
+        pages = _keep_text(conn, digest, got, at) if got is not None else None
+    return AddedFile(version, got is None, pages)
+
+
+def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, place: Path | None = None) -> AddedFile:
+    """Байты без пути (held.take, lit-8) → объект и версия, текст из тех же байт; места нет. place — файл с теми же
+    байтами во временной папке или корзине: место записывается, а байты всё равно держатся."""
+    _require_autocommit(conn)
+    _check_agent(agent)
+    digest, st, got = _read_once(Path(file))
+    with conn.transaction():
+        conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+        at = _lock(conn)
+        row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
+                           f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
+        if row is not None:
+            version = Version(row[0], row[1], digest, "file", created=False)
+        else:
+            object_id = uuid7()
+            conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) "
+                         "VALUES (%s, 'file', %s, %s, %s)", (object_id, name, mimetypes.guess_type(name)[0], at))
+            conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                         "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, st.st_size, at))
+            version = Version(object_id, 1, digest, "file", created=True)
+        if place is not None:
+            places.note(conn, version.object_id, version.n, place, added_by=agent, at=at)
         pages = _keep_text(conn, digest, got, at) if got is not None else None
     return AddedFile(version, got is None, pages)
 

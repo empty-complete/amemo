@@ -1,0 +1,138 @@
+"""Файлы без пути (литература, lit-8; спецификация, раздел 6.3).
+
+POST /documents/add с телом application/octet-stream (?name=…&source=drop|picker|capture) — байты перетащенного или
+выбранного в браузере файла: amemo ищет файл на диске или придерживает байты (amemo/held.py).
+POST /documents/find — «Указать папку»: билет окна выбора (вид folder) или путь папки человека; придержанные
+  файлы, найденные там, получают место.
+POST /documents/held/save — «Сохранить»: придержанные байты → «Загрузки» папки документов.
+DELETE /documents/held/{digest} — «Удалить»: стереть придержанные байты; файл, который цитируют записи, — 409
+  records с числом записей.
+Всё — только человек своей службы; на сервере команды нет."""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+
+from starlette.responses import JSONResponse
+from starlette.routing import Route
+
+from .. import documents, held, places, team
+from ..catalyst.dispatch import Refused
+from ..ids import uuid7
+from . import problems, session, tickets
+from .app import API
+from .http_add import _forbidden
+from .http_v1 import _body, _call
+
+SOURCES = ("drop", "picker", "capture")
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+
+
+def _problem(exc: Exception):
+    if isinstance(exc, held.HeldError):
+        extra = {"count": exc.count} if exc.count is not None else {}
+        return problems.Problem(409, exc.code, str(exc), **extra)
+    return problems.Problem(exc.status, exc.code, exc.code.replace("_", " "))
+
+
+async def add_bytes(request, agent: str):
+    name = request.query_params.get("name", "").strip()
+    source = request.query_params.get("source", "picker")
+    if not name or source not in SOURCES:
+        raise problems.Problem(422, "invalid_request", "name and source (drop, picker, capture) are required")
+    incoming = request.app.state.settings.state / "held-incoming"
+    incoming.mkdir(parents=True, exist_ok=True, mode=0o700)
+    part = incoming / f"{uuid7()}.part"
+    size = 0
+    try:
+        with open(part, "xb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > documents.MAX_UPLOAD:
+                    raise problems.Problem(413, "document_too_large", "the file exceeds the limit of an edition")
+                f.write(chunk)
+        if not size:
+            raise problems.Problem(422, "invalid_request", "an empty file")
+
+        def call(conn):
+            if team.initialised(conn):
+                raise Refused("unavailable", 403)
+            return held.take(conn, request.app.state.store, part, name, source=source, agent=agent)
+
+        result = await _call(request, call)
+    except (Refused, held.HeldError) as exc:
+        raise _problem(exc) from None
+    finally:
+        part.unlink(missing_ok=True)
+    return JSONResponse({"added": [{**result, "changing": False, "pages": None}], "refused": []},
+                        headers={"Cache-Control": "no-store"})
+
+
+async def endpoint(request):
+    session.person_only(request, "Files without a place")
+    path = request.url.path
+    agent = request.state.agent
+    settings = request.app.state.settings
+    body = {} if request.method == "DELETE" else await _body(request)
+    folder = None
+    if path.endswith("/find"):
+        if set(body) == {"ticket"}:
+            try:
+                _kind, paths = tickets.take(settings.state, body["ticket"])
+            except tickets.TicketRefused:
+                raise problems.Problem(409, "ticket_unavailable", "the ticket is used, older than a minute or unknown") \
+                    from None
+        elif set(body) == {"paths"} and isinstance(body["paths"], list) and len(body["paths"]) == 1:
+            if os.environ.get("AMEMO_DESKTOP_PIPE") == "1":
+                raise problems.Problem(403, "ticket_required", "the service of the desktop app takes a ticket")
+            paths = body["paths"]
+        else:
+            raise problems.Problem(422, "invalid_request", "send {ticket} or {paths: [folder]}")
+        try:
+            folder = places.allowed(paths[0], forbidden=_forbidden(settings), folder=True)
+        except places.PathRefused as e:
+            raise problems.Problem(422, e.code, str(e)) from None
+        if not Path(folder).is_dir():
+            raise problems.Problem(422, "path_not_document", "a folder is expected")
+    digest = request.path_params.get("digest")
+    if digest is not None and not DIGEST.fullmatch(digest):
+        raise problems.Problem(404, "not_found", "no such held file")
+
+    def call(conn):
+        if team.initialised(conn):
+            raise Refused("unavailable", 403)
+        store = request.app.state.store
+        if folder is not None:
+            return {"bound": held.bind_folder(conn, store, Path(folder), agent=agent)}
+        if path.endswith("/save"):
+            digests = body.get("digests")
+            if set(body) - {"digests"} or (digests is not None and not (
+                    isinstance(digests, list) and all(isinstance(d, str) and DIGEST.fullmatch(d) for d in digests))):
+                raise Refused("invalid_request", 422)
+            return {"saved": held.save(conn, store, digests)}
+        return {"deleted": held.drop(conn, [digest])}
+
+    try:
+        result = await _call(request, call)
+    except (Refused, held.HeldError) as exc:
+        raise _problem(exc) from None
+    return JSONResponse(result, headers={"Cache-Control": "no-store"})
+
+
+async def waiting_endpoint(request):
+    session.person_only(request, "Files without a place")
+
+    def call(conn):
+        count, size = held.waiting(conn)
+        return {"count": count, "size": size}
+
+    return JSONResponse(await _call(request, call), headers={"Cache-Control": "no-store"})
+
+
+ROUTES = [
+    Route(API + "/documents/find", endpoint, methods=["POST"]),
+    Route(API + "/documents/held", waiting_endpoint, methods=["GET"]),
+    Route(API + "/documents/held/save", endpoint, methods=["POST"]),
+    Route(API + "/documents/held/{digest}", endpoint, methods=["DELETE"]),
+]

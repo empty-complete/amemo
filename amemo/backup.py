@@ -656,11 +656,16 @@ def snapshots(snapshot_dir: Path) -> list[dict]:
 
 
 def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None,
-             docs: Path | None = None) -> dict:
+             docs: Path | None = None, held: Path | None = None) -> dict:
     """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога.
     docs — папка документов: версии без копии ищутся в ней; не найденные нигде идут в список missing манифеста.
-    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4)."""
+    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4).
+    held — папка состояния службы: придержанные байты файлов без пути (held/, lit-8) едут в снимке, у них другого
+    дома нет; манифест перечисляет их в held с sha256 каждого."""
     name, created_at = _stamp(now)
+    if held is not None:
+        from . import held as held_
+        held_.configure(held)                 # locate видит придержанные байты: такие версии не «missing»
     snapshot_dir, objects_root = Path(snapshot_dir), Path(objects_root)
     target, tmp = snapshot_dir / name, snapshot_dir / f"{name}.tmp"
     if target.exists() or tmp.exists():
@@ -709,11 +714,14 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                     lock.execute("SELECT pg_advisory_unlock(%s)", (OBJECTS_LOCK,))
         if state["versions"]:
             _check_store(tmp / "objects", state["versions"], "snapshot")
+        kept = _copy_held(held, tmp / "held") if held is not None else []
         data = {"format": FORMAT, "kind": "amemo.snapshot", "created_at": created_at, "base_id": dump["base_id"],
                 "dump": {"manifest": f"pg/{Path(dump['manifest']).name}",
                          "sha256": _sha256(Path(dump["manifest"]))},
                 "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"],
                             "outside": state["outside"], "missing": state["missing"]}}
+        if kept:
+            data["held"] = kept
         _write_json(tmp / "manifest.json", data)
         os.replace(tmp, target)
         _fsync(snapshot_dir)
@@ -721,6 +729,35 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     return {**data, "path": str(target)}
+
+
+def _copy_held(state: Path, target: Path) -> list[dict]:
+    """Придержанные байты (state/held/*) → target; [{file, sha256}] по порядку имён."""
+    source = Path(state) / "held"
+    target.mkdir()
+    out = []
+    if not source.is_dir():
+        return out
+    for file in sorted(source.iterdir()):
+        if not file.is_file() or file.is_symlink():
+            continue
+        shutil.copy2(file, target / file.name)
+        out.append({"file": file.name, "sha256": _sha256(target / file.name)})
+    return out
+
+
+def _restore_held(source: Path, listed: list[dict], state: Path) -> int:
+    """Придержанные байты снимка → state/held новой папки состояния; каждый файл сверен по sha256 до записи."""
+    target = Path(state) / "held"
+    for item in listed:
+        name = Path(item["file"]).name
+        if name != item["file"] or _sha256(source / "held" / name) != item["sha256"]:
+            raise BackupError(f"{source}: the held file {item['file']} does not match the manifest")
+    target.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for item in listed:
+        if not (target / item["file"]).exists():
+            shutil.copy2(source / "held" / item["file"], target / item["file"])
+    return len(listed)
 
 
 def _read_snapshot(root: Path) -> tuple[dict, Path]:
@@ -881,8 +918,9 @@ def _require_empty_dir(path: Path) -> None:
         raise BackupError(f"{path}: the objects folder is not empty — a restore goes only into an empty or new one")
 
 
-def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict:
-    """Дамп (манифест .json) или полный снимок (каталог) → пустая база и, для снимка, пустая папка объектов."""
+def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: Path | None = None) -> dict:
+    """Дамп (манифест .json) или полный снимок (каталог) → пустая база и, для снимка, пустая папка объектов. held —
+    папка состояния: придержанные байты снимка (lit-8) ложатся в её held/."""
     source = Path(source)
     if source.is_dir():
         snap, manifest = _read_snapshot(source)
@@ -955,6 +993,8 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                 if objects_root.exists():
                     objects_root.rmdir()
                 os.replace(tmp, objects_root)
+            if snap.get("held") and held is not None:
+                report["held"] = _restore_held(source, snap["held"], held)
             report["objects"] = {"root": str(objects_root), "file_versions": len(snap["objects"]["file_versions"]),
                                  "outside": len(snap["objects"]["outside"]),
                                  "missing": list(snap["objects"].get("missing") or [])}
