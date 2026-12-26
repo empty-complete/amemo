@@ -845,6 +845,15 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
       return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: text });
     },
   );
+  // the draft of the shared text stays out of the real service: the next scene would be offered it, and the list of
+  // drafts would hold it
+  await page.route(
+    (url) => url.pathname.includes("/api/v1/live/drafts/"),
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status: 404, json: { title: "no draft", status: 404, code: "not_found" } })
+        : route.fulfill({ status: 204 }),
+  );
   await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
   await page.locator("h1").first().waitFor();
   await page.keyboard.press("ControlOrMeta+e");
