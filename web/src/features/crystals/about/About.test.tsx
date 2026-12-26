@@ -144,3 +144,11 @@ test("closing a link with waiting requests asks: «Заявки по ней: 2»
   );
   await waitFor(() => expect(closed).toEqual(["?keep=1", ""]));
 });
+
+test("the role is a word of the team section, not a code", async () => {
+  server.use(http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))));
+  server.use(http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])));
+  await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByText("администратор")).toBeInTheDocument();
+  expect(screen.queryByText("admin")).toBeNull();
+});

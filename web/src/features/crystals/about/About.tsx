@@ -13,6 +13,7 @@ import type { components } from "../../../api/schema";
 import { Check } from "../../../ui/Check";
 import { RegionState } from "../../../ui/RegionState";
 import { NeighbourAsk } from "../../team/Asks";
+import { roleName } from "../../team/words";
 import { FarRecent, FarTopic } from "../far/FarTopic";
 import { MovedSign } from "./Moved";
 import "./i18n/load";
@@ -59,7 +60,7 @@ export function About({ crystal }: { crystal: string }) {
     <section className="about" aria-label={t("about.title")}>
       <header className="about__head">
         <h1>{page.crystal.name}</h1>
-        {page.role && <span className="about__role">{page.role}</span>}
+        {page.role && <span className="about__role">{roleName(t, page.role)}</span>}
       </header>
       <p className="about__meta">
         {date && <span>{t("about.of", { date })}</span>}
