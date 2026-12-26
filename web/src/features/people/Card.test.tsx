@@ -46,3 +46,11 @@ test("a locked secret asks for the password; «Убрать» asks one line and 
   await waitFor(() => expect(screen.getByText(w.not_shown)).toBeInTheDocument());
   act(() => undefined);
 });
+
+test("«Назвались вами» · «Это я» opens «Ввести ключ»", async () => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, { claims: 2 });
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.me }));
+  expect(await screen.findByRole("dialog", { name: "Ввести ключ" })).toBeInTheDocument();
+});

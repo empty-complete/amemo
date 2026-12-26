@@ -22,7 +22,9 @@ import { IconButton } from "../../ui/IconButton";
 import {
   apart,
   crystalsOf,
+  keepDraft,
   nameOf,
+  ownCard,
   type PersonPage as Page,
   PEOPLE,
   people,
@@ -119,6 +121,32 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
         </Menu>
       </Popover>
     </MenuTrigger>
+  );
+}
+
+/** «Мой прежний id» (net-13): on a card of nobody here, its id goes into `was` of the own draft; it leaves the
+ * computer only with «Показать» or «Готово». */
+function OldId({ page }: { page: Page }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const own = useQuery(ownCard);
+  const id = page.card && /^[A-Za-z0-9_-]{43}$/.test(page.who) ? page.who : null;
+  const was = own.data?.draft.was ?? [];
+  if (!id || !own.data || was.includes(id)) return null;
+  const take = async () => {
+    const d = own.data;
+    if (!d) return;
+    await keepDraft({
+      about: d.draft.about ?? d.card?.about ?? "",
+      where: d.draft.where ?? [],
+      was: [...was, id].slice(-3),
+    });
+    await qc.invalidateQueries({ queryKey: PEOPLE });
+  };
+  return (
+    <Button size="sm" variant="ghost" onPress={() => void take()}>
+      {t("people.my_old_id")}
+    </Button>
   );
 }
 
@@ -245,6 +273,7 @@ function Body({ who }: { who: string }) {
               <>
                 <SameAs page={p} onDone={() => void refresh()} />
                 <FromServer page={p} onDone={() => void refresh()} />
+                <OldId page={p} />
                 <Button size="sm" variant="ghost" onPress={() => act.mutate(() => remove(p.who))}>
                   {t("people.remove")}
                 </Button>
