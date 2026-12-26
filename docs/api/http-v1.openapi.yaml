@@ -35,6 +35,7 @@ tags:
   - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
 
   - { name: speech }
+  - { name: references, description: "Reference lists of document cards: styles, order, language" }
   - { name: settings, description: "Installation settings of this device written to amemo.toml: the documents folder, semantic search, scan recognition" }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
@@ -235,6 +236,39 @@ paths:
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /references/list:
+    post:
+      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
+      operationId: makeReferenceList
+      tags: [references]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refs: { type: array, items: { type: string }, maxItems: 5000, description: "Records (atm: or keys), one of refs, folder, tag, keys" }
+                folder: { type: string, description: "A folder: its records and those of the folders below" }
+                tag: { type: string, description: "A tag: the records that carry it" }
+                keys: { type: array, items: { type: string }, maxItems: 5000, description: "Labels of cards (citation keys)" }
+                style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
+                order: { type: string, enum: [cited, alpha], default: cited, description: "As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it" }
+                language: { type: string, enum: [en, ru], default: en, description: "The words of a CSL style without its own language; GOST takes the language of each card" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceList" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/styles:
+    get:
+      summary: "The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server"
+      operationId: listReferenceStyles
+      tags: [references]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /documents:
     get:
@@ -9606,6 +9640,44 @@ components:
         added: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
         removed: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
 
+    ReferenceLine:
+      type: object
+      required: [id, text, html, latex, marks]
+      properties:
+        id: { type: string, description: "The card, atm:" }
+        text: { type: string, description: "The line as plain text, without marks" }
+        html: { type: string, description: "The line with <i>, <b> and links" }
+        latex: { type: string, description: "The line for LaTeX, escaped" }
+        marks: { type: array, items: { type: string, enum: [no_year, draft] }, description: "Shown in the window, never in the copied text" }
+    ReferenceList:
+      type: object
+      required: [style, sorts, order, language, lines, text, html]
+      properties:
+        style: { type: string }
+        sorts: { type: boolean, description: "The style sorts itself: the window offers no order" }
+        order: { type: string, enum: [cited, alpha] }
+        language: { type: string, enum: [en, ru] }
+        lines: { type: array, items: { $ref: "#/components/schemas/ReferenceLine" } }
+        text: { type: string, description: "The lines joined by line breaks" }
+        html: { type: string, description: "The lines as paragraphs" }
+    ReferenceStyle:
+      type: object
+      required: [id, origin, name, name_en, sorts, own_locale]
+      properties:
+        id: { type: string }
+        origin: { type: string, enum: [shipped, added] }
+        name: { type: string }
+        name_en: { type: string }
+        updated: { type: [string, "null"], description: "Date of the file or of the rules, YYYY-MM-DD" }
+        purpose: { type: [string, "null"], enum: [list, thesis, article, null], description: "What a GOST edition is for" }
+        sorts: { type: boolean }
+        own_locale: { type: boolean, description: "The style prints in its own language: the window offers no language" }
+    ReferenceStyles:
+      type: object
+      required: [styles, last]
+      properties:
+        styles: { type: array, items: { $ref: "#/components/schemas/ReferenceStyle" } }
+        last: { type: string }
     VersionCompare:
       type: object
       required: [from, to, same, changes]

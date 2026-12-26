@@ -125,6 +125,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        post: operations["makeReferenceList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/styles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server */
+        get: operations["listReferenceStyles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents": {
         parameters: {
             query?: never;
@@ -8934,6 +8968,53 @@ export interface components {
             added: components["schemas"]["VersionValue"][];
             removed: components["schemas"]["VersionValue"][];
         };
+        ReferenceLine: {
+            /** @description The card, atm: */
+            id: string;
+            /** @description The line as plain text, without marks */
+            text: string;
+            /** @description The line with <i>, <b> and links */
+            html: string;
+            /** @description The line for LaTeX, escaped */
+            latex: string;
+            /** @description Shown in the window, never in the copied text */
+            marks: ("no_year" | "draft")[];
+        };
+        ReferenceList: {
+            style: string;
+            /** @description The style sorts itself: the window offers no order */
+            sorts: boolean;
+            /** @enum {string} */
+            order: "cited" | "alpha";
+            /** @enum {string} */
+            language: "en" | "ru";
+            lines: components["schemas"]["ReferenceLine"][];
+            /** @description The lines joined by line breaks */
+            text: string;
+            /** @description The lines as paragraphs */
+            html: string;
+        };
+        ReferenceStyle: {
+            id: string;
+            /** @enum {string} */
+            origin: "shipped" | "added";
+            name: string;
+            name_en: string;
+            /** @description Date of the file or of the rules, YYYY-MM-DD */
+            updated?: string | null;
+            /**
+             * @description What a GOST edition is for
+             * @enum {string|null}
+             */
+            purpose?: "list" | "thesis" | "article" | null;
+            sorts: boolean;
+            /** @description The style prints in its own language: the window offers no language */
+            own_locale: boolean;
+        };
+        ReferenceStyles: {
+            styles: components["schemas"]["ReferenceStyle"][];
+            last: string;
+        };
         VersionCompare: {
             from: components["schemas"]["VersionPoint"];
             to: components["schemas"]["VersionPoint"];
@@ -9417,6 +9498,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrowserPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    makeReferenceList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Records (atm: or keys), one of refs, folder, tag, keys */
+                    refs?: string[];
+                    /** @description A folder: its records and those of the folders below */
+                    folder?: string;
+                    /** @description A tag: the records that carry it */
+                    tag?: string;
+                    /** @description Labels of cards (citation keys) */
+                    keys?: string[];
+                    /** @description The id of a style of GET /references/styles */
+                    style?: string;
+                    /**
+                     * @description As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it
+                     * @default cited
+                     * @enum {string}
+                     */
+                    order?: "cited" | "alpha";
+                    /**
+                     * @description The words of a CSL style without its own language; GOST takes the language of each card
+                     * @default en
+                     * @enum {string}
+                     */
+                    language?: "en" | "ru";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceList"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReferenceStyles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceStyles"];
                 };
             };
             default: components["responses"]["Problem"];

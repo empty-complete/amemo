@@ -168,6 +168,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # работы со счётом (lit-7): папка документов и другие; на сервере команды нет
     ("GET", f"{V}/documents/jobs"): OWN, ("POST", f"{V}/documents/jobs/{{id:uuid}}/stop"): OWN,
     ("POST", f"{V}/documents/jobs/{{id:uuid}}/continue"): OWN,
+    # список литературы (литература 8.4): вещь своего amemo, на сервере команды литература выключена
+    ("POST", f"{V}/references/list"): LOC, ("GET", f"{V}/references/styles"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
@@ -296,6 +298,7 @@ def off_features(principal: team.Principal | None, *, model: bool) -> list[str]:
                   if decide(HTTP.get(key), principal, model=model, what=name) is not None)
 
 TOOLS: dict[str, Rule] = {
+    "amemo_references": LOC,        # список литературы: литература — вещь своего amemo (литература 8.4)
     **{name: R for name in ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_card",
                             "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_graph_roles",
                             "amemo_graph_bridge", "amemo_vocab", "amemo_object_status", "amemo_tasks",
@@ -372,7 +375,7 @@ CLOUD_NEVER = frozenset({
     "amemo_duplicate_propose", "amemo_enrich_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_hook",
     "amemo_keeper_lesson", "amemo_keeper_note", "amemo_link_changes", "amemo_link_propose",
     "amemo_link_review_claim", "amemo_link_review_release", "amemo_link_review_resolve", "amemo_mark_object",
-    "amemo_object_status", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
+    "amemo_object_status", "amemo_references", "amemo_review_claim", "amemo_review_recommend", "amemo_review_release",
     "amemo_review_resolve", "amemo_task_cancel", "amemo_task_claim", "amemo_task_done", "amemo_task_release",
     "amemo_tasks", "amemo_verify_queue", "amemo_verify_record",
 })

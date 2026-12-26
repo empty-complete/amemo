@@ -1587,6 +1587,8 @@
       "places_open": "Merge first.",
       "read_only": "Read-only token",
       "not_found": "Not found",
+      "style_unknown": "No such style.",
+      "style_broken": "The style did not work.",
       "merge_self": "A record cannot merge with itself.",
       "merge_kind": "Only records of one kind merge.",
       "merge_crystal": "Records of different crystals cannot merge.",

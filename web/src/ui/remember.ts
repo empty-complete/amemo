@@ -4,7 +4,9 @@ const PREFIX = "amemo.remember.";
 
 export type Remembered = "docs-notice";
 /** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app). */
-export type RememberedValue = "docs-folder";
+export type RememberedValue = "docs-folder" | RefsChoice;
+/** The order and the language of the list window (literature 8.4). */
+export type RefsChoice = "refs-order" | "refs-language";
 
 export function remembered(key: Remembered): boolean {
   try {
@@ -36,4 +38,10 @@ export function keep(key: RememberedValue, value: string): void {
   } catch {
     // storage closed: nothing to keep
   }
+}
+
+/** One of a few values, or fallback when nothing (or something else) is kept. */
+export function recall<T extends string>(key: RememberedValue, allowed: readonly T[], fallback: T): T {
+  const value = recalled(key);
+  return (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
 }

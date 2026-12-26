@@ -21,6 +21,7 @@ import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
+import { useReferenceWindow } from "../references/open";
 import { RowSyncMark } from "../team/marks";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
@@ -166,6 +167,7 @@ export function RecordList({
   const [toCrystal, setToCrystal] = useState(false);
   const [exporting, setExporting] = useState<string[] | null>(null);
   const moveMany = useMoveRecords();
+  const references = useReferenceWindow();
   const scope = JSON.stringify([folder, filter]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: другой набор — выбор сбрасывается
   useEffect(() => {
@@ -239,6 +241,13 @@ export function RecordList({
           )}
           <Button size="sm" variant="outline" onPress={() => void refs().then(setExporting)}>
             {t("select.export")}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            onPress={() => void refs().then((r) => references.open({ refs: r }))}
+          >
+            {t("refs.do.list")}
           </Button>
           <Button size="sm" variant="ghost" onPress={clear}>
             {t("select.clear")}
@@ -318,6 +327,7 @@ export function RecordList({
           </Dialog>
         </Modal>
       </ModalOverlay>
+      {references.window}
     </section>
   );
 }
