@@ -13,7 +13,14 @@ import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
 import { keep, recalled } from "../../ui/remember";
 import "./i18n/load";
 
-type Body = { ticket: string } | { paths: string[] };
+type Body = { ticket: string } | { paths: string[] } | { identifier: string };
+
+/** A DOI, an ISBN, an arXiv id or an address typed into the field instead of a path (lit-17a): a card without a file,
+ * nothing goes to the network. A path starts with a drive, a slash or a backslash. */
+export const isIdentifier = (text: string) =>
+  /^(https?:\/\/|doi:|10\.\d{4,}\/|arxiv:|\d{4}\.\d{4,5}(v\d+)?$|(97[89][-\s]?)?\d[-\d\s]{8,15}[\dXx]$)/i.test(
+    text.trim(),
+  );
 
 /** The folder of a path, with its separator, as the person typed it (C:\Docs\a.pdf → C:\Docs\). */
 export const folderOf = (path: string) => {
@@ -49,7 +56,7 @@ export function AddDocument() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const typed = path.trim();
-    if (typed) add.mutate({ paths: [typed] });
+    if (typed) add.mutate(isIdentifier(typed) ? { identifier: typed } : { paths: [typed] });
   };
   const result = add.data;
   return (
@@ -92,7 +99,9 @@ export function AddDocument() {
       )}
       <p role="status" aria-live="polite" className="docs-add__status">
         {oldApp && t("docs.old_app")}
-        {result && result.added.length > 0 && t("docs.added", { count: result.added.length })}
+        {result &&
+          result.added.length + (result.cards?.length ?? 0) > 0 &&
+          t("docs.added", { count: result.added.length + (result.cards?.length ?? 0) })}
       </p>
       {result?.refused.map((r) => (
         <p key={r.name + r.code} role="alert" className="docs-add__refused">

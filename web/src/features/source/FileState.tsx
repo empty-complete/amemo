@@ -7,7 +7,9 @@ type State =
   // the file changed while it was read, the disk is not reachable, a cloud drive file is online only (lit-6)
   | "changing"
   | "no_access"
-  | "not_downloaded";
+  | "not_downloaded"
+  // a card from data only: a DOI, an address, an entry of a references file (lit-17a)
+  | "no_file";
 
 const ICONS: Record<State, IconName> = {
   in_place: "tick",
@@ -16,6 +18,7 @@ const ICONS: Record<State, IconName> = {
   changing: "refresh",
   no_access: "lock",
   not_downloaded: "cloudOff",
+  no_file: "dash",
 };
 
 /** Где лежит файл версии: на месте, копия, не найден. «Не найден» — тоном ожидания, не красным (П3.2). */

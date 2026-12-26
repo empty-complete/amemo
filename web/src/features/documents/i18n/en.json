@@ -7,7 +7,9 @@
     "title": "Documents",
     "do": {
       "add": "Add",
-      "folder": "Folder"
+      "folder": "Folder",
+      "create": "Create",
+      "more": "More"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -30,6 +32,18 @@
         "stop": "Stop",
         "continue": "Continue"
       }
-    }
+    },
+    "filter": {
+      "all": "All",
+      "drafts": "Drafts",
+      "not_found": "Not found",
+      "copy": "With copy",
+      "proposals": "With proposals",
+      "no_place": "No place"
+    },
+    "search": "Search",
+    "no_card": "Without a card: {{count}}",
+    "none": "Nothing found.",
+    "records": "Records: {{count}}"
   }
 }

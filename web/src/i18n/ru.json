@@ -584,7 +584,8 @@
       "only_in_file": "Только в файле",
       "changing": "Меняется",
       "no_access": "Нет доступа",
-      "not_downloaded": "Не скачан"
+      "not_downloaded": "Не скачан",
+      "no_file": "Без файла"
     },
     "check": {
       "unchecked": "Не сверено"

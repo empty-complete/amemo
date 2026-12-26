@@ -584,7 +584,8 @@
       "only_in_file": "Only in file",
       "changing": "Changing",
       "no_access": "No access",
-      "not_downloaded": "Not downloaded"
+      "not_downloaded": "Not downloaded",
+      "no_file": "No file"
     },
     "check": {
       "unchecked": "Not checked"
