@@ -373,7 +373,14 @@ test("a finished bulk run is read from the summary: its state, the skipped and o
     http.get("/api/v1/crystals/:id/versions", () =>
       HttpResponse.json(
         summaryOf({
-          last: { action: "update", state: "done", done: 18, skipped: 2, total: 20, changeset_id: "cs-1" },
+          last: {
+            action: "update",
+            state: "done",
+            done: 18,
+            skipped: 2,
+            total: 20,
+            changeset_id: "0193b7c2-0000-7000-8000-0000000c5001",
+          },
         }),
       ),
     ),
@@ -385,7 +392,7 @@ test("a finished bulk run is read from the summary: its state, the skipped and o
   await renderWithApp(<CrystalSummary crystal={LAB} place="connect" />);
   expect(await screen.findByText(/Пропущено, изменились: 2/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: V.act.undo }));
-  await waitFor(() => expect(undone).toEqual({ changeset: "cs-1" }));
+  await waitFor(() => expect(undone).toEqual({ changeset: "0193b7c2-0000-7000-8000-0000000c5001" }));
 });
 
 test("a run that ended on an error is not shown as done", async () => {
@@ -393,7 +400,14 @@ test("a run that ended on an error is not shown as done", async () => {
     http.get("/api/v1/crystals/:id/versions", () =>
       HttpResponse.json(
         summaryOf({
-          last: { action: "update", state: "failed", done: 7, skipped: 0, total: 20, changeset_id: "cs-2" },
+          last: {
+            action: "update",
+            state: "failed",
+            done: 7,
+            skipped: 0,
+            total: 20,
+            changeset_id: "0193b7c2-0000-7000-8000-0000000c5002",
+          },
         }),
       ),
     ),
@@ -527,7 +541,8 @@ test("the send window prints the text that leaves", async () => {
 });
 
 test("in a suggestion the sides are «Сейчас» and its author, and places carry their names", async () => {
-  versionsMock.state = "suggested_other";
+  // the proposal preview answers places as the merge preview does
+  versionsMock.state = "apart_same";
   versionsMock.places = 2;
   await renderWithApp(
     <MergeStep

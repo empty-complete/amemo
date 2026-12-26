@@ -115,7 +115,10 @@ export function fullItem(v: unknown): string {
   const value = valueItem(o);
   if (value !== null) return value;
   const headKey = ["label", "name", "title"].find((k) => !empty(o[k]));
-  const head = headKey ? inline(o[headKey]) : "";
+  // a head in several languages reads in the screen's language («Паспорт», not «ru: Паспорт»)
+  const headLang =
+    headKey && o[headKey] && typeof o[headKey] === "object" ? langText(o[headKey] as object, false) : null;
+  const head = headKey ? (headLang ?? inline(o[headKey])) : "";
   const rest = Object.entries(o)
     .filter(([k, x]) => k !== headKey && !empty(x))
     .map(([k, x]) => `${word(k)}: ${inline(x)}`);

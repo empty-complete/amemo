@@ -3625,7 +3625,19 @@ const scenes = {
           stamp: "stamp-1",
           synced_at: V_AT(1),
           later: false,
-          last: null,
+          // the run is read from the summary: the running one, its total fixed at the click
+          last: running
+            ? {
+                action: "update",
+                state: "running",
+                done: doneN,
+                skipped: 0,
+                total: 20,
+                changeset_id: null,
+                pairing: null,
+              }
+            : null,
+          exposes: { chats: [], catalyst: false },
         });
       },
     );
