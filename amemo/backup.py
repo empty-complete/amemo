@@ -600,8 +600,10 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
     kept, outside, missing = [], [], []
     for v in versions:
         own = store is not None and _copy_file(store, v["object"], v["n"], v["digest"]) is not None
-        listed = store is not None and store.version_digest(v["object"], v["n"]) == v["digest"]
-        if (v["object"], v["n"]) in candidates and not own and not listed:
+        held = store.version_digest(v["object"], v["n"]) if store is not None else None
+        listed = held == v["digest"]
+        # the store keeps another version's file in this place (a gap filled in a row): this version was never kept
+        if ((v["object"], v["n"]) in candidates or held is not None) and not own and not listed:
             outside.append(v)
         else:
             kept.append(v)

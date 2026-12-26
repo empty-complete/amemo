@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 
 const base = (process.argv[2] ?? "http://127.0.0.1:8770").replace(/\/$/, "");
 const theme = process.argv[3] ?? "light";
@@ -48,6 +49,8 @@ merge(
     readFileSync(join(here, "..", "src", "features", "settings", "identity", "i18n", "ru.json"), "utf8"),
   ),
 );
+// the literature dictionaries, one per part that has texts (literature-scenes/index.mjs)
+for (const bundle of dictionaries("ru")) merge(dict, bundle);
 // the team editor of the Catalyst loads its own texts
 merge(
   dict,
@@ -4766,84 +4769,6 @@ const scenes = {
   // 53. «Документы и поиск» в настройках (G25): папка документов, смысловой поиск, распознавание сканов. У службы
   // образца папка и поиск заданы окружением (AMEMO_DOCS, AMEMO_BACKEND=none) — первый снимок так и подписан; второй —
   // те же строки, когда окружение их не задаёт (ответ подменён)
-  // lit-5: a source without a file is quiet: a dash, «Файла здесь нет», «Не сверено», the quote stays
-  async "lit05-source-not-here"(page) {
-    const ref = await find("Ниже −40 °C показания Т-1");
-    const id = ref.split(":")[1];
-    await page.route(
-      // the page asks /records/atm%3A<id>: the colon comes encoded
-      (url) => {
-        const path = decodeURIComponent(url.pathname);
-        return path.endsWith(`/api/v1/records/${ref}`) || path.endsWith(`/api/v1/records/${id}`);
-      },
-      async (route) => {
-        if (route.request().method() !== "GET") return route.continue();
-        const res = await route.fetch();
-        const body = await res.json();
-        body.sources = body.sources.map((x) => ({ ...x, verdict: "no_file" }));
-        return route.fulfill({ response: res, json: body });
-      },
-    );
-    await open(page, `/ui/atom/${ref}`, 2500);
-    await page.locator("main h1").first().waitFor();
-    const panel = page.locator(".srcpanel");
-    if (await panel.count()) {
-      await panel.first().scrollIntoViewIfNeeded();
-      await panel.getByText(t("source.state.not_here")).first().waitFor();
-    }
-    await shot(page, "lit05-source-not-here", {
-      panel: await panel.count(),
-      red: await page.locator('.srcpanel .status[data-tone="bad"]').count(),
-    });
-  },
-  // lit-1: the page of a file says where each version lies; «Не найден» in the waiting tone, not red (П3.2)
-  async "lit01-file-state"(page) {
-    const { items } = await (await page.request.get(`${base}/api/v1/objects?limit=50`)).json();
-    // a real document of the sample, not a stand-in that another scene uploaded (a 44-byte PNG draws a broken picture)
-    const files = items.filter((o) => o.kind === "file" && o.versions.some((v) => v.digest));
-    const file = files.find((o) => /\.(pdf|xlsx|docx|md)$/i.test(o.original_name ?? "")) ?? files[0];
-    if (!file) throw new Error("the sample has no file");
-    await open(page, `/ui/object/${file.id}`);
-    await page.locator(".file-state").first().waitFor();
-    await shot(page, "lit01-file-state", {
-      state: await page.locator(".file-state").first().getAttribute("data-state"),
-    });
-    await page.route(
-      (url) => url.pathname.endsWith(`/api/v1/objects/${file.id}`),
-      async (route) => {
-        const res = await route.fetch();
-        const body = await res.json();
-        body.versions = body.versions.map((v) => (v.digest ? { ...v, state: "not_found" } : v));
-        return route.fulfill({ response: res, json: body });
-      },
-    );
-    await open(page, `/ui/object/${file.id}`);
-    const missing = page.locator(".file-state-not_found").first();
-    await missing.waitFor();
-    await shot(page, "lit01-file-state-not-found", {
-      color: await missing.evaluate((el) => getComputedStyle(el).color),
-    });
-  },
-  // lit-1: once after the update, when the base already held copies; the cross closes it for good
-  async "lit01-update-notice"(page) {
-    await page.route(
-      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
-      async (route) => {
-        if (route.request().method() !== "GET") return route.continue();
-        const res = await route.fetch();
-        return route.fulfill({ response: res, json: { ...(await res.json()), earlier_copies: true } });
-      },
-    );
-    await open(page, "/ui/");
-    const notice = page.locator(".docs-notice");
-    await notice.waitFor();
-    await shot(page, "lit01-update-notice");
-    await notice.getByRole("button", { name: t("window.close") }).click();
-    await notice.waitFor({ state: "detached" });
-    await open(page, "/ui/");
-    if (await notice.isVisible().catch(() => false)) throw new Error("the notice came back after the cross");
-    await shot(page, "lit01-update-notice-closed");
-  },
   async "53-documents-settings"(page) {
     const section = async () => {
       await open(page, "/ui/");
@@ -6917,6 +6842,21 @@ const STORAGE = {
     ]),
   ),
 };
+
+// the scenes of the literature parts, after the others (literature-scenes/index.mjs)
+const literature = await literatureScenes({
+  base,
+  t,
+  open,
+  shot,
+  phone,
+  theme,
+  viewport: viewportName,
+  find,
+});
+Object.assign(scenes, literature.scenes);
+Object.assign(ONLY, literature.only);
+Object.assign(STORAGE, literature.storage);
 
 // tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
 // stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the

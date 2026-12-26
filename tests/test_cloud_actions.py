@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from amemo import api, sync
-from sync_support import doc
+from sync_support import doc, publish
 from test_sync_service import PERSON, V1
 
 pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture member_app
@@ -136,6 +136,41 @@ def test_an_unsent_batch_is_reverted_at_home(member_app, two):
     assert undone.status_code == 200, undone.text
 
 
+def test_an_unsent_batch_undone_at_home_never_leaves(member_app, two):
+    # review-train-1 [sync]: the next exchange sent the withdrawn records and brought them back live
+    from amemo import records
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    queued = a.write(doc("Уже в очереди"))
+    sync.queue_units(a.conn, sync.get(a.conn, a.name))          # a unit waits before the undo
+    fresh = a.write(doc("Ещё не в очереди"))
+    for made in (queued, fresh):
+        undone = member_app.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
+        assert undone.status_code == 200, undone.text
+    a.transport.cut = False
+    a.exchange()
+    for made in (queued, fresh):
+        record = rid(made)
+        assert server.execute("SELECT 1 FROM atom WHERE id = %s", (record,)).fetchone() is None
+        assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == records.REVERTED_STATUS
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'unsent'").fetchone()[0] == 0
+
+
+def test_a_batch_partly_in_a_cloud_crystal_is_not_undone_by_half(member_app, two):
+    # review-train-1 [sync]: only the published note was withdrawn for the team, the own ones stayed, «done» was shown
+    a, server = two["a"], two["server"]
+    made = a.write(doc("Своя"), doc("В облако"), crystal=None)
+    own, shared = (uuid.UUID(str(r["record_id"])) for r in made["records"])
+    publish(a, [shared])
+    a.exchange()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (shared,)).fetchone()
+    undone = member_app.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
+    assert undone.status_code == 409 and undone.json()["code"] == "batch_mixed", undone.text
+    status = "SELECT status FROM atom WHERE id = %s"
+    assert server.execute(status, (shared,)).fetchone()[0] != "deprecated"
+    assert a.conn.execute(status, (own,)).fetchone()[0] != "deprecated"
+
+
 def test_a_link_the_server_has_is_not_withdrawn_and_says_why(two):
     a, server = two["a"], two["server"]
     # both records and their link in one batch: the link is made here, and the test fails if it is not
@@ -185,6 +220,21 @@ def test_an_unsent_cloud_record_moves_out_after_access_was_revoked(member_app, t
     sync.set_state(a.conn, sync.get(a.conn, "team").id, "revoked", "test: the token was revoked")
     moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
     assert moved.status_code == 200, moved.text
+
+
+def test_the_rest_of_a_waiting_unit_leaves_after_one_record_moved_out(member_app, two):
+    # review-train-1 [sync]: the moved record stayed in its outgoing unit, and the others of the unit never left
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    made = a.write(doc("Уйдёт домой"), doc("Уйдёт на сервер"))
+    home, rest = (uuid.UUID(str(r["record_id"])) for r in made["records"])
+    sync.queue_units(a.conn, sync.get(a.conn, a.name))          # one unit waits with both
+    moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{home}"]}, headers=PERSON)
+    assert moved.status_code == 200, moved.text
+    a.transport.cut = False
+    a.exchange()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (rest,)).fetchone()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (home,)).fetchone() is None
 
 
 def test_a_record_the_server_has_is_not_moved_out_but_copied(member_app, two):

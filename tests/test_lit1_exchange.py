@@ -205,7 +205,7 @@ def _cloud_file_without_its_copy(a, name="доклад.md"):
     record = made["records"][0]["record_id"]
     (a.docs / name).unlink()
     t = a.conn.execute("SELECT object_id FROM object_version WHERE digest = %s", (digest_of(data),)).fetchone()[0]
-    shutil.rmtree(a.store.object_dir(t))
+    shutil.rmtree(a.store.object_dir(t), ignore_errors=True)     # a cloud record keeps the place, not a copy (lit-3)
     return record, t, data, digest_of(data)
 
 
