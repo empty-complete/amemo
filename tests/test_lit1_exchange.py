@@ -96,7 +96,7 @@ def test_a_received_file_gets_its_own_copy_also_from_a_kins_copy(two, tmp_path):
         b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                        "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest_of(data), len(data)))
         b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled')", (oid, r.id))
-    objects.init_store(b.conn, b.store)
+    b.store.init(create=True)
     b.store.add_version(pa, 1, src, "shared.md", digest_of(data), user="person:bella", message="PA came first")
     sync.fetch_files(b.conn, r, b.transport, b.store)
     assert objects._copy_file(b.store, pb, 1, digest_of(data)) is not None
@@ -121,6 +121,6 @@ def test_a_personal_copy_waits_for_a_file_that_the_exchange_has_not_brought(two)
         api._files_arrived(b.conn, b.store, "atm:x", payload)
     assert e.value.code == "copy_file_missing"
     (b.docs / "облако.md").write_bytes(data)                                    # обмен принёс файл
-    objects.init_store(b.conn, b.store)
+    b.store.init(create=True)
     b.store.add_version(cloud, 1, b.docs / "облако.md", "облако.md", digest_of(data), user=b.agent, message="fetched")
     api._files_arrived(b.conn, b.store, "atm:x", payload)
