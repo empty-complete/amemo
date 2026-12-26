@@ -114,7 +114,7 @@ def checked(conn, envelope: Any, what: str) -> dict | None:
     if claim is None or claim.get("what") != what:
         return None
     signer = {"person": claim.get("key"), "computer": claim.get("id"), "cancel": claim.get("id"),
-              "replace": claim.get("from")}.get(what)
+              "replace": claim.get("from"), "text": claim.get("key")}.get(what)   # text — ключом компьютера (net-11)
     if not keys.valid_id(signer):
         return None
     pk = public(conn, signer)

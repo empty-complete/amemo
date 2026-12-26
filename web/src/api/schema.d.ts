@@ -5872,7 +5872,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -5957,6 +5957,8 @@ export interface components {
                      * @description With propose: the server's revision this version starts from
                      */
                     parent?: string;
+                    /** @description features: signatures — the claim text over this body (net-11); the text is written whatever the signature */
+                    signature?: components["schemas"]["SignedEnvelope"];
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -5983,6 +5985,10 @@ export interface components {
                 state: "accepted" | "rejected";
                 replayed: boolean;
                 report: Record<string, never> | null;
+                /** @description features: signatures — revision → kept or refused; absent when no record was signed */
+                signatures?: {
+                    [key: string]: "kept" | "refused";
+                };
                 records: {
                     id: string;
                     revision: string;
@@ -6193,6 +6199,8 @@ export interface components {
              * @description Новая запись — без record_id или null; правка существующей — её UUID
              */
             record_id?: string | null;
+            /** @description An edit forwarded to a team server with features signatures: the claim text over this payload (net-11). Taken out before the client_key digest; the text is written whatever the signature */
+            signature?: components["schemas"]["SignedEnvelope"];
             /** @description Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit. */
             restore_revision?: number;
             /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей */
@@ -7758,6 +7766,10 @@ export interface components {
         Submitted: {
             /** @description true — the first response under the same client_key; nothing was written now */
             replayed?: boolean;
+            /** @description A team server: the signatures of proposals (net-11), revision → kept or refused */
+            signatures?: {
+                [key: string]: "kept" | "refused";
+            };
             changeset_id: string;
             complete: boolean;
             /** @description По предложению: label (как CheckIssue.ref), ref, target, record_id, revision_id, created, status, review_state */
