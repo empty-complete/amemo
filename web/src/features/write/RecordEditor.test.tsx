@@ -226,7 +226,7 @@ test("запись модели правится: подсказка о стат
   expect(screen.getByRole("menuitem", { name: "Записать своё рядом" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }));
-  expect(await screen.findByText(/статус записи не изменится/)).toBeInTheDocument();
+  expect(await screen.findByText(/статус не изменится/)).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Заголовок" })).toBeInTheDocument();
 });
 

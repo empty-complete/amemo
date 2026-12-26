@@ -198,3 +198,52 @@ test("без кода — «Ссылка неполная», запросов н
   expect(screen.getByRole("alert")).toHaveTextContent(ru.join.no_code);
   expect(asked).toBe(false);
 });
+
+// --- review of access, points 4 and 6 ---
+
+test("приглашение для человека в браузере — «Эта ссылка — для вашего amemo.» и «Открыть в amemo» (door-4, F4)", async () => {
+  server.use(
+    http.post("/api/v1/join", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "mismatch", status: 409, code: "identity_mismatch" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Анна");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.not_yours);
+  expect(screen.getByRole("link", { name: ru.join.open_app })).toBeInTheDocument();
+});
+
+test("имя, которое сервер не принял, — слово об имени, не «Нет связи» (client-7)", async () => {
+  server.use(
+    http.post("/api/v1/join", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "bad", status: 400, code: "bad_request" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Ан\u200dна");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.bad_name);
+});
+
+test("браузер уже вошёл — сначала «Открыть», токен меняется только после «Войти заново» (rights-6)", async () => {
+  act(() => auth.set("amt_kept", true));
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  expect(await screen.findByText(ru.join.signed_in)).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: ru.join.open })).toHaveAttribute("href", "/ui/");
+  expect(screen.queryByRole("button", { name: ru.join.here })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: ru.join.again }));
+  expect(screen.getByRole("button", { name: ru.join.here })).toBeInTheDocument();
+  expect(auth.token()).toBe("amt_kept");
+});

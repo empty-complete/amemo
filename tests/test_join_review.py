@@ -221,3 +221,15 @@ def test_a_device_link_for_another_id_is_refused_before_the_code_is_spent_when_c
         api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"])
     assert refused.value.code == "identity_remote"
     assert _unused(kb, made) and identity.show(pg2, "person:gleb")["uid"] == mine
+
+
+# --- rights-6: the token of the request is marked, so «Выйти» closes exactly it ---
+
+def test_the_token_list_marks_the_token_of_the_request(server_, world, kb):
+    http = server_()
+    listed = http.get(f"{V1}/team/tokens", headers=auth(world, "member")).json()["tokens"]
+    assert [t["id"] for t in listed if t["current"]] == [world["member"]["token_id"]]
+    everyone = http.get(f"{V1}/team/tokens?all=1", headers=auth(world, "admin")).json()["tokens"]
+    assert [t["id"] for t in everyone if t["current"]] == [world["admin"]["token_id"]]
+    gone = http.delete(f"{V1}/team/tokens/{world['member']['token_id']}", headers=auth(world, "member"))
+    assert gone.status_code == 200 and team.authenticate(kb, world["member"]["token"]) is None

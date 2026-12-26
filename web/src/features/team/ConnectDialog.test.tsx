@@ -182,3 +182,111 @@ test("нет связи после «Подключить» — «Повтори
   await waitFor(() => expect(sent).toHaveLength(2));
   expect(sent[1]).toMatchObject({ code: "c0de" });
 });
+
+// --- review of access, point 4: no dead ends in the connect window ---
+
+test("адрес без https:// — тот же адрес; набранный код проверяется по Enter (client-6, F5)", async () => {
+  const asked: string[] = [];
+  const urls: string[] = [];
+  server.use(
+    http.post("/api/v1/remotes/preview", async ({ request }) => {
+      const body = (await request.json()) as { code: string; url: string };
+      asked.push(body.code);
+      urls.push(body.url);
+      return HttpResponse.json(SEEN);
+    }),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await userEvent.type(await screen.findByLabelText(ru.team.link), "team.example.org");
+  const code = await screen.findByLabelText(ru.team.code);
+  await userEvent.type(code, "c0de{Enter}");
+  expect(await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"))).toBeInTheDocument();
+  expect(asked.at(-1)).toBe("c0de");
+  expect(urls.at(-1)).toBe("https://team.example.org");
+});
+
+test("ссылка внутри сообщения берётся; без кода — «Ссылка не действует»; прочее — «Нужен адрес https.» (F8)", async () => {
+  const asked: string[] = [];
+  serve(SEEN, asked);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(`Заходи: ${LINK} — до пятницы`);
+  await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"));
+  expect(asked).toEqual(["c0de"]);
+  const field = screen.getByLabelText(ru.team.link);
+  await userEvent.clear(field);
+  await userEvent.paste("https://team.example.org/join#");
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.invitation_invalid);
+  await userEvent.clear(field);
+  await userEvent.paste("привет");
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.not_https);
+});
+
+test("первая проверка не дошла — «Повторить» проверяет ссылку ещё раз (F6)", async () => {
+  let lost = true;
+  server.use(
+    http.post("/api/v1/remotes/preview", () => {
+      if (lost) {
+        lost = false;
+        return problem(503, "unreachable");
+      }
+      return HttpResponse.json(SEEN);
+    }),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.unreachable);
+  await userEvent.click(screen.getByRole("button", { name: ru.team.retry }));
+  expect(await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"))).toBeInTheDocument();
+});
+
+test("поздний ответ на прежнюю ссылку не заменяет ответ на нынешнюю (client-11, F7)", async () => {
+  let release: () => void = () => {};
+  const slow = new Promise<void>((done) => {
+    release = done;
+  });
+  server.use(
+    http.post("/api/v1/remotes/preview", async ({ request }) => {
+      const { code } = (await request.json()) as { code: string };
+      if (code === "slow") {
+        await slow;
+        return HttpResponse.json({ ...SEEN, crystal: { ...SEEN.crystal, name: "Чужой" } });
+      }
+      return HttpResponse.json(SEEN);
+    }),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste("https://other.example.org/join#slow");
+  const field = screen.getByLabelText(ru.team.link);
+  await userEvent.clear(field);
+  await userEvent.paste(LINK);
+  await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"));
+  release();
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByText(ru.join.crystal.replace("{{crystal}}", "Чужой"))).toBeNull();
+  expect(screen.getByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"))).toBeInTheDocument();
+});
+
+test.each([
+  [problem(500, "connect_failed"), ru.team.error.connect_failed],
+  [problem(409, "rebuilt_question"), ru.team.error.rebuilt_question],
+  [problem(502, "http_502"), ru.team.error.unreachable],
+  [problem(409, "identity_remote"), ru.team.error.identity_remote],
+  [problem(400, "bad_request"), ru.team.error.bad_name],
+])("у каждого отказа своя строка (F10, F3, client-10)", async (answer, text) => {
+  serve();
+  server.use(http.post("/api/v1/remotes", () => answer));
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(text);
+});
+
+test("«Уже подключён» · «Открыть» выбирает этот кристалл (F13)", async () => {
+  serve({ ...SEEN, connected: true });
+  const closed: unknown[] = [];
+  await renderWithApp(<ConnectDialog onClose={(s) => closed.push(s)} />);
+  await paste(LINK);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.open }));
+  expect(localStorage.getItem("amemo.crystal")).toBe(SEEN.crystal.id);
+  expect(closed).toHaveLength(1);
+});

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { auth, useAuthToken } from "../../api/auth";
+import { useAuthToken } from "../../api/auth";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
@@ -38,6 +38,7 @@ import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
 import { DocumentSettings } from "./DocumentSettings";
+import { Leave } from "./Leave";
 import { PersonId } from "./PersonId";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
@@ -281,13 +282,7 @@ function About() {
           <dd>{session.data.amem_version}</dd>
         </dl>
       )}
-      {token && (
-        <div className="settings__leave">
-          <Button variant="outline" onPress={() => auth.clear()}>
-            {t("signin.leave")}
-          </Button>
-        </div>
-      )}
+      {token && <Leave onServer={!!session.data && !session.data.local && !!session.data.role} />}
     </>
   );
 }

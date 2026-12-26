@@ -4,26 +4,54 @@
 // in the address, in storage or in a log. A link from another page (#open=) goes nowhere before «Продолжить».
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
+import { rememberCrystal } from "../crystals/choice";
 import { useProfileName } from "../settings/profile";
+import { settingsWindow } from "../settings/store";
 import { roleName } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
 
-const LINK = /^\s*(https?:\/\/[^/\s#?]+)\/join\/?#(\S+)\s*$/i;
-const ADDRESS = /^\s*(https?:\/\/[^/\s#?]+)\/?\s*$/i;
+// a link anywhere in the text (a whole message from a messenger); without a scheme it is https, as base_url takes it
+const LINK = /(https?:\/\/)?([^/\s#?]+)\/join\/?#(\S*)/i;
+const ADDRESS = /^\s*(https?:\/\/)?([^/\s#?]+)\/?\s*$/i;
+// a bare host: a name with a dot, localhost or an address with a port
+const HOST = /^(\[[0-9a-f:.]+\]|localhost|[^\s:]+\.[^\s:]+)(:\d+)?$/i;
+const TYPED_PAUSE = 600;
 
-/** An invitation link https://host/join#code → the address and the code; anything else — null. */
+/** An invitation link host/join#code in the text → the address and the code; anything else — null. */
 export function splitLink(text: string): { url: string; code: string } | null {
   const m = text.match(LINK);
-  return m?.[1] && m[2] ? { url: m[1], code: m[2] } : null;
+  return m?.[2] && m[3] && HOST.test(m[2])
+    ? { url: `${(m[1] ?? "https://").toLowerCase()}${m[2]}`, code: m[3] }
+    : null;
 }
+
+/** A bare server address (with or without https://) → its base; anything else — "". */
+export function bareAddress(text: string): string {
+  const m = text.match(ADDRESS);
+  return m?.[2] && HOST.test(m[2]) ? `${(m[1] ?? "https://").toLowerCase()}${m[2]}` : "";
+}
+
+/** What the field says: a link, a bare address, a link without its code, or nothing understood. */
+function readField(text: string): "link" | "address" | "incomplete" | "unknown" | "empty" {
+  if (!text.trim()) return "empty";
+  if (splitLink(text)) return "link";
+  if (bareAddress(text)) return "address";
+  return LINK.test(text) ? "incomplete" : "unknown";
+}
+
+const plainHttp = (url: string) =>
+  !url.toLowerCase().startsWith("https://") && !/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/i.test(url);
+
+/** A refusal after which the same check may work later: no connection, a proxy before a stopped service. */
+const RETRY = (code?: string) => code === "unreachable" || /^http_5\d\d$/.test(code ?? "");
 
 /** The host of a link or an address, for «Сервер: …»; null when it is not one. */
 function hostOf(text: string): string | null {
@@ -42,6 +70,8 @@ export function connectError(e: unknown, t: (k: string, o?: Record<string, unkno
   if (e.code === "too_many_requests" || e.code === "too_many")
     return t(Number(e.extra.retry_after ?? 0) > 3600 ? "team.error.tomorrow" : "team.error.too_many");
   if (e.code === "bad_address" || e.code === "not_https") return t("team.error.not_https");
+  if (RETRY(e.code)) return t("team.error.unreachable");
+  if (e.code === "bad_request") return t("team.error.bad_name");
   // the window's own short word; the team section keeps the longer team.error.crystal_taken
   if (e.code === "crystal_taken") return t("team.error.crystal_not_its_own");
   const known = [
@@ -54,6 +84,9 @@ export function connectError(e: unknown, t: (k: string, o?: Record<string, unkno
     "crystal_exists",
     "already_connected",
     "connect_unfinished",
+    "connect_failed",
+    "rebuilt_question",
+    "identity_remote",
   ];
   if (known.includes(e.code)) return t(`team.error.${e.code}`);
   return errorText(e, t("region.offline"));
@@ -85,12 +118,21 @@ export function ConnectDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ text: string; code?: string; info?: boolean } | null>(null);
   const [unfinished, setUnfinished] = useState<string | null>(null);
+  // the number of the text in the field: an answer for an older text (a slow server, a link replaced) is dropped
+  const turn = useRef(0);
+  const typed = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (typed.current) clearTimeout(typed.current);
+    },
+    [],
+  );
   // the first exchange: the crystal's record count grows while the service receives records
   const list = useQuery({ ...q.crystals(), refetchInterval: step.kind === "done" ? 1500 : false });
   const made = step.kind === "done" ? list.data?.crystals.find((c) => c.id === step.id) : undefined;
   const running = step.kind === "done" && (made?.remote?.busy ?? true);
   const seen = step.kind === "seen" ? step.seen : null;
-  const bare = !splitLink(text) && ADDRESS.test(text) ? (text.match(ADDRESS)?.[1] ?? "") : "";
+  const bare = splitLink(text) ? "" : bareAddress(text);
   // «Вы там: Анна» — the name on the server stands in the field; otherwise the name of the Profile
   const shownName = name ?? (seen?.member?.name || profile.saved || "");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
@@ -102,36 +144,61 @@ export function ConnectDialog({
       info: e instanceof ApiError && e.code === "identity_taken" && e.extra.reason !== "member",
     });
 
+  const later = () => {
+    if (typed.current) clearTimeout(typed.current);
+    typed.current = null;
+    turn.current += 1;
+  };
   const check = async (url: string, invitation: string) => {
     if (!url || !invitation) return;
+    later();
+    const mine = turn.current;
+    if (plainHttp(url)) return setFailure({ text: t("team.error.not_https"), code: "not_https" });
     setBusy(true);
     setFailure(null);
     try {
       const got = await remoteApi.preview(url, invitation);
+      if (mine !== turn.current) return;
       setRebuilt(null);
       setName(null);
       setStep({ kind: "seen", seen: got });
     } catch (e) {
-      fail(e);
+      if (mine === turn.current) fail(e);
     } finally {
-      setBusy(false);
+      if (mine === turn.current) setBusy(false);
     }
   };
-  /** A pasted or typed link is checked at once; a bare address waits for «Код». */
-  const take = (value: string) => {
+  /** Text the field does not understand gets its line on paste, on leaving the field or on submit. */
+  const explain = (value: string) => {
+    const kind = readField(value);
+    if (kind === "incomplete")
+      setFailure({ text: t("team.error.invitation_invalid"), code: "invitation_invalid" });
+    else if (kind === "unknown") setFailure({ text: t("team.error.not_https"), code: "not_https" });
+  };
+  /** A pasted link is checked at once, a typed one after a pause; a bare address waits for «Код». */
+  const take = (value: string, pasted: boolean) => {
+    later();
     setText(value);
     setFailure(null);
+    setBusy(false);
     if (step.kind === "seen") setStep({ kind: "ask" });
     const link = splitLink(value);
     if (link) {
-      if (
-        !link.url.toLowerCase().startsWith("https://") &&
-        !/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/i.test(link.url)
-      )
-        return setFailure({ text: t("team.error.not_https") });
       setCode(link.code);
-      void check(link.url, link.code);
-    }
+      if (pasted) void check(link.url, link.code);
+      else typed.current = setTimeout(() => void check(link.url, link.code), TYPED_PAUSE);
+    } else if (pasted) explain(value);
+  };
+  const takeCode = (value: string, pasted: boolean) => {
+    later();
+    setFailure(null);
+    setBusy(false);
+    if (step.kind === "seen") setStep({ kind: "ask" });
+    const typedCode = value.trim();
+    setCode(typedCode);
+    if (!bare || !typedCode) return;
+    if (pasted) void check(bare, typedCode);
+    else typed.current = setTimeout(() => void check(bare, typedCode), TYPED_PAUSE);
   };
   const target = () => splitLink(text) ?? { url: bare, code: code.trim() };
 
@@ -175,7 +242,10 @@ export function ConnectDialog({
     if (busy) return;
     onClose(step.kind === "done" ? t("team.received", { count: made?.atoms ?? 0 }) : undefined);
   };
+  /** «Уже подключён» · «Открыть»: the connected crystal becomes the chosen one, and Settings close. */
   const open = () => {
+    if (seen?.crystal.id) rememberCrystal(seen.crystal.id);
+    settingsWindow.close();
     onClose();
   };
 
@@ -229,10 +299,10 @@ export function ConnectDialog({
                   size="sm"
                   autoFocus
                   onPress={() => {
-                    // a link from another page: only https — the http exception is for an address typed here
-                    const link = splitLink(waiting);
-                    if (!link?.url.toLowerCase().startsWith("https://"))
-                      return setFailure({ text: t("team.error.not_https") });
+                    // a link from another page: only an explicit https:// — the http exception and a host without a
+                    // scheme are for an address typed here
+                    const link = /^\s*https:\/\//i.test(waiting) ? splitLink(waiting) : null;
+                    if (!link) return setFailure({ text: t("team.error.not_https") });
                     setWaiting(null);
                     setText(waiting);
                     setCode(link.code);
@@ -248,8 +318,10 @@ export function ConnectDialog({
               className="teamdlg__form"
               onSubmit={(e) => {
                 e.preventDefault();
+                const { url, code: invitation } = target();
                 if (seen) void connect();
-                else if (bare && code.trim()) void check(bare, code.trim());
+                else if (url && invitation) void check(url, invitation);
+                else explain(text);
               }}
             >
               <label className="teamdlg__field">
@@ -263,9 +335,10 @@ export function ConnectDialog({
                   value={text}
                   onPaste={(e) => {
                     e.preventDefault();
-                    take(e.clipboardData.getData("text"));
+                    take(e.clipboardData.getData("text"), true);
                   }}
-                  onChange={(e) => take(e.target.value)}
+                  onChange={(e) => take(e.target.value, false)}
+                  onBlur={() => !failure && explain(text)}
                 />
               </label>
               {bare && (
@@ -278,15 +351,9 @@ export function ConnectDialog({
                     value={code}
                     onPaste={(e) => {
                       e.preventDefault();
-                      const pasted = e.clipboardData.getData("text").trim();
-                      setCode(pasted);
-                      void check(bare, pasted);
+                      takeCode(e.clipboardData.getData("text"), true);
                     }}
-                    onChange={(e) => {
-                      setFailure(null);
-                      if (step.kind === "seen") setStep({ kind: "ask" });
-                      setCode(e.target.value.trim());
-                    }}
+                    onChange={(e) => takeCode(e.target.value, false)}
                   />
                 </label>
               )}
@@ -364,12 +431,17 @@ export function ConnectDialog({
                   <Button size="sm" onPress={open}>
                     {t("team.open")}
                   </Button>
-                ) : failure?.code === "unreachable" && seen ? (
+                ) : RETRY(failure?.code) && (seen || (target().url && target().code)) ? (
                   <Button size="sm" type="submit" isPending={busy}>
                     {t("team.retry")}
                   </Button>
                 ) : (
-                  <Button size="sm" type="submit" isPending={busy} isDisabled={!canConnect}>
+                  <Button
+                    size="sm"
+                    type="submit"
+                    isPending={busy}
+                    isDisabled={seen ? !canConnect : busy || !(target().url && target().code)}
+                  >
                     {t("team.connect_do")}
                   </Button>
                 )}

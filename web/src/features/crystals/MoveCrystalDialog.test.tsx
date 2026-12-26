@@ -33,7 +33,7 @@ test("from the record page: the record's own crystal is not offered and the move
   await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести в кристалл" });
   expect(dialog).toHaveTextContent(
-    "«Погрешность влажности В-2: ±2 %» сейчас в кристалле «Работа». Связи записи сохранятся.",
+    "«Погрешность влажности В-2: ±2 %» сейчас в кристалле «Работа». Связи сохранятся.",
   );
   const options = within(dialog).getAllByRole("radio");
   expect(options.map((o) => o.closest("label")?.textContent)).toEqual(["Основной", "Лаборатория"]);
@@ -65,7 +65,7 @@ test("from the list: the selected rows, where they are now, every crystal offere
   await user.click(screen.getByRole("button", { name: "Перенести в кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести 3 записи в кристалл" });
   expect(dialog).toHaveTextContent("Сейчас они в двух кристаллах: 2 записи в «Работа», 1 в «Основной».");
-  expect(dialog).toHaveTextContent("Записи, которые уже лежат в выбранном кристалле, останутся на месте.");
+  expect(dialog).toHaveTextContent("Записи из выбранного кристалла останутся на месте.");
   expect(within(dialog).getAllByRole("radio")).toHaveLength(3);
   await user.click(within(dialog).getByText("Работа"));
   await user.click(within(dialog).getByRole("button", { name: "Перенести 3 записи" }));
