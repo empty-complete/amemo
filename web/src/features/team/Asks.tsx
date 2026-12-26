@@ -353,7 +353,8 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     }
   };
-  const asWord = (ask: TeamAsk) => (ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author"));
+  const asWord = (ask: TeamAsk) =>
+    ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author");
   return (
     <section className="teamsec__part" aria-label={t("team.asks.title", { count: list.data.length })}>
       <h4 className="teamsec__head">{t("team.asks.title", { count: list.data.length })}</h4>
