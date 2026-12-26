@@ -419,3 +419,34 @@ fieldset.docs-filters__set {
   gap: 8px;
   width: 100%;
 }
+
+/* «Импорт» (literature 8.2): the counts, the first entries as read, the encoding, the lines not read. */
+.docs-import__counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 12px 0 0;
+}
+.docs-import__first {
+  margin: 8px 0 0;
+  padding-inline-start: 20px;
+}
+.docs-import__first li {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.docs-import__encoding {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.docs-import__unread {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}

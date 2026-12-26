@@ -367,6 +367,47 @@ paths:
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/import/inspect:
+    post:
+      summary: "Preview of «Импорт» (literature 8.2): the bytes of a .bib, .ris or CSL-JSON file; amemo finds the format and the encoding (encoding — the person's choice of the menu «Кодировка»). Nothing is written. 413 import_too_large, 422 import_format or import_slow. Only the person of this amemo; off on a team server"
+      operationId: inspectReferenceImport
+      tags: [references]
+      parameters:
+        - { name: name, in: query, schema: { type: string, maxLength: 255 } }
+        - { name: encoding, in: query, schema: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] } }
+      requestBody: {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ImportPreview" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/import:
+    post:
+      summary: "«Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. Only the person of this amemo"
+      operationId: runReferenceImport
+      tags: [references]
+      parameters:
+        - { name: name, in: query, schema: { type: string, maxLength: 255 } }
+        - { name: encoding, in: query, schema: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] } }
+      requestBody: {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ImportDone" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/import/{id}/undo:
+    post:
+      summary: "Undo an import as one: its new cards leave, the fields it filled come back, its open proposals are declined. A later edit of the person is not undone (skipped). Only the person of this amemo"
+      operationId: undoReferenceImport
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [undone, skipped], properties: { undone: { type: integer }, skipped: { type: integer } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles/restore:
     post:
       summary: "«Вернуть исходные»: every removed shipped style is back; a person's styles are not touched. Only the person of this amemo"
@@ -12247,6 +12288,48 @@ components:
         name: { type: string }
         mime: { type: string }
         count: { type: integer }
+    ImportUnread:
+      type: object
+      required: [line, reason]
+      properties:
+        line: { type: integer, description: "the line of the file where the entry starts (CSL-JSON: the number of the item)" }
+        reason: { type: string, enum: [broken, too_long, too_many, empty, refused] }
+    ImportPreview:
+      type: object
+      required: [format, encoding, entries, new, known, files, unread, unread_count, first]
+      properties:
+        format: { type: string, enum: [bibtex, ris, csl] }
+        encoding: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] }
+        entries: { type: integer }
+        new: { type: integer }
+        known: { type: integer }
+        files: { type: integer, description: "paths of files the list names; none is opened" }
+        unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
+        unread_count: { type: integer }
+        first:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            required: [line, title, authors, type]
+            properties:
+              line: { type: integer }
+              title: { type: string }
+              authors: { type: array, items: { type: string } }
+              year: { type: [integer, "null"] }
+              type: { type: string }
+    ImportDone:
+      type: object
+      required: [id, format, encoding, added, proposals, known, unread, unread_count]
+      properties:
+        id: { type: string, format: uuid }
+        format: { type: string, enum: [bibtex, ris, csl] }
+        encoding: { type: string }
+        added: { type: integer }
+        proposals: { type: integer }
+        known: { type: integer }
+        unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
+        unread_count: { type: integer }
     ExportFileRemembered:
       type: object
       required: [id, name, folder, format, paths, reachable]
