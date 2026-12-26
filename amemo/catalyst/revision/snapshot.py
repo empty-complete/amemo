@@ -254,7 +254,9 @@ def metadata_sql(crystals):
             'body_key',v.body_key,'link_crystals',coalesce(reach.data,'{{}}'::jsonb),
             'provenance_missing',docs.data IS NULL,
             'unconfirmed_sources',EXISTS(SELECT FROM jsonb_array_elements(docs.data) d
-                                        WHERE d->>'verdict' IN ('fuzzy','not_found','no_file','unresolved','error')),
+                                        WHERE d->>'verdict' IN ('fuzzy','not_found','no_file','unresolved','error')
+                                        -- a file not here with a witness of a check is not unconfirmed (lit-30b)
+                                        AND NOT (d->>'verdict'='no_file' AND coalesce((d->>'witnessed')::boolean,false))),
             'documents',coalesce(docs.data,'[]') || coalesce(attached.data,'[]'::jsonb)) ELSE '{{}}'::jsonb END AS meta,
             CASE WHEN fragments='[]' THEN array_remove(ARRAY[
               'label:'||label_key,'body:'||body_key] || lexemes ||
@@ -268,6 +270,8 @@ def metadata_sql(crystals):
             SELECT jsonb_agg(jsonb_build_object('object',s.object_id,'edition',s.object_version,'id',s.id,
                    'role',s.role,'verdict',s.verdict,'page',s.page,'digest',ov.digest,
                    'quote_hash',encode(sha256(convert_to(s.quote,'UTF8')),'hex'),
+                   'witnessed',EXISTS(SELECT FROM source_witness w JOIN atom_revision wr ON wr.id=s.atom_revision_id
+                                      WHERE w.revision_wire=coalesce(wr.origin,wr.id) AND w.position=s.position),
                    'latest',(SELECT max(n) FROM object_version WHERE object_id=s.object_id)) ORDER BY s.position) data
             FROM source s JOIN object_version ov ON (ov.object_id,ov.n)=(s.object_id,s.object_version)
             WHERE s.atom_revision_id=v.revision

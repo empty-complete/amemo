@@ -334,6 +334,13 @@ def _record_rows(conn, target: Target, current: dict[uuid.UUID, dict], with_hist
         got = signed.get(uuid.UUID(item["revision"]["id"]))
         if got:
             item["revision"]["signatures"] = got
+    # lit-30b: the witnesses of checks of the shown revision, and this base's own check where it found the quote
+    from . import witness
+    witnessed = witness.bundled(conn, [uuid.UUID(item["revision"]["id"]) for item in out])
+    for item in out:
+        got = witnessed.get(uuid.UUID(item["revision"]["id"]))
+        if got:
+            item["revision"]["witnesses"] = got
     return out
 
 
@@ -699,7 +706,8 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         key_rows = _key_rows(conn, atom_rows)
         with_cards = any(isinstance(rev.get("payload"), dict) and cards.is_card(rev["payload"].get("kind"),
                                                                                  rev["payload"])
-                         for row in atom_rows for rev in [row["revision"], *row.get("history", [])])
+                         for row in atom_rows for rev in [row["revision"], *row.get("history", [])]) \
+            or any(row["revision"].get("witnesses") for row in atom_rows)   # a witness is new to a18 (lit-30b)
         if crystal is not None:
             inside = {uuid.UUID(wire.get(str(a), str(a))) for a in atoms}
             if any(_body_refs(r["payload"]) - inside for a in atom_rows for r in [a["revision"], *a["history"]]):
@@ -1002,6 +1010,7 @@ class _Rec:
     reasons: list[tuple[str, dict]] = field(default_factory=list)
     checks: list[tuple[int, str, int | None, str | None]] = field(default_factory=list)
     unconfirmed: list[dict] = field(default_factory=list)
+    witnessed: set[int] = field(default_factory=set)     # no_file whose quote a witness of the bundle found (lit-30b)
     revision: records.Revision | None = None
     legacy: bool = False                 # строка entities.jsonl подборки amem.bundle/1: тело amem.entity/1
     origin: uuid.UUID | None = None      # wire id of a record only a cloud copy has here: a personal one is created
@@ -1852,7 +1861,8 @@ def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
     from . import profile
 
     t = rec.target
-    rec.checks, rec.unconfirmed = [], []
+    rec.checks, rec.unconfirmed, rec.witnessed = [], [], set()
+    from . import witness
     kind = rec.body.get("kind") or rec.body.get("entity_class")
     rules = profile.rules_for_kind(conn, kind, crystal=crystal) if kind else None       # вид-объект сверяется мягко (шаблон object)
     for position, src in enumerate(rec.body.get("sources") or []):
@@ -1870,6 +1880,11 @@ def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
         if verdict is None:
             continue                                      # не сверялся (источник сущности-документа, правило PDF)
         rec.checks.append((position, verdict, page, anchor))
+        # a file not here whose quote a witness of the shown revision found: not unconfirmed, no warning (lit-30b)
+        if verdict == "no_file" and witness.covers(conn, src, position, (rec.row.get("revision") or {}).get(
+                "witnesses")):
+            rec.witnessed.add(position)
+            continue
         if level2.strict(rules) and verdict in UNCONFIRMED:
             rec.unconfirmed.append({"position": position, "object": src["object"], "object_version": n,
                                     "verdict": verdict})
@@ -1879,7 +1894,7 @@ def _apply_checks(conn, rec: _Rec, at: datetime, warnings: list[str]) -> None:
     """Итоги своей сверки (_own_check) — в строки source созданной ревизии, в транзакции записи."""
     t = rec.target
     for position, verdict, page, anchor in rec.checks:
-        if verdict in SHAKY or verdict == "no_file":
+        if (verdict in SHAKY or verdict == "no_file") and position not in rec.witnessed:
             warnings.append(f"{rec.ref}: sources[{position}]: own check against the file — {verdict}")
         conn.execute(f"UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = %s "
                      f"WHERE {t}_revision_id = %s AND position = %s",
@@ -2119,6 +2134,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                                     crystal=crystal, confirmed_credit=agent.startswith("person:") and trust == "keep")
                 _pair_imported(conn, recs)
                 _take_signatures(conn, recs, key_rows, crystal)
+                _take_witnesses(conn, recs)
                 if split_rows or molecule_rows:
                     cs, derived_counts = _write_derived(conn, split_rows, molecule_rows, cs, warnings, agent, reason)
                     counts.update(derived_counts)
@@ -2160,6 +2176,17 @@ def _take_signatures(conn, recs: list[_Rec], key_rows: list[dict], crystal) -> N
         author = (rev.get("person") or {}).get("uid") if isinstance(rev.get("person"), dict) else None
         text_signatures.take_bundled(conn, r.revision.revision_id, rev["signatures"], record=str(r.row["id"]),
                                      author=author, proved=proved)
+
+
+def _take_witnesses(conn, recs: list[_Rec]) -> None:
+    """lit-30b: the witnesses of each shown revision that was written, under its id here; each is placed by its quote
+    and file (witness.take_doc): a signature that does not fit is not kept."""
+    from . import witness
+    for r in recs:
+        items = (r.row.get("revision") or {}).get("witnesses")
+        if r.revision is None or r.action != "created" or not items:
+            continue
+        witness.take_doc(conn, r.revision.revision_id, r.revision.revision_id, items)
 
 
 def _pair_imported(conn, recs: list[_Rec]) -> None:

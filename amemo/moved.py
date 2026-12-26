@@ -53,7 +53,7 @@ def _gone_folders(conn, object_id, n) -> list[Path]:
     return out
 
 
-def _note(conn, object_id, n, file: Path, agent: str) -> None:
+def _note(conn, object_id, n, file: Path, agent: str, store: ObjectStore | None = None) -> None:
     """Новое место; живые места этой версии, которые больше не отвечают, — ушедшие."""
     with conn.transaction():
         at = objects._lock(conn)
@@ -61,6 +61,20 @@ def _note(conn, object_id, n, file: Path, agent: str) -> None:
             if place.n == n and places.reach(place) is None:
                 conn.execute("UPDATE object_place SET gone_at = %s WHERE id = %s", (at, place.id))
         places.note(conn, object_id, n, file, added_by=agent, at=at)
+    if store is not None:
+        _recheck(conn, store, object_id, n)
+
+
+def _recheck(conn, store: ObjectStore, object_id, n) -> None:
+    """The file is here again: the own check in the copies of cloud crystals (witness.recheck, lit-30b). A failure
+    of the check never undoes the new place."""
+    from . import witness
+    try:
+        with conn.transaction():
+            witness.recheck(conn, store, object_id, n)
+    except Exception:                                   # noqa: BLE001
+        import logging
+        logging.getLogger("amemo.moved").info("the own check after a move is not done", exc_info=True)
 
 
 def relocate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
@@ -79,7 +93,7 @@ def relocate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID 
     found = held._search(unique, name or "", size, digest)
     if found is None:
         return None
-    _note(conn, object_id, n, found, agent)
+    _note(conn, object_id, n, found, agent, store)
     return found
 
 
@@ -89,7 +103,7 @@ def bind(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
     digest, _, _ = _version(conn, object_id, n)
     if held._sha(Path(file)) != digest:
         raise MovedError("the file has other bytes", "other_file")
-    _note(conn, object_id, n, Path(file), agent)
+    _note(conn, object_id, n, Path(file), agent, store)
 
 
 def _not_found(conn, store) -> list[tuple]:
@@ -107,7 +121,7 @@ def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
     for object_id, n, digest, size, name in missing:
         file = held._search([Path(folder)], name or "", size or 0, digest)
         if file is not None:
-            _note(conn, object_id, n, file, agent)
+            _note(conn, object_id, n, file, agent, store)
             found += 1
     return found, len(missing)
 
