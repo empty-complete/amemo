@@ -5546,6 +5546,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/objects/{id}/versions/{n}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Открыть» a file of a cloud crystal (lit-31): the bytes come from the server into the view cache (at most 1 GB, not a copy), checked against the digest before anything opens them; then the content address gives them. Taken back — 404 file_taken; closed to the person — 403 file_closed; another file — 409 other_file. Only a person. Off on a team server */
+        post: operations["viewCloudFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/taken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Убрать» or «Оставить» after «Автор забрал файл: N» (lit-31): remove true takes the copies of the taken versions out of the store, false keeps them; the line goes in both cases. Only the person's own press removes a copy. Only a person. Off on a team server */
+        post: operations["settleTakenFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}/files/{digest}": {
         parameters: {
             query?: never;
@@ -7332,7 +7371,7 @@ export interface components {
             manage: boolean;
             archived: boolean;
             /** @enum {string|null} */
-            state?: "copy" | "in_place" | "not_found" | "no_place" | null;
+            state?: "copy" | "in_place" | "not_found" | "no_place" | "in_cloud" | null;
             digest?: string | null;
         };
         DocumentAdded: {
@@ -9949,6 +9988,14 @@ export interface components {
             edition?: string;
             /** Format: date-time */
             checked_at?: string;
+            /** @description lit-31 (literature 10.6): the witness of a check shown at the source in a cloud crystal: own first, else the newest. by — the author of the record or another member; name and at — «Анна, 21 декабря» */
+            witness?: {
+                /** @enum {string} */
+                by: "author" | "member";
+                name: string | null;
+                /** Format: date-time */
+                at: string;
+            };
         };
         AttachmentView: {
             /** @description obj:<UUID> файла */
@@ -10383,10 +10430,10 @@ export interface components {
             recorded_at: string;
             cited_by?: number;
             /**
-             * @description Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
+             * @description in_cloud (lit-31): a file of a cloud crystal that is not here, or only in the view cache. Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
              * @enum {string|null}
              */
-            state?: "copy" | "in_place" | "not_found" | "no_place" | null;
+            state?: "copy" | "in_place" | "not_found" | "no_place" | "in_cloud" | null;
         };
         ObjectView: {
             id: string;
@@ -10416,6 +10463,19 @@ export interface components {
             cited_by?: components["schemas"]["ObjectCitation"][];
             /** @description У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки */
             agents?: boolean;
+            /** @description lit-31: a file of a cloud crystal. stored — the server holds the bytes of the last version; mine — sent from this computer; sender — the author of the first record that cites it (null when mine); may_take_back — «Забрать файл» (the sender or an administrator); cached — the bytes are in the view cache; taken — versions the author took back of which this computer keeps a copy («Автор забрал файл: N») */
+            cloud?: {
+                crystal: string | null;
+                /** Format: uuid */
+                crystal_id: string | null;
+                remote: string;
+                stored: boolean;
+                mine: boolean;
+                sender: string | null;
+                may_take_back: boolean;
+                cached: boolean;
+                taken: number;
+            };
             /** @description У файла (lit-19): карточки, которые держат его своим источником; part — диапазон страниц файла («Ещё документ»), short — короткая ссылка */
             cards?: {
                 id: string;
@@ -18454,7 +18514,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        state: null | ("copy" | "in_place" | "not_found" | "no_place");
+                        state: null | ("copy" | "in_place" | "not_found" | "no_place" | "in_cloud");
                     };
                 };
             };
@@ -23145,6 +23205,64 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    viewCloudFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "in_cloud" | "copy" | "in_place" | "no_place";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    settleTakenFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    remove: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: number;
                     };
                 };
             };

@@ -36,13 +36,17 @@ export interface SharedDraft {
 
 type Question = { conn: string; name: string | null };
 type Base = { id: string; n: number };
+/** The revision the text in the editor began from, with its payload: asking, answering, the return after a break,
+ * the kept draft and a save alone all count from it, never from a newer revision read meanwhile. */
+type From = Base & { payload?: Record<string, unknown> };
 
 export interface TogetherInput {
   crystal: string | undefined;
   record: string; // atm:… or a bare id, local
-  base: Base | null;
+  base: From | null;
   slot: string;
-  /** The draft as it is now: its payload — the first text of a room, or the text merged after a break. */
+  /** The draft as it is now: the payload of base with the typed text — the first text of a room, or the text merged
+   * after a break. */
   draft: () => Record<string, unknown>;
   enabled: boolean;
   /** The text in the editor began from base. false (another saved meanwhile, the merge not taken yet): a room
@@ -112,6 +116,7 @@ export function useTogether(i: TogetherInput): Together {
           payload: input.current.draft(),
           slot: input.current.slot,
         }),
+        from: () => input.current.base?.payload,
         onChange: () => {
           // the room's id can change (room.open of a room made again): the draft and the save follow it
           if (current.current === inst) key.current = { room: inst.o.room, key: inst.o.key };
@@ -135,6 +140,17 @@ export function useTogether(i: TogetherInput): Together {
     [crystal, record, t],
   );
 
+  // a yes that came while the text was not fresh: entered once the merge is taken (read-6 live-moved-2)
+  const later = useRef<{ room: string; key: string } | null>(null);
+  const enterRoom = useCallback(
+    (room: string, roomKey: string) =>
+      void make(room, roomKey).then((inst) => {
+        setShared(inst);
+        void inst.enter("resume");
+      }),
+    [make],
+  );
+
   // the events of shared texts for this record
   useEffect(() => {
     if (!crystal) return;
@@ -147,16 +163,22 @@ export function useTogether(i: TogetherInput): Together {
         setWaiting(false);
         const from = data.from as { name?: string | null } | undefined;
         if (data.yes === true && typeof data.room === "string" && typeof data.key === "string") {
-          void make(data.room, data.key).then((inst) => {
-            setShared(inst);
-            void inst.enter("resume");
-          });
+          // a text begun on an older revision than its base would take every newer line as deleted: it waits
+          if (input.current.fresh === false) later.current = { room: data.room, key: data.key };
+          else enterRoom(data.room, data.key);
         } else setApart(from?.name ?? t("live.someone"));
       } else if (current.current && (data.room === key.current?.room || same)) {
         current.current.receive(event, data);
       }
     });
-  }, [crystal, record, make, t]);
+  }, [crystal, record, enterRoom, t]);
+
+  useEffect(() => {
+    const wait = later.current;
+    if (!fresh || !wait || shared) return;
+    later.current = null;
+    enterRoom(wait.room, wait.key);
+  }, [fresh, shared, enterRoom]);
 
   // back after a break: the stream is open again, or every few seconds while offline
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick (a failed try) and version (the stream) ask again
@@ -185,7 +207,7 @@ export function useTogether(i: TogetherInput): Together {
         crystal: crystal ?? null,
         room: key.current?.room ?? null,
         key: key.current?.key ?? null,
-        base: input.current.base,
+        base: input.current.base ? { id: input.current.base.id, n: input.current.base.n } : null,
         payload: inst.payload(share),
         slot: input.current.slot,
         version: inst.version,
@@ -319,19 +341,22 @@ export function useTogether(i: TogetherInput): Together {
         : ("saved" as const);
     };
     // a plain edit from the room's base, without a signature (room): a field the room never takes, or the text
-    // moved under the save twice; the server's check of the revision stops it if another saved meanwhile
+    // moved under the save twice. Its payload is the room's with only this person's changes over it, so it holds
+    // everything up to the room's base; the server's check of the revision stops it if another saved meanwhile
     const alone = async () =>
       done(
         await submit({
           target: "atom",
           record_id: record,
-          payload,
+          payload: inst.alonePayload(payload, slot),
           ...(inst.baseN ? { base_revision: inst.baseN } : {}),
           room,
         }),
       );
     // the title, tags and properties changed here go into the room first: the frozen version holds them
-    if (!(await inst.putFields(payload, slot))) return alone();
+    const fields = await inst.putFields(payload, slot);
+    if (fields === "moved") return "moved" as const;
+    if (fields === "plain") return alone();
     for (let tries = 0; tries < 2; tries++) {
       const frozen = await inst.freeze();
       if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;

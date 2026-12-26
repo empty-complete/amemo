@@ -391,12 +391,22 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     : undefined;
   useEditingMark(liveCrystal, view.ref, editing && person);
   // the editor stays open when another saves meanwhile: «Запись изменилась: Анна» · «Объединить» takes the merge
-  const [startRev, setStartRev] = useState<number | null>(null);
+  // the revision the text in the editor began from, with its payload (read-6 live-moved-0, 2): set when the editor
+  // opens and when a merge is taken; «Вместе», its kept draft and a save alone count from it, never from a newer
+  // revision read meanwhile
+  type From = { id: string; n: number; payload: Record<string, unknown> };
+  const [from, setFrom] = useState<From | null>(null);
+  const fromOf = (v: View, payload = v.payload): From => ({
+    id: v.revision_id ?? "",
+    n: v.revision,
+    payload: payload as Record<string, unknown>,
+  });
+  const startRev = from?.n ?? null;
   const [mergeNow, setMergeNow] = useState(false);
   const [editorGen, setEditorGen] = useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: the revision when the editor opened, not every later one
   useEffect(() => {
-    setStartRev(editing ? saved.revision : null);
+    setFrom(editing ? fromOf(saved, view.payload) : null);
     setMergeNow(false);
   }, [editing]);
   // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
@@ -404,14 +414,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const together = useTogether({
     crystal: liveCrystal,
     record: view.ref,
-    base: view.revision_id ? { id: view.revision_id, n: view.revision } : null,
+    base: from?.id ? from : null,
     slot: bodySlot,
-    enabled: editing && person && !!view.revision_id,
-    // the text in the editor began from this revision (read-3 together-send-1): a draft of an older one waits
-    fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === view.revision,
+    enabled: editing && person && !!from?.id,
+    // a draft kept from an older revision than the one the editor opened with waits for the merge (together-send-1)
+    fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === (startRev ?? view.revision),
     draft: () => {
       const typed = loadDraft(editKey);
-      const payload = view.payload as Record<string, unknown>;
+      const payload = (from?.payload ?? view.payload) as Record<string, unknown>;
       if (!typed) return payload;
       const old = (payload.body as Record<string, string> | undefined) ?? {};
       return { ...payload, body: { ...old, [bodySlot]: typed.body } };
@@ -762,7 +772,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   saveDraft(editKey, current);
                   setRejected({ draft: current, issues: { fields: {}, sources: {}, other: [] } });
                   // the editor opens again on the merged text, from the revision it was merged with
-                  setStartRev(saved.revision);
+                  setFrom(fromOf(saved));
                   setMergeNow(false);
                   setEditorGen((g) => g + 1);
                 }}
@@ -792,7 +802,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   pick(range, range && (queued || value !== body) ? range.quote : "");
                 }}
                 recordId={view.ref}
-                base={view.payload as never}
+                // the fields the form does not show come from the revision the text began from, as its tags do
+                base={(from?.payload ?? view.payload) as never}
                 draftKey={editKey}
                 together={SHOWN && liveCrystal ? together : undefined}
                 issues={rejected?.issues}
