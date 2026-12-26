@@ -95,11 +95,10 @@ def test_a_version_sent_after_a_restore_names_the_base_the_server_confirmed(twin
 def test_a_base_the_server_still_lacks_asks_to_send_what_only_you_have_first(twins, monkeypatch):  # noqa: F811
     b, p, t, lost = restored_and_edited(twins)
     # the copy does not know yet that the base is lost (as before the read after reconnecting was complete)
-    monkeypatch.setattr(view, "server_head", lambda conn, atom: (set(), None))
-    with pytest.raises(VersionError) as refused:
+    with monkeypatch.context() as patch, pytest.raises(VersionError) as refused:
+        patch.setattr(view, "server_head", lambda conn, atom: (set(), None))
         send(b, p)
     assert refused.value.code == "base_lost" and refused.value.status == 409
-    monkeypatch.undo()
     sync.resend_lost(b.conn, "team", agent=b.agent, transport=b.transport)
     b.exchange()
     send(b, p)                                   # with the lost revision back on the server, the version goes
