@@ -591,7 +591,8 @@
       "no_file": "No file",
       "no_place": "No place",
       "in_zotero": "In Zotero",
-      "in_cloud": "In cloud crystal"
+      "in_cloud": "In cloud crystal",
+      "other_file": "Another file of the same work"
     },
     "check": {
       "unchecked": "Not checked"
@@ -2457,8 +2458,8 @@
     "merge": "Merge",
     "different": "Different",
     "later": "Later",
-    "after_merge": "Merge: one record with both texts; you can undo it.",
-    "after_different": "Different — the pair is not proposed again.",
+    "after_merge": "You can undo it.",
+    "after_different": "The pair is not proposed again.",
     "done_merged": "The records are merged.",
     "done_different": "Noted: these are different records.",
     "already": "Already here",
@@ -2494,7 +2495,6 @@
       "confidence": "confidence",
       "derived_from": "derived from"
     },
-    "after_later": "Later: the item stays in the queue.",
     "clear_title": "Clear duplicates",
     "clear_head_one": "{{count}} clear duplicate pair",
     "clear_head_other": "{{count}} clear duplicate pairs",
@@ -3005,6 +3005,8 @@
     "menu_own": "Own version",
     "open": "Versions and history",
     "icon": "Versions",
+    "other_text": "Different text in crystal “{{crystal}}”",
+    "also_in": "Also in crystal “{{crystal}}”",
     "icon_dot": "Versions: the cloud crystal has new changes",
     "filter": "Versions",
     "filter_any": "Any",

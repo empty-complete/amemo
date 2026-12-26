@@ -10,12 +10,13 @@ import { StatusText } from "../../ui/StatusText";
 import { DistinctMark } from "../record/DistinctMarks";
 import { recordPath } from "../records/RecordList";
 import "./duplicate.css";
+import "../documents/i18n/load";
 import { CreditAuthor } from "../../ui/Author";
 
 type View = components["schemas"]["RecordView"];
 type Pair = components["schemas"]["DuplicatePair"];
 
-function Side({ view, keep }: { view: View; keep: boolean }) {
+function Side({ view, keep, pages }: { view: View; keep: boolean; pages?: number | null }) {
   const { t, i18n } = useTranslation();
   const p = view.payload as {
     label?: LangString;
@@ -34,6 +35,7 @@ function Side({ view, keep }: { view: View; keep: boolean }) {
       <p className="muted dpair__meta">
         <StatusText status={view.status} /> <CreditAuthor credit={view.credit} /> ·{" "}
         {formatDate(view.recorded_at, i18n.language)}
+        {pages != null && <> · {t("docs.pair.pages", { n: pages })}</>}
       </p>
       {text ? <p className="dpair__text">{text}</p> : <p className="muted">{t("record.no_body")}</p>}
     </section>
@@ -65,10 +67,16 @@ export function DuplicatePair({ pair, record, claim }: { pair: Pair; record: Vie
         />
       )}
       <div className="dpair__cols">
-        <Side view={pair.other} keep />
-        <Side view={record} keep={false} />
+        <Side view={pair.other} keep pages={pair.files?.pages[0]} />
+        <Side view={record} keep={false} pages={pair.files?.pages[1]} />
       </div>
       <ul className="dpair__cmp">
+        {pair.files?.other_file && (
+          <li>
+            <Icon name="dash" /> {t("source.state.other_file")}
+            {pair.files.differ != null && <> · {t("docs.pair.differ", { n: pair.files.differ })}</>}
+          </li>
+        )}
         {pair.same.length > 0 && (
           <li>
             <Icon name="check" /> {t("dup.same")}: {pair.same.map(field).join(", ")}

@@ -418,3 +418,38 @@ def other_cloud_of(conn: psycopg.Connection, atoms: Iterable[uuid.UUID], crystal
     rows = conn.execute(f"SELECT a.id, a.crystal, {store.CLOUD_CRYSTAL} FROM atom a JOIN crystal cr "
                         "ON cr.id = a.crystal WHERE a.id = ANY(%s)", (sorted(set(atoms), key=str),)).fetchall()
     return other_cloud(rows, crystal)
+
+
+ALSO_LIST = 200                                     # how many rows «Текст другой» names
+
+
+def crystal_also(conn: psycopg.Connection, crystal: uuid.UUID) -> dict:
+    """The lines of the summary of a cloud crystal (net-2): also — per other cloud crystal, how many live records of
+    this one are in a family with a row there (not «Разные записи»): «Есть и в кристалле «X»: N»; also_differ — those
+    whose present texts differ, «Текст другой: N», with up to ALSO_LIST of them for «Показать»."""
+    rows = conn.execute(
+        "SELECT CASE WHEN f.crystal = %(c)s THEN f.atom ELSE f.head END, "
+        "CASE WHEN f.crystal = %(c)s THEN f.head_crystal ELSE f.crystal END, "
+        "CASE WHEN f.crystal = %(c)s THEN f.head ELSE f.atom END FROM atom_family f "
+        "WHERE f.apart IS NULL AND f.atom IS NOT NULL AND f.head IS NOT NULL "
+        "AND (f.crystal = %(c)s OR f.head_crystal = %(c)s)", {"c": crystal}).fetchall()
+    if not rows:
+        return {"also": [], "also_differ": {"count": 0, "records": []}}
+    keys = _keys(conn, sorted({a for r in rows for a in (r[0], r[2])}, key=str))
+    names = store.cloud_crystals(conn)
+    per: dict[uuid.UUID, set] = {}
+    differ: set[uuid.UUID] = set()
+    for mine, other_crystal, other in rows:
+        key, live = keys.get(mine, (None, False))
+        if not live or other_crystal not in names:
+            continue
+        per.setdefault(other_crystal, set()).add(mine)
+        if key is None or keys.get(other, (None,))[0] != key:
+            differ.add(mine)
+    shown = sorted(differ, key=str)[:ALSO_LIST]
+    labels = {a: p for a, p in conn.execute(
+        "SELECT atom_id, payload->'label' FROM atom_current WHERE atom_id = ANY(%s)", (shown,)).fetchall()}
+    return {"also": [{"crystal": {"id": str(c), "name": names[c]}, "count": len(per[c])}
+                     for c in sorted(per, key=lambda c: (names[c] or "", str(c)))],
+            "also_differ": {"count": len(differ),
+                            "records": [{"ref": f"atm:{a}", "label": labels.get(a)} for a in shown]}}
