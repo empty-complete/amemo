@@ -161,5 +161,6 @@ test("own kinds go into a crystal: «Добавить в кристалл» open
   await page.getByRole("link", { name: "Настроить шаблоны" }).click();
   await page.getByRole("button", { name: "Добавить в кристалл" }).click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
-  await expect(settings.getByRole("button", { name: /Установленная библиотека заготовок$/ })).toBeVisible();
+  const source = selectButton(settings, "Источник онтологии");
+  await expect(source).toHaveAccessibleName(/^Установленная библиотека заготовок/);
 });
