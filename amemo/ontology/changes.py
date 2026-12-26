@@ -280,6 +280,14 @@ def preview(conn, crystal, request, *, owner, network=True):
                 "concepts": [c for c in old["concepts"] if (c["scheme"], c["code"]) in mine],
                 "templates": [t for t in old["templates"] if t["code"] == source],
             }
+        elif "library" in request:
+            # «Добавить в кристалл» adds: the library's keys the crystal already has are the ancestor, so its newer
+            # words replace theirs, new keys are added and what only the crystal has stays; it cannot conflict
+            keys = index(doc).keys()
+            base = {
+                "concepts": [c for c in old["concepts"] if ("concept", c["scheme"], c["code"]) in keys],
+                "templates": [t for t in old["templates"] if ("template", t["target"], t["code"]) in keys],
+            }
         if base is not None:
             merged, conflicts = merge(base, old, doc)
             if not conflicts and index(merged) != index(doc):

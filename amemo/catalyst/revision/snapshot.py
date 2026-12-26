@@ -155,7 +155,7 @@ def metadata_sql(crystals):
                       THEN md5((r.payload->'body')::text) END body_key,
                  o.snapshot,o.generation,coalesce(%s::jsonb->a.id::text,'[]') AS fragments,
                  EXISTS (SELECT FROM ontology_code oc WHERE oc.snapshot=o.snapshot
-                         AND oc.scheme=a.kind_scheme AND oc.internal=a.kind_reference) AS kind_known
+                         AND oc.scheme=a.kind_scheme AND oc.code=a.kind) AS kind_known
           FROM atom a JOIN atom_current r ON r.atom_id=a.id JOIN crystal_ontology o ON o.crystal=a.crystal
           LEFT JOIN search_document sd ON sd.target='atom' AND sd.record_id=a.id AND sd.revision_id=r.id
           WHERE {visibility.sql("a")}

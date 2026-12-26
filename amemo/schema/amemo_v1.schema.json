@@ -1148,6 +1148,7 @@
         "machine_link_requires_review",
         "retired_record",
         "record_error",
+        "personal_file",
         "revision_stale",
         "base_revision_required",
         "base_unknown",

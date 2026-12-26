@@ -21,7 +21,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
-import { useAllowedKinds } from "../team-work/allowed";
+import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -35,6 +35,7 @@ import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
+import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
@@ -223,6 +224,8 @@ export function RecordEditor(p: RecordEditorProps) {
   // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
   const [markKind] = useMentionKind();
   const kindNames = useKindVocab(p.crystal);
+  // the crystal the record is written to (useSubmit: the switcher's): «Уже есть» looks there; none chosen — everywhere
+  const { writeId } = useCrystal();
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(p.initial);
@@ -254,7 +257,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
-  const allowed = useAllowedKinds();
+  // a decision for a question is written into the question's crystal: its kinds, not the switcher's
+  const chosenKinds = useAllowedKinds();
+  const writeKinds = useKindsOf(p.writeTo);
+  const allowed = p.writeTo ? writeKinds : chosenKinds;
   const tpl = templates.data?.find((x) => x.code === d.kind);
 
   const change = useCallback(
@@ -515,7 +521,7 @@ export function RecordEditor(p: RecordEditorProps) {
           {issues.label}
         </p>
       )}
-      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo} />}
+      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker

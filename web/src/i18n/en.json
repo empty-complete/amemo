@@ -1423,6 +1423,7 @@
       "kind_not_allowed": "This kind is not allowed in this crystal. Choose another",
       "personal_kind": "A model writes records of this kind only to a personal crystal",
       "record_error": "The batch is not written",
+      "personal_file": "The file is not in this crystal.",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
       "digest_mismatch": "The file has changed: the checksum does not match the version",

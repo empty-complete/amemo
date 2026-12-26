@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { chooseValue, selectButton } from "../select";
 
@@ -141,37 +142,65 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await expect(page.locator("main .recfilters .uifilter__chip")).toHaveText(/Опыт/);
 });
 
-test("a deviation departs from a file: «Было» is the document", async ({ page }, testInfo) => {
-  test.setTimeout(90_000);
+test("a deviation departs from a PDF: «Было» is one document record of the file", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(120_000);
   await page.goto("./");
-  const files = await (
-    await page.request.get("/api/v1/objects?limit=1", { headers: { "Sec-Fetch-Site": "same-origin" } })
-  ).json();
-  const file = files.items[0] as { id: string; original_name?: string };
-  expect(file).toBeTruthy();
+  await owner(page);
+  // a PDF of its own name per run: a document needs no page or quote, unlike a note citing a PDF
+  const name = `mast-${Date.now().toString(36)}.pdf`;
+  const uploaded = await page.request.post("/api/v1/objects", {
+    headers: { Origin: new URL(page.url()).origin },
+    multipart: {
+      file: { name, mimeType: "application/pdf", buffer: readFileSync("src/mocks/fixtures/manual.pdf") },
+    },
+  });
+  expect(uploaded.ok(), await uploaded.text()).toBe(true);
+  const id = ((await uploaded.json()).id as string).replace(/^obj:/, "");
   const about = await write(page, { kind: "note", ...words(MAST) });
-  const id = file.id.replace(/^obj:/, "");
-  await page.goto(`./object/${id}`);
-  await page.getByRole("button", { name: "Записать отклонение" }).click();
-  await expect(page).toHaveURL(/kind=deviation/);
-  const chip = page.locator(".tw-form__chip").first();
-  await expect(chip).toBeVisible();
-  if (file.original_name) await expect(chip).toContainText(file.original_name);
-  await page.getByLabel("Не прошло", { exact: true }).fill("Чертёж не учёл слабый грунт.");
-  await page.getByLabel("Решили", { exact: true }).fill("Ставим мачту на бетонное основание.");
-  await page.getByLabel("К чему относится", { exact: true }).fill("Мачта метео");
-  await page.getByRole("option", { name: MAST }).click();
+
+  const deviate = async (decided: string) => {
+    await page.goto(`./object/${id}`);
+    await page.getByRole("button", { name: "Записать отклонение" }).click();
+    await expect(page).toHaveURL(/kind=deviation/);
+    await expect(page.locator(".tw-form__chip").first()).toContainText(name);
+    await page.getByLabel("Не прошло", { exact: true }).fill("Чертёж не учёл слабый грунт.");
+    await page.getByLabel("Решили", { exact: true }).fill(decided);
+    await page.getByLabel("К чему относится", { exact: true }).fill("Мачта метео");
+    await page.getByRole("option", { name: MAST }).click();
+    const sent = submitted(page);
+    await page.getByRole("main").getByRole("button", { name: "Запомнить" }).click();
+    const reply = await sent;
+    expect(reply.status(), await reply.text()).toBe(200);
+    return {
+      body: reply.request().postDataJSON(),
+      records: (await reply.json()).records as { ref: string }[],
+    };
+  };
+
+  const first = await deviate("Ставим мачту на бетонное основание.");
   await page.screenshot({ path: testInfo.outputPath("ru-deviation-from-file.png") });
-  const sent = submitted(page);
-  await page.getByRole("main").getByRole("button", { name: "Запомнить" }).click();
-  const reply = await sent;
-  expect(reply.status(), await reply.text()).toBe(200);
-  const body = reply.request().postDataJSON();
-  // links join records only: the file is the source of the «было» note, and the deviation supersedes that note
-  const [was, deviation] = body.proposals;
+  // the file stands behind a «документ» record with its name; the deviation supersedes that record
+  const [was, deviation] = first.body.proposals;
+  expect(was.payload.kind).toBe("document");
   expect(was.payload.sources[0].object).toBe(`obj:${id}`);
-  expect(body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: was.payload.ref }));
+  expect(was.payload.body).toBeUndefined();
+  expect(first.body.links).toContainEqual(
+    expect.objectContaining({ rel: "supersedes", dst: was.payload.ref }),
+  );
   expect(deviation.payload.about).toEqual([about]);
+  const record = first.records[0]?.ref;
+  // a document is never superseded: it stays verified, and «Было» of the deviation leads to it
+  const doc = await (await page.request.get(`/api/v1/records/${record}`)).json();
+  expect(doc.status).not.toBe("superseded");
+
+  // a second deviation from the same file reuses that record: one file, one record
+  const second = await deviate("Ставим мачту на сваи.");
+  expect(second.body.proposals.map((p: { payload: { kind: string } }) => p.payload.kind)).toEqual([
+    "deviation",
+  ]);
+  expect(second.body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: record }));
 });
 
 test("own kinds go into a crystal: «Добавить в кристалл» opens the wizard on the library", async ({

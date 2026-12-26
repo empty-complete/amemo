@@ -3,7 +3,7 @@
 // чего не хватает. «Было» текстом — запись вида «заметка» в том же пакете, которую отклонение заменяет (план,
 // отступление 2). Название — из первой фразы «Решили», его можно исправить.
 import { Button } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -53,19 +53,21 @@ export function missing(v: DeviationInput): "was" | "failed" | "decided" | "abou
   return null;
 }
 
-/** Пакет отклонения: запись вида deviation, связь supersedes к «было» (или к новой заметке с текстом «было»). */
+/** Пакет отклонения: запись вида deviation, связь supersedes к «было» (к новой заметке с текстом «было» или к записи «документ» файла). */
 export function deviationBatch(
   v: DeviationInput,
   lang: string,
   /** Кристалл записи «было»: отклонение пишется туда же, иначе сервер откажет (cross_crystal). */
   crystal?: string | null,
-  /** «Было» — файл (документ, чертёж): его версия. Связь идёт только между записями, поэтому файл становится
-   * источником заметки «было», а supersedes указывает на неё. */
+  /** «Было» — файл (документ, чертёж): его версия. Связь идёт только между записями, поэтому файл стоит за записью
+   * вида «документ» с одним названием, а supersedes указывает на неё. */
   file?: { version: number; digest?: string | null } | null,
+  /** Живая запись «документ» этого файла в кристалле пакета: один файл — одна запись, новая не пишется. */
+  existing?: string | null,
 ): { proposals: Proposal[]; links: LinkProposal[]; crystal?: string } {
   const text = (s: string): LangString => typedString(s.trim(), lang);
   const fromFile = !!v.was?.ref.startsWith("obj:");
-  const wasRef = v.was && !fromFile ? v.was.ref : WAS;
+  const wasRef = v.was && !fromFile ? v.was.ref : fromFile && existing ? existing : WAS;
   const about = v.about?.ref ?? wasRef;
   const title = v.label.trim() || firstSentence(v.decided);
   const deviation: Proposal = {
@@ -83,8 +85,27 @@ export function deviationBatch(
     },
   };
   const proposals: Proposal[] = [deviation];
-  if (!v.was || fromFile) {
-    const said = v.wasText.trim() || (v.was?.label ?? "");
+  if (fromFile && v.was && !existing) {
+    // a document is an object kind: a label and the file as its source, no page or quote asked; it is never
+    // superseded, so «Было» stays the file's record
+    proposals.unshift({
+      target: "atom",
+      record_id: null,
+      payload: {
+        ref: WAS,
+        kind: "document",
+        label: text(firstSentence(v.was.label)),
+        sources: [
+          {
+            object: v.was.ref,
+            ...(file ? { object_version: file.version } : {}),
+            ...(file?.digest ? { digest: file.digest } : {}),
+          },
+        ],
+      },
+    });
+  } else if (!v.was) {
+    const said = v.wasText.trim();
     proposals.unshift({
       target: "atom",
       record_id: null,
@@ -94,17 +115,7 @@ export function deviationBatch(
         label: text(firstSentence(said)),
         summary_plain: text(firstSentence(said, 200)),
         body: text(said),
-        ...(fromFile && v.was
-          ? {
-              sources: [
-                {
-                  object: v.was.ref,
-                  ...(file ? { object_version: file.version } : {}),
-                  ...(file?.digest ? { digest: file.digest } : {}),
-                },
-              ],
-            }
-          : { basis: "author" }),
+        basis: "author",
       },
     });
   }
@@ -217,9 +228,34 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   // кристалл «было»: отклонение пишется в него, а не в выбранный переключателем
   const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was && !isFile(v.was.ref) });
   const wasCrystal = wasRecord.data?.crystal?.id ?? null;
-  // «было» — файл: его последняя версия становится источником заметки «было»
-  const wasFile = useQuery({ ...q.object((v.was?.ref ?? "").slice(4)), enabled: isFile(v.was?.ref) });
-  const waiting = !!v.was && (isFile(v.was.ref) ? !wasFile.data : !wasRecord.data);
+  // «было» — файл: его последняя версия — источник записи «документ»
+  // read afresh on open: a deviation from this file a minute ago may have made its «документ» record
+  const wasFile = useQuery({
+    ...q.object((v.was?.ref ?? "").slice(4)),
+    enabled: isFile(v.was?.ref),
+    staleTime: 0,
+  });
+  // the crystal the batch of a file goes to (useSubmit: the switcher's, else «Входящие»): a live «документ» of this
+  // file there is reused, so one file stays one record
+  const { id: here, writeId, inbox, main } = useCrystal();
+  const target = writeId ?? inbox?.id ?? main?.id ?? null;
+  const fileDocs = [
+    ...new Set(
+      (wasFile.data?.cited_by ?? []).filter((c) => c.record.kind === "document").map((c) => c.record.ref),
+    ),
+  ].slice(0, 8);
+  const docViews = useQueries({ queries: fileDocs.map((ref) => q.record(ref)) });
+  const existing =
+    docViews
+      .map((d) => d.data)
+      .find(
+        (d) => d && d.crystal?.id === target && !["deprecated", "superseded", "rejected"].includes(d.status),
+      )?.ref ?? null;
+  const waiting =
+    !!v.was &&
+    (isFile(v.was.ref)
+      ? !wasFile.data || wasFile.isFetching || docViews.some((d) => d.isPending)
+      : !wasRecord.data);
   const title = labelEdited ? v.label : firstSentence(v.decided);
   // «было» не загрузилось (запись удалена, нет связи): сказать и дать выбрать заново, а не молчать на «Запомнить»
   const wasFailed =
@@ -228,13 +264,12 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const wasGate = writeGate(useRemoteOf(wasCrystal).remote).create;
   // «было» текстом пишется с отклонением в кристалл переключателя: туда тоже должно быть можно писать, иначе отказ
   // пришёл бы только после окна отмены, когда человек уже ушёл со страницы
-  const { id: here } = useCrystal();
   const hereGate = writeGate(useRemoteOf(here).remote).create;
   const lack = wasFailed
     ? "was_failed"
     : v.was && wasRecord.data && wasGate
       ? "was_readonly"
-      : !v.was && textMode && hereGate
+      : (isFile(v.was?.ref) || (!v.was && textMode)) && hereGate
         ? "here_readonly"
         : missing({ ...v, label: title });
   const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
@@ -249,6 +284,7 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
       lang,
       wasCrystal,
       last ? { version: last.n, digest: last.digest } : null,
+      existing,
     );
     setIssues([]);
     submit(batch, {

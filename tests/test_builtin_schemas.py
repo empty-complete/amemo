@@ -81,3 +81,24 @@ def test_builtin_joins_own_kinds(serve, pg):
     assert "concept.kind.hypothesis" in joined["diff"]["added"]
     codes = {row["code"] for row in client.get("/api/v1/vocab/kind", params={"crystal": str(home)}).json()}
     assert {"sample", "hypothesis", "experiment"} <= codes
+
+
+def test_adding_the_library_keeps_the_research_kinds(serve, pg):
+    """«Добавить в кристалл» adds own kinds: the kinds of «Исследование» and their records stay, nothing is removed."""
+    from amemo import mine
+
+    client = person(serve())
+    home = str(crystals.main_id(pg))
+    apply_builtin(client, home, "research")
+    submit(client, [record("hypothesis", "Клей держит на морозе")], crystal=home)
+    mine.put(pg, "log_entry", {"target": "atom", "family": "work", "label": {"ru": "Запись журнала"},
+                               "form": [], "body": "wanted", "widgets": []}, agent="person:ann")
+    root = f"/api/v1/crystals/{home}/ontology"
+    preview = client.post(root + "/preview", json={"library": True})
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["diff"]["removed"] == [] and not body["conflicts"] and body["preview"]
+    assert "concept.kind.log_entry" in body["diff"]["added"]
+    assert client.post(root + "/apply", json={"preview": body["preview"]}).status_code == 200
+    codes = {row["code"] for row in client.get("/api/v1/vocab/kind", params={"crystal": home}).json()}
+    assert {"hypothesis", "experiment", "log_entry"} <= codes

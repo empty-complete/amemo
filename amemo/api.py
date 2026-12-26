@@ -44,7 +44,7 @@ from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
-    tags, verbatim
+    tags, verbatim, visibility
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -2197,9 +2197,22 @@ def duplicates_candidates(conn: psycopg.Connection, *, kind, label, aliases=None
     names_ = [_str(a, "aliases") for a in (aliases or [])] if isinstance(aliases, list) else []
     payload = {"kind": kind, "label": {"ru": label}, **({"aliases": [a for a in names_ if a]} if names_ else {})}
     skip = [records.resolve(conn, _atm(_str(exclude, "exclude")))[1]] if exclude else []
-    found = duplicates.candidates(conn, payload, crystal=_crystal(conn, crystal), exclude=skip,
-                                  of=skip[0] if skip else None, limit=CANDIDATES_MAX, lang_=lang)
-    return {"items": [{k: c[k] for k in ("ref", "label", "kind", "rule")} for c in found]}
+    named = _crystal(conn, crystal)
+    # no crystal named («Все кристаллы»): every crystal the caller sees, each with the naming of its own kind; a new
+    # record lands in «Входящие» while its namesake often lives elsewhere
+    seen = visibility.current()
+    homes = [named] if named is not None else [
+        c["id"] for c in crystals.listing(conn) if seen is None or crystals.as_id(c["id"]) in seen]
+    found, refs = [], set()
+    for home in homes:
+        for c in duplicates.candidates(conn, payload, crystal=home, exclude=skip, of=skip[0] if skip else None,
+                                       limit=CANDIDATES_MAX, lang_=lang):
+            if c["ref"] not in refs:
+                refs.add(c["ref"])
+                found.append(c)
+    from .names import RULES
+    found.sort(key=lambda c: (RULES.index(c["rule"]), str(c["record_id"])))
+    return {"items": [{k: c[k] for k in ("ref", "label", "kind", "rule")} for c in found[:CANDIDATES_MAX]]}
 
 
 def merge_preview(conn: psycopg.Connection, survivor, retired) -> dict:
@@ -3100,23 +3113,28 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
     if len(homes) > 1:
         raise BadRequest("a batch writes into one crystal: a team crystal cannot be written together with another")
     remote = remotes[team_homes[0]]
+    # links alone go to the server only when it knows both ends of every link; a link from a record not sent yet
+    # stays here and leaves with the next exchange
+    known = not proposals and isinstance(links, list) and bool(links)
     for i, link in enumerate(links if isinstance(links, list) else []):
         for end in ("dst", "src"):
             ref = link.get(end) if isinstance(link, dict) else None
             if not isinstance(ref, str) or not ref.startswith(("atm:", "ent:")):
+                known = False
                 continue
             try:
                 _, target = records.resolve(conn, ref, remote.crystal)
             except records.RecordError:
+                known = False
                 continue
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (target,)).fetchone()[0]
             if home != remote.crystal:
                 raise BadRequest(f"links[{i}].{end}: a record of a team crystal cannot link to a record of another "
                                  "crystal — publish that record into the team crystal first")
-            # links alone between records the server knows: the server writes them, like an edit of such a record
-            if not proposals and conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
-                forward = True
-    return remote, forward
+            if known and not conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
+                known = False
+    # links alone between records the server knows: the server writes them, like an edit of such a record
+    return remote, forward or known
 
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,

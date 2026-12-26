@@ -12,6 +12,7 @@ import { i18n } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { rememberCrystal } from "../crystals/choice";
 import { RecordPage } from "../record/RecordPage";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
@@ -577,5 +578,37 @@ test("a restored draft of a record links to its linked record even when the link
     expect(sent[0]?.links?.filter((l) => l.rel === "see_also").map((l) => l.dst)).toEqual([TWIN_B]);
   } finally {
     localStorage.clear();
+  }
+});
+
+test("«Уже есть» ищет в кристалле переключателя — туда, куда пишется запись", async () => {
+  const LAB = "0193b7c2-0000-7000-8000-0000000000e1";
+  db.crystals.push({
+    id: LAB,
+    name: "Лаборатория",
+    main: false,
+    created_at: "2026-12-14T09:00:00Z",
+  } as never);
+  const asked: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/duplicates/candidates", ({ request }) => {
+      asked.push(new URL(request.url).searchParams.get("crystal"));
+      return HttpResponse.json({ items: [] });
+    }),
+  );
+  rememberCrystal(LAB);
+  try {
+    await renderWithApp(
+      <RecordEditor
+        initial={{ ...emptyDraft("person"), label: "Иванов Пётр" }}
+        draftKey="same-name-crystal"
+        onQueued={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(asked).toContain(LAB));
+    expect(asked).not.toContain(null);
+  } finally {
+    rememberCrystal(null);
   }
 });
