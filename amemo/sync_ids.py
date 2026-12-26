@@ -210,6 +210,23 @@ class Ids:
         out = self.body_out(payload)
         return content_hash if out == payload else canon.content_hash(out)
 
+    def same_body(self, payload: dict, content_hash: str, origin_hash: str | None, theirs: str) -> bool:
+        """Is `theirs` (the server's content hash) the hash of this local revision (review exchange-r4-2)? First the
+        stored hashes, before any translation: the own hash (nothing was translated) or the hash of what left or came
+        (origin_hash). Only then the body translated by the rows of this crystal (atom.origin), never by pairs: a pair
+        can be made after the revision was stored or sent, and the hash the server holds does not change with it."""
+        if theirs in (content_hash, origin_hash):
+            return True
+
+        def swap(prefix, local):
+            if prefix == "obj":
+                return self.object_wire(local)
+            row = self.conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s AND crystal = %s",
+                                    (local, self.crystal)).fetchone()
+            return row[0] if row else local
+        out = self._walk(payload, swap)
+        return out != payload and canon.content_hash(out) == theirs
+
     # --- forwarded actions ---
 
     def _map_ids(self, value, mapping: dict):
