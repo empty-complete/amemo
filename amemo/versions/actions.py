@@ -309,15 +309,28 @@ def _taken_kept(conn, f: PairFacts, base_wire, base_body: Mapping | None = None,
     return {"taken_revision": None, "taken_body": None}
 
 
-def _merge_inputs(conn, t: Target, with_rev: uuid.UUID) -> tuple[dict | None, dict, dict, dict, uuid.UUID | None]:
+def _merge_base(body: Mapping) -> bool:
+    """base: taken in the body of a merge or its preview (show/S2-loop); absent — the usual base."""
+    raw = body.get("base")
+    if raw is None:
+        return False
+    if raw != "taken":
+        raise VersionError("base: only taken, or nothing", code="bad_request", status=400)
+    return True
+
+
+def _merge_inputs(conn, t: Target, with_rev: uuid.UUID, *, taken: bool = False
+                  ) -> tuple[dict | None, dict, dict, dict, uuid.UUID | None]:
     """(base, own, other, dot, base revision) for merging my version with the dot with_rev. The base is the seen
     text for the main head, and the newest common ancestor of the taken revision and the dot for any other dot: a
-    branch, or an older main text (decision 1, actions-2)."""
+    branch, or an older main text (decision 1, actions-2). With taken the main head is merged from that common
+    ancestor too: it is the base the send preview compares from, so the merge the send window opens after
+    places_open shows the same places, and after it TAKEN stands on the head (show/S2-loop, svc2-2)."""
     dot = _dot(conn, with_rev)
     f = t.facts
     if f is None or f.cloud is None or dot["atom"] != f.cloud.atom:
         raise VersionError("this revision is not of a version of this record", code="not_found", status=404)
-    if str(dot["wire"]) == str(f.cloud.wire_revision):
+    if str(dot["wire"]) == str(f.cloud.wire_revision) and not taken:
         base, base_wire = f.base_body, f.base_revision
     else:
         history = store.dots(conn, f.cloud.atom)
@@ -392,8 +405,9 @@ def merge_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=No
     body = body or {}
     with_rev = _uuid(body.get("with"), "with")
     picked = _choices(body.get("choices"))
+    taken = _merge_base(body)
     t = _target(conn, ref, revision=with_rev, settle=False)
-    base, own, other, dot, base_wire = _merge_inputs(conn, t, with_rev)
+    base, own, other, dot, base_wire = _merge_inputs(conn, t, with_rev, taken=taken)
     try:
         if picked:
             result = merge3_.merge_chosen(base, own, other, choices=picked, digest=body.get("digest"),
@@ -486,6 +500,7 @@ def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> d
     with_rev = _uuid(body.get("with"), "with")
     heads = body.get("heads") or {}
     picked = _choices(body.get("choices") or [])
+    taken = _merge_base(body)
     with conn.transaction():
         # the texts exactly as the preview read them (settle=False): a silent answer written here first would give
         # another base text and another digest on every click (actions-r5-1)
@@ -493,7 +508,7 @@ def merge(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> d
         _lock(conn, t.mine)
         t = _target(conn, ref, revision=with_rev, settle=False)
         _check_head(t, heads.get("mine"))
-        base, own, other, dot, base_wire = _merge_inputs(conn, t, with_rev)
+        base, own, other, dot, base_wire = _merge_inputs(conn, t, with_rev, taken=taken)
         if str(heads.get("other")) != str(dot["id"]):
             raise VersionError("a new change came while you were looking: look again", code="version_moved")
         # only the text the preview showed is written: its result digest (the body and both heads) comes back; a
@@ -610,6 +625,11 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
             raise VersionError(f"the text does not pass the check of its kind here: {e}", code="template_check",
                                status=422) from None
         mine = uuid.UUID(done["records"][0]["ref"].split(":", 1)[1])
+        if status == "needs_review":
+            # waiting for review means a queue item the person can answer, as the personal copy makes (C8, M18)
+            from .. import review
+            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent,
+                           note=f"An own version of atm:{cloud_id}: the cloud text is {dot['status']}, not verified")
         pair = store.make_pair(conn, mine, cloud_crystal, wire, cloud_id, "own")
         made = conn.execute("SELECT id, n, changeset_id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
         history = store.dots(conn, cloud_id)
@@ -1041,6 +1061,9 @@ def proposal_preview(conn: psycopg.Connection, ref, item, body=None, *, agent: s
         sent = {k: body[k] for k in ("choices", "digest") if body.get(k) is not None}
         return _forward(conn, remote, f"/api/v1/records/atm:{it['record_id']}/versions/proposals/{it['id']}/preview",
                         sent, agent=agent, objects=objects)
+    # a text written by hand in a place is cut as the accept cuts it (api.review_resolve, review._clean_choices):
+    # the preview shows the text that will be written, and its result digest is the one the accept checks (svc2-5)
+    picked = review._clean_choices(picked)
     record_id = it["record_id"]
     details = it["details"] or {}
     proposal = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (it["revision_id"],)).fetchone()[0]
@@ -1285,11 +1308,17 @@ def crystal_apply(conn: psycopg.Connection, crystal, body, *, agent: str, pool=N
         RUNS[cid] = run
     # the total is fixed at the click: the records the run will look at now, not a count that grows while it
     # writes (show/S15); a record that moved since is skipped and counted
-    chosen = _bulk_chosen(conn, run)
-    run.total = run.done + len(chosen)
-    if pool is None:
-        _bulk(conn, run, at, agent=agent, chosen=chosen)
-        return run.view()
+    # a read or a write that fails here ends the run as failed: a run left running would be polled for ever and
+    # would block the other action as busy (svc2-4, r2-web-15)
+    try:
+        chosen = _bulk_chosen(conn, run)
+        run.total = run.done + len(chosen)
+        if pool is None:
+            _bulk(conn, run, at, agent=agent, chosen=chosen)
+            return run.view()
+    except Exception:
+        run.state = "failed"
+        raise
     threading.Thread(target=_bulk_in_pool, args=(pool, run, at, agent, chosen), daemon=True,
                      name=f"versions-{action}").start()
     return run.view()
