@@ -150,13 +150,16 @@
         "private": "Личную запись не отправляют.",
         "person": "Запись о человеке не отправляют.",
         "nothing_new": "Нечего отправлять: тексты совпадают.",
-        "file": "На сервере другой файл с этим именем."
+        "file": "На сервере другой файл с этим именем.",
+        "places_open": "Сначала объедините."
       },
       "unproven": "Может вернуть чужие правки.",
       "mentions_more_one": "И ещё {{count}}.",
       "mentions_more_few": "И ещё {{count}}.",
       "mentions_more_many": "И ещё {{count}}.",
-      "mentions_more_other": "И ещё {{count}}."
+      "mentions_more_other": "И ещё {{count}}.",
+      "text": "Текст, как он уйдёт",
+      "text_and_files": "Уйдут этот текст и файлы."
     },
     "summary": {
       "title": "Версии в кристалле «{{crystal}}»",

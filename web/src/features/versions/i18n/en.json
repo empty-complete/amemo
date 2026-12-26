@@ -150,13 +150,16 @@
         "private": "A private record is not sent.",
         "person": "A record about a person is not sent.",
         "nothing_new": "Nothing to send: the texts match.",
-        "file": "The server has another file with this name."
+        "file": "The server has another file with this name.",
+        "places_open": "Merge first."
       },
       "unproven": "May take back others' changes.",
       "mentions_more_one": "And {{count}} more.",
       "mentions_more_other": "And {{count}} more.",
       "mentions_more_few": "And {{count}} more.",
-      "mentions_more_many": "And {{count}} more."
+      "mentions_more_many": "And {{count}} more.",
+      "text": "The text as it leaves",
+      "text_and_files": "This text and the files leave."
     },
     "summary": {
       "title": "Versions in “{{crystal}}”",

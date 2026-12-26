@@ -12,7 +12,7 @@ type Out = components["schemas"]["OutgoingRecord"];
 /** Fields a person reads first; the rest follow in the order the service sent them. */
 const FIRST = ["label", "summary_plain", "body", "text", "tags"];
 
-function Fields({ body }: { body: Record<string, unknown> }) {
+export function OutgoingFields({ body }: { body: Record<string, unknown> }) {
   const { t } = useTranslation();
   const keys = Object.keys(body)
     .filter((k) => body[k] != null && body[k] !== "")
@@ -47,7 +47,7 @@ export function Outgoing({ items }: { items: Out[] }) {
               </p>
             )}
             <Fold summary={t("team.publish.out.text")} className="teamout__fold">
-              <Fields body={body} />
+              <OutgoingFields body={body} />
             </Fold>
             {o.removed.length > 0 && (
               <p className="teamdlg__note">

@@ -6,9 +6,11 @@ import { useId, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { refreshVersions, versionsApi, versionsQ } from "../../api/queries/versions";
+import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { DiffFields } from "../review/DiffFields";
+import { OutgoingFields } from "../team/Outgoing";
 import { fromServiceChanges } from "../review/diff";
 import { versionError } from "./words";
 import "./i18n/load";
@@ -25,6 +27,7 @@ export function SendVersion({
   head,
   onClose,
   onDone,
+  onMerge,
 }: {
   recordRef: string;
   label?: string;
@@ -32,6 +35,8 @@ export function SendVersion({
   head: string;
   onClose: () => void;
   onDone?: (status: string) => void;
+  /** Places both sides changed are open: sending waits for the merge, which this opens. */
+  onMerge?: () => void;
 }) {
   const version = { recordRef, crystal, head };
   const { t } = useTranslation();
@@ -80,6 +85,10 @@ export function SendVersion({
               ) : (
                 <p className="vsend__note">{t("versions.send.no_changes")}</p>
               )}
+              {/* exactly the text that leaves, printed in full as in the publish window */}
+              <Fold summary={t("versions.send.text")} className="teamout__fold">
+                <OutgoingFields body={p.body as Record<string, unknown>} />
+              </Fold>
               {p.new_tags.length > 0 && (
                 <p className="vsend__note">
                   {t("versions.send.new_tags", { tags: p.new_tags.map((x) => `#${x}`).join(", ") })}
@@ -112,10 +121,24 @@ export function SendVersion({
                 <p className="crymerge__warn" role="status">
                   <Icon name="lock" />
                   <span>{t(`versions.send.blocked.${p.blocked}`)}</span>
+                  {(p.blocked as string) === "places_open" && onMerge && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onPress={() => {
+                        onClose();
+                        onMerge();
+                      }}
+                    >
+                      {t("versions.act.merge")}
+                    </Button>
+                  )}
                 </p>
               ) : (
                 <>
-                  <p className="vsend__note">{t("versions.send.only_text")}</p>
+                  <p className="vsend__note">
+                    {t(p.files.length ? "versions.send.text_and_files" : "versions.send.only_text")}
+                  </p>
                   {p.parent_proven === false && (
                     <p className="crymerge__warn">
                       <Icon name="warn" />
