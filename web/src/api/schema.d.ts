@@ -4861,6 +4861,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/remotes/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server */
+        post: operations["pairRemotes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/computers/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The answer is not kept (no-store). 409 nothing_connected. Only the person signed in to the app. Off on a team server */
+        post: operations["computersLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/remotes/finish": {
         parameters: {
             query?: never;
@@ -20745,6 +20779,74 @@ export interface operations {
                         crystal: components["schemas"]["CrystalRef"];
                         /** @enum {string|null} */
                         role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    pairRemotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name?: string | null;
+                        crystals: {
+                            crystal: string;
+                            name?: string | null;
+                            /** @enum {string} */
+                            state: "connected" | "unreachable" | "waits" | "refused";
+                            remote?: string;
+                            code?: string | null;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    computersLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        link: string;
+                        /** Format: date-time */
+                        expires_at: string;
+                        crystals: {
+                            crystal: string;
+                            name: string | null;
+                            /** @enum {string} */
+                            state: "ready" | "unreachable" | "closed";
+                        }[];
                     };
                 };
             };

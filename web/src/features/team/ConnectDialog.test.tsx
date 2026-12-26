@@ -340,3 +340,41 @@ test("закрытая ссылка на кристалл — «Ссылка з�
   await paste("https://team.example.org/about#gone");
   expect(await screen.findByRole("alert")).toHaveTextContent("Ссылка закрыта");
 });
+
+test("ссылка второго компьютера: «Анна · кристаллов: 2», «Подключить» — строка на кристалл (net-10)", async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.post("/api/v1/remotes/pair", async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        name: "Анна",
+        crystals: [
+          { crystal: "c1", name: "Лаборатория", state: "connected" },
+          { crystal: "c2", name: "Кухня", state: "unreachable" },
+        ],
+      });
+    }),
+  );
+  const doc = {
+    v: 1,
+    uid: "u",
+    name: "Анна",
+    crystals: [
+      { url: "https://a", crystal: "c1" },
+      { url: "https://b", crystal: "c2" },
+    ],
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(doc));
+  const link = `amemo-add:${btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")}`;
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(link);
+  expect(await screen.findByText("Анна · кристаллов: 2")).toBeInTheDocument();
+  expect(sent).toEqual([]);
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText("Лаборатория: подключён")).toBeInTheDocument();
+  expect(screen.getByText("Кухня: нет связи")).toBeInTheDocument();
+  expect(sent).toEqual([{ link }]);
+});

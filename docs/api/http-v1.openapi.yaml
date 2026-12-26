@@ -5309,6 +5309,64 @@ paths:
                   role: { type: [string, "null"], enum: [reader, member, admin, null] }
         default: { $ref: "#/components/responses/Problem" }
 
+  /remotes/pair:
+    post:
+      tags: [sync]
+      operationId: pairRemotes
+      summary: "«Добавить компьютер», the second computer (net-10): the link amemo-add:… of the first computer; every crystal of it joins in turn by its device invitation (the uid of the link is taken with the first one), a row for each; the first exchanges start in the background. 400 bad_link — not such a link. Only the person signed in to the app. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [link], properties: { link: { type: string, maxLength: 9000 } } } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [crystals]
+                properties:
+                  name: { type: [string, "null"] }
+                  crystals:
+                    type: array
+                    items:
+                      type: object
+                      required: [crystal, state]
+                      properties:
+                        crystal: { type: string }
+                        name: { type: [string, "null"] }
+                        state: { type: string, enum: [connected, unreachable, waits, refused] }
+                        remote: { type: string }
+                        code: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/computers/link:
+    post:
+      tags: [session]
+      operationId: computersLink
+      summary: "«Добавить компьютер», the first computer (net-10): a device invitation for this person on every connected crystal for 24 hours, put into one link amemo-add:…; a crystal without a connection goes in without a code. The answer is not kept (no-store). 409 nothing_connected. Only the person signed in to the app. Off on a team server"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [link, expires_at, crystals]
+                properties:
+                  link: { type: string }
+                  expires_at: { type: string, format: date-time }
+                  crystals:
+                    type: array
+                    items:
+                      type: object
+                      required: [crystal, name, state]
+                      properties:
+                        crystal: { type: string }
+                        name: { type: [string, "null"] }
+                        state: { type: string, enum: [ready, unreachable, closed] }
+        default: { $ref: "#/components/responses/Problem" }
+
   /remotes/finish:
     post:
       tags: [sync]

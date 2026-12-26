@@ -259,6 +259,36 @@ async def remote_connect(request: Request) -> JSONResponse:
     return JSONResponse(made, status_code=201)
 
 
+async def pair_link(request: Request) -> JSONResponse:
+    """«Добавить компьютер» (net-10): one link for every connected crystal; the answer is not kept (no-store)."""
+    session.person_only(request, "adding a computer")
+    from .. import pair
+    made = await _call(request, lambda conn: pair.make(conn, agent=request.state.agent))
+    return JSONResponse(made, headers={"Cache-Control": "no-store"})
+
+
+async def remote_pair(request: Request) -> JSONResponse:
+    """The second computer: every crystal of the link in turn, a row for each; the first exchanges start in the
+    background."""
+    session.person_only(request, "connecting a team crystal")
+    import threading
+
+    from .. import pair, sync
+    from .http_v1 import _body
+    body = await _body(request)
+    agent = request.state.agent
+
+    def run(conn):
+        return pair.connect(conn, body.get("link"), agent=agent, connect_one=lambda url, code: api.remote_connect(
+            conn, agent=agent, url=url, code=code))
+    done = await _call(request, run)
+    for name in done.pop("remotes", []):
+        sync.BUSY.add(name)
+        threading.Thread(target=_first_exchange, args=(request.app, name), daemon=True,
+                         name=f"amemo-first-exchange-{name}").start()
+    return JSONResponse(done, headers={"Cache-Control": "no-store"})
+
+
 async def remote_finish(request: Request) -> JSONResponse:
     """Завершить незавершённое подключение и начать первый обмен в фоне."""
     session.person_only(request, "connecting a team crystal")
@@ -319,6 +349,8 @@ ROUTES = [
     Route(f"{API}/remotes/preview", remote_preview, methods=["POST"]),
     Route(f"{API}/remotes", remote_connect, methods=["POST"]),
     Route(f"{API}/remotes/finish", remote_finish, methods=["POST"]),
+    Route(f"{API}/remotes/pair", remote_pair, methods=["POST"]),
+    Route(f"{API}/identity/computers/link", pair_link, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/remote", remote_disconnect, methods=["DELETE"]),
     Route(f"{API}/crystals/{{id}}/sync/plan", crystal_sync_plan, methods=["GET"]),
     Route(f"{API}/crystals/{{id}}/sync/records", crystal_sync_records, methods=["GET"]),

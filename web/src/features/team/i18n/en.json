@@ -276,6 +276,14 @@
     "disconnect_brief": "Opened pages will be removed.",
     "off_stay": "The records stay on the server",
     "off_seen": "The server will see what you open and search",
-    "off_blocked": "The exchange is not finished"
+    "off_blocked": "The exchange is not finished",
+    "pair": {
+      "found": "{{name}} · crystals: {{count}}",
+      "done": "{{crystal}}: connected",
+      "no_link": "{{crystal}}: no connection",
+      "waits": "{{crystal}}: waits for the first computer",
+      "closed": "{{crystal}}: access closed",
+      "new_link": "A new link is needed."
+    }
   }
 }
