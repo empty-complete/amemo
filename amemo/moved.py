@@ -121,17 +121,20 @@ def _not_found(conn, store) -> list[tuple]:
         "AND NOT EXISTS (SELECT 1 FROM object_place op WHERE op.object_id = o.id)) "
         "ORDER BY v.object_id", (list(cards.RETIRED),)).fetchall()
     return [r for r in rows if objects.file_state(conn, store, r[0], r[1]) == "not_found"
-            and not _older_here(conn, r[0], r[1])]
+            and put_back(conn, r[0], r[1]) is None]
 
 
-def _older_here(conn, object_id, n: int) -> bool:
-    """An earlier version of the object lies at its live place (documents-pages-6): the file was put back to earlier
-    bytes, so the document is here, not lost."""
+def put_back(conn, object_id, n: int) -> int | None:
+    """The version that was put back in place of version n (documents-pages-6, read-10 documents-lookup-0): its live
+    place answers and holds the path where version n was, as places.note leaves it when earlier bytes return. An old
+    copy or the same bytes in another folder prove nothing: version n is still lost there. None — nothing put back."""
     rows = conn.execute(
         "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p "
         "JOIN object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE p.object_id = %s AND p.n <> %s "
-        "AND p.kind = 'path' AND p.gone_at IS NULL AND v.digest IS NOT NULL", (object_id, n)).fetchall()
-    return any(places.reach(places.Place(*row)) is not None for row in rows)
+        "AND p.kind = 'path' AND p.gone_at IS NULL AND v.digest IS NOT NULL AND EXISTS (SELECT 1 FROM object_place g "
+        "WHERE g.object_id = p.object_id AND g.n = %s AND g.kind = 'path' AND g.gone_at IS NOT NULL AND g.key = p.key) "
+        "ORDER BY p.n DESC", (object_id, n, n)).fetchall()
+    return next((row[2] for row in rows if places.reach(places.Place(*row)) is not None), None)
 
 
 def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str) -> tuple[int, int]:

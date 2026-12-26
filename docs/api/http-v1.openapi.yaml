@@ -10853,6 +10853,7 @@ components:
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
         cited_by: { type: array, items: { $ref: "#/components/schemas/ObjectCitation" } }
         agents: { type: boolean, description: "У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки" }
+        back: { type: integer, minimum: 1, description: "The last version is not found, and this earlier version was put back at its path (documents-pages-6): the block «Файл» and the page of the file show it. Absent — the last version stands for the file" }
         cloud:
           type: object
           additionalProperties: false

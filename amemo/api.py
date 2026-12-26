@@ -1243,6 +1243,10 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             # «Автор забрал файл: N» only to a member who keeps a copy of such a version
             cloud["taken"] = sum(1 for v in versions if v["n"] in numbers and v.get("state") == "copy")
             extra["cloud"] = cloud
+        if versions and versions[-1].get("state") == "not_found":
+            from . import moved     # the last version is lost: a version put back at its path stands for the file
+            if (back := moved.put_back(conn, objects.object_uuid(view["id"]), versions[-1]["n"])) is not None:
+                extra["back"] = back
         # карточки файла с диапазоном part: «Страницы» блока файла и карточка черновика «В запись» (lit-19)
         held = cards.file_cards(conn, objects.object_uuid(view["id"]))
         names = _labels(conn, [c["id"] for c in held])

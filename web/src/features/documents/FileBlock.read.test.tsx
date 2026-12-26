@@ -26,6 +26,7 @@ test("a file put back to earlier bytes shows the version that is here, not «not
   const [first, second] = pdf.versions;
   const back = {
     ...pdf,
+    back: 1,
     versions: [
       { ...first, state: "in_place" },
       { ...second, state: "not_found" },
@@ -34,4 +35,18 @@ test("a file put back to earlier bytes shows the version that is here, not «not
   const { container } = await renderWithApp(<FileBlock o={back} type="PDF" owner />);
   await screen.findByRole("region", { name: ru.docs.file.title });
   expect(container.querySelector("[data-state]")?.getAttribute("data-state")).toBe("in_place");
+});
+
+test("an old copy does not stand for a lost last version: «Не найден» with «Указать» (documents-lookup-0)", async () => {
+  const [first, second] = pdf.versions;
+  const lost = {
+    ...pdf,
+    versions: [
+      { ...first, state: "copy" },
+      { ...second, state: "not_found" },
+    ],
+  } as components["schemas"]["ObjectView"];
+  const { container } = await renderWithApp(<FileBlock o={lost} type="PDF" owner />);
+  await screen.findByRole("button", { name: ru.docs.file.do.locate });
+  expect(container.querySelector("[data-state]")?.getAttribute("data-state")).toBe("not_found");
 });
