@@ -65,11 +65,9 @@ test("the files of Zotero are read by one press and the file block opens the ite
   expect(job && job.done + job.failed).toBe(job?.total);
 
   const list = (await (await page.request.get("/api/v1/records?kind=document&limit=100")).json()) as {
-    items: { ref: string; label: Record<string, string> }[];
+    items: { ref: string; label: string }[];
   };
-  const report = list.items.find((r) =>
-    Object.values(r.label).some((l) => l.startsWith("Отчёт об испытаниях")),
-  );
+  const report = list.items.find((r) => r.label.startsWith("Отчёт об испытаниях"));
   expect(report).toBeTruthy();
   const card = (await (
     await page.request.get(`/api/v1/records/${encodeURIComponent(report?.ref ?? "")}`)
