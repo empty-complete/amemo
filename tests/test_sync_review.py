@@ -133,6 +133,8 @@ def test_a_team_record_citing_personal_content_gets_its_own_object_and_sends_not
     cited = a.conn.execute("SELECT s.object_id FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
                            "WHERE c.atom_id = %s", (record_id,)).fetchone()[0]
     assert cited != mine
+    a.conn.execute("INSERT INTO cloud_file (remote, digest, send) SELECT r.id, v.digest, true FROM remote r, "
+                   "object_version v WHERE r.name = %s AND v.object_id = %s", (a.name, cited))     # the tick
     a.exchange()
     on_server = server.execute("SELECT id, original_name FROM object WHERE id = %s", (cited,)).fetchall()
     assert on_server == [(cited, "копия.md")]
