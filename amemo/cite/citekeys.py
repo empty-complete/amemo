@@ -108,11 +108,19 @@ def sync(conn, atom_id: uuid.UUID, payload: dict | None) -> None:
         return
     if main(conn, atom_id) == key:
         return
-    conn.execute("UPDATE cite_key SET main = false WHERE atom_id = %s AND main", (atom_id,))
-    free = conn.execute("SELECT 1 FROM cite_key WHERE key = %s AND main", (key,)).fetchone() is None
-    conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, %s, %s) "
-                 "ON CONFLICT (key, atom_id) DO UPDATE SET main = EXCLUDED.main",
-                 (key, atom_id, free, _origin((payload.get("bib_by") or {}).get("citation-key"))))
+    origin = _origin((payload.get("bib_by") or {}).get("citation-key"))
+    if conn.execute("SELECT 1 FROM cite_key WHERE key = %s AND main", (key,)).fetchone() is None:
+        conn.execute("UPDATE cite_key SET main = false WHERE atom_id = %s AND main", (atom_id,))
+        conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, true, %s) "
+                     "ON CONFLICT (key, atom_id) DO UPDATE SET main = true", (key, atom_id, origin))
+        return
+    # the label of the body is another card's: it stays as a name of this card, and the card keeps (or gets) a main
+    # label of its own with a tail, so two works never print under one \bibitem; the next save changes nothing
+    conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, false, %s) "
+                 "ON CONFLICT (key, atom_id) DO NOTHING", (key, atom_id, origin))
+    if main(conn, atom_id) is None:
+        conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, true, 'made')",
+                     (make(bib, _taken(conn)), atom_id))
 
 
 def carry(conn, survivor: uuid.UUID, retired: uuid.UUID) -> None:
