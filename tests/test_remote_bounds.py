@@ -630,6 +630,43 @@ def test_outside_ends_a_slow_answer_at_the_deadline(tls, trust, monkeypatch, han
     assert e.value.code == "unreachable" and "too slowly" in str(e.value)
 
 
+def test_outside_ends_a_stalled_handshake_at_the_deadline_after_a_late_connection(monkeypatch):
+    """The TLS handshake runs on what is left of the same deadline: a port that accepts and stays silent, a
+    connection that takes 0.7 s of the 1.0 s. Before the repair the handshake had a fresh budget after connect."""
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    held = []
+    stop = threading.Event()
+
+    def accept():
+        listener.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                held.append(listener.accept()[0])         # accepted, never a byte of TLS back
+            except OSError:
+                continue
+    threading.Thread(target=accept, daemon=True).start()
+    real = socket.socket.connect
+
+    def late(sock, address):
+        time.sleep(0.7)
+        return real(sock, address)
+    monkeypatch.setattr(socket.socket, "connect", late)
+    monkeypatch.setattr(limits, "OUTSIDE_DEADLINE", 1.0)
+    port = listener.getsockname()[1]
+    started = time.monotonic()
+    try:
+        with pytest.raises(remote.RemoteError) as e:
+            remote.outside("GET", f"https://127.0.0.1:{port}/api/v1/about", private=LOCAL)
+        assert time.monotonic() - started < 1.5 and e.value.code == "unreachable"
+    finally:
+        stop.set()
+        for sock in held:
+            sock.close()
+        listener.close()
+
+
 def test_outside_takes_the_private_names_from_settings(tls, trust, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("AMEMO_CONFIG", raising=False)

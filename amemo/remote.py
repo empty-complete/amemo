@@ -380,6 +380,12 @@ class _Pinned(http.client.HTTPSConnection):
                 continue
             try:
                 self._guard(sock)
+                # TLS — на остаток того же срока: сокет наследует таймаут, а сторож до конца рукопожатия не видит
+                # сокета TLS (detach), так что без этого рукопожатие шло бы ещё до TIMEOUT после соединения
+                left = self._end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("the deadline of the request has passed")
+                sock.settimeout(min(TIMEOUT, left))
                 self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
                 # TLS забирает файл у сырого сокета (detach): сторож должен знать и новый, иначе срок его не закроет
                 self._guard(self.sock)
