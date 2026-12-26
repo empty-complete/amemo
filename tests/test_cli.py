@@ -871,11 +871,20 @@ def test_backup_create_list_verify_restore(run, pgdb, tmp_path, monkeypatch):
     folder = tmp_path / "копии"
     extra = {"AMEMO_DSN": source, "AMEMO_BACKUPS": str(folder)}
     assert run("backup", "list", extra=extra)[:2] == (0, f"No backups in {folder}.\n")
+    from amemo import identity, keyfile, keys
+    with db.connect(source) as conn:                     # личный ключ есть: его секрета в копии быть не должно
+        keyfile.make(conn, tmp_path / "state", identity.ensure(conn, "person:ann"))
+    person = json.loads((keyfile.folder(tmp_path / "state") / keyfile.NAME).read_text(encoding="utf-8"))["person"]
+    secret = keys.unb64url(person["secret"])
     code, out, err = run("backup", "create", extra=extra)
     assert code == 0 and "Backup created" in out, err
     assert backup.KEYS_NOTE in err and not list(folder.rglob("person.json"))   # <state>/keys в копию не идёт
     printed = Path(out.split("Backup created: ", 1)[1].splitlines()[0])   # сама копия, не папка
     assert printed.parent == folder and printed.suffix == ".dump" and printed.is_file()
+    for copied in folder.rglob("*"):
+        if copied.is_file():
+            body = copied.read_bytes()
+            assert secret not in body and person["secret"].encode() not in body and secret.hex().encode() not in body
     code, out, err = run("backup", "list", extra=extra)
     assert code == 0 and " bytes" in out, err
     code, out, err = run("backup", "create", "--json", extra={"AMEMO_DSN": source})

@@ -8,6 +8,7 @@ import logging
 import os
 import re
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -157,8 +158,9 @@ def test_a_write_broken_off_keeps_the_previous_file(kb, state, me, monkeypatch):
     def broken(*a, **k):
         raise OSError("disk full")
     monkeypatch.setattr(keyfile.os, "replace", broken)
-    with pytest.raises(OSError):
+    with pytest.raises(keyfile.KeyfileError) as refused:              # «На этом компьютере не работает», не 500
         keyfile.write(state, {**doc(state), "base": "x"})
+    assert refused.value.code == "no_work" and refused.value.status == 503
     assert (keyfile.folder(state) / keyfile.NAME).read_bytes() == before
     assert sorted(p.name for p in keyfile.folder(state).iterdir()) == [keyfile.NAME]   # временного нет
 
@@ -323,12 +325,13 @@ def test_words_only_for_a_locked_key_and_they_change_nothing(kb, state, me):
     assert len(shown["words"]) == 12 and keyfile.from_words(shown["words"]) == secret
     assert shown["id"] == locked_doc["id"] and len(shown["check"]) == 3 and shown["check"] == sorted(shown["check"])
     assert (keyfile.folder(state) / keyfile.NAME).read_bytes() == before         # закрыто окно — ничего не изменилось
-    ok = keyfile.check_words(shown["words"], shown["check"], {str(n): shown["words"][n - 1].upper() + " "
-                                                              for n in shown["check"]})
+    expected = keyfile.asked_words(shown)
+    assert sorted(expected) == shown["check"]                     # служба держит три слова, не все 12
+    ok = keyfile.check_words(expected, {str(n): shown["words"][n - 1].upper() + " " for n in shown["check"]})
     assert ok == {"ok": True}
     n = shown["check"][1]
     wrong = {str(k): shown["words"][k - 1] for k in shown["check"]} | {str(n): "zoo"}
-    assert keyfile.check_words(shown["words"], shown["check"], wrong) == {"ok": False, "n": n}
+    assert keyfile.check_words(expected, wrong) == {"ok": False, "n": n}
 
 
 def test_words_wrong_password(kb, state, me):
@@ -394,8 +397,9 @@ def test_enter_the_same_key_after_the_file_was_lost(kb, state, me):
     keyfile.make(kb, state, me)
     secret = secret_of(state)
     (keyfile.folder(state) / keyfile.NAME).unlink()
+    identity.rename(kb, PERSON, "Анна")
     found = keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(secret)})
-    assert found["case"] == "place"
+    assert found["case"] == "place" and found["name"] == "Анна"   # у слов имени нет: имя человека здесь
     keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(secret)}, yes=True)
     assert keyfile.settle(kb, state, me)["state"] == "open"
 
@@ -553,11 +557,17 @@ def test_the_whole_way_through_the_service(start, kb):
     problem(person.post(f"{V1}/identity/saved", json={"window": w, "password": PASSWORD}), 403, "window",
             "/identity/saved", "post")                            # окно потрачено
     w = window(person, "words")
-    shown = contract.check(person.post(f"{V1}/identity/words", json={"window": w, "opener": {"password": PASSWORD}}),
-                           "/identity/words", "post")
+    words_answer = person.post(f"{V1}/identity/words", json={"window": w, "opener": {"password": PASSWORD}})
+    assert words_answer.headers["cache-control"] == "no-store"   # единственный ответ с секретом в открытую
+    shown = contract.check(words_answer, "/identity/words", "post")
+    held = person.app.state.key_windows.open_[w]["data"]["expected"]
+    assert sorted(held) == shown["check"] and len(held) == 3      # в памяти службы — три слова, не 12
     answers = {str(n): shown["words"][n - 1] for n in shown["check"]}
     checked = person.post(f"{V1}/identity/words/check", json={"window": w, "words": answers})
     assert contract.check(checked, "/identity/words/check", "post") == {"ok": True}
+    assert w not in person.app.state.key_windows.open_            # проверено — окно и три слова ушли
+    problem(person.post(f"{V1}/identity/words/check", json={"window": w, "words": answers}), 403, "window",
+            "/identity/words/check", "post")
     w = window(person, "new")
     renewed = contract.check(person.post(f"{V1}/identity/new", json={"window": w}), "/identity/new", "post")
     assert renewed["key"]["state"] == "open" and renewed["id"] != made["id"]
@@ -634,7 +644,10 @@ def test_the_secret_is_in_no_log_no_error_no_answer_and_not_in_the_base(start, k
     answers.append(person.post(f"{V1}/identity/enter", json={"window": w, "opener": {"password": OTHER}}))
     answers.append(person.get(f"{V1}/identity"))
     answers.append(start().get(f"{V1}/identity"))
-    secrets_ = [keys.b64url(secret), secret.hex(), PASSWORD, OTHER, " ".join(words), " ".join(words[:6])]
+    forms = [" ".join(words), ",".join(words), ", ".join(words), json.dumps(words), json.dumps(words, ensure_ascii=False),
+             str(words), repr(tuple(words)), "\n".join(words), " ".join(words[:6])]
+    forms += [f.upper() for f in forms] + [f.title() for f in forms]
+    secrets_ = [keys.b64url(secret), secret.hex(), secret.hex().upper(), PASSWORD, OTHER, *forms]
     places = {"log": caplog.text, "answers": "\n".join(a.text + str(a.headers) for a in answers),
               "base": _everything_in_the_base(kb)}
     for where, text in places.items():
@@ -649,4 +662,243 @@ def test_key_tables_go_into_the_copy_and_the_keys_folder_does_not():
     create говорит об этом строкой backup.KEYS_NOTE: tests/test_cli.py). В базе секрета нет — выше."""
     counted = backup.counted_tables({"0061_keys.sql"})
     assert {"key_public", "person_key", "computer_key", "revision_signature", "person_was", "written_here"} <= set(counted)
-    assert "private key is not in the copy" in backup.KEYS_NOTE
+
+
+# --- ревью net-5b: каждая починка — тест, который без неё падает ---
+
+def _other_base(state):
+    data = doc(state)
+    put(state, {**data, "base": str(uuid.uuid4()), "person": {**data["person"], "made": "2001-01-01T00:00:00Z"}})
+    return doc(state)
+
+
+def _asides(state, why):
+    return sorted(p for p in keyfile.folder(state).iterdir() if p.name.endswith(f".{why}.json"))
+
+
+@pytest.mark.parametrize("press", ["new", "enter", "place"])
+def test_a_key_file_of_another_base_is_set_aside_not_erased(kb, state, me, press):
+    """KF-1, P1, S3: «Новый ключ», «Ввести ключ» и «Подключить» на том же id над person.json другой базы."""
+    keyfile.make(kb, state, me)
+    theirs = _other_base(state)
+    assert keyfile.settle(kb, state, me)["state"] == "missing"
+    if press == "new":
+        keyfile.renew(kb, state, me)
+    elif press == "enter":
+        keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(bytes([3]) * 16)}, yes=True)
+    else:                                                          # тот же id, что строка own: _place
+        keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(keys.unb64url(theirs["person"]["secret"]))},
+                      yes=True)
+    [aside] = _asides(state, "other")
+    assert json.loads(aside.read_text(encoding="utf-8")) == theirs   # секрет другой базы цел, рядом с датой
+    assert doc(state)["computer"] == theirs["computer"]                 # ключ компьютера тот же
+    assert doc(state)["person"]["made"] != "2001-01-01T00:00:00Z"   # made файла другой базы не взят
+
+
+def test_a_file_that_is_not_utf8_is_set_aside_as_damaged(kb, state, me):
+    """S1, KF-4: байты не UTF-8 — повреждённый файл, не 400 и не 500."""
+    keyfile.folder(state).mkdir(parents=True)
+    (keyfile.folder(state) / keyfile.NAME).write_bytes(b"\xff\xfe{")
+    assert keyfile.settle(kb, state, me)["state"] == "none"
+    assert len(_asides(state, "broken")) == 1 and not (keyfile.folder(state) / keyfile.NAME).exists()
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="права — POSIX, не root")
+def test_a_keys_folder_that_cannot_be_used_says_it_does_not_work_here(start, kb, tmp_path):
+    """S1, KF-4, N5B-ACC-3: файл не прочесть — no_work и файл цел; папку не записать — 503 no_work, не 500."""
+    person = start(person=True)
+    state = tmp_path / "home" / ".local" / "state" / "amemo"
+    person.post(f"{V1}/identity/make")
+    path = keyfile.folder(state) / keyfile.NAME
+    before = path.read_bytes()
+    path.chmod(0)
+    try:
+        shown = person.get(f"{V1}/identity")
+        assert shown.status_code == 200 and shown.json()["key"]["state"] == "no_work"
+        problem(person.post(f"{V1}/identity/new", json={"window": window(person, "new")}), 503, "no_work",
+                "/identity/new", "post")
+    finally:
+        path.chmod(0o600)
+    assert path.read_bytes() == before                             # файл, который не прочесть, не перезаписан
+
+
+def test_an_os_error_of_a_write_is_no_work_through_the_service(start, kb, monkeypatch):
+    """N5B-ACC-3: диск полон при «Сделать» — 503 no_work, не 500 internal."""
+    person = start(person=True)
+
+    def full(*a, **k):
+        raise OSError(28, "No space left on device")
+    monkeypatch.setattr(keyfile.os, "fsync", full)
+    problem(person.post(f"{V1}/identity/make"), 503, "no_work", "/identity/make", "post")
+
+
+def test_an_id_marked_replaced_here_stays_before_and_is_never_own_again(kb, state, me):
+    """S2: «Ввести ключ» с прежним (потерянным) id: он остаётся «Раньше», нынешний — свой."""
+    first = bytes([11]) * 16
+    keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(first)}, yes=True)
+    old = keys.derive(first, "identity")
+    keyfile.renew(kb, state, me)
+    now = doc(state)["person"]["id"]
+    found = keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(first)})
+    assert found["case"] == "before"
+    keyfile.enter(kb, state, PERSON, me, {"words": keyfile.to_words(first)}, yes=True)
+    assert doc(state)["person"]["id"] == now                       # секрет нынешнего не перезаписан
+    assert set(own_rows(kb)) == {(old.id(), "replaced"), (now, "own")}
+
+
+def test_bind_clears_the_statements_on_a_row_it_makes_own(kb, state, me):
+    """S2: файл снова держит прежний id (копия папки) — на строке own не остаётся replace и «украден»."""
+    keyfile.make(kb, state, me)
+    old = doc(state)
+    keyfile.renew(kb, state, me, stolen=True)
+    keyfile.write(state, old)
+    keyfile.settle(kb, state, me)
+    row = kb.execute("SELECT state, next_id, next_signed, next_sig, next_sig_to, stolen FROM person_key "
+                     "WHERE id = %s", (old["person"]["id"],)).fetchone()
+    assert row == ("own", None, None, None, None, False)
+
+
+def test_saved_locks_only_the_key_that_is_in_the_file_after_the_password_check(kb, state, me, monkeypatch):
+    """KF-3, S4: «Новый ключ» из другого окна, пока идёт Argon2id в saved, — changed; новый секрет цел."""
+    keyfile.make(kb, state, me)
+    document = keyfile.save_document(kb, state, me, "Анна", PASSWORD)
+    slow = keyfile.open_file
+
+    def meanwhile(*a, **k):
+        out = slow(*a, **k)
+        keyfile.renew(kb, state, me)
+        return out
+    monkeypatch.setattr(keyfile, "open_file", meanwhile)
+    with pytest.raises(keyfile.KeyfileError) as refused:
+        keyfile.saved(kb, state, me, document, PASSWORD)
+    assert refused.value.code == "changed"
+    assert doc(state)["person"]["state"] == "open" and doc(state)["person"]["id"] != document["id"]
+
+
+def test_a_new_key_broken_off_in_the_base_keeps_the_previous_file(kb, state, me, monkeypatch):
+    """S5: файл пишется последним в транзакции: строка не легла — прежний секрет на диске, замена не потеряна."""
+    keyfile.make(kb, state, me)
+    before = (keyfile.folder(state) / keyfile.NAME).read_bytes()
+
+    def fall(*a, **k):
+        raise RuntimeError("the connection was lost")
+    monkeypatch.setattr(keyfile, "_bind", fall)
+    with pytest.raises(RuntimeError):
+        keyfile.renew(kb, state, me)
+    assert (keyfile.folder(state) / keyfile.NAME).read_bytes() == before
+
+
+def test_adopt_keeps_the_former_uid_whichever_way_it_is_called(kb, state, me):
+    """S6: amemo identity adopt и POST /identity/adopt тоже кладут прежний uid в person_was."""
+    from amemo import ids
+
+    keyfile.make(kb, state, me)
+    born = str(ids.uuid7())
+    identity.adopt(kb, PERSON, born)
+    assert kb.execute("SELECT uid FROM person_was").fetchall() == [(me,)]
+    assert kb.execute("SELECT DISTINCT person FROM person_key").fetchall() == [(uuid.UUID(born),)]
+
+
+def test_an_expired_window_is_dropped_on_get():
+    """KF-2, N5B-ACC-2, P10: истёкшее окно с его данными не остаётся в памяти."""
+    late = keyfile.Windows(seconds=-1)
+    value = late.open("words")
+    late.open_[value]["data"]["expected"] = {3: "abandon"}
+    with pytest.raises(keyfile.KeyfileError):
+        late.get(value, "words")
+    assert value not in late.open_
+
+
+def test_a_quiet_check_does_not_queue_behind_another(kb, state, me):
+    """KF-6: пока идёт одна проверка, тихая отвечает busy сразу и соединение не держит."""
+    import threading
+
+    document = locked(kb, state, me)
+    refused = {}
+
+    def check():
+        try:
+            keyfile.open_file(document, PASSWORD, quiet=True)
+        except keyfile.KeyfileError as e:
+            refused.update(code=e.code, status=e.status)
+    keyfile.GUARD.lock.acquire()
+    try:
+        waiting = threading.Thread(target=check, daemon=True)
+        waiting.start()
+        waiting.join(10)                                           # без починки она ждала бы в очереди
+    finally:
+        keyfile.GUARD.lock.release()
+    assert refused == {"code": "busy", "status": 429}
+
+
+@pytest.mark.parametrize("at", ["yesterday", "\ud800", "9999-99-99T99:99:99Z", "2026-12-24 05:02:11", 5])
+def test_at_of_a_key_file_is_a_time_or_it_is_not_a_key_file(kb, state, me, monkeypatch, at):
+    """KF-5: `at` проверяется до Argon2id: «Это не файл ключа», не 400 общий и не 500."""
+    document = {**sealed(bytes([4]) * 16, PASSWORD, me, "Анна"), "at": at}
+    monkeypatch.setattr(keys, "unlock", lambda *a, **k: pytest.fail("Argon2id ran"))
+    with pytest.raises(keyfile.KeyfileError) as refused:
+        keyfile.parse_file(json.dumps(document))
+    assert refused.value.code == "not_file"
+
+
+def test_crystals_that_are_not_a_list_do_not_fail_the_file(kb, state, me):
+    """KF-5: crystals не список внутри файла — пусто, не 500."""
+    secret = bytes([8]) * 16
+    document = keyfile._seal(secret, keyfile.password_bytes(PASSWORD), {"uid": str(me), "name": "", "crystals": 5})
+    assert keyfile.open_file(document, PASSWORD)["crystals"] == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="права папки — POSIX")
+def test_a_keys_folder_open_to_others_is_named_in_the_log_and_the_check(kb, state, me, monkeypatch, caplog, dsn):
+    """KF-7: chmod ничего не сделал (WSL на диске Windows) — одна строка в журнале и поле --check с папкой."""
+    from amemo import settings, updates
+
+    keyfile.folder(state).mkdir(parents=True, mode=0o755)
+    keyfile.folder(state).chmod(0o755)
+    monkeypatch.setattr(keyfile.os, "chmod", lambda *a, **k: None)
+    caplog.set_level(logging.WARNING, logger="amemo.keys")
+    keyfile.make(kb, state, me)
+    assert [r for r in caplog.records if str(keyfile.folder(state)) in r.getMessage()]
+    assert keyfile.open_to_others(state) == str(keyfile.folder(state))
+    checked = updates.self_check(settings.load({"AMEMO_DSN": dsn, "AMEMO_STATE": str(state), "HOME": str(state)}))
+    assert checked["keys_folder_open"] == str(keyfile.folder(state))
+
+
+def test_opened_refuses_a_file_of_another_id_before_argon2id(kb, state, me, monkeypatch):
+    """P9: свой ключ locked, файл с чужим id — not_own без Argon2id."""
+    locked(kb, state, me)
+    other = sealed(bytes([5]) * 16, PASSWORD, me, "Анна")
+    monkeypatch.setattr(keys, "unlock", lambda *a, **k: pytest.fail("Argon2id ran"))
+    with pytest.raises(keyfile.KeyfileError) as refused:
+        keyfile.opened(state, {"file": other, "password": PASSWORD})
+    assert refused.value.code == "not_own"
+
+
+SAMPLE = Path(__file__).parent / "fixtures" / "amem-secret-1.json"
+SAMPLE_PASSWORD = "образец-файла-ключа-2026"
+SAMPLE_SECRET = bytes(range(100, 116))
+
+
+def test_the_key_file_format_against_a_fixed_sample():
+    """P9: файл ключа amem.secret/1, сделанный один раз и лежащий в репозитории, открывается тем же паролем в тот
+    же секрет: смена AAD, KDF или полей, которая сломала бы уже сохранённые файлы, видна сразу."""
+    document = json.loads(SAMPLE.read_text(encoding="utf-8"))
+    assert set(document) == {"format", "set", "id", "at", "kdf", "nonce", "box"}
+    assert document["format"] == "amem.secret/1" and document["kdf"]["memory"] == 262144
+    opened_ = keyfile.open_file(keyfile.parse_file(SAMPLE.read_bytes()), SAMPLE_PASSWORD)
+    assert opened_["secret"] == SAMPLE_SECRET and opened_["name"] == "Образец"
+    assert document["id"] == keys.derive(SAMPLE_SECRET, "identity").id()
+
+
+IDENTITY_POSTS_BODY = {"for": "save", "window": "x"}
+
+
+def test_key_addresses_are_closed_on_a_service_open_to_the_network_without_tokens(start, kb):
+    """N5B-ACC-1: служба без токенов не на loopback (--no-auth): восемь POST /identity/* — 403 local_only."""
+    person = start({"AMEMO_HOST": "0.0.0.0"}, person=True)
+    assert person.get(f"{V1}/identity").status_code == 200
+    for end in IDENTITY_POSTS:
+        refused = person.post(f"{V1}/identity/{end}", json=IDENTITY_POSTS_BODY)
+        assert refused.status_code == 403 and refused.json()["code"] == "local_only", (end, refused.text)
+    home = start(person=True)                                      # на loopback окно открывается
+    assert home.post(f"{V1}/identity/window", json={"for": "save"}).status_code == 200
