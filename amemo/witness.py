@@ -22,7 +22,7 @@ import logging
 import re
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
 from . import keys
@@ -46,14 +46,22 @@ def _iso(at: datetime | None) -> str:
         .replace("+00:00", "Z")
 
 
+EARLIEST = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
 def _when(text: Any) -> datetime | None:
+    """A time of a witness, in UTC, between 2000 and a day from now; otherwise None (read-7 witness-programs-1: a
+    year past 9999 or before 1 is stored by PostgreSQL but cannot be read back, and would stop the exchange)."""
     if not isinstance(text, str):
         return None
     try:
         got = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
+        if got.tzinfo is None:
+            return None
+        got = got.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    return got if got.tzinfo is not None else None
+    return got if EARLIEST <= got <= datetime.now(timezone.utc) + timedelta(days=1) else None
 
 
 # --- дом: что уходит ---
