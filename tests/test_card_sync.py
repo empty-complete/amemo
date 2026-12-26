@@ -157,8 +157,21 @@ def test_keys_cards_2_a_card_kept_against_the_cloud_text_is_neither_sent_nor_upd
     assert [r["what"] for r in card_sync.rows(kb, lab)] == ["kept"]
     assert {k: card_sync.summary(kb, lab)[k] for k in ("changed", "newer", "look")} == {
         "changed": 0, "newer": 0, "look": 0}
-    my_edit(kb, mine, {"bib": {**BIB, "page": "1-10"}})               # an own edit is counted again
-    assert card_sync.summary(kb, lab)["changed"] == 1
+    my_edit(kb, mine, {"bib": {**BIB, "page": "1-10"}})
+    # an own edit is counted again, but the volume refused stays a question: «Отправить» would bring it home
+    assert {k: card_sync.summary(kb, lab)[k] for k in ("changed", "newer", "look")} == {
+        "changed": 0, "newer": 0, "look": 1}
+
+
+def test_read10_exchange_cards_2_a_colleague_edit_after_keep_does_not_bring_the_refused_value_home(kb):
+    """After «Оставить мою» the colleague changed another field: «Обновить» took the refused volume with it."""
+    from amemo.versions import actions
+    from versions_support import cloud_edit, head
+    lab, mine, cloud = _published(kb, card())
+    cloud_edit(kb, cloud, {"bib": {**BIB, "volume": "13"}})
+    actions.keep(kb, f"atm:{mine}", {"with": str(head(kb, cloud)[0])}, agent="person:ann")
+    cloud_edit(kb, cloud, {"bib": {**BIB, "volume": "13", "page": "1-10"}})
+    assert [r["what"] for r in card_sync.rows(kb, lab)] == ["clash"]
 
 
 # --- два компьютера и облачный кристалл (CI: сервер и два участника) ---
@@ -224,6 +237,28 @@ def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusa
                           "JOIN atom c ON c.id = p.cloud WHERE p.mine = %s", (card_b,)).fetchone()
     assert pair == (True, cloud)
     assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (copy_b,)).fetchone()[0] == "deprecated"
+
+
+def test_read10_exchange_cards_0_the_record_waiting_with_its_card_leaves_after_it_once_the_pull_brought_it(two):
+    """B has read the server before (cursor above 0), so its exchange pushes before it pulls: the card waits, and in
+    the second push of the same exchange it still goes before the record that cites it."""
+    from sync_support import publish
+    from test_service_write import fact
+    a, b, server = two["a"], two["b"], two["server"]
+    a.write(fact())
+    a.exchange()
+    b.exchange()
+    assert b.conn.execute("SELECT cursor FROM remote WHERE name = %s", (b.name,)).fetchone()[0] > 0
+    _, note_a = _card_and_note(a)
+    card_b, note_b = _card_and_note(b)
+    publish(a, [note_a])
+    publish(b, [note_b])
+    a.exchange()
+    b.exchange()
+    assert b.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
+    [cloud] = _cards_of_work(server)
+    there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note_b,)).fetchone()[0]
+    assert there["sources"][0]["edition"] == f"atm:{cloud}"
 
 
 def test_export_lists_2_a_card_written_in_the_cloud_crystal_beside_one_there_is_refused_not_looped(two):
@@ -340,6 +375,33 @@ def test_documents_pages_2_one_card_the_server_refuses_does_not_hold_back_the_ot
     [cloud_1] = _cards_of_work(server)
     assert server.execute("SELECT payload->'bib'->>'volume' FROM atom_current WHERE atom_id = %s",
                           (cloud_1,)).fetchone()[0] == "7"
+
+
+def test_read10_exchange_cards_1_a_quote_written_into_the_cloud_crystal_after_a_join_cites_the_cloud_card(two):
+    """A published card joined into another own card: the file's holder is that card now, and a new quote written
+    straight into the cloud crystal names the cloud card of the joined one, not a record outside the crystal."""
+    from sync_support import publish
+    from test_cards_publish import file_of
+    from test_service_write import QUOTE, fact
+    from amemo import merges
+    a = two["a"]
+    card_1, note = _card_and_note(a)
+    publish(a, [note])
+    a.exchange()
+    cloud = a.conn.execute("SELECT p.cloud FROM version_pair p WHERE p.mine = %s AND p.crystal = %s",
+                           (card_1, a.crystal)).fetchone()[0]
+    card_2 = a.write({"kind": "document", "label": {"ru": "Ветровые нагрузки"},     # no common key: no join by itself
+                      "bib": {"type": "book", "title": "Ветровые нагрузки"}}, crystal=a.personal)["records"][0]["record_id"]
+    pa, pb = (a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (x,)).fetchone()[0]
+              for x in (card_2, card_1))
+    conflicts = merges.plan(pa, pb, f"atm:{card_2}", f"atm:{card_1}")["conflicts"]
+    merges.merge(a.conn, card_2, card_1, agent=a.agent, choices={c["field"]: "survivor" for c in conflicts})
+    version = file_of(a)
+    own = {"object": version.ref, "object_version": version.n, "digest": version.digest}
+    done = a.write(fact(sources=[{**own, "selectors": [{"type": "heading", "value": "Кронштейн"}], "quote": QUOTE}]))
+    body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                          (done["records"][0]["record_id"],)).fetchone()[0]
+    assert body["sources"][0]["edition"] == f"atm:{cloud}"
 
 
 def _person_edit(member, card_id, **bib):

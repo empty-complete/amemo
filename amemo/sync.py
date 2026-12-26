@@ -2556,6 +2556,12 @@ def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> st
             "card_exists", f"not sent: the cloud crystal already holds a card of this work, atm:{named}; "
                            f"cite that card in place of atm:{copy[0]} and send again"))
         return "refused"
+    # the unit leaves the queue before the copy is retired: while it stands there as sent, the guard of the database
+    # refuses every write of its records. The new unit keeps its place in the queue: it goes before the records that
+    # cite its card, so the next push pairs the card (or blocks them again) before their bodies are built (read-10
+    # exchange-cards-0)
+    row = conn.execute("DELETE FROM sync_outbox WHERE id = %s RETURNING changeset, agent, witnesses, created_at",
+                       (unit_id,)).fetchone()
     if copy is not None and pair is not None and named is not None:
         with local_writes(conn):
             conn.execute("DELETE FROM version_pair WHERE mine = %s AND crystal = %s", (pair[0], remote.crystal))
@@ -2572,13 +2578,11 @@ def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> st
     else:
         waits = _local_report("card_exists", "not sent yet: the cloud crystal already holds a card of this work; "
                                              "it comes with the exchange")
-    row = conn.execute("DELETE FROM sync_outbox WHERE id = %s RETURNING changeset, agent, witnesses",
-                       (unit_id,)).fetchone()
     if recs or links or row[2]:
         conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, witnesses, "
-                     "state, reason, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'unsent', %s, "
-                     "clock_timestamp())", (uuid7(), remote.id, row[0], row[1], recs, revs, list(links), row[2],
-                                            Jsonb(waits) if waits else None))
+                     "state, reason, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'unsent', %s, %s)",
+                     (uuid7(), remote.id, row[0], row[1], recs, revs, list(links), row[2],
+                      Jsonb(waits) if waits else None, row[3]))
     return "waits" if waits else "met"
 
 
