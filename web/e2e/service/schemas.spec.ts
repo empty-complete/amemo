@@ -125,3 +125,31 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await page.goto("./records?target=atom&kind=experiment");
   await expect(page.locator("main .recfilters .uifilter__chip")).toHaveText(/Опыт/);
 });
+
+test("a deviation departs from a file: «Было» is the document", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
+  await page.goto("./");
+  const files = await (await page.request.get("/api/v1/objects?limit=1")).json();
+  const file = files.items[0] as { id: string; original_name?: string };
+  expect(file).toBeTruthy();
+  const about = await write(page, { kind: "note", ...words("Мачта метеостанции") });
+  const id = file.id.replace(/^obj:/, "");
+  await page.goto(`./object/${id}`);
+  await page.getByRole("button", { name: "Записать отклонение" }).click();
+  await expect(page).toHaveURL(/kind=deviation/);
+  const chip = page.locator(".tw-form__chip").first();
+  await expect(chip).toBeVisible();
+  if (file.original_name) await expect(chip).toContainText(file.original_name);
+  await page.getByLabel("Не прошло", { exact: true }).fill("Чертёж не учёл слабый грунт.");
+  await page.getByLabel("Решили", { exact: true }).fill("Ставим мачту на бетонное основание.");
+  await page.getByLabel("К чему относится", { exact: true }).fill("Мачта метео");
+  await page.getByRole("option", { name: "Мачта метеостанции" }).click();
+  await page.screenshot({ path: testInfo.outputPath("ru-deviation-from-file.png") });
+  const sent = submitted(page);
+  await page.getByRole("button", { name: "Запомнить" }).click();
+  const reply = await sent;
+  expect(reply.status(), await reply.text()).toBe(200);
+  const body = reply.request().postDataJSON();
+  expect(body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: `obj:${id}` }));
+  expect(body.proposals[0].payload.about).toEqual([about]);
+});

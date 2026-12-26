@@ -20,6 +20,7 @@ export function RecordPick({
   describedBy,
   kind,
   crystal,
+  documents,
 }: {
   id: string;
   value: Picked;
@@ -31,6 +32,8 @@ export function RecordPick({
   kind?: string;
   /** Only records of this crystal. */
   crystal?: string | null;
+  /** Files (documents, drawings) too: a deviation may depart from one. */
+  documents?: boolean;
 }) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
@@ -48,7 +51,14 @@ export function RecordPick({
         </output>
       </div>
     );
-  const items = found.data?.items ?? [];
+  const files = useQuery({ ...q.objects(text.trim()), enabled: !!documents && text.trim().length > 1 });
+  const items = [
+    ...(found.data?.items ?? []),
+    ...(documents ? (files.data?.items ?? []) : []).map((o) => ({
+      ref: o.id.startsWith("obj:") ? o.id : `obj:${o.id}`,
+      label: o.original_name ?? o.url ?? o.id,
+    })),
+  ];
   const open = text.trim().length > 1 && found.isSuccess;
   const list = `${id}-list`;
   const pick = (x: { ref: string; label: string }) => {

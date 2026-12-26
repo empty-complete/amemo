@@ -146,7 +146,10 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const navigate = useNavigate();
   const submit = useSubmit();
   const base = useId();
-  const source = useQuery({ ...q.record(wasRef ?? ""), enabled: !!wasRef });
+  // «было» — запись или файл (документ, чертёж): файл открывается по obj:
+  const isFile = (ref?: string | null) => !!ref?.startsWith("obj:");
+  const source = useQuery({ ...q.record(wasRef ?? ""), enabled: !!wasRef && !isFile(wasRef) });
+  const sourceFile = useQuery({ ...q.object((wasRef ?? "").slice(4)), enabled: isFile(wasRef) });
   const [back0] = useState(() => (rejected && rejected.was === wasRef ? rejected : null));
   useEffect(() => {
     if (rejected && rejected === back0) rejected = null;
@@ -187,17 +190,23 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
       about: x.about ?? (about ? { ref: about.ref, label: about.label } : { ref: rec.ref, label }),
     }));
   }, [source.data, lang]);
+  useEffect(() => {
+    const file = sourceFile.data;
+    if (!file || !wasRef) return;
+    setV((x) => ({ ...x, was: x.was ?? { ref: wasRef, label: file.original_name ?? file.url ?? wasRef } }));
+  }, [sourceFile.data, wasRef]);
   const set = (patch: Partial<DeviationInput>) => setV((x) => ({ ...x, ...patch }));
   // «было» текстом пишется заметкой: без разрешённой заметки — только выбор записи
   const allowedKinds = useAllowedKinds();
   const noteAllowed = !allowedKinds || allowedKinds.includes("note");
   // кристалл «было»: отклонение пишется в него, а не в выбранный переключателем
-  const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was });
+  const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was && !isFile(v.was.ref) });
   const wasCrystal = wasRecord.data?.crystal?.id ?? null;
-  const waiting = !!v.was && !wasRecord.data;
+  const waiting = !!v.was && !isFile(v.was.ref) && !wasRecord.data;
   const title = labelEdited ? v.label : firstSentence(v.decided);
   // «было» не загрузилось (запись удалена, нет связи): сказать и дать выбрать заново, а не молчать на «Запомнить»
-  const wasFailed = wasRecord.isError || (source.isError && !v.was && !v.wasText.trim());
+  const wasFailed =
+    wasRecord.isError || ((source.isError || sourceFile.isError) && !v.was && !v.wasText.trim());
   // «было» из кристалла, куда писать нельзя (читатель, отозванная связь): отклонение туда не запишется
   const wasGate = writeGate(useRemoteOf(wasCrystal).remote).create;
   // «было» текстом пишется с отклонением в кристалл переключателя: туда тоже должно быть можно писать, иначе отказ
@@ -284,8 +293,9 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
             <RecordPick
               id={id("was")}
               value={v.was}
-              onChange={(p) => set({ was: p, ...(p && !v.about ? { about: p } : {}) })}
+              onChange={(p) => set({ was: p, ...(p && !v.about && !isFile(p.ref) ? { about: p } : {}) })}
               search={t("teamwork.deviation.was_search")}
+              documents
               invalid={bad("was")}
               describedBy={`${id("was")}-help`}
             />

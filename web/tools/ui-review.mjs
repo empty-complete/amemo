@@ -4207,6 +4207,19 @@ const scenes = {
       .fill("Поставили мачту на 1,5 м на бетонном основании. Датчик ветра перенесли на крышу павильона.");
     await shot(page, "65-deviation-filled");
   },
+  // a deviation from a file: the button on the file page, «Было» is the document
+  async "65-deviation-from-file"(page) {
+    await open(page, "/ui/");
+    const id = await page.evaluate(async () => {
+      const r = await fetch("/api/v1/objects?limit=1");
+      const j = await r.json();
+      return String(j.items[0].id).replace(/^obj:/, "");
+    });
+    await open(page, `/ui/object/${id}`);
+    await page.getByRole("button", { name: t("teamwork.deviation.menu") }).click();
+    await page.locator(".tw-form__chip").first().waitFor();
+    await shot(page, "65-deviation-from-file");
+  },
   async "66-deviation-page"(page) {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
