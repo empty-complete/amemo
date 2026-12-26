@@ -1956,7 +1956,7 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
             if wire_hash not in (content_hash, origin_hash):
                 hashes[rev_id] = wire_hash
         out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
-                            "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {})},
+                            "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {}),
                             # the person marked the card as right (literature 5.7): the server gives it verified
                             **({"checked": True} if cards.is_card(kind, payload) and status == "verified" else {})})
     out_links = []
