@@ -71,3 +71,11 @@ test("«Убрать» that fails says why in its window and keeps the card show
   expect(await within(ask).findByRole("alert")).toHaveTextContent(ru.people.failed);
   expect(screen.getByRole("dialog", { name: w.remove_title })).toBeInTheDocument();
 });
+
+test("«Назвались вами» · «Это я» opens «Ввести ключ»", async () => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, { claims: 2 });
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.me }));
+  expect(await screen.findByRole("dialog", { name: "Ввести ключ" })).toBeInTheDocument();
+});
