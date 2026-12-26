@@ -60,6 +60,8 @@ NOT_ENUM = {
     ("object_held", "source"),
     ("file_request", "host"), ("file_request", "state"),
     ("doc_job", "state"),
+    # Zotero (0073): что стало с файлом отправленной карточки, откуда окружение цитаты — местные таблицы
+    ("zotero_sent", "file"), ("quote_around", "origin"),
     ("catalyst_destination", "purpose"),
     ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено

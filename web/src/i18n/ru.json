@@ -1730,7 +1730,15 @@
       "role_forbidden": "Ваша роль не даёт это сделать.",
       "insufficient_scope": "Этот чат только читает.",
       "off_in_team": "Выключено на сервере команды.",
-      "model_taken": "Это имя модели у другого участника."
+      "model_taken": "Это имя модели у другого участника.",
+      "zotero_off": "Zotero выключен.",
+      "zotero_nothing_picked": "Отметьте коллекции.",
+      "zotero_busy": "Zotero уже читается.",
+      "zotero_closed": "Zotero закрыт.",
+      "zotero_silent": "Zotero не ответил.",
+      "zotero_forbidden": "Включите доступ в Zotero.",
+      "zotero_version": "Эта версия Zotero не поддержана.",
+      "zotero_other": "Это другой Zotero."
     }
   },
   "roles": {

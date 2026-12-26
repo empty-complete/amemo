@@ -35,6 +35,7 @@ tags:
   - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
 
   - { name: speech }
+  - { name: zotero, description: "Zotero on this computer, optional and off by default (amemo/service/http_zotero.py); owner only" }
   - { name: settings, description: "Installation settings of this device written to amemo.toml: the documents folder, semantic search, scan recognition" }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
@@ -804,6 +805,85 @@ paths:
       summary: "Download the semantic search model (~250 MB) in the background, the same as `amemo embed enable --yes`: then register it, compute the vectors and make it active, also when another model was active. Only on the person's press; a second press while it runs starts nothing. search.download shows the progress. Only the person of the app; off on a team server"
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero:
+    get:
+      tags: [zotero]
+      operationId: getZotero
+      summary: "What the Zotero section remembers: the switch (off by default), the picked collections or the whole library, the last reading and the last work «zotero». With check=1 and the switch on also one line about Zotero (closed, silent, forbidden, version, wsl, ready); without it amemo sends Zotero nothing. Only the person of the app; off on a team server"
+      parameters:
+        - { name: check, in: query, required: false, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [zotero]
+      operationId: setZotero
+      summary: "Turn the Zotero section on or off and remember the choice. Sends Zotero nothing. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean }
+                picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
+                whole: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/collections:
+    get:
+      tags: [zotero]
+      operationId: getZoteroCollections
+      summary: "The collections of the personal Zotero library, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [collections]
+                properties:
+                  collections:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, name, parent]
+                      properties:
+                        key: { type: string }
+                        name: { type: string }
+                        parent: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/pick:
+    post:
+      tags: [zotero]
+      operationId: pickZotero
+      summary: "Pick collections, or the whole library (whole: true clears the picked collections). Sends Zotero nothing. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
+                whole: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/read:
+    post:
+      tags: [zotero]
+      operationId: readZotero
+      summary: "«Прочитать»: make cards of the picked Zotero items in the background (the work «zotero»); no file is read. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /speech/models:
     post:
@@ -6810,6 +6890,51 @@ components:
         ok: { type: boolean }
         reason: { type: string, enum: [ok, service_down, not_configured, old_version, failed] }
         detail: { type: [string, "null"] }
+    ZoteroSettings:
+      type: object
+      required: [enabled, picked, whole, notes, read_at, groups, job]
+      properties:
+        enabled: { type: boolean }
+        picked: { type: array, items: { type: string } }
+        whole: { type: boolean }
+        notes: { type: boolean }
+        read_at: { type: [string, "null"], format: date-time }
+        groups:
+          type: array
+          items: { type: object, required: [library, enabled], properties: { library: { type: string }, enabled: { type: boolean } } }
+        job:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [id, state, total, done, failed, result, started_at, finished_at]
+              properties:
+                id: { type: string, format: uuid }
+                state: { type: string, enum: [running, stopped, done, failed] }
+                total: { type: [integer, "null"] }
+                done: { type: integer }
+                failed: { type: integer }
+                result:
+                  oneOf:
+                    - { type: "null" }
+                    - type: object
+                      properties:
+                        new: { type: integer }
+                        known: { type: integer }
+                        attachments: { type: integer }
+                        files_known: { type: integer }
+                        failed: { type: integer }
+                        complete: { type: boolean }
+                        error: { type: string }
+                started_at: { type: string, format: date-time }
+                finished_at: { type: [string, "null"], format: date-time }
+        zotero:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [state, version]
+              properties:
+                state: { type: string, enum: [ready, closed, silent, forbidden, version, wsl] }
+                version: { type: [string, "null"] }
     DocumentSettings:
       type: object
       required: [docs, search, ocr, config]

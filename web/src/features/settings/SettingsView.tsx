@@ -59,6 +59,10 @@ import "./settings.css";
 import "../palette/palette.css";
 import "./i18n/load";
 
+// Zotero (literature, lit-34a): optional, its section and texts load only when the section is shown
+const ZoteroSection = lazy(() =>
+  import("../zotero/ZoteroSection").then((m) => ({ default: m.ZoteroSection })),
+);
 const KindDrawer = lazy(() => import("../kinds/KindDrawer").then((m) => ({ default: m.KindDrawer })));
 const KeeperSettings = lazy(() =>
   import("../keeper/KeeperSettings").then((m) => ({ default: m.KeeperSettings })),
@@ -565,6 +569,23 @@ function useSections(onMine: () => void): Section[] {
           hint: `${t("docset.docs")} ${t("docset.search")} ${t("docset.ocr")}`,
           bare: true,
           render: () => <DocumentSettings />,
+        },
+      ],
+    },
+    {
+      id: "zotero",
+      icon: "archive",
+      title: "Zotero",
+      items: [
+        {
+          id: "zotero",
+          label: "Zotero",
+          bare: true,
+          render: () => (
+            <Suspense fallback={<RegionState state="loading" />}>
+              <ZoteroSection />
+            </Suspense>
+          ),
         },
       ],
     },

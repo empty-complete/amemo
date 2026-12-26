@@ -1,0 +1,103 @@
+// The Zotero section of the settings (literature design 9.1–9.3, chapter 12; plan part lit-34a). Zotero is
+// optional: the switch is off, and while it is off the page asks the service nothing about Zotero and the service
+// asks Zotero nothing. Turned on, the section shows one line about Zotero, the collections and «Прочитать», which
+// makes cards of the picked items in the background; the line «Новых: 12» is its result.
+import { Button } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { ApiError, errorText } from "../../api/errors";
+import type { components } from "../../api/schema";
+import { RegionState } from "../../ui/RegionState";
+import { Row, Switch } from "../settings/Row";
+import { Collections } from "./Collections";
+import { lineOfCode, ZoteroState } from "./ZoteroState";
+import "./i18n/load";
+import "./zotero.css";
+
+type View = components["schemas"]["ZoteroSettings"];
+const KEY = ["zotero"];
+
+export function ZoteroSection() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const view = useQuery({
+    queryKey: KEY,
+    // check=1: the section is open; the service asks Zotero only when the switch is on
+    queryFn: async () => data(await api.GET("/zotero", { params: { query: { check: "1" } } })),
+    // while the reading runs, its count comes once a second
+    refetchInterval: (query) => (query.state.data?.job?.state === "running" ? 1_000 : false),
+  });
+  const set = (fresh: View) => {
+    qc.setQueryData(KEY, fresh);
+    if (fresh.job?.state !== "running") void qc.invalidateQueries({ queryKey: ["documents"] });
+  };
+  const toggle = useMutation({
+    mutationFn: async (enabled: boolean) => data(await api.PUT("/zotero", { body: { enabled } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
+  });
+  const pick = useMutation({
+    mutationFn: async (body: { whole: boolean; picked: string[] }) =>
+      data(await api.POST("/zotero/pick", { body })),
+    onSuccess: set,
+  });
+  const read = useMutation({
+    mutationFn: async () => data(await api.POST("/zotero/read")),
+    onSuccess: set,
+  });
+  if (view.error)
+    return (
+      <RegionState
+        state="error"
+        message={errorText(view.error, t("region.offline"))}
+        retry={() => void view.refetch()}
+      />
+    );
+  const v = view.data;
+  if (!v) return <RegionState state="loading" />;
+  const job = v.job;
+  const running = job?.state === "running" || read.isPending;
+  const refused = read.error instanceof ApiError ? lineOfCode(read.error.code) : null;
+  const failed = job?.state === "failed" ? lineOfCode(`zotero_${job.result?.error ?? ""}`) : null;
+  const line = refused ?? failed ?? v.zotero?.state;
+  const nothing = !v.whole && v.picked.length === 0;
+  return (
+    <div className="zotero">
+      <Row label={t("zotero.title")}>
+        <Switch
+          label={t("zotero.title")}
+          checked={v.enabled}
+          disabled={toggle.isPending}
+          onChange={(on) => toggle.mutate(on)}
+        />
+      </Row>
+      {v.enabled && (
+        <>
+          <ZoteroState line={line} />
+          {v.zotero?.state === "ready" && (
+            <Collections whole={v.whole} picked={v.picked} onPick={(choice) => pick.mutate(choice)} />
+          )}
+          <div className="zotero__actions">
+            <Button
+              size="sm"
+              variant="secondary"
+              isDisabled={nothing || running || v.zotero?.state !== "ready"}
+              isPending={running}
+              onPress={() => read.mutate()}
+            >
+              {t("zotero.do.read")}
+            </Button>
+            {job?.state === "done" && job.result && (
+              <span className="zotero__result" role="status">
+                {t("zotero.new", { count: job.result.new ?? 0 })}
+              </span>
+            )}
+          </div>
+          {read.error && !refused && (
+            <p className="zotero__state">{errorText(read.error, t("region.offline"))}</p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

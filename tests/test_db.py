@@ -30,6 +30,7 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0055_chat_duplicates.sql", "0056_catalyst_switch.sql", "0057_sync_ontology_stop.sql",
               "0058_catalyst_revision_runtime.sql", "0059_record_versions.sql", "0060_outgoing_hash.sql",
               "0061_keys.sql", "0062_join.sql", "0070_files_in_place.sql", "0071_cards.sql",
+              "0073_zotero.sql",
               "0080_catalyst_finding_item.sql"]
 
 

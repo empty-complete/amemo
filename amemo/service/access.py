@@ -250,6 +250,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     **{("POST", f"{V}/identity/{end}"): LOC
        for end in ("window", "make", "save", "saved", "words", "words/check", "enter", "new")},
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
+    # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
+    ("GET", f"{V}/zotero"): OWN, ("PUT", f"{V}/zotero"): OWN, ("GET", f"{V}/zotero/collections"): OWN,
+    ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы

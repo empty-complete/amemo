@@ -1730,7 +1730,15 @@
       "role_forbidden": "Your role does not allow this.",
       "insufficient_scope": "This chat only reads.",
       "off_in_team": "Off on a team server.",
-      "model_taken": "Another member uses this model name."
+      "model_taken": "Another member uses this model name.",
+      "zotero_off": "Zotero is off.",
+      "zotero_nothing_picked": "Pick collections.",
+      "zotero_busy": "Zotero is being read.",
+      "zotero_closed": "Zotero is closed.",
+      "zotero_silent": "Zotero did not answer.",
+      "zotero_forbidden": "Allow access in Zotero.",
+      "zotero_version": "This Zotero version is not supported.",
+      "zotero_other": "This is a different Zotero."
     }
   },
   "roles": {

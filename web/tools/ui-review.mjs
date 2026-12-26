@@ -35,7 +35,17 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review", "documents", "versions"]) {
+for (const feature of [
+  "team",
+  "keeper",
+  "chat",
+  "crystals",
+  "settings",
+  "review",
+  "documents",
+  "versions",
+  "zotero",
+]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
@@ -2342,6 +2352,7 @@ const scenes = {
       [t("catalogue.title")]: "kinds",
       [t("tags.title")]: "tags",
       [t("settings.s_storage")]: "storage",
+      Zotero: "zotero",
       [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
       [t("settings.s_hotkeys")]: "hotkeys",
@@ -4780,6 +4791,64 @@ const scenes = {
     await shot(page, "lit01-file-state-not-found", {
       color: await missing.evaluate((el) => getComputedStyle(el).color),
     });
+  },
+  // lit-34a: the Zotero section turned on, Zotero ready, two collections and the result of a reading; then Zotero
+  // closed. The answers are the page's own (route): the shared service stays switched off and asks no Zotero
+  async "lit34-zotero-settings"(page) {
+    const view = (zotero, job) => ({
+      enabled: true,
+      picked: ["C2D3E4F5"],
+      whole: false,
+      notes: false,
+      read_at: job ? "2026-12-26T09:00:00Z" : null,
+      groups: [],
+      job,
+      zotero,
+    });
+    const done = {
+      id: "01900000-0000-7000-8000-000000000034",
+      state: "done",
+      total: 14,
+      done: 14,
+      failed: 0,
+      result: { new: 12, known: 2, attachments: 9, files_known: 1, failed: 0, complete: true },
+      started_at: "2026-12-26T09:00:00Z",
+      finished_at: "2026-12-26T09:00:04Z",
+    };
+    let answer = view({ state: "ready", version: "10.0.11" }, done);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/zotero"),
+      (route) =>
+        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) }),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/zotero/collections"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            collections: [
+              { key: "C6D7E8F9", name: "Reading list", parent: null },
+              { key: "C2D3E4F5", name: "Фасады", parent: null },
+            ],
+          }),
+        }),
+    );
+    const section = async () => {
+      await open(page, "/ui/");
+      await openSettings(page);
+      await page.locator(".setview__sec").filter({ hasText: "Zotero" }).first().click();
+      await page.locator(".zotero").waitFor();
+      await page.waitForTimeout(500);
+    };
+    await section();
+    await page.getByText(t("zotero.whole"), { exact: true }).waitFor();
+    await shot(page, "lit34-zotero-settings");
+    answer = view({ state: "closed", version: null }, null);
+    await section();
+    await page.getByText(t("zotero.closed"), { exact: true }).waitFor();
+    await shot(page, "lit34-zotero-closed");
   },
   // lit-1: once after the update, when the base already held copies; the cross closes it for good
   async "lit01-update-notice"(page) {

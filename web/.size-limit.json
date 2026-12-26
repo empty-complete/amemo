@@ -50,7 +50,8 @@
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js",
       "!python/amemo_web/dist/assets/CatalystTexts-*.js",
-      "!python/amemo_web/dist/assets/Versions-*.js"
+      "!python/amemo_web/dist/assets/Versions-*.js",
+      "!python/amemo_web/dist/assets/ZoteroSection-*.js"
     ],
     "limit": "534 kB",
     "gzip": true
@@ -167,6 +168,12 @@
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
     "limit": "27.56 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: раздел Zotero в настройках и его тексты на двух языках",
+    "path": "python/amemo_web/dist/assets/ZoteroSection-*.js",
+    "limit": "4 kB",
     "gzip": true
   },
   {
