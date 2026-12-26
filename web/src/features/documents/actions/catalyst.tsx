@@ -19,7 +19,7 @@ export function Action({ rows }: ActionProps) {
   return (
     <>
       <Button size="sm" variant="secondary" onPress={() => setOpen(true)}>
-        <Icon name="agent" />
+        <Icon name="chat" />
         {t("docs.fill.do.catalyst")}
       </Button>
       {open && <Fill cards={cards} onClose={() => setOpen(false)} />}

@@ -294,9 +294,16 @@
   gap: var(--s-xs);
   font-size: var(--t-label);
 }
-/* in a crystal's row of Settings: under the name, past its icon */
+/* in a crystal's row of Settings: under the name, past its icon, with the row's line under the summary, not
+   between the crystal and its own summary */
 .cryrow__item .vsum {
-  padding: 0 0 var(--s-sm) calc(16px + var(--s-xs));
+  padding: var(--s-xs) 0 var(--s-sm) calc(16px + var(--s-xs));
+}
+.cryrow__item:has(.vsum) > .cryrow {
+  border-bottom: 0;
+}
+.cryrow__item:has(.vsum) {
+  border-bottom: 1px solid var(--separator);
 }
 .vsum--row {
   display: flex;
@@ -368,15 +375,9 @@
     padding-block: var(--s-xs);
     background: var(--surface);
   }
+  /* label, number and its button stay in one line */
   .vsum__rows li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .vsum__rows li > :nth-child(3) {
-    grid-column: 1 / -1;
-    justify-self: stretch;
-  }
-  .vstrip__top .vstrip__text {
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 }
 @media (pointer: coarse) {
@@ -454,4 +455,8 @@
 }
 .vfamily__error {
   color: var(--danger, inherit);
+}
+/* «Сначала объедините» stands level with its button */
+.vsenddlg .crymerge__warn:has(> button) {
+  align-items: center;
 }

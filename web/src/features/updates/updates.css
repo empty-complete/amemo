@@ -2,11 +2,6 @@
   display: grid;
   gap: var(--s-xs);
 }
-.upd h2 {
-  font-size: var(--t-label);
-  color: var(--muted);
-  margin: 0;
-}
 .upd p {
   margin: 0;
 }

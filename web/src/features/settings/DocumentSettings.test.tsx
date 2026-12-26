@@ -64,11 +64,12 @@ test("documents folder, semantic search and scan recognition: what acts now, and
   const folder = await screen.findByRole("textbox", { name: "Папка документов" });
   expect(folder).toHaveAttribute("placeholder", "Не задана");
   expect(screen.getByText("Работает")).toBeInTheDocument();
-  expect(screen.getByText("Распознаёт: Русский, Английский")).toBeInTheDocument();
+  // the ticked chips name the languages: no second line «Распознаёт: …»
+  expect(screen.queryByText(/^Распознаёт/)).toBeNull();
   await user.type(folder, "/home/anna/Документы{Enter}");
   await waitFor(() => expect(sent).toEqual([{ docs: "/home/anna/Документы" }]));
   await user.click(screen.getByRole("switch", { name: "Смысловой поиск" }));
-  expect(await screen.findByText("Выключен: поиск только по словам")).toBeInTheDocument();
+  expect(await screen.findByText("Выключен")).toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: "Английский" }));
   await waitFor(() => expect(sent.at(-1)).toEqual({ ocr_languages: ["rus"] }));
   await choose(user, "Распознавание сканов", "Выключено");
@@ -118,10 +119,8 @@ test("settings the service environment sets are shown and cannot be changed here
   await renderWithApp(<DocumentSettings />);
   expect(await screen.findByRole("textbox", { name: "Папка документов" })).toBeDisabled();
   expect(screen.getByRole("switch", { name: "Смысловой поиск" })).toBeDisabled();
-  expect(screen.getByText("Задано в окружении службы")).toBeInTheDocument();
-  expect(
-    screen.getByText("Задано в окружении службы · Выключен: поиск только по словам"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Задано администратором")).toBeInTheDocument();
+  expect(screen.getByText("Задано администратором · Выключен")).toBeInTheDocument();
 });
 
 test("a configured language that is not downloaded is not ticked, and turning recognition on says what it downloads", async () => {
@@ -152,8 +151,7 @@ test("a configured language that is not downloaded is not ticked, and turning re
   );
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
-  expect(await screen.findByText("Распознаёт: Немецкий")).toBeInTheDocument();
-  expect(screen.getByRole("checkbox", { name: "Русский" })).not.toBeChecked();
+  expect(await screen.findByRole("checkbox", { name: "Русский" })).not.toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Немецкий" })).toBeChecked();
   await choose(user, "Распознавание сканов", "Включено");
   expect(await screen.findByText("Скачиваю язык распознавания: Русский, Английский…")).toBeInTheDocument();
@@ -192,7 +190,7 @@ test("ticking a language keeps the other installed ones", async () => {
 
 test.each([
   ["unavailable", "no_package", null, "Не работает: нет пакета смыслового поиска"],
-  ["unavailable", "no_model", null, "Не работает: модели нет на устройстве"],
+  ["unavailable", "no_model", null, "Не работает: модели нет на компьютере"],
   ["loading", null, 12, "Включается: осталось 12 записей"],
 ])("the semantic search row says what is really going on: %s %s", async (state, why, missing, text) => {
   server.use(
@@ -274,7 +272,7 @@ test("a missing search model is downloaded only by «Скачать», with its 
   );
   const user = userEvent.setup();
   await renderWithApp(<DocumentSettings />);
-  expect(await screen.findByText("Не работает: модели нет на устройстве")).toBeInTheDocument();
+  expect(await screen.findByText("Не работает: модели нет на компьютере")).toBeInTheDocument();
   expect(screen.getByText("250 МБ, скачивается один раз")).toBeInTheDocument();
   expect(posted).toBe(0);
   await user.click(screen.getByRole("button", { name: "Скачать" }));

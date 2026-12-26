@@ -123,10 +123,8 @@
     "text": {
       "stay": "Quotes will stay.",
       "do": {
-        "forget": "Forget",
-        "unused": "Forget unused"
-      },
-      "size": "Text: {{size}}"
+        "forget": "Forget"
+      }
     },
     "card": {
       "draft": "Draft",
@@ -301,7 +299,7 @@
         "confirm": "Remove"
       },
       "will": "{{count}} will be removed.",
-      "nowhere": "{{count}} exist nowhere else.",
+      "nowhere": "{{count}} will stay.",
       "drives": "They stay on drives: {{drives}}."
     },
     "backup": {

@@ -94,27 +94,24 @@ test("пустая очередь — словами", async () => {
   expect(await screen.findByText(/^Проверять нечего/)).toBeInTheDocument();
 });
 
-test("вкладка «Разбирает модель»: смысловая проверка и последний проход проверяющего", async () => {
+test("вкладка «Модели»: смысловая проверка и последний проход проверяющего", async () => {
   const first = db.reviewItems[0];
   if (!first) throw new Error("нет образцов");
   db.reviewItems.push({ ...first, id: ID(0x70), reason: "semantic", label: "Смысл для модели" });
   await renderWithApp(<ReviewPage state="open" who="model" />, "/review?who=model");
-  expect(await screen.findByRole("tab", { name: /^Разбирает модель/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  expect(await screen.findByRole("tab", { name: /^Модели/ })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByText(/^Модель проверяла /)).toBeInTheDocument();
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
   expect(within(list).getAllByRole("option")).toHaveLength(1);
   expect(within(list).getByText("Смысл для модели")).toBeInTheDocument();
 });
 
-test("вкладки: «Ждут вас» — решает человек, «Разбирает модель» — смысловая проверка; у кнопок — что будет", async () => {
+test("вкладки: «Вам» — решает человек, «Модели» — смысловая проверка; у кнопок — что будет", async () => {
   const first = db.reviewItems[0];
   if (!first) throw new Error("нет образцов");
   db.reviewItems.push({ ...first, id: ID(0x70), reason: "semantic", label: "Смысл для модели" });
   await page(EDIT);
-  const you = await screen.findByRole("tab", { name: /^Ждут вас/ });
+  const you = await screen.findByRole("tab", { name: /^Вам/ });
   expect(you).toHaveAttribute("aria-selected", "true");
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
   expect(within(list).queryByText("Смысл для модели")).not.toBeInTheDocument();
@@ -125,7 +122,7 @@ test("вкладки: «Ждут вас» — решает человек, «Р�
   expect(screen.getByRole("button", { name: "Отклонить, N" })).toHaveAccessibleDescription(
     "Отклонить — правка не примется, останется прежняя версия.",
   );
-  expect(screen.getByRole("tab", { name: /^Разбирает модель/ })).toHaveAttribute("aria-selected", "false");
+  expect(screen.getByRole("tab", { name: /^Модели/ })).toHaveAttribute("aria-selected", "false");
 });
 
 const WARN = ID(3);
@@ -140,13 +137,11 @@ test("по причине: группа со счётчиком и фразой,
   advise(AUDIT, false);
   await page(WARN);
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
-  expect(within(list).getByText("Ошибка здесь дорого стоит — только по одному.")).toBeInTheDocument();
-  expect(within(list).getByText("Автопроверка нашла замечание.")).toBeInTheDocument();
+  // only «высокий риск» says one more line under its heading: one at a time
+  expect(within(list).getByText("Только по одному.")).toBeInTheDocument();
+  expect(within(list).queryByText("Автопроверка нашла замечание.")).not.toBeInTheDocument();
   const warn = within(list).getByRole("option", { selected: true });
-  expect(within(warn).getByText("Каталист: принять")).toHaveAttribute(
-    "title",
-    expect.stringContaining("уверен"),
-  );
+  expect(within(warn).getByText("Принять")).toHaveAttribute("title", expect.stringContaining("уверен"));
   expect(await screen.findByRole("region", { name: "Совет Каталиста" })).toHaveTextContent(
     "Замечание не меняет",
   );

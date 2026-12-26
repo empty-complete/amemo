@@ -162,11 +162,9 @@ function Summary({ crystal, place, onLeave }: Place) {
   const d = s.data;
 
   if (s.isPending) return place === "connect" ? <RegionState state="loading" /> : null;
-  if (s.isError || !d) {
-    // an old service or no versions here: the connect dialog keeps its own words, the row shows nothing
-    if (codeOf(s.error) === "not_ready" || place === "row") return null;
-    return <RegionState state="error" message={versionError(s.error, t)} retry={() => s.refetch()} />;
-  }
+  // no comparison (an old service, none here, or it failed): the records are received all the same, so neither the
+  // connect dialog nor the row puts a failure under that good news
+  if (s.isError || !d) return null;
   const c = d.counts;
   const asks = c.newer + c.mine_newer + c.sets_only + c.look + c.equal;
   const differ = asks + c.kept;

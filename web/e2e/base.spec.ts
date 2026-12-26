@@ -36,7 +36,9 @@ for (const locale of ["ru", "en"] as const) {
     const settings = page.getByRole("dialog");
     await settings.getByRole("button", { name: copy.storage, exact: true }).click();
     const crystals = settings.getByRole("region", { name: copy.storage });
-    await expect(crystals.getByRole("list", { name: copy.storage })).toContainText(copy.main);
+    await expect(crystals.getByRole("list", { name: copy.storage })).toContainText(copy.main, {
+      ignoreCase: true,
+    });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
       await page.evaluate(() => innerWidth),
     );

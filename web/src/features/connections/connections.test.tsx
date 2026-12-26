@@ -350,7 +350,7 @@ test("знаки, главное действие и список для мас�
 test("нечего подключать — кнопки «Подключить всё» нет", async () => {
   resetConnections({ programs: [] });
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText("amemo не нашёл программ, которые можно подключить.")).toBeInTheDocument();
+  expect(await screen.findByText("Программ нет")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подключить всё" })).toBeNull();
 });
 
@@ -434,7 +434,7 @@ test("своё описание amemo заменяется только по «�
 test("amemo не запускается вместе с системой — одна фраза; не знаем — молчим", async () => {
   resetConnections({ autostart: false });
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText(/не стартует с системой/)).toBeInTheDocument();
+  expect(await screen.findByText("Автозапуск выключен")).toBeInTheDocument();
 });
 
 test("мастер, открытый вручную, ждёт проверку доступа из облака: быстрое нажатие не пропускает шаг", async () => {
@@ -615,8 +615,7 @@ test("мастер, адрес готов: «Подключить чат» об�
     </>,
   );
   await skipPrograms(user);
-  expect(await screen.findByText("Нажмите, затем начните вход в чате.")).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: /Подключить чат/ }));
+  await user.click(await screen.findByRole("button", { name: /Подключить чат/ }));
   expect(await screen.findByText(/Окно открыто до/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Открыть «Облачные чаты»" }));
   expect(closed).toBe(true);
@@ -749,7 +748,7 @@ test("мастер, доступ открыт и адрес готов: Escape �
   expect(stopped).toBe(false);
 });
 
-test("строка облачного чата при открытом доступе: «Доступ открыт. Подключите amemo в самом чате.»", async () => {
+test("строка облачного чата при открытом доступе: «Доступ открыт»", async () => {
   resetConnections({
     programs: [
       {
@@ -774,7 +773,9 @@ test("строка облачного чата при открытом дост�
   });
   server.use(http.get("/api/v1/cloud-access", () => new HttpResponse(null, { status: 404 })));
   await renderWithApp(<ConnectionsSection />);
-  expect(await screen.findByText("Доступ открыт. Подключите amemo в самом чате.")).toBeInTheDocument();
+  expect(await screen.findByText("Доступ открыт")).toBeInTheDocument();
+  // the way «Адрес» is not printed: the address stands right above
+  expect(screen.queryByText("Адрес")).toBeNull();
 });
 
 test("итог мастера по-английски не обещает, что чаты уже подключаются: адрес может ещё проверяться", () => {

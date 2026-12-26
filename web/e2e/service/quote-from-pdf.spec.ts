@@ -5,13 +5,16 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { addByPath, filesFolder, openDocument } from "./documents";
 
-const pdf = (text: string) =>
-  Buffer.from(
+// a page with less than 50 characters reads as a scan (sources.MIN_CHARS_PER_PAGE), so a smaller second line follows
+const pdf = (text: string) => {
+  const body = `BT /F1 12 Tf 20 100 Td (${text}) Tj /F1 8 Tf 0 -20 Td (Table 4 gives the values for every region) Tj ET`;
+  return Buffer.from(
     "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
       "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj " +
-      `4 0 obj<</Length ${text.length + 30}>>stream\nBT /F1 12 Tf 20 100 Td (${text}) Tj ET\nendstream endobj ` +
+      `4 0 obj<</Length ${body.length + 1}>>stream\n${body}\nendstream endobj ` +
       "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
+};
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/;
 
 test("a selection in the PDF opens a draft with the card, the page and the quote", async ({ page }) => {

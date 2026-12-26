@@ -149,7 +149,10 @@ export default function Export({ source, onClose }: { source: ExportSource; onCl
     <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
       <Modal className="modal docs-export">
         <Dialog className="modal__in" aria-label={t("docs.export.do.export")}>
-          <Heading slot="title">{t("docs.export.do.export")}</Heading>
+          <div className="modal__bar">
+            <Heading slot="title">{t("docs.export.do.export")}</Heading>
+            <IconButton icon="cross" label={t("window.close")} onPress={onClose} />
+          </div>
           <Radios
             label={t("docs.export.do.export")}
             value={program}

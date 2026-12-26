@@ -136,11 +136,15 @@ export function DocumentSettings() {
     !search.locked &&
     search.state === "unavailable" &&
     (search.why === "no_model" || search.why === "other_model");
+  // the ticked chips under the row already name the languages: no second line of them
+  const chips = v.ocr.mode !== "none" && v.ocr.choices.length > 0;
   const ocrHint = v.ocr.locked
     ? env
-    : v.ocr.working.length
-      ? t("docset.ocr_working", { langs: v.ocr.working.map(langName).join(", ") })
-      : t("docset.ocr_off");
+    : !v.ocr.working.length
+      ? t("docset.ocr_off")
+      : chips
+        ? undefined
+        : t("docset.ocr_working", { langs: v.ocr.working.map(langName).join(", ") });
   return (
     <>
       <Row
@@ -254,7 +258,7 @@ export function DocumentSettings() {
         )}
       </Row>
       {/* the languages of recognition: chips under the row, the whole width */}
-      {v.ocr.mode !== "none" && v.ocr.choices.length > 0 && (
+      {chips && (
         <fieldset className="docset__langs" aria-label={t("docset.ocr")}>
           {v.ocr.choices.map((lang) => (
             <Check
@@ -287,7 +291,7 @@ export function DocumentSettings() {
   );
 }
 
-/** «Текст: 1,2 ГБ» and «Забыть лишний» (lit-11): the text of versions no record cites that are not the newest. */
+/** «Текст документов: 1,2 ГБ» and «Очистить» (lit-11): the text of versions no record cites that are not the newest. */
 function PageText() {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -301,10 +305,13 @@ function PageText() {
   });
   if (!size.data) return null;
   return (
-    <Row label={t("docs.text.size", { size: formatSize(size.data.size, i18n.language) })}>
+    <Row
+      label={t("docset.text_size", { size: formatSize(size.data.size, i18n.language) })}
+      info={t("docset.text_info")}
+    >
       <Button size="sm" variant="secondary" isDisabled={unused.isPending} onPress={() => unused.mutate()}>
         <Icon name="trash" />
-        {t("docs.text.do.unused")}
+        {t("docset.text_clear")}
       </Button>
       {unused.error && (
         <span className="fielderr" role="alert">

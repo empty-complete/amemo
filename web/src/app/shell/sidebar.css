@@ -316,14 +316,22 @@
 .library__keeper {
   margin-top: var(--s-2xs);
 }
+/* the mark is its own column after the cut name, before the count */
+.sidebar .crystal-branch a:has(> .syncmark) {
+  grid-template-columns: 16px minmax(0, 1fr) auto auto;
+}
 .syncmark {
   display: inline-flex;
-  margin-left: var(--s-2xs);
-  vertical-align: -1px;
+  color: var(--muted);
+}
+.syncmark[data-tone="ok"] {
+  color: var(--success);
+}
+.syncmark[data-tone="wait"] {
   color: var(--warning);
 }
-.syncmark[data-state="in_sync"] {
-  color: var(--success);
+.syncmark[data-tone="bad"] {
+  color: var(--danger);
 }
 .sidebar .syncmark svg {
   color: inherit;

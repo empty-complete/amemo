@@ -146,7 +146,7 @@ function CrystalList() {
         <IconButton icon="cross" tipOnFocus label={t("crystals.cancel")} onPress={() => close(id)} />
       </div>
       {error && (
-        <p id="crystal-name-error" className="cryrow__error" role="alert">
+        <p id="crystal-name-error" ref={bringIntoView} className="cryrow__error" role="alert">
           {error}
         </p>
       )}
@@ -195,8 +195,10 @@ function CrystalList() {
                   <span className="cryrow__name" title={c.name}>
                     {c.name}
                   </span>
-                  {c.main && <span className="cryrow__badge">{t("crystals.main_badge")}</span>}
-                  {/* the badge names the purpose; it goes when the crystal's own name already says it («От AI») */}
+                  {/* a badge goes when the crystal's own name already says it («Основной», «От AI») */}
+                  {c.main && t("crystals.main_badge").toLocaleLowerCase() !== c.name.toLocaleLowerCase() && (
+                    <span className="cryrow__badge">{t("crystals.main_badge")}</span>
+                  )}
                   {c.purpose &&
                     t(`crystals.purpose_${c.purpose}`).toLocaleLowerCase() !== c.name.toLocaleLowerCase() && (
                       <span className="cryrow__badge">{t(`crystals.purpose_${c.purpose}`)}</span>
@@ -340,3 +342,6 @@ function CrystalList() {
     </div>
   );
 }
+
+/** On a phone the reason under the name field lies below the window's edge: bring it into view. */
+const bringIntoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });

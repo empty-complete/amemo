@@ -29,10 +29,6 @@
   min-height: 0;
   margin-inline: 0;
 }
-/* подсказка клавиш — внизу колонки, сколько бы ни было фильтров и строк над очередью */
-.review__list > .review__keys {
-  margin-top: auto;
-}
 .review__h {
   display: flex;
   align-items: baseline;
@@ -115,9 +111,6 @@
   gap: var(--s-3xs);
   color: var(--ink-2);
 }
-.review__keys {
-  font-size: var(--t-meta);
-}
 .review__item {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
@@ -135,7 +128,8 @@
 .review__status:not(:empty) {
   padding-block: var(--s-xs);
 }
-.ritem__back {
+/* the list stands beside the record: no way back (the phone rule below shows it); the weight beats .navlink */
+.ritem .ritem__back {
   display: none;
 }
 .review__pick {
@@ -295,6 +289,12 @@
   .decide__note {
     flex-basis: 100%;
   }
+  /* the three decisions share one row, the main one included */
+  fieldset.decide > button {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: var(--s-sm);
+  }
   .vers {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -413,6 +413,13 @@
 }
 .recchip__unsure {
   font-weight: 600;
+}
+/* the advice, its reason and «Как советует» each on its own line, apart from the record's title below */
+.recpanel {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-xs);
+  margin-bottom: var(--s-md);
 }
 .recpanel h2 {
   display: flex;
@@ -595,10 +602,7 @@
   .rtab {
     padding-inline: var(--s-xs);
   }
-  /* a phone has no keys: no hint; «Показать ещё» stands under the list's edge, not over its last row */
-  .review__list > .review__keys {
-    display: none;
-  }
+  /* «Показать ещё» stands under the list's edge, not over its last row */
   .review__list > .queue {
     border-bottom: 1px solid var(--separator);
   }
