@@ -1600,7 +1600,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     нет прав) — её отказ, а не остановка обмена. Единица, которая не ушла (нет связи до отправки), снова unsent, если
     и до этой попытки не уходила. state — ответ GET /sync/state, который обмен уже получил (loss-30): без него push
     спрашивает сам."""
-    from .sync_ids import held
+    from .sync_ids import Ids, held
     remote = get(conn, name)
     if not remote.sync or remote.state in STOPPED:
         return {"sent": 0}
@@ -1699,11 +1699,15 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     # же id (replayed) не делает известной ревизию, которой в единице тогда не было. Ревизия единицы,
                     # которой нет в ответе, остаётся неподтверждённой: обмен показывает её потерянной (lost), она
                     # уходит снова по просьбе человека, а не пропадает молча
+                    # the answer names the ids on the wire, which are not the local ones for a twin of the copy
+                    # (sync_ids): compared by the wire id of each local record and revision
                     named = [g for g in got.get("records") or [] if isinstance(g, dict)]
                     told_recs = {str(g.get("id")) for g in named}
                     told_revs = {str(g.get("revision")) for g in named}
-                    for kind, refs in (("atom", [r for r in recs if str(r) in told_recs]),
-                                       ("revision", [r for r in revs if str(r) in told_revs]), ("link", links)):
+                    ids = Ids(conn, remote.id, remote.crystal)
+                    for kind, refs in (("atom", [r for r in recs if str(ids.record_wire(r)) in told_recs]),
+                                       ("revision", [r for r in revs if str(ids.revision_wire(r)) in told_revs]),
+                                       ("link", links)):
                         for ref in refs:
                             conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, %s) "
                                          "ON CONFLICT (ref) DO UPDATE SET confirmed = true", (ref, remote.id, kind))
