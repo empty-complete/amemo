@@ -118,3 +118,26 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* «Папка» and the job with a count (lit-7) */
+.docs-add__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.job-bar {
+  display: grid;
+  gap: var(--s-xs);
+}
+.job-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+  padding: var(--s-xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.job-bar p {
+  margin: 0;
+}
