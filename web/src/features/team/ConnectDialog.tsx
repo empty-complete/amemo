@@ -106,7 +106,13 @@ function hostOf(text: string): string | null {
 export function connectError(e: unknown, t: (k: string, o?: Record<string, unknown>) => string): string {
   if (!(e instanceof ApiError) || !e.code) return errorText(e, t("region.offline"));
   if (e.code === "identity_taken")
-    return t(e.extra.reason === "member" ? "team.error.identity_taken_member" : "team.error.identity_taken");
+    return t(
+      e.extra.reason === "member"
+        ? "team.error.identity_taken_member"
+        : e.extra.asked === true
+          ? "team.error.identity_taken_asked"
+          : "team.error.identity_taken",
+    );
   if (e.code === "too_many_requests" || e.code === "too_many")
     return t(Number(e.extra.retry_after ?? 0) > 3600 ? "team.error.tomorrow" : "team.error.too_many");
   if (e.code === "bad_address" || e.code === "not_https") return t("team.error.not_https");
@@ -198,7 +204,11 @@ export function ConnectDialog({
     setFailure({
       text: connectError(e, t),
       code: e instanceof ApiError ? e.code : undefined,
-      info: e instanceof ApiError && e.code === "identity_taken" && e.extra.reason !== "member",
+      info:
+        e instanceof ApiError &&
+        e.code === "identity_taken" &&
+        e.extra.reason !== "member" &&
+        e.extra.asked !== true,
     });
 
   const later = () => {

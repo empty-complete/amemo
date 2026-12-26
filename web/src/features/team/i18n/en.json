@@ -34,6 +34,8 @@
     "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {
       "mark": "Mark: also in crystal “{{crystal}}”",
+      "there": "Already in the crystal: {{count}}",
+      "send_version": "Send version",
       "title": "Publish to a cloud crystal",
       "crystal": "Crystal",
       "loading": "Asking what the record refers to…",
@@ -237,7 +239,8 @@
       "key_refused": "A link from the administrator is needed.",
       "restored": "The server was restored and waits for the administrator.",
       "address_link": "Paste the link again.",
-      "address_file": "Open the file again."
+      "address_file": "Open the file again.",
+      "identity_taken_asked": "Your request waits for the administrator."
     },
     "link": "Link",
     "from_browser": "Server: {{host}}",
@@ -274,6 +277,7 @@
       "look": "To look at: {{count}}",
       "sent": "Sent: {{count}}.",
       "taken": "Updated: {{count}}.",
+      "skipped": "Skipped: {{count}}.",
       "do": {
         "send": "Send",
         "update": "Update",
@@ -322,7 +326,8 @@
       "declined": "{{crystal}} · declined",
       "closed": "{{crystal}} · request closed",
       "drop": "Remove",
-      "to": "To: {{host}}"
+      "to": "To: {{host}}",
+      "here": "Ask here"
     },
     "asks": {
       "title": "Requests: {{count}}",
@@ -331,7 +336,13 @@
       "decline": "Decline",
       "by_link": "by the link “{{label}}”",
       "calls": "Calls themselves: {{name}}",
-      "no_addresses": "The server does not see addresses"
+      "no_addresses": "The server does not see addresses",
+      "by_invite": "by the invitation of {{date}}",
+      "claims": "Claims to be the author of {{count}} records",
+      "author": "{{name}} · author of {{count}} records",
+      "removed": "{{name}} · access closed on {{date}}",
+      "is_author": "This is the author",
+      "readmit": "Readmit"
     },
     "ask_invite": "Ask for an invitation"
   }

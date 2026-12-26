@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 
-from . import card_pairs, cards
+from . import card_pairs, cards, records
 
 BLOCKS = ("bib", "bib_en")
 
@@ -139,7 +139,9 @@ def meet(conn, crystal, card, cloud=None) -> uuid.UUID | None:
         return None
     if pair is not None and pair[0] is not None:
         return pair[0]
-    store.make_pair(conn, card, crystal, row[0], other, "publish")
+    pair = store.make_pair(conn, card, crystal, row[0], other, "publish")
+    if same(_current(conn, card), _current(conn, other)):
+        shared(conn, pair.id, _cloud_head(conn, other))
     return other
 
 
@@ -185,7 +187,7 @@ def rows(conn, crystal) -> list[dict]:
     from .versions import store
     crystal = uuid.UUID(str(crystal))
     found = conn.execute(
-        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status FROM version_pair p "
+        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status, c.status FROM version_pair p "
         "JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
         "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
@@ -198,16 +200,41 @@ def rows(conn, crystal) -> list[dict]:
     for atom_id, payload in conn.execute("SELECT atom_id, payload FROM atom_revision WHERE atom_id = ANY(%s)",
                                          ([r[1] for r in found],)).fetchall():
         mine_keys.setdefault(atom_id, set()).add(_key(payload))
-    history: dict[uuid.UUID, list[dict]] = {}
-    for atom_id, payload in conn.execute("SELECT atom_id, payload FROM atom_revision WHERE atom_id = ANY(%s) "
-                                         "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
-        history.setdefault(atom_id, []).append(payload)
+    history: dict[uuid.UUID, list[tuple[uuid.UUID, dict]]] = {}
+    for atom_id, wire, payload in conn.execute(
+            "SELECT atom_id, coalesce(origin, id), payload FROM atom_revision WHERE atom_id = ANY(%s) "
+            "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
+        history.setdefault(atom_id, []).append((wire, payload))
+    # the last text both sides shared, as written when it was shared (documents-pages-0): an older text of my card
+    # that a colleague put back in the cloud is no common text
+    common = dict(conn.execute(
+        "SELECT DISTINCT ON (pair) pair, seen_revision FROM version_answer WHERE pair = ANY(%s) "
+        "AND undone_at IS NULL AND seen_revision IS NOT NULL ORDER BY pair, at DESC, id DESC",
+        ([r[0] for r in found],)).fetchall())
     out = []
-    for pair, mine, cloud, own, cloud_body, n, own_status in found:
-        base = next((p for p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
+    for pair, mine, cloud, own, cloud_body, n, own_status, cloud_status in found:
+        base = next((p for w, p in history.get(cloud, []) if common.get(pair) is not None and w == common[pair]),
+                    None) or \
+            next((p for _, p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
-                    "base": base, "what": classify(base, own, cloud_body), "own_status": own_status})
+                    "base": base, "what": classify(base, own, cloud_body), "own_status": own_status,
+                    "cloud_status": cloud_status})
     return out
+
+
+def shared(conn, pair_id, cloud_revision) -> None:
+    """The cloud revision (its wire id) whose text both cards of the pair now have: the base of the next comparison
+    (documents-pages-0). A silent answer «same», as the versions of a record keep it."""
+    from .versions import store
+    pair = store.pair_by_id(conn, pair_id)
+    if pair is not None and cloud_revision is not None:
+        store.answer(conn, pair, "same", agent=store.SILENT, seen_revision=uuid.UUID(str(cloud_revision)))
+
+
+def _cloud_head(conn, cloud) -> uuid.UUID | None:
+    row = conn.execute("SELECT coalesce(r.origin, r.id) FROM atom_current c JOIN atom_revision r ON r.id = c.id "
+                       "WHERE c.atom_id = %s", (cloud,)).fetchone()
+    return row[0] if row else None
 
 
 def pair_ids(conn, crystal) -> set[uuid.UUID]:
@@ -243,8 +270,15 @@ def _origins(old: dict, new: dict, by: dict) -> dict[str, str]:
     return out
 
 
-def _take_home(conn, store, row: dict, body: dict, *, agent: str) -> bool:
-    """Своя карточка получает поля облачной (объединение по полям): одна ревизия; поля вне bib и bib_en — свои."""
+def _current(conn, atom_id) -> dict | None:
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+    return row[0] if row else None
+
+
+def _take_home(conn, store, row: dict, body: dict, *, agent: str, cloud_verified: bool) -> bool:
+    """Своя карточка получает поля облачной (объединение по полям): одна ревизия; поля вне bib и bib_en — свои.
+    Проверенная своя карточка, получившая поля непроверенной облачной, — снова черновик (auto_verified): «Верно»
+    человека относится к его тексту, не к чужому полю (cards-programs-1)."""
     from . import check
     from .check import Proposal
     own = row["own"]
@@ -260,7 +294,11 @@ def _take_home(conn, store, row: dict, body: dict, *, agent: str) -> bool:
     result = check.submit(conn, store, None, [Proposal("atom", {k: v for k, v in new.items() if k != "bib_by"},
                                                        row["mine"], base_revision=revision_n)],
                           agent=agent, origins=_origins(own.get("bib") or {}, new["bib"], by))
-    return result.state == "approved"
+    if result.state != "approved":
+        return False
+    if row["own_status"] == "verified" and not cloud_verified:
+        records.set_status(conn, "atom", row["mine"], "auto_verified", agent=agent, reason="card_sync")
+    return True
 
 
 def update(conn, store, crystal, *, agent: str) -> dict:
@@ -271,7 +309,10 @@ def update(conn, store, crystal, *, agent: str) -> dict:
             continue
         try:
             with conn.transaction():
-                taken = _take_home(conn, store, row, merged(row["base"], row["own"], row["cloud_body"]), agent=agent)
+                taken = _take_home(conn, store, row, merged(row["base"], row["own"], row["cloud_body"]), agent=agent,
+                                   cloud_verified=row["cloud_status"] == "verified")
+                if same(_current(conn, row["mine"]), row["cloud_body"]):
+                    shared(conn, row["pair"], _cloud_head(conn, row["cloud"]))
             if taken:
                 done += 1
             else:
@@ -298,6 +339,34 @@ def _signature(conn, text_signatures, home, state, ids, crystal, row: dict, reco
         return None
 
 
+def _push(sync, conn, transport, remote, offered, records_: list) -> tuple[dict, dict | None]:
+    """One unit of card edits to the server: (unit, its answer or None)."""
+    from .ids import uuid7
+    unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
+    answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
+        "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+        "features": list(sync.CLIENT_FEATURES),
+        **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
+        **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+    return unit, next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]),
+                      None)
+
+
+def _refused_at(report: dict | None, size: int) -> set[int]:
+    """The records of a refused unit its report names (@s<i>, items[<i>]), as sync._split_refused reads them; empty
+    when a violation is about the unit as a whole."""
+    from .sync import _AT_RECORD
+    at: set[int] = set()
+    for issue in (report or {}).get("issues") or []:
+        if not isinstance(issue, dict) or issue.get("severity") != "violation":
+            continue
+        m = _AT_RECORD.match(str(issue.get("where") or ""))
+        if m is None or int(m.group(1) or m.group(2)) >= size:
+            return set()
+        at.add(int(m.group(1) or m.group(2)))
+    return at
+
+
 def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     """«Отправить»: изменённые свои карточки уходят правками облачных карточек одним запросом (до SEND_MAX в
     единице), каждая от своей основной ревизии; изменённая с обеих сторон — объединением по полям, и своя карточка
@@ -318,7 +387,19 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         part = chosen[start:start + SEND_MAX]
         records_, by_wire = [], {}
         for row in part:
+            # the server's number of the cloud head, not the local one (documents-pages-2): a copy of a server
+            # restored from an older backup numbers its revisions otherwise; a lost head cannot be edited
+            try:
+                base_n, lost = sync._server_n(conn, row["cloud"], row["cloud_n"])
+            except sync.SyncError:
+                base_n, lost = row["cloud_n"], True
+            if lost:
+                rejected += 1
+                continue
             body = merged(row["base"], row["own"], row["cloud_body"])
+            # «Проверено» and the signature belong to the text the person has: a merge by fields carries a field of
+            # the cloud card nobody checked here, so it leaves as a draft and unsigned (10.4 point 4; cards-programs-1)
+            whole = same(body, row["own"])
             wired = _wire(body)
             payload = {**row["cloud_body"], "bib": wired["bib"]}
             if wired.get("bib_en"):
@@ -326,9 +407,9 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             else:
                 payload.pop("bib_en", None)
             # the name follows the fields, as check._card_body makes it at home (export-lists-4)
-            name = cards.label(payload["bib"], payload.get("bib_en"))
-            if name and payload["bib"].get("title"):
-                payload["label"] = name
+            label = cards.label(payload["bib"], payload.get("bib_en"))     # not «name»: the pull below needs it
+            if label and payload["bib"].get("title"):
+                payload["label"] = label
             by = dict(row["cloud_body"].get("bib_by") or {})
             own_by = cards.wire(row["own"]).get("bib_by") or {}
             for (block, field), _ in diff(row["cloud_body"], payload).items():
@@ -341,11 +422,11 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             revision = uuid7()
             wire_id = str(ids.record_wire(row["cloud"]))
             by_wire[str(revision)] = (row, body)
-            record = {"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1, "base": row["cloud_n"],
+            record = {"id": wire_id, "revision": str(revision), "n": base_n + 1, "base": base_n,
                       "payload": ids.body_out(text),
                       # the person marked the own card as right: the server keeps «Проверено», as the push does
-                      **({"checked": True} if row["own_status"] == "verified" else {})}
-            if signs:
+                      **({"checked": True} if row["own_status"] == "verified" and whole else {})}
+            if signs and whole:
                 # signed as the push signs (export-lists-1): over the text that leaves, from the cloud head, with the
                 # role of the own current revision; the new revision is not stored here, so sign_revision cannot
                 envelope = _signature(conn, text_signatures, person_keys.HOME[0], state, ids, remote.crystal, row,
@@ -353,14 +434,20 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                 if envelope is not None:
                     record["signature"] = envelope
             records_.append(record)
-        unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
-        answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
-            "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
-            "features": list(sync.CLIENT_FEATURES),
-            **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
-            **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+        if not records_:
+            continue
         sent += len(records_)
-        got = next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]), None)
+        unit, got = _push(sync, conn, transport, remote, offered, records_)
+        if got is not None and got.get("state") != "accepted":
+            # one card the server does not take does not hold back the others (documents-pages-2): the records the
+            # report names stay refused, the rest is sent once more as a new unit, as the push splits a unit
+            refused = _refused_at(got.get("report"), len(records_))
+            rest = [r for i, r in enumerate(records_) if i not in refused]
+            if refused and rest:
+                rejected += len(records_) - len(rest)
+                records_ = rest
+                by_wire = {k: v for k, v in by_wire.items() if k in {r["revision"] for r in rest}}
+                unit, got = _push(sync, conn, transport, remote, offered, records_)
         if got is None or got.get("state") != "accepted":
             rejected += len(records_)
             continue
@@ -369,14 +456,16 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         text_signatures.written(conn, unit["id"], "sent")
         text_signatures.reclaim(conn)
         # the own card gains the cloud card's fields of a merge by fields: both are one text again
-        for row, body in by_wire.values():
+        for wire_revision, (row, body) in by_wire.items():
             try:
                 with conn.transaction():
-                    _take_home(conn, store, row, body, agent=agent)
+                    _take_home(conn, store, row, body, agent=agent, cloud_verified=False)
+                    if same(_current(conn, row["mine"]), body):
+                        shared(conn, row["pair"], wire_revision)
             except Exception:                      # noqa: BLE001 — the cloud card is sent; the own one waits
                 pass
-    if accepted:
-        try:                                       # the new revisions come into the copy at once
+    if sent:
+        try:                                       # the new revisions, or what a refusal names, come into the copy
             sync.pull(conn, name, transport, store=store)
         except sync.SyncError:
             pass

@@ -234,3 +234,38 @@ def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None 
     # the files go to the editions: the card loses them in the merge revision itself, which stays the last one
     done = merges.merge(conn, a["id"], b["id"], agent=agent, rule="chosen", choices=choices, files=False)
     return {"merge": done["id"], "editions": editions}
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
+def compare_pages(a: dict[int, str], b: dict[int, str]) -> int | None:
+    """Первая страница, где тексты двух файлов расходятся; None — расхождения нет. Страница есть у одного — расхождение."""
+    for page in sorted(set(a) | set(b)):
+        if _norm(a.get(page, "")) != _norm(b.get(page, "")):
+            return page
+    return None
+
+
+def pair_files(conn, a_payload: dict, b_payload: dict) -> dict | None:
+    """Чем различаются файлы двух карточек пары: число страниц каждого, первая разная страница и «другой файл той же
+    работы». Только из того, что уже прочитано (object_facts, object_text): файлы здесь не читаются. None — у одной из
+    карточек нет файла."""
+    fa, fb = _files(conn, a_payload), _files(conn, b_payload)
+    if not fa or not fb:
+        return None
+    da, db = next(iter(fa)), next(iter(fb))
+    if da == db:
+        return None
+    pages = []
+    texts = []
+    for digest in (da, db):
+        row = conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (digest,)).fetchone()
+        text = dict(conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND page > 0", (digest,))
+                    .fetchall())
+        pages.append(row[0] if row and row[0] is not None else (max(text) if text else None))
+        texts.append(text)
+    differ = compare_pages(*texts) if texts[0] and texts[1] else None
+    same = fa[da] is not None and fa[da] == fb[db]
+    return {"pages": pages, "differ": None if same else differ, "other_file": not same}

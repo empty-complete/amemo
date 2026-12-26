@@ -10,7 +10,7 @@ import { errorText } from "../../api/errors";
 import { markRead, NEWS_MAX, NEWS_PAGE, tw } from "../../api/queries/teamWork";
 import { Author } from "../../ui/Author";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { agentName, formatDate, formatTime } from "../../ui/format";
+import { formatDate, formatTime } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
@@ -43,12 +43,9 @@ function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crys
   const { word, icon } = eventKind(row);
   const what = word === "record" ? kindLabel(vocab.data, row.kind, lang) : t(`teamwork.news.event.${word}`);
   const second = relatedWord(row);
-  const who =
-    row.by.name && !row.by.agent?.startsWith("model:")
-      ? row.by.name
-      : agentName(row.by.agent, lang, row.by.uid ? { uid: row.by.uid, name: row.by.name } : undefined) ||
-        row.by.name ||
-        t("teamwork.news.someone");
+  const person = row.by.uid
+    ? { uid: row.by.uid, name: row.by.name, num: row.by.num, label: row.by.label }
+    : undefined;
   const open = () => {
     rememberOpened(row.key);
     setOpened(true);
@@ -76,20 +73,10 @@ function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crys
           </span>
         )}
         <span className="tw-news__meta">
-          {row.by.agent?.startsWith("model:") ? (
-            <Author
-              agent={row.by.agent}
-              person={row.by.uid ? { uid: row.by.uid, name: row.by.name } : undefined}
-              lang={lang}
-            />
-          ) : row.by.uid && row.by.name ? (
-            <Author
-              agent={row.by.agent}
-              person={{ uid: row.by.uid, name: row.by.name, num: row.by.num, label: row.by.label }}
-              lang={lang}
-            />
+          {row.by.agent || row.by.name ? (
+            <Author agent={row.by.agent} person={person} name={row.by.name} lang={lang} />
           ) : (
-            <span>{who}</span>
+            <span>{t("teamwork.news.someone")}</span>
           )}
           <span aria-hidden="true">·</span>
           <time dateTime={row.at}>{formatTime(row.at, lang)}</time>

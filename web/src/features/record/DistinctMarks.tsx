@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshAfterMerge, withdrawDistinct } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
-import { agentName } from "../../ui/format";
+import { Author } from "../../ui/Author";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { recordPath } from "../records/RecordList";
@@ -36,7 +36,7 @@ export function DistinctMark({ mark, person }: { mark: Mark; person: boolean }) 
         <Link {...recordPath(mark.other.ref)}>{mark.other.label ?? mark.other.ref}</Link>
         <span className="muted">
           {" "}
-          · {mark.reason} · {agentName(mark.agent, i18n.language)}
+          · {mark.reason} · <Author agent={mark.agent} lang={i18n.language} />
         </span>
       </span>
       {person && <IconButton icon="history" label={t("dup.withdraw")} onPress={withdraw} />}

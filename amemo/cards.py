@@ -6,6 +6,7 @@ own_file — имя файла собственного источника. Пр
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import unicodedata
 import uuid
@@ -216,7 +217,10 @@ def keys(bib: dict, by: dict | None = None) -> list[tuple[str, str, str | None, 
         add("number", _fold(number), "number")
     title = _text(bib.get("title")).lower()
     if title:
-        add("title", "|".join((title, _year(bib), _first_family(bib))), "title")
+        key = "|".join((title, _year(bib), _first_family(bib)))
+        # a btree row holds about 2.7 KB: a very long title is kept by its hash (read-8 import-second-3)
+        add("title", key if len(key) <= 500 else "sha256:" + hashlib.sha256(key.encode("utf-8")).hexdigest(),
+            "title")
     seen, unique = set(), []
     for k in out:
         if (k[0], k[1]) not in seen:
@@ -598,8 +602,10 @@ def publish_copy(conn, crystal, card, *, agent: str) -> uuid.UUID:
         return row[0] if row and row[0] else there[card]
     status, payload = conn.execute("SELECT a.status, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
                                    "WHERE a.id = %s", (card,)).fetchone()
-    copy = records.commit(conn, [records.Item("atom", wire(payload),
+    made = records.commit(conn, [records.Item("atom", wire(payload),
                                               status="verified" if status == "verified" else "auto_verified")],
-                          agent=agent, crystal=crystal).revisions[0].record_id
-    store.make_pair(conn, card, crystal, copy, copy, "publish")
+                          agent=agent, crystal=crystal).revisions[0]
+    copy = made.record_id
+    pair = store.make_pair(conn, card, crystal, copy, copy, "publish")
+    store.answer(conn, pair, "same", agent=store.SILENT, seen_revision=made.revision_id)   # documents-pages-0
     return copy

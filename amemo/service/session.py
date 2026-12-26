@@ -73,6 +73,9 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 WILDCARD_HOSTS = frozenset({"0.0.0.0", "::", "[::]", ""})      # адрес «на всех интерфейсах» — не имя службы
 API_PREFIX = "/api/v1/"
 INSPECT = "/api/v1/bundles/inspect"
+# routes that take a file as application/octet-stream: a dropped file, a reference list for the import
+BYTES_ROUTES = (("POST", "/api/v1/documents/add"), ("POST", "/api/v1/references/import/inspect"),
+                ("POST", "/api/v1/references/import"))
 UPLOADS = {INSPECT: "bundle upload", "/api/v1/objects": "file upload"}    # POST multipart с Origin
 PUBLIC = frozenset({"/health"})          # без входа и в общей службе: проверка живости для compose и мониторинга
 UI_PUBLIC = ("/", "/ui")                 # статика интерфейса без входа и в общей службе; API за ней — по токену
@@ -246,11 +249,12 @@ class Guard:
                                              "a file for a push is sent as application/octet-stream")
             elif (media or _has_body(headers)) and media != "application/json":
                 # The document handler checks its binary body after authenticating the owner.
-                # A dropped file comes to documents/add as application/octet-stream (http_add.add_endpoint).
+                # A dropped file comes to documents/add as application/octet-stream (http_add.add_endpoint), and so
+                # does a reference list to the import (http_exchange.import_inspect, import_run; literature 8.2).
                 route = access.route_of(scope["app"], scope)[0] if method == "POST" and path.startswith(
-                    "/api/v1/documents/") else None
+                    ("/api/v1/documents/", "/api/v1/references/import")) else None
                 if not (route == ("POST", "/api/v1/documents/{id:uuid}/attachments") or (
-                        route == ("POST", "/api/v1/documents/add") and media == "application/octet-stream")):
+                        route in BYTES_ROUTES and media == "application/octet-stream")):
                     return problems.response(415, "unsupported_media_type",
                                              "writing accepts only application/json, not "
                                              f"{media or 'a body without a type'}")

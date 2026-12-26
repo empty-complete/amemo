@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
@@ -114,4 +114,41 @@ test("a neighbour: «Попросить» shows the server before the click; a c
   await waitFor(() =>
     expect(sent).toEqual([{ link: "https://dacha.example/about#code-Дача", name: "anna", via: ID }]),
   );
+});
+
+test("closing a link with waiting requests asks: «Заявки по ней: 2» · «Оставить» · «Закрыть»", async () => {
+  const closed: string[] = [];
+  server.use(
+    http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))),
+    http.get(`/api/v1/crystals/${ID}/about/links`, () =>
+      HttpResponse.json([
+        { id: ID, label: "Вера", created_at: "2026-12-21T10:00:00Z", closed_at: null, asks: 2 },
+      ]),
+    ),
+    http.delete(`/api/v1/crystals/${ID}/about/links/${ID}`, ({ request }) => {
+      closed.push(new URL(request.url).search);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await renderWithApp(<About crystal={ID} />);
+  await userEvent.click(await screen.findByRole("button", { name: A.close }));
+  expect(closed).toEqual([]); // nothing closes without the answer
+  expect(screen.getByText("Заявки по ней: 2")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: A.keep }));
+  await waitFor(() => expect(closed).toEqual(["?keep=1"]));
+  await userEvent.click(await screen.findByRole("button", { name: A.close }));
+  await userEvent.click(
+    within(screen.getByText("Заявки по ней: 2").parentElement as HTMLElement).getByRole("button", {
+      name: A.close,
+    }),
+  );
+  await waitFor(() => expect(closed).toEqual(["?keep=1", ""]));
+});
+
+test("the role is a word of the team section, not a code", async () => {
+  server.use(http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))));
+  server.use(http.get(`/api/v1/crystals/${ID}/about/links`, () => HttpResponse.json([])));
+  await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByText("администратор")).toBeInTheDocument();
+  expect(screen.queryByText("admin")).toBeNull();
 });

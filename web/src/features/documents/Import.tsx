@@ -38,6 +38,13 @@ async function send<T>(path: string, file: File, encoding?: string): Promise<T> 
 export const importApi = {
   inspect: (file: File, encoding?: string) => send<Preview>("/references/import/inspect", file, encoding),
   run: (file: File, encoding?: string) => send<Done>("/references/import", file, encoding),
+  link: async (id: string) => {
+    const response = await apiFetch(`${location.origin}/api/v1/references/import/${id}/files`, {
+      method: "POST",
+    });
+    if (!response.ok) throw await problemFromResponse(response);
+    return (await response.json()) as { linked: number; missing: number; count: number };
+  },
   undo: async (id: string) => {
     const response = await apiFetch(`${location.origin}/api/v1/references/import/${id}/undo`, {
       method: "POST",
@@ -70,6 +77,8 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
     mutationFn: () => importApi.run(file as File, encoding),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["documents"] }),
   });
+  // the paths the list names are read only by this press («Привязать файлы»), never before
+  const link = useMutation({ mutationFn: (id: string) => importApi.link(id) });
   const undo = useMutation({
     mutationFn: (id: string) => importApi.undo(id),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["documents"] }),
@@ -79,14 +88,21 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
   useEffect(() => {
     if (!file) return;
     run.reset();
+    link.reset();
     undo.reset();
     inspect.mutate({ file, encoding });
   }, [file, encoding]);
   const preview = inspect.data;
   const done = run.data;
-  const error = inspect.error ?? run.error ?? undo.error;
+  const error = inspect.error ?? run.error ?? link.error ?? undo.error;
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
+    <ModalOverlay
+      isOpen
+      // the import runs on in the service: the window stays until it answers (read-8 import-second-4)
+      onOpenChange={(open) => !open && !run.isPending && onClose()}
+      isDismissable={!run.isPending}
+      className="modal-overlay"
+    >
       <Modal className="modal docs-export docs-import">
         <Dialog className="modal__in" aria-label={t("docs.import.do.import")}>
           <Heading slot="title">{t("docs.import.do.import")}</Heading>
@@ -125,6 +141,7 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
                 <Select
                   label={t("docs.import.encoding")}
                   look="pill"
+                  disabled={run.isPending}
                   value={encoding ?? preview.encoding}
                   onChange={(v) => setEncoding(v)}
                 >
@@ -135,6 +152,9 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
                   ))}
                 </Select>
               </div>
+              {preview.files > 0 && (
+                <p>{t("docs.import.files", { found: preview.files_found, count: preview.files })}</p>
+              )}
               <Lines unread={preview.unread} count={preview.unread_count} />
               <div className="docs-export__acts">
                 <Button size="sm" isDisabled={run.isPending || !preview.entries} onPress={() => run.mutate()}>
@@ -148,8 +168,24 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
             <>
               <p role="status">{t("docs.import.done", { added: done.added, proposals: done.proposals })}</p>
               <Lines unread={done.unread} count={done.unread_count} />
+              {link.data && (
+                <p role="status">
+                  {t("docs.import.files", { found: link.data.linked, count: link.data.count })}
+                </p>
+              )}
               {!undo.data && (done.added > 0 || done.proposals > 0) && (
                 <div className="docs-export__acts">
+                  {done.files > 0 && !link.data && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      isDisabled={link.isPending}
+                      onPress={() => link.mutate(done.id)}
+                    >
+                      <Icon name="link" />
+                      {t("docs.import.do.link")}
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="outline"
@@ -161,10 +197,16 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
                   </Button>
                 </div>
               )}
-              {undo.data && <p role="status">{t("docs.import.undone")}</p>}
+              {undo.data && (
+                <p role="status">
+                  {undo.data.skipped > 0
+                    ? t("docs.import.kept", { count: undo.data.skipped })
+                    : t("docs.import.undone")}
+                </p>
+              )}
             </>
           )}
-          {(inspect.isPending || run.isPending) && <RegionState state="loading" />}
+          {(inspect.isPending || run.isPending || link.isPending) && <RegionState state="loading" />}
           {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
         </Dialog>
       </Modal>

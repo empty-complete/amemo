@@ -1,6 +1,8 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../../mocks/node";
+import team from "../../team/i18n/ru.json";
 import ru from "./i18n/ru.json";
 import { AboutLinkPage } from "./LinkPage";
 
@@ -38,4 +40,47 @@ test("a closed link says «Ссылка закрыта»", async () => {
   window.history.replaceState(null, "", "/ui/about#closed-code-1");
   render(<AboutLinkPage />);
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.about.link_closed);
+});
+
+test("«Попросить здесь»: the code stays in this browser, only its hash goes; the same link shows the answer and «Войти»", async () => {
+  const sent: Record<string, string>[] = [];
+  let state = "waiting";
+  server.use(
+    http.post("/api/v1/about/look", () =>
+      HttpResponse.json({
+        crystal: { id: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b", name: "Кухня" },
+        about: null,
+        topics: [],
+        records: 10,
+        features: ["about", "ask"],
+      }),
+    ),
+    http.post("/api/v1/asks", async ({ request }) => {
+      sent.push((await request.json()) as Record<string, string>);
+      return HttpResponse.json({ state: "waiting" }, { status: 201 });
+    }),
+    http.post("/api/v1/asks/look", () =>
+      HttpResponse.json({ state, ...(state === "yes" ? { role: "reader" } : {}) }),
+    ),
+  );
+  window.localStorage.clear();
+  window.history.replaceState(null, "", "/ui/about#secret-code-2");
+  const first = render(<AboutLinkPage />);
+  await userEvent.click(await screen.findByRole("button", { name: team.team.ask.here }));
+  await userEvent.type(screen.getByLabelText(team.team.ask.name), "Вера");
+  await userEvent.click(screen.getByRole("button", { name: team.team.ask.do }));
+  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.link).toBe("secret-code-2");
+  expect(sent[0]?.code_hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+  expect(JSON.stringify(sent[0])).not.toContain(
+    Object.values(JSON.parse(localStorage["amemo.asks.here"]))[0],
+  );
+  first.unmount();
+  state = "yes"; // the tab was closed; the administrator accepted
+  window.history.replaceState(null, "", "/ui/about#secret-code-2");
+  render(<AboutLinkPage />);
+  expect(await screen.findByText("Кухня · вас приняли")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Войти" }).getAttribute("href")).toMatch(/^\/join#/);
+  expect(sent).toHaveLength(1);
 });

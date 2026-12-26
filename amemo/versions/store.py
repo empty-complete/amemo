@@ -1503,7 +1503,7 @@ def moved_since(f: PairFacts, seen: Shown) -> bool:
 def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> dict:
     """CrystalVersions of a cloud crystal (GET /crystals/{id}/versions). A writing call (decision 3): it settles the
     pairs of the crystal and keeps what it shows under its stamp."""
-    from . import actions
+    from . import actions, family
     cid, name = require_cloud(conn, crystal)
     with conn.transaction():
         at = now()
@@ -1544,6 +1544,7 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
             "counts": counts, "stamp": mark,
             "documents": {**{k: documents[k] for k in ("changed", "newer", "look")},
                           **({"look_cards": documents["look_cards"]} if documents["look_cards"] else {})},
+            **family.crystal_also(conn, cid),
             "synced_at": synced[0].isoformat() if synced and synced[0] else None,
             "later": later(conn, cid),
             # the running or the last run, readable after a reload until the next run or its undo (decision 14)

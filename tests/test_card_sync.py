@@ -241,6 +241,67 @@ def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_update
     assert store.summary(b.conn, b_cloud, agent=b.agent)["documents"] == {"changed": 0, "newer": 0, "look": 0}
 
 
+def test_documents_pages_0_a_colleague_putting_an_earlier_value_back_is_newer_not_overwritten(two):
+    """The base was the newest cloud text equal to ANY text my card ever had: a value put back read as my change."""
+    from sync_support import publish
+    from amemo.versions import actions, store
+    a, b = two["a"], two["b"]
+    card_a, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    card_b, note_b = _card_and_note(b)
+    b.exchange()
+    publish(b, [note_b])
+    b.exchange()
+    _person_edit(a, card_a, volume="11")
+    assert _send_cards(a)["done"] == 1
+    _person_edit(a, card_a, volume="12")
+    assert _send_cards(a)["done"] == 1
+    b.exchange()
+    b_cloud = b.conn.execute("SELECT crystal FROM remote WHERE name = %s", (b.name,)).fetchone()[0]
+    actions.crystal_apply(b.conn, b_cloud, {"action": "update_cards"}, agent=b.agent, objects=b.store)
+    _person_edit(b, card_b, volume="11")                     # the colleague puts the earlier value back
+    assert _send_cards(b)["done"] == 1
+    a.exchange()
+    a_cloud = a.conn.execute("SELECT crystal FROM remote WHERE name = %s", (a.name,)).fetchone()[0]
+    assert store.summary(a.conn, a_cloud, agent=a.agent)["documents"] == {"changed": 0, "newer": 1, "look": 0}
+    assert _send_cards(a)["done"] == 0
+
+
+def test_documents_pages_2_one_card_the_server_refuses_does_not_hold_back_the_others(two):
+    """A colleague changed one of two cards since my last exchange: the unit was refused whole, «Отправлено: 0»."""
+    from sync_support import publish
+    from test_service_write import QUOTE, fact
+    from amemo import objects
+    a, b, server = two["a"], two["b"], two["server"]
+    card_1, note_1 = _card_and_note(a)
+    (a.docs / "Заметки" / "Снег.md").write_text(f"# Снег\n\n## Кронштейн\n\n{QUOTE}\n", encoding="utf-8")
+    version = objects.ingest(a.conn, a.store, a.docs, "Заметки/Снег.md", agent=a.agent)
+    own = {"object": version.ref, "object_version": version.n, "digest": version.digest}
+    card_2 = uuid.UUID(str(a.write({"kind": "document", "label": {"en": "Snow loads on roofs"},
+                                    "bib": {**BIB, "title": "Snow loads on roofs", "DOI": "10.1234/snow.2021.2"},
+                                    "sources": [own]}, crystal=a.personal)["records"][0]["record_id"]))
+    note_2 = a.write(fact(sources=[{**own, "selectors": [{"type": "heading", "value": "Кронштейн"}],
+                                    "quote": QUOTE}]), crystal=a.personal)["records"][0]["record_id"]
+    publish(a, [note_1, note_2])
+    a.exchange()
+    b.exchange()
+    there, n = b.conn.execute("SELECT c.atom_id, c.n FROM card_key k JOIN atom x ON x.id = k.atom_id "
+                              "JOIN atom_current c ON c.atom_id = k.atom_id WHERE k.kind = 'doi' AND k.value = %s "
+                              "AND x.crystal = %s", ("10.1234/snow.2021.2", b.crystal)).fetchone()
+    body = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (there,)).fetchone()[0]
+    b.write(records=[(there, n, {k: v for k, v in {**body, "bib": {**body["bib"], "edition": "2"}}.items()
+                                 if k != "bib_by"})])
+    b.exchange()                                        # a has not read the colleague's change yet
+    _person_edit(a, card_1, volume="7")
+    _person_edit(a, card_2, volume="7")
+    run = _send_cards(a)
+    assert (run["done"], run["skipped"]) == (1, 1)
+    [cloud_1] = _cards_of_work(server)
+    assert server.execute("SELECT payload->'bib'->>'volume' FROM atom_current WHERE atom_id = %s",
+                          (cloud_1,)).fetchone()[0] == "7"
+
+
 def _person_edit(member, card_id, **bib):
     from amemo import records
     body = member.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]
@@ -293,6 +354,37 @@ def test_export_lists_4_send_gives_the_cloud_card_its_new_name_and_keeps_checked
     assert label == {"en": "Wind loads on glass facades"} and status == "verified"
 
 
+def test_cards_programs_1_a_merge_with_an_unchecked_cloud_field_leaves_as_a_draft_and_unsigned(signing):
+    """B changed a field of the cloud card without «Верно», A changed another field of a checked own card: «Отправить»
+    sent the merge as checked and signed, so B's value became «Проверено» for all and in A's own card."""
+    from sync_support import publish
+    a, b, server = signing["a"], signing["b"], signing["server"]
+    card_a, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    b.exchange()
+    [cloud] = _cards_of_work(server)
+    copy, n, body = b.conn.execute("SELECT a.id, c.n, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                                   "WHERE a.crystal = %s AND coalesce(a.origin, a.id) = %s",
+                                   (b.crystal, cloud)).fetchone()
+    b.write(records=[(copy, n, {k: v for k, v in body.items() if k != "bib_by"} | {"bib": {**body["bib"],
+                                                                                         "page": "12-20"}})])
+    b.exchange()
+    assert server.execute("SELECT status FROM atom WHERE id = %s", (cloud,)).fetchone()[0] != "verified"
+    a.exchange()
+    _person_edit(a, card_a, title="Wind loads on glass facades")
+    a.conn.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card_a,))
+    assert _send_cards(a)["done"] == 1
+    there, status, page = server.execute("SELECT c.id, a.status, c.payload->'bib'->>'page' FROM atom a "
+                                         "JOIN atom_current c ON c.atom_id = a.id WHERE a.id = %s",
+                                         (cloud,)).fetchone()
+    assert (status, page) == ("auto_verified", "12-20")
+    assert server.execute("SELECT count(*) FROM revision_signature WHERE revision = %s", (there,)).fetchone()[0] == 0
+    home = a.conn.execute("SELECT a.status, c.payload->'bib'->>'page' FROM atom a JOIN atom_current c "
+                          "ON c.atom_id = a.id WHERE a.id = %s", (card_a,)).fetchone()
+    assert home == ("auto_verified", "12-20")
+
+
 def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
     """lit-31: the preview names the cited file with send false; the record leaves without the bytes; the tick on
     sends them. An older server would get the file as before (file_choice asks files_optional)."""
@@ -307,3 +399,12 @@ def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
     a.exchange()
     digest = files[0]["digests"][0]
     assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchone() == (None,)
+
+
+def test_documents_pages_2_the_records_a_refusal_names_are_read_as_the_push_reads_them():
+    report = {"issues": [{"severity": "violation", "where": "items[1]", "code": "revision_stale"},
+                         {"severity": "warning", "where": "", "code": "x"}]}
+    assert card_sync._refused_at(report, 3) == {1}
+    assert card_sync._refused_at({"issues": [{"severity": "violation", "where": "", "code": "cross_crystal"}]}, 3) \
+        == set()
+    assert card_sync._refused_at({"issues": [{"severity": "violation", "where": "items[5]"}]}, 3) == set()

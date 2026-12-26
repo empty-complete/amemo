@@ -1,5 +1,5 @@
 // Решение по паре «дубликат» (спецификация дубликатов): «Объединить» — окно с объединённым текстом, «Это разные» —
-// пара больше не предлагается, «Позже» — к следующему пункту, пункт остаётся.
+// пара больше не предлагается, «Позже» — к следующему пункту, пункт остаётся. Что будет — только в подсказке кнопки.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
+import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import "../documents/i18n/load";
@@ -63,39 +64,28 @@ export function DuplicateDecide({
   return (
     <fieldset className="decide">
       <legend className="sr-only">{t("dup.title")}</legend>
-      <Button variant="ghost" onPress={onSkip} aria-describedby="dup-after-later">
+      <Button variant="ghost" onPress={onSkip}>
         <Icon name="clock" />
         {t("dup.later")}
       </Button>
-      <Button
-        variant="outline"
-        isDisabled={!pair}
-        onPress={() => void different()}
-        aria-describedby="dup-after-different"
-      >
-        <Icon name="cross" />
-        {t("dup.different")}
-      </Button>
+      <Tip text={t("dup.after_different")}>
+        <Button variant="outline" isDisabled={!pair} onPress={() => void different()}>
+          <Icon name="cross" />
+          {t("dup.different")}
+        </Button>
+      </Tip>
       {editions && (
         <Button variant="outline" onPress={() => void different("edition")}>
           <Icon name="fork" />
           {t("docs.pair.do.edition")}
         </Button>
       )}
-      <Button
-        className="pillbtn"
-        isDisabled={!pair}
-        onPress={() => setMerging(true)}
-        aria-describedby="dup-after-merge"
-      >
-        <Icon name="merge" />
-        {t("dup.merge")}
-      </Button>
-      <ul className="decide__after muted">
-        <li id="dup-after-merge">{t("dup.after_merge")}</li>
-        <li id="dup-after-different">{t("dup.after_different")}</li>
-        <li id="dup-after-later">{t("dup.after_later")}</li>
-      </ul>
+      <Tip text={t("dup.after_merge")}>
+        <Button className="pillbtn" isDisabled={!pair} onPress={() => setMerging(true)}>
+          <Icon name="merge" />
+          {t("dup.merge")}
+        </Button>
+      </Tip>
       {error && (
         <p className="fielderr" role="alert">
           {error}
