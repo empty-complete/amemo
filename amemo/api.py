@@ -3652,8 +3652,9 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "a new file goes with a new record")
                 # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
                 # never dropped in silence (cards-page-2)
-                if isinstance(payload, dict) and proposal.get("record_id"):
-                    from . import cards
+                from . import cards
+                if isinstance(payload, dict) and proposal.get("record_id") and \
+                        cards.is_card(payload.get("kind"), payload):
                     try:
                         row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
                                            (uuid.UUID(str(proposal["record_id"])),)).fetchone()
