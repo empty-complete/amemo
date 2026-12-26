@@ -3607,6 +3607,16 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
+def _refuse_other_cloud(conn, name: str, start, crystal) -> None:
+    """A record of another cloud crystal is never moved out of it by publishing (net-2): its own version is
+    published instead, and both crystals keep their row."""
+    from .versions import family
+    away = family.other_cloud_of(conn, start, crystal)
+    if away:
+        raise SyncError(f"{', '.join(f'atm:{a}' for a in away[:5])} lies in another cloud crystal: publish your own "
+                        f"version of it to {name}", code="cloud_elsewhere", status=409)
+
+
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
             digest: str | None = None, transport: Transport | None = None, store=None, mark: bool = True,
             files: dict | None = None) -> dict:
@@ -3625,6 +3635,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
     cloud_file.send в этой же транзакции, и отправка читает его оттуда, даже после перезапуска службы. Не названный
     отпечаток уходит с байтами, как раньше; предпросмотр с тем же files даёт тот же digest."""
     from . import card_sync, crystals, outgoing
+    from .versions import family
 
     from .sync_ids import held
     if files is not None and (not isinstance(files, dict) or not all(
@@ -3652,6 +3663,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # one lock for the chain, the bodies, the digest and the move (review outgoing-3): an edit saved between the
         # preview and the click changes the digest and is refused here; one saved after waits for this transaction
         records._lock_many(conn, [("atom", a) for a in sorted(start, key=str)])
+        _refuse_other_cloud(conn, name, start, remote.crystal)
         there = sorted(held(conn, remote.crystal, start), key=str)
         if there:
             raise SyncError(f"the crystal {name} already has a version of "
@@ -3672,9 +3684,11 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                     targets.add(_safe_uuid(ref[4:]))
             published = held(conn, remote.crystal, targets - chosen)
             cited_cards = cards.card_ids(conn, targets - chosen - set(published))
+            # a record of another cloud crystal never leaves it by a link (net-2): only a link the crystal holds goes
+            away = set(family.other_cloud_of(conn, targets - chosen - set(published), remote.crystal))
             for t in targets:
                 home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
-                if home is None or t in chosen or t in published:
+                if home is None or t in chosen or t in published or t in away:
                     continue                  # in the cloud crystal or its version is there: counts as published
                 if t in cited_cards:
                     documents.add(t)          # a copy leaves, the own card stays at home
@@ -4017,7 +4031,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
     from .sync_ids import held
+    from .versions import family
     start = [records.resolve(conn, ref)[1] for ref in refs]
+    _refuse_other_cloud(conn, name, start, remote.crystal)
     there = sorted(held(conn, remote.crystal, set(start)), key=str)
     if there:
         # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
@@ -4034,10 +4050,11 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
                 out.add(_safe_uuid(ref[4:]))
         # a record of the cloud crystal or whose version is already there counts as published, as in publish
         published = held(conn, remote.crystal, out)
+        away = set(family.other_cloud_of(conn, out - set(published), remote.crystal))   # stays there, as in publish
         personal = set()
         for t in out:
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is not None and t != atom_id and t not in published:
+            if home is not None and t != atom_id and t not in published and t not in away:
                 personal.add(t)
         cited[atom_id] = cards.card_ids(conn, personal)       # own cards leave as copies, not as a chain (10.8)
         return personal - cited[atom_id]
@@ -4063,7 +4080,6 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     # the mark (net-2): which records would carry marks of other cloud crystals, and their names for the box
     # «Отметка: есть и в кристалле …»; a server without the feature gets no field and shows no box
     marking = server_has(conn, remote.crystal, "same")
-    from .versions import family
     names = cloud_names(conn) if marking else {}
 
     def row(a, *, refers: bool = False) -> dict:

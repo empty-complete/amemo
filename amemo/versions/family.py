@@ -385,3 +385,36 @@ def heads(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID,
         "SELECT f.atom, f.head FROM atom_family f JOIN atom a ON a.id = f.atom JOIN atom h ON h.id = f.head "
         "WHERE f.atom = ANY(%s::uuid[]) AND f.folded_at IS NOT NULL AND f.apart IS NULL "
         "AND (h.status <> ALL(%s::text[]) OR a.status = ANY(%s::text[]))", (ids, retired, retired))}
+
+
+def holding(conn: psycopg.Connection, record: uuid.UUID) -> list[uuid.UUID]:
+    """The cloud crystals that already hold a version of this record: its own crystal when it is a cloud row, the
+    crystals of its pairs (own version and cloud rows, not «Разные записи»), of its family rows (not apart) and every
+    cloud crystal with a row of one of their shared ids. «Опубликовать» offers only the other crystals (net-2)."""
+    ids = {record}
+    ids |= {r[0] for r in conn.execute(
+        "SELECT mine FROM version_pair WHERE cloud = %s AND different IS NULL", (record,))}
+    ids |= {r[0] for r in conn.execute(
+        "SELECT cloud FROM version_pair WHERE mine = ANY(%s) AND cloud IS NOT NULL AND different IS NULL",
+        (sorted(ids),))}
+    for i in sorted(ids):
+        ids |= {uuid.UUID(m["record"][4:]) for m in members(conn, i) if not m["apart"]}
+    commons = [r[0] for r in conn.execute("SELECT DISTINCT coalesce(origin, id) FROM atom WHERE id = ANY(%s)",
+                                          (sorted(ids),))]
+    return [r[0] for r in conn.execute(
+        f"SELECT cr.id FROM crystal cr WHERE {store.CLOUD_CRYSTAL} AND cr.retired_at IS NULL AND (EXISTS (SELECT 1 "
+        "FROM atom a WHERE a.crystal = cr.id AND a.id = ANY(%(ids)s)) OR EXISTS (SELECT 1 FROM atom a WHERE "
+        "a.crystal = cr.id AND coalesce(a.origin, a.id) = ANY(%(c)s))) ORDER BY cr.id",
+        {"ids": sorted(ids), "c": commons})]
+
+
+def other_cloud(homes: Iterable[tuple[uuid.UUID, uuid.UUID, bool]], crystal) -> list[uuid.UUID]:
+    """Of (record, its crystal, whether that crystal is a cloud one), the records that lie in a cloud crystal other
+    than crystal: publishing never moves them out of it, only an own version of them goes (net-2)."""
+    return sorted((a for a, home, cloud in homes if cloud and home != crystal), key=str)
+
+
+def other_cloud_of(conn: psycopg.Connection, atoms: Iterable[uuid.UUID], crystal) -> list[uuid.UUID]:
+    rows = conn.execute(f"SELECT a.id, a.crystal, {store.CLOUD_CRYSTAL} FROM atom a JOIN crystal cr "
+                        "ON cr.id = a.crystal WHERE a.id = ANY(%s)", (sorted(set(atoms), key=str),)).fetchall()
+    return other_cloud(rows, crystal)

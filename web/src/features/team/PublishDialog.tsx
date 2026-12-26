@@ -23,33 +23,38 @@ type Mode = "only" | "chain" | "hand";
 export function PublishDialog({
   refs,
   label,
+  held,
   onClose,
   onDone,
 }: {
   refs: string[];
   /** The record's title, for the heading. */
   label: string;
+  /** The cloud crystals that hold a version of the record already (net-2): not offered. */
+  held?: readonly string[];
   onClose: () => void;
   onDone?: (status: string) => void;
 }) {
-  return <Publish refs={refs} label={label} onClose={onClose} onDone={onDone} />;
+  return <Publish refs={refs} label={label} held={held} onClose={onClose} onDone={onDone} />;
 }
 
 function Publish({
   refs,
   label,
+  held,
   onClose,
   onDone,
 }: {
   refs: string[];
   label: string;
+  held?: readonly string[];
   onClose: () => void;
   onDone?: (status: string) => void;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
-  const targets = publishTargets(useCrystalList());
+  const targets = publishTargets(useCrystalList(), held);
   const [picked, setInto] = useState("");
   // the list of crystals may still be loading: the first team crystal until the person picks one
   const into = picked || targets[0]?.id || "";
