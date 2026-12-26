@@ -3904,7 +3904,9 @@ const scenes = {
   // lit-1: the page of a file says where each version lies; «Не найден» in the waiting tone, not red (П3.2)
   async "lit01-file-state"(page) {
     const { items } = await (await page.request.get(`${base}/api/v1/objects?limit=50`)).json();
-    const file = items.find((o) => o.kind === "file" && o.versions.some((v) => v.digest));
+    // a real document of the sample, not a stand-in that another scene uploaded (a 44-byte PNG draws a broken picture)
+    const files = items.filter((o) => o.kind === "file" && o.versions.some((v) => v.digest));
+    const file = files.find((o) => /\.(pdf|xlsx|docx|md)$/i.test(o.original_name ?? "")) ?? files[0];
     if (!file) throw new Error("the sample has no file");
     await open(page, `/ui/object/${file.id}`);
     await page.locator(".file-state").first().waitFor();
@@ -5576,7 +5578,9 @@ for (const [name, scene] of Object.entries(scenes)) {
     report.skipped.push({ scene: name, reason: `only ${ONLY[name]}` });
     continue;
   }
-  const page = await newPage(STORAGE[name]);
+  // the notice «amemo больше не копирует файлы.» shows once: every other scene starts after it was closed
+  const notice = name.startsWith("lit01-update-notice") ? {} : { "amemo.remember.docs-notice": "1" };
+  const page = await newPage({ ...notice, ...STORAGE[name] });
   try {
     await scene(page);
   } catch (e) {

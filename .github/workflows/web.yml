@@ -16,6 +16,7 @@ concurrency:
 jobs:
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 45       # a hang stops here; the job takes about 23 minutes (e2e on the development server)
     defaults:
       run:
         working-directory: web
@@ -64,6 +65,7 @@ jobs:
   # e2e на образце «метеостанция» (tools/seed_sample.py)
   web-service:
     runs-on: ubuntu-latest
+    timeout-minutes: 30       # a hang stops here; the job takes about 8 minutes
     services:
       db:
         image: pgvector/pgvector:0.8.1-pg18

@@ -952,7 +952,8 @@ class _Rec:
     revision: records.Revision | None = None
     legacy: bool = False                 # строка entities.jsonl подборки amem.bundle/1: тело amem.entity/1
     origin: uuid.UUID | None = None      # wire id of a record only a cloud copy has here: a personal one is created
-    cloud: tuple[uuid.UUID, uuid.UUID] | None = None     # that cloud row and its crystal (version_pair, found import)
+    # every cloud row with that wire id and its crystal (version_pair, found import): one pair per crystal
+    cloud: list[tuple[uuid.UUID, uuid.UUID]] | None = None
 
     @property
     def ref(self) -> str:
@@ -1368,7 +1369,8 @@ def _local_ids(conn, recs: list[_Rec], crystal=None) -> dict[str, str]:
             local = mine[0][0]
         elif rows:
             local = uuid7()
-            rec.origin, rec.cloud = w, (rows[0][0], rows[0][1])
+            # a pair with each crystal that holds the record, not only the first (exchange-r4-4)
+            rec.origin, rec.cloud = w, [(r[0], r[1]) for r in rows]
         else:
             local = w
         rec.record_id = local
@@ -2073,10 +2075,10 @@ def _pair_imported(conn, recs: list[_Rec]) -> None:
         if rec.origin is None or rec.action != "created" or rec.revision is None:
             continue
         conn.execute("UPDATE atom SET origin = %s WHERE id = %s AND origin IS NULL", (rec.origin, rec.record_id))
-        cloud, home = rec.cloud
-        conn.execute("INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, "
-                     "'import') ON CONFLICT (mine, crystal) DO NOTHING",
-                     (uuid7(), rec.record_id, home, rec.origin, cloud))
+        for cloud, home in rec.cloud or []:
+            conn.execute("INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, "
+                         "%s, 'import') ON CONFLICT (mine, crystal) DO NOTHING",
+                         (uuid7(), rec.record_id, home, rec.origin, cloud))
 
 
 def _place(conn, recs: list[_Rec], agent: str, warnings: list[str]) -> None:

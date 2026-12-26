@@ -124,6 +124,8 @@ function ObjectView_({ o }: { o: Obj }) {
   const lang = i18n.language;
   const { copy, message } = useCopy(t("record.copy_failed"));
   const last = o.versions[o.versions.length - 1];
+  // the file itself is not here: no preview reads its bytes (a text preview still serves from the stored text)
+  const file = last && last.state !== "not_found" ? last : undefined;
   const path = o.logical_paths?.[0] ?? o.url ?? null;
   const cited = o.cited_by ?? [];
   const ranges: CitedRange[] = useMemo(
@@ -228,28 +230,29 @@ function ObjectView_({ o }: { o: Obj }) {
 
       <section className="widget" aria-label={t("source.preview")}>
         <h2>{t("source.preview")}</h2>
-        {last && kind === "pdf" ? (
+        {last && !file && <p className="muted">{t("source.state.not_here")}</p>}
+        {file && kind === "pdf" ? (
           <Suspense fallback={<RegionState state="loading" />}>
             <div className="objpdf">
-              <PdfPage url={contentUrl(o.id, last.n)} page={pageQuotes.page} quotes={pageQuotes.quotes} />
+              <PdfPage url={contentUrl(o.id, file.n)} page={pageQuotes.page} quotes={pageQuotes.quotes} />
             </div>
           </Suspense>
-        ) : last && kind === "sheet" ? (
+        ) : file && kind === "sheet" ? (
           sheets.pending ? (
             <RegionState state="loading" />
           ) : sheets.names.length ? (
-            <SheetPreview id={o.id} version={last.n} sheets={sheets.names} cited={ranges} />
+            <SheetPreview id={o.id} version={file.n} sheets={sheets.names} cited={ranges} />
           ) : (
             <p className="muted">{t("source.no_preview")}</p>
           )
-        ) : last && kind === "image" ? (
-          <AuthedImg className="objimg" src={contentUrl(o.id, last.n)} alt={name} />
-        ) : last && kind === "docx" ? (
+        ) : file && kind === "image" ? (
+          <AuthedImg className="objimg" src={contentUrl(o.id, file.n)} alt={name} />
+        ) : file && kind === "docx" ? (
           <Suspense fallback={<RegionState state="loading" />}>
             <DocxView
-              url={contentUrl(o.id, last.n)}
+              url={contentUrl(o.id, file.n)}
               quotes={[]}
-              fallback={<TextFragment id={o.id} version={last.n} quotes={[]} />}
+              fallback={<TextFragment id={o.id} version={file.n} quotes={[]} />}
             />
           </Suspense>
         ) : last && kind === "md" ? (
