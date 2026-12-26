@@ -5072,7 +5072,7 @@ paths:
       tags: [team]
       operationId: postAsk
       security: [{}]
-      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
+      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
       requestBody:
         required: true
         content:
@@ -5101,7 +5101,7 @@ paths:
       tags: [team]
       operationId: lookAsk
       security: [{}]
-      summary: "A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404"
+      summary: "A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404; 30 requests a minute per address (429 too_many_requests)"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }
@@ -5114,7 +5114,7 @@ paths:
       tags: [team]
       operationId: withdrawAsk
       security: [{}]
-      summary: "A team server: «Отозвать» by the hash; an accepted request loses its unused invitation"
+      summary: "A team server: «Отозвать» by the hash; an accepted request loses its unused invitation; 30 requests a minute per address (429 too_many_requests)"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }

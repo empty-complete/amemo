@@ -20,6 +20,23 @@ def test_the_answer_is_asked_every_five_minutes_the_first_day_then_every_hour_an
     assert asks.due("yes", now, now, now) > now + timedelta(days=365)
 
 
+def test_requests_without_a_sign_in_are_thirty_a_minute_per_address_private_ones_too():
+    from types import SimpleNamespace
+
+    from amemo.service import access, http_asks, problems
+    now = [0.0]
+    app = SimpleNamespace(state=SimpleNamespace(limits=access.Limits(clock=lambda: now[0])))
+    gateway = SimpleNamespace(app=app, state=SimpleNamespace(address="172.30.0.1"))
+    for _ in range(30):
+        http_asks._counted(gateway)
+    with pytest.raises(problems.Problem) as e:
+        http_asks._counted(gateway)
+    assert (e.value.status, e.value.code) == (429, "too_many_requests") and "Retry-After" in e.value.headers
+    http_asks._counted(SimpleNamespace(app=app, state=SimpleNamespace(address="203.0.113.7")))
+    now[0] = 61.0
+    http_asks._counted(gateway)
+
+
 def test_a_code_made_here_leaves_only_as_its_hash():
     code, hashed = asks.new_code()
     assert len(code) >= 43 and hashed == team.digest(code) and code not in hashed
@@ -53,8 +70,18 @@ def test_the_sixth_request_from_one_address_waits_for_tomorrow(kb, server):
 def test_the_twenty_first_by_one_link_pushes_out_the_oldest(kb, server):
     for n in range(limits.ASKS_BY_LINK + 1):
         _ask(kb, server, n, address=f"198.51.100.{n}")
-    states = [r[0] for r in kb.execute("SELECT state FROM access_ask ORDER BY created_at, id")]
-    assert states[0] == "closed" and states[1:] == ["waiting"] * limits.ASKS_BY_LINK
+    rows = kb.execute("SELECT name, state FROM access_ask ORDER BY created_at, id").fetchall()
+    assert rows[0][0] == "Вера 1" and [s for _, s in rows] == ["waiting"] * limits.ASKS_BY_LINK    # the oldest is gone
+    assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'ask'").fetchone()[0] == 0
+
+
+def test_the_sweep_removes_requests_of_thirty_days(kb, server):
+    for n in range(3):
+        _ask(kb, server, n, address=None)
+    kb.execute("UPDATE access_ask SET expires_at = now() - interval '1 second' WHERE name = 'Вера 0'")
+    kb.execute("UPDATE access_ask SET state = 'no', answered_at = now() - interval '31 days' WHERE name = 'Вера 1'")
+    assert asks.prune(kb) == 2
+    assert [r[0] for r in kb.execute("SELECT name FROM access_ask")] == ["Вера 2"]
 
 
 def test_the_hundred_first_is_refused(kb, server, monkeypatch):

@@ -368,6 +368,8 @@ def _prune_refusals(pool) -> None:
     try:
         with pool.connection() as conn:
             removed = team.prune_refusals(conn)
+            from .. import asks
+            removed += asks.prune(conn)       # requests of 30 days and more (asks-pair-2)
     except Exception as e:                                # noqa: BLE001
         log.warning("refused sign-ins in the access log are not pruned: %s: %s", type(e).__name__, e)
         return

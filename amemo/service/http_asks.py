@@ -1,6 +1,6 @@
 """Заявки на доступ (net-14; spec «Доступ», «Заявки»; amemo/asks.py).
 
-Team server: POST /api/v1/asks, /asks/look, /asks/withdraw without a sign-in (the common limit per address);
+Team server: POST /api/v1/asks, /asks/look, /asks/withdraw without a sign-in (30 a minute per address);
 GET /api/v1/team/asks and POST /api/v1/team/asks/{id} for an administrator, a person. Own amemo: the same POST
 /api/v1/asks sends the person's request through remote.outside(); GET /api/v1/asks lists the own requests (asking the
 answer of the waiting ones whose time came), DELETE /api/v1/asks/{id} withdraws or removes one, POST
@@ -13,7 +13,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from .. import asks
-from . import problems, session
+from . import access, problems, session
 from .app import API
 from .http_team import _address, _principal
 from .http_v1 import _body, _call
@@ -22,9 +22,22 @@ PERSON = "requests for access"
 NO_STORE = {"Cache-Control": "no-store"}
 
 
+def _counted(request: Request) -> None:
+    """The common limit of the requests without a sign-in: 30 a minute per address, private addresses too (behind
+    Docker's proxy every client may come as the gateway)."""
+    key = access.limit_key(_address(request) or "unknown")
+    limiter = request.app.state.limits.asks
+    wait = limiter.blocked(key)
+    if wait is not None:
+        raise problems.Problem(429, "too_many_requests", f"too many requests from this address: try again in {wait} s",
+                               headers={"Retry-After": str(wait)})
+    limiter.hit(key)
+
+
 async def post_ask(request: Request) -> JSONResponse:
     body = await _body(request)
     if request.app.state.team:
+        _counted(request)
         out = await _call(request, lambda conn: asks.ask(conn, body, address=_address(request)))
         return JSONResponse(out, status_code=201, headers=NO_STORE)
     session.person_only(request, PERSON)
@@ -37,6 +50,7 @@ async def post_ask(request: Request) -> JSONResponse:
 def _server(request: Request) -> None:
     if not request.app.state.team:
         raise problems.Problem(404, "not_found", "no such request")
+    _counted(request)
 
 
 async def look(request: Request) -> JSONResponse:

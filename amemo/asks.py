@@ -79,14 +79,13 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None) -> dict:
         lid = found[0]
         waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
                                "ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
-        if len(waiting) >= limits.ASKS_BY_LINK:              # the oldest without an accepted id gives way
-            conn.execute("UPDATE access_ask SET state = 'closed', answered_at = now(), proof = NULL WHERE id = %s",
-                         (waiting[0][0],))
+        if len(waiting) >= limits.ASKS_BY_LINK:              # the oldest without an accepted id gives way: its look
+            conn.execute("DELETE FROM access_ask WHERE id = %s", (waiting[0][0],))    # gets 404, shown as closed
         aid = uuid7()
         conn.execute("INSERT INTO access_ask (id, code_hash, link, name, note, address, expires_at) "
                      "VALUES (%s, %s, %s, %s, %s, %s, now() + %s)",
                      (aid, code_hash, lid, name, note, key, timedelta(days=DAYS)))
-        team._log(conn, "ask", address=address, detail={"ask": str(aid), "link": str(lid)})
+        # no row in access_log: rows of a request without a sign-in could never be pruned (the trigger of 0034)
     return {"state": "waiting"}
 
 
@@ -166,6 +165,16 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
         team._log(conn, "ask_answer", actor=actor, address=address,
                   detail={"ask": str(aid), "accept": accept, **({"role": role} if accept else {})})
     return {"id": str(aid), "state": "yes" if accept else "no", **({"role": role} if accept else {})}
+
+
+def prune(conn: psycopg.Connection) -> int:
+    """The hourly sweep of a team server: requests nobody answered in their 30 days, and answered or closed ones after
+    30 more days, go (their look then answers 404, which the asker's amemo shows as closed)."""
+    if conn.execute("SELECT to_regclass('access_ask')").fetchone()[0] is None:
+        return 0
+    return conn.execute(
+        "DELETE FROM access_ask WHERE (state = 'waiting' AND expires_at < now()) OR (state <> 'waiting' AND "
+        "coalesce(answered_at, created_at) < now() - %s)", (timedelta(days=DAYS),)).rowcount
 
 
 def waiting_count(conn: psycopg.Connection) -> int:
