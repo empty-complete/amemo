@@ -59,3 +59,6 @@ def test_team_docs_name_the_version_of_this_amemo_and_take_a_new_one():
     assert "amemo 9.8.7rc6 installed from PyPI (release v9.8.7rc6)" in newer
     assert len(newer.splitlines()) == len(text.splitlines())
     assert release.team_docs("x 0.1.0a18 0.1.0a180 --branch v0.1.0a18", "0.2.0") == "x 0.2.0 0.1.0a180 --branch v0.2.0"
+    compose = release.TEAM_COMPOSE.read_text(encoding="utf-8")
+    assert release.team_image_version(compose) == version
+    assert release.team_image_version(release.team_image(compose, "9.8.7rc6")) == "9.8.7rc6"

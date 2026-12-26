@@ -52,21 +52,26 @@ amemo. Each refused route answers `403 off_in_team` with the reason.
 git clone --depth 1 --branch v0.1.0a18 https://github.com/empty-complete/amemo.git && cd amemo
 cp .env.team.example .env.team
 $EDITOR .env.team                       # AMEMO_DOMAIN and AMEMO_PG_PASSWORD (openssl rand -hex 24)
-docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
-docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo cat /usr/share/amemo/version
+docker compose -f docker-compose.team.yml --env-file .env.team pull
 docker compose -f docker-compose.team.yml --env-file .env.team run --rm amemo sh -c "amemo init && amemo team init"
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 curl -fsS https://team.example.org/health          # prints ok: Caddy has the certificate and the service answers
 ```
 
 `v0.1.0a18` is the release this document belongs to. The newest release is on
-<https://github.com/empty-complete/amemo/releases>; clone that tag and read its `docs/team-server.md`. A tag can
-appear in git a few minutes before its packages are on PyPI: if `build` stops with `No matching distribution found`,
-the release is still being published; wait until it is on the releases page and build again.
+<https://github.com/empty-complete/amemo/releases>; clone that tag and read its `docs/team-server.md`.
+`pull` downloads the ready image of that release, `ghcr.io/empty-complete/amemo:0.1.0a18` (named in
+`docker-compose.team.yml`; linux/amd64 only), with PostgreSQL and Caddy; nothing is downloaded without this command.
+A tag appears in git a few minutes before its image: if `pull` says the image is not found, wait until the release
+is on the releases page and pull again.
+
+Build it yourself instead of `pull` (an arm64 machine, or to see what goes in) with
+`docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build`; the rest is the same.
 `build` installs amemo of the release named by the checkout from PyPI (the `release` target of the `Dockerfile`, no
 Node) and prints one line `amemo 0.1.0a18 installed from PyPI (release v0.1.0a18)`; `--progress plain` keeps that
 line and any warning on the screen (without it the build folds them away), and `cat /usr/share/amemo/version` prints
-`0.1.0a18 pypi` afterwards. A checkout that is not a release tag (a branch) builds too, with a warning: the image
+`0.1.0a18 pypi` afterwards (in the pulled image: `0.1.0a18 wheels`, built from the same wheels the release put on
+PyPI). A checkout that is not a release tag (a branch) builds too, with a warning: the image
 still holds the released package, not those sources. If that checkout has database migrations the released package
 does not have, the build stops instead and names the tag to check out: an older package would refuse a database that
 these sources already migrated. The sources and their web interface build with the `web` target
@@ -311,7 +316,7 @@ their unsent records stay on their device.
 
 ```sh
 git fetch --depth 1 origin tag v0.1.0a18 && git checkout v0.1.0a18      # the new release tag
-docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
+docker compose -f docker-compose.team.yml --env-file .env.team pull      # or build, as in Start
 docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 ```

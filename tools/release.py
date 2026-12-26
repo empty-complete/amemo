@@ -7,7 +7,8 @@
                                                       копирайта — без «© …»: имя автора остаётся только на GitHub
     python tools/release.py team-docs [VERSION]       docs/team-server.md: метка релиза в командах (git clone --branch,
                                                       git checkout) и строка сборки — VERSION (по умолчанию версия
-                                                      amemo); versions проверяет, что документ называет версию amemo
+                                                      amemo) и образ в docker-compose.team.yml; versions проверяет,
+                                                      что документ и образ называют версию amemo
     python tools/release.py semver [VERSION]          версия amemo (PEP 440) в semver для приложения Tauri:
                                                       0.1.0a1 → 0.1.0-alpha.1, 1.2.0rc2 → 1.2.0-rc.2
     python tools/release.py constraints [--check] [--version V]
@@ -70,6 +71,9 @@ def versions(tag: str | None) -> str:
     named = team_docs_version(TEAM_DOCS.read_text(encoding="utf-8"))
     if named != core:
         problems.append(f"docs/team-server.md называет v{named}, а версия {core}: python tools/release.py team-docs")
+    image = team_image_version(TEAM_COMPOSE.read_text(encoding="utf-8"))
+    if image != core:
+        problems.append(f"docker-compose.team.yml называет образ {image}, а версия {core}: python tools/release.py team-docs")
     if tag is not None and tag != f"v{core}":
         problems.append(f"метка {tag}, а версия {core}: нужна метка v{core}")
     if problems:
@@ -177,6 +181,23 @@ def team_docs_version(text: str) -> str | None:
     return found.group(1) if found else None
 
 
+TEAM_COMPOSE = ROOT / "docker-compose.team.yml"
+_TEAM_IMAGE = re.compile(r"^    image: ghcr\.io/[\w.-]+/amemo:(\S+)$", re.M)
+
+
+def team_image_version(text: str) -> str | None:
+    """Версия готового образа, которую называет docker-compose.team.yml (image: ghcr.io/<владелец>/amemo:<версия>)."""
+    found = _TEAM_IMAGE.search(text)
+    return found.group(1) if found else None
+
+
+def team_image(text: str, version: str) -> str:
+    """docker-compose.team.yml с готовым образом версии version."""
+    if team_image_version(text) is None:
+        sys.exit(f"{TEAM_COMPOSE.relative_to(ROOT)}: нет строки image: ghcr.io/<владелец>/amemo:<версия>")
+    return _TEAM_IMAGE.sub(lambda m: m.group(0).removesuffix(m.group(1)) + version, text, count=1)
+
+
 def team_docs(text: str, version: str) -> str:
     """docs/team-server.md с версией version во всех местах, где стоит прежняя (команды и строка сборки)."""
     old = team_docs_version(text)
@@ -260,7 +281,8 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "team-docs":
         version = args.version or _version_of(ROOT / "amemo" / "__init__.py")
         TEAM_DOCS.write_text(team_docs(TEAM_DOCS.read_text(encoding="utf-8"), version), encoding="utf-8")
-        print(f"{TEAM_DOCS.relative_to(ROOT)}: v{version}")
+        TEAM_COMPOSE.write_text(team_image(TEAM_COMPOSE.read_text(encoding="utf-8"), version), encoding="utf-8")
+        print(f"{TEAM_DOCS.relative_to(ROOT)}, {TEAM_COMPOSE.relative_to(ROOT)}: v{version}")
     elif args.command == "semver":
         print(semver(args.version or _version_of(ROOT / "amemo" / "__init__.py")))
     elif args.command == "constraints":
