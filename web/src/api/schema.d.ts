@@ -6037,7 +6037,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. Reader */
+        /** Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. A file sent without its bytes (files_optional, lit-29) answers 404 not_sent. Reader */
         get: operations["getSyncObject"];
         /** Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member */
         put: operations["putSyncObject"];
@@ -9286,6 +9286,8 @@ export interface components {
                 url: string | null;
                 /** Format: date-time */
                 retrieved_at: string | null;
+                /** @description lit-29: whether the bytes of the file leave; until the box of lit-31, true */
+                send?: boolean;
             }[];
             /** @description The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest */
             links: {
@@ -23810,6 +23812,7 @@ export interface operations {
                     "application/octet-stream": string;
                 };
             };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };

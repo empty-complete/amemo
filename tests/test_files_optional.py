@@ -1,0 +1,180 @@
+"""A record whose file is not sent (literature 10.5, 10.7; plan part lit-29): the server takes it with a file version
+without bytes, the other member gets it with an honest state of the file, and nothing about the file leaves by
+itself. П4.13, П10.13, П10.26, П10.28, the main road of П10.1 with the service, and the reading of lit-3 (an older
+server). The tests run only in CI."""
+import hashlib
+
+from amemo import objects, records, sync
+from sync_support import doc
+from test_service_write import V1
+from test_team_service import auth
+
+pytest_plugins = ["test_team_service", "sync_support"]
+
+TEXT = "# Протокол\n\n## Пункт\n\nОпора выдержала нагрузку.\n"
+
+
+def cite(member, name="протокол.md", text=TEXT):
+    """A file in the documents folder of the member (in place, no copy) and a personal record citing it."""
+    (member.docs / name).write_text(text, encoding="utf-8")
+    version = objects.ingest(member.conn, member.store, member.docs, name, agent=member.agent)
+    record = records.commit(member.conn, [records.Item("atom", {**doc("Опора"), "sources": [
+        {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
+         "quote": "Опора выдержала нагрузку."}]})], agent=member.agent).revisions[0].record_id
+    return record, version
+
+
+def publish(member, record, files=None):
+    """As the window will do with the box of lit-31: the preview with the choice, then the click with its digest."""
+    refs = [f"atm:{record}"]
+    preview = sync.publish_preview(member.conn, member.name, refs, files=files)
+    return preview, sync.publish(member.conn, member.name, refs, with_links=False, agent=member.agent,
+                                 digest=preview["digest"], files=files)
+
+
+def objects_sent(member) -> list[dict]:
+    return [o for s in member.transport.sent if s["path"].endswith("/sync/push")
+            for u in s["json"]["units"] for o in u["objects"]]
+
+
+# --- the main road: the box off, the record goes, the bytes stay ---
+
+def test_a_record_whose_file_is_not_sent_arrives_with_an_honest_state_and_no_bytes_leave(two):
+    a, b, server, http, world = two["a"], two["b"], two["server"], two["http"], two["world"]
+    record, version = cite(a)
+    preview, _ = publish(a, record, files={version.digest: False})
+    assert [f["send"] for i in preview["outgoing"] for f in i["files"]] == [False]
+    # П10.28: the choice is written by the publication itself and survives a restart before the sending
+    assert a.conn.execute("SELECT send FROM cloud_file WHERE digest = %s", (version.digest,)).fetchone() == (False,)
+    a.exchange()
+    assert not [s for s in a.transport.sent if s["method"] == "PUT"]          # no bytes left
+    [wire] = objects_sent(a)
+    assert wire["versions"][0]["stored"] is False and wire["versions"][0]["digest"] == version.digest
+    assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (version.digest,)).fetchone() == (None,)
+    assert server.execute("SELECT need FROM sync_need").fetchall() == [("files_optional",)]
+    # П10.13: the bytes are asked for once and the answer says why, not a store error
+    got = http.get(f"{V1}/sync/objects/{version.digest}", headers=auth(world, "reader"))
+    assert got.status_code == 404 and got.json()["code"] == "not_sent"
+    b.exchange()
+    assert b.conn.execute("SELECT count(*) FROM atom WHERE id = %s", (record,)).fetchone() == (1,)
+    assert b.conn.execute("SELECT stored FROM cloud_file WHERE digest = %s", (version.digest,)).fetchone() == (False,)
+    assert not [s for s in b.transport.sent if "/sync/objects/" in s["path"]]   # nothing asked for by itself
+
+
+def test_a_file_sent_with_its_bytes_is_stored_and_says_so(two):
+    a, b, server = two["a"], two["b"], two["server"]
+    record, version = cite(a, "акт.md", "# Акт\n\n## Пункт\n\nАкт подписан.\n")
+    publish(a, record)
+    a.exchange()
+    assert [s["method"] for s in a.transport.sent if "/sync/objects/" in s["path"]] == ["PUT"]
+    assert server.execute("SELECT sent_by IS NOT NULL FROM sync_file WHERE digest = %s",
+                          (version.digest,)).fetchone() == (True,)
+    assert server.execute("SELECT count(*) FROM sync_need").fetchone() == (0,)
+    b.exchange()
+    assert b.conn.execute("SELECT stored FROM cloud_file WHERE digest = %s", (version.digest,)).fetchone() == (True,)
+
+
+# --- a file not here: a new server takes the record without it; an older one waits (reading of lit-3) ---
+
+def test_a_file_gone_before_the_sending_goes_without_bytes_to_a_new_server(two):
+    a, server = two["a"], two["server"]
+    record, version = cite(a)
+    publish(a, record)
+    (a.docs / "протокол.md").unlink()
+    a.exchange()
+    assert sync.get(a.conn, "team").state != "conflict"
+    [wire] = objects_sent(a)
+    assert wire["versions"][0]["stored"] is False
+    assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (record,)).fetchone() == (1,)
+
+
+def older_server(member):
+    """The state as a server of 0.1.0a18 gives it: no files_optional."""
+    def rewrite(method, path, answer):
+        if method == "GET" and path.endswith("/sync/state"):
+            import json
+            state = json.loads(answer.body)
+            state["features"] = [f for f in state.get("features") or [] if f != "files_optional"]
+            return sync.Answer(answer.status, json.dumps(state).encode(), "application/json")
+        return answer
+    member.transport.rewrite = rewrite
+
+
+def test_an_older_server_gets_no_unit_whose_file_is_not_here_until_the_file_is_back(two):
+    a, server = two["a"], two["server"]
+    older_server(a)
+    record, version = cite(a)
+    publish(a, record)
+    (a.docs / "протокол.md").unlink()
+    a.exchange()
+    assert not objects_sent(a)
+    state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
+                                   (record,)).fetchone()
+    assert state == "unsent" and reason["issues"][0]["code"] == "file_not_here"
+    assert "протокол.md" in reason["issues"][0]["message"]
+    (a.docs / "протокол.md").write_text(TEXT, encoding="utf-8")
+    a.exchange()
+    assert a.conn.execute("SELECT state FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone() == \
+        ("accepted",)
+    assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (record,)).fetchone() == (1,)
+
+
+def test_an_older_server_refuses_nothing_for_a_changed_file_it_is_named_to_cite_again(two):
+    a = two["a"]
+    older_server(a)
+    record, version = cite(a)
+    publish(a, record)
+    (a.docs / "протокол.md").write_text(TEXT + "\nДописано позже.\n", encoding="utf-8")
+    a.exchange()
+    reason = a.conn.execute("SELECT reason FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone()[0]
+    assert reason["issues"][0]["code"] in ("file_changed", "file_not_here")
+
+
+def test_a_choice_not_to_send_does_not_go_to_an_older_server(two):
+    a = two["a"]
+    older_server(a)
+    record, version = cite(a)
+    publish(a, record, files={version.digest: False})
+    a.exchange()
+    assert not objects_sent(a)
+    report = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone()
+    assert report[0] == "rejected" and report[1]["issues"][0]["code"] == "server_too_old"
+
+
+# --- П4.13, П10.26 ---
+
+def test_p4_13_the_state_names_files_optional_beside_cards(two):
+    features = two["http"].get(f"{V1}/sync/state", params={"features": "cards,files_optional"},
+                               headers=auth(two["world"], "reader")).json()["features"]
+    assert {"cards", "files_optional"} <= set(features) and len(features) == len(set(features))
+
+
+def test_p10_26_pages_and_stored_go_only_to_a_client_that_named_files_optional(two):
+    a, http, world = two["a"], two["http"], two["world"]
+    record, version = cite(a, "лист.md", "# Лист\n\n## Пункт\n\nЛист один.\n")
+    publish(a, record)
+    a.exchange()
+
+    def versions(features):
+        params = {"features": features} if features else {}
+        page = http.get(f"{V1}/sync/changes", params=params, headers=auth(world, "reader")).json()
+        return [v for d in page["documents"] if d["type"] == "object" for v in d["versions"]]
+
+    assert all("stored" not in v and "pages" not in v for v in versions(None))
+    assert all("stored" not in v for v in versions("cards"))
+    assert [v["stored"] for v in versions("cards,files_optional")] == [True]
+
+
+def test_a_version_without_bytes_and_without_its_size_is_refused(two):
+    from amemo.ids import uuid7
+    from test_sync_server import body
+    http, world, server = two["http"], two["world"], two["server"]
+    oid, digest = uuid7(), "sha256:" + hashlib.sha256(b"x").hexdigest()
+    rec = {"id": str(uuid7()), "revision": str(uuid7()), "n": 1,
+           "payload": {**doc("Без размера"), "sources": [{"object": f"obj:{oid}", "object_version": 1,
+                                                         "digest": digest, "quote": "x"}]}}
+    unit = {"id": str(uuid7()), "records": [rec], "links": [],
+            "objects": [{"id": str(oid), "kind": "file", "original_name": "x.md",
+                         "versions": [{"n": 1, "digest": digest, "stored": False}]}]}
+    got = http.post(f"{V1}/sync/push", json=body(server, unit), headers=auth(world, "member"))
+    assert got.status_code == 400 and got.json()["code"] == "bad_request"
