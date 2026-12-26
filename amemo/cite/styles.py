@@ -291,7 +291,8 @@ def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "
         lines = [(key, _with_note(r, extra[key]) if key in extra else r) for key, r in lines]
     if progress:
         progress(len(lines))
-    keyed = [(_key(by_id[key]), r) for key, r in lines]
+    # one \bibitem for each name the article used for a card
+    keyed = [(name, r) for key, r in lines for name in _names(by_id[key])]
     return {"style": style, "sorts": picked["sorts"], "cyrillic": cyrillic,
             "lines": [{"id": key, "text": r.text(), "html": r.html(), "latex": r.latex(),
                        "marks": _marks(by_id[key]) + (["translit"] if key in machine else [])} for key, r in lines],
@@ -302,6 +303,12 @@ def _with_note(line: Rich, note: str) -> Rich:
     """«(In Russ.)» в конце строки, после точки стиля."""
     out = Rich(list(line.parts))
     return out.add(f" ({note})" if out.text().rstrip().endswith(".") else f". ({note})")
+
+
+def _names(card: dict) -> list[str]:
+    from . import citekeys
+    first = _key(card)
+    return [first, *dict.fromkeys(k for k in card.get("keys") or () if citekeys.valid(k) and k != first)]
 
 
 def _key(card: dict) -> str:

@@ -104,6 +104,7 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
     given = [x for x in (refs, folder, tag, keys, text) if x not in (None, [], "")]
     if len(given) != 1:
         raise ListError("bad_request", "one of refs, folder, tag, keys or text is required")
+    asked: dict = {}                    # card → the names the text or keys used for it, in order
     if refs:
         ids = cards_of_records(conn, _ids(conn, list(refs)[:MAX_RECORDS]))
     elif folder:
@@ -120,6 +121,8 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
                 if missing is not None:
                     missing.append(str(key))
                 continue
+            if str(key) not in asked.setdefault(card, []):
+                asked[card].append(str(key))
             if card not in ids:
                 ids.append(card)
     out = []
@@ -127,8 +130,11 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
         row = _card_row(conn, card)
         if row:
             bib = row[1]["bib"]
+            # the label \bibitem prints: the name the article used, else the card's own one; a received body carries
+            # none, its label lives only in cite_key (with a tail when the name was taken)
+            names = asked.get(card) or [citekeys.main(conn, card) or bib.get("citation-key")]
             out.append({"id": f"atm:{row[0]}", "bib": bib, "bib_en": row[1].get("bib_en"),
-                        "key": bib.get("citation-key"), "status": row[2]})
+                        "key": names[0], "keys": names[1:], "status": row[2]})
     return out
 
 

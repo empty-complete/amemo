@@ -48,3 +48,15 @@ def test_a_hostile_address_and_label_stay_inside_url_and_bibitem_and_a_link_is_o
     bad = gost.line({**card, "URL": "javascript:alert(1)"}, "2018").html()
     assert "<a " not in bad and "javascript:alert(1)" in bad
     assert '<a href="https://elibrary.ru/">' in gost.line({**card, "URL": "https://elibrary.ru/"}, "2018").html()
+
+
+def test_each_name_the_article_used_gets_its_own_bibitem_and_a_card_keeps_the_label_it_was_given():
+    # lists-1: \bibitem prints the label collect found (the name in the article, or the card's main one in cite_key)
+    bib = {"type": "book", "language": "en", "title": "Deep learning", "author": [{"family": "Smith", "given": "A"}],
+           "issued": {"date-parts": [[2020]]}}
+    received = {"id": "atm:1", "bib": bib, "key": "smith2020a", "keys": []}
+    renamed = {"id": "atm:2", "bib": {**bib, "citation-key": "kolmogorov1941"}, "key": "kolmogorov1941a",
+               "keys": ["kolmogorov1941"]}
+    block = styles.render([received, renamed], "gost-2018")["latex"]
+    assert "\\bibitem{smith2020a}" in block and "\\bibitem{smith2020}" not in block
+    assert "\\bibitem{kolmogorov1941a}" in block and "\\bibitem{kolmogorov1941}" in block

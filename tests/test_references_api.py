@@ -54,3 +54,13 @@ def test_p8_29_p11_7_the_tool_gives_the_list_of_the_window_and_refuses_a_removed
             error, refused = await call(client, "amemo_references", refs=[note], style="ieee")
             assert error and refused["code"] == "style_unknown" and "ieee" not in refused["styles"]
     sync(main)
+
+
+def test_a_card_with_its_label_only_in_cite_key_prints_that_label(kb, store, docs):
+    # lists-1: a received body has no citation-key; \bibitem takes the main row of cite_key, not a newly made name
+    from amemo import reference_list
+    note, card, _ = setup(kb, store, docs)
+    kb.execute("UPDATE cite_key SET key = 'watson1953a' WHERE atom_id = %s AND main", (card[4:],))
+    kb.execute("UPDATE atom_revision SET payload = payload #- '{bib,citation-key}' WHERE atom_id = %s", (card[4:],))
+    got = reference_list.make(kb, style="gost-2018", refs=[note])
+    assert "\\bibitem{watson1953a}" in got["latex"]
