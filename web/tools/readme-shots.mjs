@@ -193,9 +193,22 @@ for (const theme of ["light", "dark"]) {
     [lang, theme],
   );
   const page = await ctx.newPage();
+  // On a fresh service the connection wizard opens by itself: a modal, and the page under it is inert (the click
+  // on «Хранилище» waited for it in vain). README pictures show the program after it: mark it seen without steps,
+  // as its gate does when there is nothing to offer (ui-review.mjs presses through it instead, scene 00 shoots it).
+  await page.goto(`${base}/ui/`);
+  const seen = await page.request.post(`${base}/api/v1/connections/wizard`, {
+    data: { steps: {} },
+    headers: { Origin: base },
+  });
+  if (!seen.ok()) throw new Error(`connection wizard: ${seen.status()} ${await seen.text()}`);
   for (const [name, path, settle, open] of screens) {
     await page.goto(base + path);
     await page.waitForLoadState("networkidle");
+    // a dialog that opened by itself would lie over the picture and make the page under it inert
+    const over = page.locator(".modal-overlay");
+    if (await over.count())
+      throw new Error(`${name}: a dialog over the page: ${(await over.first().innerText()).slice(0, 120)}`);
     if (open) {
       await open(page);
       await page.waitForLoadState("networkidle");
