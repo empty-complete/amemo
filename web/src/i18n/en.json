@@ -1425,7 +1425,7 @@
     "copied": "Copied",
     "copy_failed": "Could not copy",
     "title": "Sign in to the shared service",
-    "why": "A shared service: sign in with its owner's token. To a cloud crystal: by invitation.",
+    "why": "The token comes from the service owner.",
     "token": "Token",
     "remember": "Remember on this device",
     "enter": "Sign in",
