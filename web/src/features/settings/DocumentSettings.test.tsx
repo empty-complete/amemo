@@ -213,10 +213,6 @@ test("a mistyped folder gets its own message under the field, not «Уже ре�
     await screen.findByRole("textbox", { name: "Папка документов" }),
     "/home/anna/Докуметы{Enter}",
   );
-  expect(
-    await screen.findByText(
-      "Такой папки нет: /home/anna/Докуметы. Укажите полный путь к существующей папке.",
-    ),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Нет папки /home/anna/Докуметы. Укажите полный путь.")).toBeInTheDocument();
   expect(screen.queryByText(/Уже решено/)).toBeNull();
 });

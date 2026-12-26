@@ -45,7 +45,7 @@ async function upload() {
   const user = userEvent.setup();
   await renderWithApp(<ImportFlow />);
   const file = new File(["zip"], "подборка.zip", { type: "application/zip" });
-  await user.upload(screen.getByLabelText(/^Файл: подборка amemo/, { selector: "input" }), file);
+  await user.upload(screen.getByLabelText(/^Подборка amemo/, { selector: "input" }), file);
   await screen.findByRole("region", { name: "В подборке" });
   return user;
 }
