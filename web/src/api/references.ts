@@ -17,8 +17,6 @@ export const referenceApi = {
     data(await api.POST("/references/list", { body: { ...source, ...options } })),
   job: async (id: string) => data(await api.GET("/references/list/{id}", { params: { path: { id } } })),
   stop: async (id: string) => data(await api.POST("/documents/jobs/{id}/stop", { params: { path: { id } } })),
-  resume: async (id: string) =>
-    data(await api.POST("/documents/jobs/{id}/continue", { params: { path: { id } } })),
 };
 
 export type StyleIndexEntry = components["schemas"]["StyleIndexEntry"];

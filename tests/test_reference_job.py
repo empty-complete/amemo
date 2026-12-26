@@ -100,3 +100,18 @@ def test_repairs_docs_5_a_job_list_from_an_article_warns_of_labels_without_a_car
         time.sleep(0.2)
     view = reference_list.job_view(kb, started["job"]["id"], state=tmp_path)
     assert len(view["list"]["lines"]) == 3 and view["list"]["missing"] == ["nobody1999"]
+
+
+def test_repairs_docs_1_2_a_new_list_job_ends_the_former_one_and_the_documents_bar_shows_none(kb, tmp_path):
+    # another option, a closed window: the former list job ended «Эта работа уже идёт.» and stayed stopped for ever
+    first = reference_list.start_job(kb, "ieee", order="cited", language="en", latin=False, by=None,
+                                     source={"tag": "a"}, total=500)
+    doc_jobs.stop(kb, first["id"])
+    second = reference_list.start_job(kb, "apa", order="cited", language="en", latin=False, by=None,
+                                      source={"tag": "a"}, total=500)
+    third = reference_list.start_job(kb, "ieee", order="alpha", language="en", latin=False, by=None,
+                                     source={"tag": "a"}, total=500)
+    states = dict(kb.execute("SELECT id::text, state FROM doc_job WHERE kind = 'list'").fetchall())
+    assert states == {first["id"]: "failed", second["id"]: "failed", third["id"]: "running"}
+    assert reference_list.job_view(kb, second["id"], state=tmp_path).get("failed") == "replaced"
+    assert all(job["kind"] != "list" for job in doc_jobs.view(kb))

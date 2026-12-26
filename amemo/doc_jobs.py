@@ -112,8 +112,9 @@ def resume(conn: psycopg.Connection, job_id) -> dict:
 def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
     """Идущие и остановленные работы, потом последние законченные. Только виды с шагами: у «Прочитать» Zotero нет
     «Стоп» и «Продолжить», его счёт — в разделе Zotero."""
+    # a list job is shown by its own window «Список», never in the bar of «Документы»
     rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
-                        "WHERE kind = ANY(%s) ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
+                        "WHERE kind = ANY(%s) AND kind <> 'list' ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
                         "LIMIT %s", (list(STEPS), limit)).fetchall()
     return [_view(r) for r in rows]
 

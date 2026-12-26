@@ -206,6 +206,10 @@ def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: s
     # the labels of the article without a card travel with the job: its list warns of them like a quick one
     params = {"token": uuid.uuid4().hex, "style": style, "order": order, "language": language, "latin": latin,
               "source": source, "missing": list(missing or [])}
+    # one window asks for one list at a time: the former list job (another option, a closed window) ends here, so a
+    # new one never meets «Эта работа уже идёт.» and no stopped list is left behind
+    conn.execute("UPDATE doc_job SET state = 'failed', finished_at = now(), cursor = %s "
+                 "WHERE kind = %s AND state IN ('running', 'stopped')", (Jsonb({"failed": "replaced"}), KIND))
     try:
         job = doc_jobs.start(conn, KIND, params=params, total=total, by=by)
     except doc_jobs.JobError as e:
