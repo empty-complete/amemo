@@ -16,12 +16,18 @@ const BIB = {
 
 async function card(page: Page, tag: string, folder: string) {
   await page.goto("./");
+  // the cookie of the person (granted to same-origin requests): a card body is written by a person, not a program
+  const session = await page.request.get("/api/v1/session", { headers: { "Sec-Fetch-Site": "same-origin" } });
+  expect((await session.json()).agent).toBe("person:e2e");
   const headers = { origin: new URL(page.url()).origin };
   const sent = await page.request.post("/api/v1/submit", {
     headers,
     data: {
       proposals: [
-        { payload: { ref: "@c", kind: "document", label: { en: "Watson 1953" }, bib: BIB, tags: [tag] } },
+        {
+          target: "atom",
+          payload: { ref: "@c", kind: "document", label: { en: "Watson 1953" }, bib: BIB, tags: [tag] },
+        },
       ],
     },
   });

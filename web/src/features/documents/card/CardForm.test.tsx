@@ -133,3 +133,15 @@ test("read without «Править»: the values, the type by its word, the cit
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Ещё поля" })).not.toBeInTheDocument();
 });
+
+test("a card of a cloud crystal offers no field that never leaves this computer", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(
+    <CardForm bib={{ type: "article-journal", title: "Ветер" }} types={TYPES} editing cloud />,
+  );
+  expect(screen.queryByLabelText("Метка")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Ещё поля" }));
+  expect(screen.getByLabelText("ISBN")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Заметка")).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Аннотация")).not.toBeInTheDocument();
+});

@@ -370,7 +370,7 @@ class _Level2:
         key = (src["object"], src["object_version"])
         if key not in self.texts:
             try:
-                got = objects.extraction(self.conn, self.store, src["object"], src["object_version"])
+                got = objects.extraction(self.conn, self.store, src["object"], src["object_version"], from_file=True)
             except FileNotFoundError as e:             # файл ушёл между поиском и чтением — его здесь нет
                 raise objects.NotHere(f"{where}: the file is gone ({e})") from e
             except (StoreError, psycopg.Error):

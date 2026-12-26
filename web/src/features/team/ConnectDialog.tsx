@@ -141,18 +141,22 @@ type Step =
 export function ConnectDialog({
   onClose,
   offered,
+  moved = false,
 }: {
   onClose: (status?: string) => void;
   /** a link that another page put into #open=: shown as «Сервер: …» until «Продолжить» */
   offered?: string;
+  /** «Перейти» (net-17): the same crystal at the address of the owner's checked statement */
+  moved?: boolean;
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
   const profile = useProfileName();
-  const [text, setText] = useState("");
+  // «Перейти» (net-17): the new address stands in the field; the invitation code is the person's
+  const [text, setText] = useState(moved && offered ? offered : "");
   const [code, setCode] = useState("");
-  const [waiting, setWaiting] = useState(offered ?? null);
+  const [waiting, setWaiting] = useState(moved ? null : (offered ?? null));
   const [name, setName] = useState<string | null>(null);
   const [rebuilt, setRebuilt] = useState<boolean | null>(null);
   const [keep, setKeep] = useState<"full" | "brief">("full");
@@ -183,7 +187,9 @@ export function ConnectDialog({
   const seen = step.kind === "seen" ? step.seen : null;
   const pairing = readPair(text);
   const bare = splitLink(text) || splitAbout(text) || pairing ? "" : bareAddress(text);
-  const here = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
+  // a copy whose connection was revoked or detached is not «here»: its person may ask again
+  const held = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
+  const here = held?.remote?.state === "revoked" || held?.remote?.state === "detached" ? undefined : held;
   // «Вы там: Анна» — the name on the server stands in the field; otherwise the name of the Profile
   const shownName = name ?? (seen?.member?.name || profile.saved || "");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
@@ -208,7 +214,7 @@ export function ConnectDialog({
     setBusy(true);
     setFailure(null);
     try {
-      const got = await remoteApi.preview(url, invitation);
+      const got = await remoteApi.preview(url, invitation, moved);
       if (mine !== turn.current) return;
       setRebuilt(null);
       setName(null);
@@ -302,6 +308,7 @@ export function ConnectDialog({
         everywhere,
         member: seen?.member?.uid ?? null,
         keep,
+        moved,
       });
       setCode("");
       setText("");
@@ -310,6 +317,8 @@ export function ConnectDialog({
       void showAfter(card, done.crystal.id).catch(() => undefined);
     } catch (e) {
       if (e instanceof ApiError && e.code === "connect_unfinished") setUnfinished(seen?.name ?? null);
+      // a copy is here: «целиком» first, «Хранить кратко» after it (far-5)
+      if (e instanceof ApiError && e.code === "copy_here") setKeep("full");
       fail(e);
     } finally {
       setBusy(false);
@@ -466,6 +475,7 @@ export function ConnectDialog({
                   />
                 </label>
               )}
+              {moved && bare && !code.trim() && <p className="teamdlg__note">{t("team.ask_invite")}</p>}
               {pairing && !paired && (
                 <p className="teamdlg__seen">
                   {t("team.pair.found", { name: pairing.name, count: pairing.crystals })}

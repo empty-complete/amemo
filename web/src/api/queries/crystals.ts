@@ -12,6 +12,9 @@ export const crystalApi = {
     data(await api.POST("/crystals/{id}/atoms", { params: { path: { id } }, body: { refs } })),
   merge: async (id: string, into: string) =>
     data(await api.POST("/crystals/{id}/merge", { params: { path: { id } }, body: { into } })),
+  /** The default names of the own crystals follow the language of the screen; a changed name stays. */
+  defaults: async (lang: "ru" | "en") =>
+    data(await api.POST("/crystals/defaults", { body: { lang } })).renamed,
 };
 
 export type ProjectDecision = "trust" | "decline" | "withdraw";
@@ -32,6 +35,8 @@ export const projectApi = {
 export function refreshCrystals(qc: QueryClient) {
   for (const key of [
     "crystals",
+    // «Запрос увидят: …» names the crystals kept in brief: a crystal made brief or full changes it (far-7)
+    "far-names",
     "records",
     "record",
     "search",

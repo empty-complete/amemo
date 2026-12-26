@@ -430,7 +430,7 @@ class Hub:
         self._put(stream, "room.open", room.state(stream.id))
         self._people_of(room)
 
-    def resume(self, stream: Stream, body, base: dict | None) -> None:
+    def resume(self, stream: Stream, body, base: dict | None) -> dict:
         """Back after a break, or in with the own text on the screen: the text is merged, never put in place of the
         room's; letters of it are «прежний набор» (unknown). No room: a new one with the same key."""
         record = _record(body.get("record"))
@@ -439,9 +439,9 @@ class Hub:
         if not isinstance(key, str) or not isinstance(share, dict):
             raise Refused(400, "bad_message", "key and share {base, payload, client} are required")
         room = self.rooms.get(record)
-        if room is None:
-            self._new_room(stream, record, share, base, key=key, mark=live_room.UNKNOWN)
-            return None
+        if room is None:                               # a new room: a new id, which the client must take
+            room = self._new_room(stream, record, share, base, key=key, mark=live_room.UNKNOWN)
+            return {"room": room.id, "left": []}
         if not secrets.compare_digest(key, room.key):
             raise Refused(403, "bad_key", "the key of the room does not fit")
         payload = share.get("payload")
@@ -453,6 +453,7 @@ class Hub:
                                             "version": room.version, "from": 0}, but=stream.id)
         self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left})
         self._people_of(room)
+        return {"room": room.id, "left": left}
 
     def change(self, stream: Stream, body) -> None:
         room = self._room(stream, body)
@@ -541,7 +542,8 @@ class Hub:
             return
         room.base = current
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
-                                              "revision": current.get("n"), "version": room.version})
+                                              "revision": current.get("n"), "version": room.version,
+                                              "fields": room.fields})
 
     # --- the check: silence, tokens and roles, look ---
 

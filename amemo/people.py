@@ -294,9 +294,12 @@ def _uid_of(conn, who: str) -> str:
                            (who,)).fetchone() if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else None
         if row is not None:
             return row[0]
-        if conn.execute("SELECT 1 FROM people_note WHERE who = %s", (who,)).fetchone():
-            return who                        # визитка без человека здесь: строка по id
-        raise PeopleError("this person is not known here", code="not_found", status=404)
+        note = "SELECT 1 FROM people_note WHERE who = %s"
+        if conn.execute(note, (who,)).fetchone() is None:
+            refresh(conn)                     # визитка пришла после последнего чтения «Людей»: строки ещё нет
+            if conn.execute(note, (who,)).fetchone() is None:
+                raise PeopleError("this person is not known here", code="not_found", status=404)
+        return who                            # визитка без человека здесь: строка по id
     return who
 
 
@@ -797,7 +800,11 @@ def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
     """PUT /people/me: черновик {about, where, was}; не подписывает и не шлёт."""
     about = body.get("about", "")
     where = body.get("where", [])
-    was = body.get("was", [])
+    if "was" in body:
+        was = body["was"]
+    else:                               # people-2: a body without was keeps the answer «Да» already given
+        row = conn.execute("SELECT draft->'was' FROM people_note WHERE who = %s", (uid,)).fetchone()
+        was = row[0] if row and isinstance(row[0], list) else []
     if not isinstance(about, str) or len(about) > 4 * ABOUT_MAX:
         raise PeopleError("about: a text")
     if not isinstance(where, list) or not all(isinstance(w, str) and UID.match(w) for w in where):

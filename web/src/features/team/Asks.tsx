@@ -101,13 +101,21 @@ export function MyAsks() {
   });
   const [busy, setBusy] = useState("");
   const [failure, setFailure] = useState("");
+  // «Это кристалл …, созданный заново?» — the server looks made again from a copy kept here; the answer goes again
+  const [question, setQuestion] = useState<{ id: string; name: string } | null>(null);
   if (!list.data?.length) return null;
-  const act = async (a: Asked, connect: boolean) => {
+  const act = async (a: Asked, connect: boolean, rebuilt?: boolean) => {
     setBusy(a.id);
     setFailure("");
+    setQuestion(null);
     try {
       if (connect) {
-        data(await api.POST("/asks/{aid}/connect", { params: { path: { aid: a.id } } }));
+        data(
+          await api.POST("/asks/{aid}/connect", {
+            params: { path: { aid: a.id } },
+            ...(rebuilt === undefined ? {} : { body: { rebuilt } }),
+          }),
+        );
         refreshTeam(qc);
       } else {
         const r = await api.DELETE("/asks/{aid}", { params: { path: { aid: a.id } } });
@@ -115,7 +123,15 @@ export function MyAsks() {
       }
       void qc.invalidateQueries({ queryKey: ["asks"] });
     } catch (e) {
-      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (code === "rebuilt_question" && e instanceof ApiError)
+        setQuestion({ id: a.id, name: String(e.extra.name ?? a.name ?? a.url) });
+      else if (code === "identity_taken" && e instanceof ApiError)
+        // the server knows this id (an author of records, a removed member): only the administrator can let it in
+        setFailure(
+          t(e.extra.reason === "member" ? "team.error.identity_taken_member" : "team.error.identity_taken"),
+        );
+      else setFailure(teamError(e, t) || errorText(e, t("region.offline")));
     } finally {
       setBusy("");
     }
@@ -136,6 +152,19 @@ export function MyAsks() {
                 {a.state === "waiting" ? t("team.ask.withdraw") : t("team.ask.drop")}
               </Button>
             </span>
+            {question?.id === a.id && (
+              <span className="teamrow__main" role="group" aria-label={t("team.rebuilt_question", question)}>
+                {t("team.rebuilt_question", question)}
+                <span className="cryrow__acts">
+                  <Button size="sm" onPress={() => void act(a, true, true)}>
+                    {t("team.yes")}
+                  </Button>
+                  <Button size="sm" variant="ghost" onPress={() => void act(a, true, false)}>
+                    {t("team.no")}
+                  </Button>
+                </span>
+              </span>
+            )}
           </li>
         ))}
       </ul>

@@ -27,8 +27,9 @@ export const remoteApi = {
   key: async (crystal: string) =>
     data(await api.POST("/crystals/{id}/remote/key", { params: { path: { id: crystal } } })),
   /** What the invitation gives; the code is not spent. */
-  preview: async (url: string, code: string) =>
-    data(await api.POST("/remotes/preview", { body: { url, code } })),
+  /** moved — the same crystal at a new address (net-17 «Перейти»): the copy keeps its row and unsent edits */
+  preview: async (url: string, code: string, moved = false) =>
+    data(await api.POST("/remotes/preview", { body: moved ? { url, code, moved } : { url, code } })),
   /** name — the field «Имя»; everywhere — the line «Имя изменится везде.» was on the screen. */
   connect: async (
     url: string,
@@ -39,6 +40,7 @@ export const remoteApi = {
       everywhere?: boolean;
       member?: string | null;
       keep?: "full" | "brief";
+      moved?: boolean;
     } = {},
   ) =>
     data(
@@ -51,6 +53,7 @@ export const remoteApi = {
           everywhere: !!opts.everywhere,
           member: opts.member ?? null,
           keep: opts.keep ?? "full",
+          ...(opts.moved ? { moved: true } : {}),
         },
       }),
     ),
@@ -116,6 +119,17 @@ export const aboutApi = {
   owner: async (crystal: string, uid: string) =>
     data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
   look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),
+  /** net-17: the statement at an address the person pasted, checked by the remembered owner id */
+  moved: async (crystal: string, url: string) =>
+    data(await api.POST("/crystals/{id}/moved", { ...path(crystal), body: { url } })).moved,
+  /** net-17 «Подписать»: the owner signs the new address; the server takes it when it answers */
+  signMoved: async (crystal: string, url: string, window: string, password?: string) =>
+    data(
+      await api.POST("/crystals/{id}/about/moved", {
+        ...path(crystal),
+        body: password ? { url, window, opener: { password } } : { url, window },
+      }),
+    ),
   addNeighbour: async (crystal: string, page: components["schemas"]["AboutPublic"]) =>
     data(
       await api.POST("/crystals/{id}/neighbours", {

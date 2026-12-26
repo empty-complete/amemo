@@ -32,11 +32,15 @@
         "forget": "Forget text",
         "locate": "Locate",
         "find": "Find",
+        "keep": "Keep copy",
+        "drop": "Remove copy",
         "another_document": "Another document",
         "another_file": "Another file"
       },
       "fingerprint": "Fingerprint",
-      "other": "This is another file."
+      "other": "This is another file.",
+      "kept": "Copy kept.",
+      "nowhere": "Not found anywhere else."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",
@@ -150,6 +154,7 @@
     },
     "proposal": {
       "title": "Proposal",
+      "tags": "Tags: {{count}}",
       "do": {
         "accept": "Accept",
         "no": "No",
@@ -263,6 +268,44 @@
     },
     "parts": {
       "pages": "Pages"
+    },
+    "copies": {
+      "count_one": "Copies: {{count}} file, {{size}}",
+      "count_other": "Copies: {{count}} files, {{size}}",
+      "count_few": "Copies: {{count}} files, {{size}}",
+      "count_many": "Copies: {{count}} files, {{size}}",
+      "do": {
+        "remove": "Remove copies",
+        "confirm": "Remove"
+      },
+      "will": "{{count}} will be removed.",
+      "nowhere": "{{count}} exist nowhere else.",
+      "drives": "They stay on drives: {{drives}}."
+    },
+    "backup": {
+      "do": {
+        "with_files": "With files",
+        "make": "Back up",
+        "ok": "Got it"
+      },
+      "outside": "Files outside the backup: {{count}}",
+      "text": "The backup holds document text.",
+      "notice": "Backup without files: {{count}}."
+    },
+    "export": {
+      "latex": "LaTeX · .bib",
+      "zotero": "Zotero · .json",
+      "ris": "EndNote, Mendeley · .ris",
+      "pandoc": "Pandoc, Obsidian · .json",
+      "paths": "With paths",
+      "changed": "The file was changed elsewhere.",
+      "do": {
+        "export": "Export",
+        "save": "Save",
+        "refresh": "Refresh",
+        "replace": "Replace",
+        "beside": "Save beside"
+      }
     }
   }
 }

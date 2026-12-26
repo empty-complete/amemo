@@ -37,8 +37,8 @@ def test_a_link_is_read_inside_a_message_and_anything_else_is_bad_link():
 def _remote(kb, name: str, url: str, token: str = "t"):
     crystal = ids.uuid7()
     kb.execute("INSERT INTO crystal (id, name) VALUES (%s, %s)", (crystal, name))
-    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, %s, %s, %s, %s, 'member')",
-               (uuid.uuid4(), name, url, token, crystal))
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, state) VALUES "
+               "(%s, %s, %s, %s, %s, 'member', 'connected')", (ids.uuid7(), name, url, token, crystal))
     return crystal
 
 

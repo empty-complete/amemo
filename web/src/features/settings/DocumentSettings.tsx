@@ -270,6 +270,7 @@ export function DocumentSettings() {
         </fieldset>
       )}
       <PageText />
+      <Copies />
       {save.isPending && (
         <p className="muted" role="status">
           {fetching.length
@@ -308,6 +309,66 @@ function PageText() {
       {unused.error && (
         <span className="fielderr" role="alert">
           {errorText(unused.error, t("region.offline"))}
+        </span>
+      )}
+    </Row>
+  );
+}
+
+/** «Копии: 214 файлов, 3,1 ГБ» and «Убрать копии» (lit-10b): first how many go, how many exist nowhere else and the
+ * drives the files stay on, then «Убрать» starts the work with a count and «Стоп». */
+function Copies() {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState(false);
+  const counts = useQuery({
+    queryKey: ["documents", "copies"],
+    queryFn: async () => data(await api.GET("/documents/copies")),
+  });
+  const preview = useQuery({
+    queryKey: ["documents", "copies", "preview"],
+    queryFn: async () => data(await api.GET("/documents/copies/preview")),
+    enabled: asking,
+  });
+  const remove = useMutation({
+    mutationFn: async () => data(await api.POST("/documents/copies/remove", { body: { all: true } })),
+    onSuccess: () => {
+      setAsking(false);
+      void qc.invalidateQueries({ queryKey: ["documents"] });
+    },
+  });
+  if (!counts.data?.files) return null;
+  const p = preview.data;
+  const err = preview.error ?? remove.error;
+  return (
+    <Row
+      label={t("docs.copies.count", {
+        count: counts.data.files,
+        size: formatSize(counts.data.bytes, i18n.language),
+      })}
+    >
+      <Button size="sm" variant="secondary" onPress={() => setAsking(!asking)}>
+        <Icon name="trash" />
+        {t("docs.copies.do.remove")}
+      </Button>
+      {asking && p && (
+        <>
+          <span>{t("docs.copies.will", { count: p.will })}</span>
+          {p.nowhere > 0 && <span>{t("docs.copies.nowhere", { count: p.nowhere })}</span>}
+          {p.drives.length > 0 && <span>{t("docs.copies.drives", { drives: p.drives.join(", ") })}</span>}
+          <Button
+            size="sm"
+            variant="danger"
+            isDisabled={remove.isPending || p.will === 0}
+            onPress={() => remove.mutate()}
+          >
+            {t("docs.copies.do.confirm")}
+          </Button>
+        </>
+      )}
+      {err && (
+        <span className="fielderr" role="alert">
+          {errorText(err, t("region.offline"))}
         </span>
       )}
     </Row>

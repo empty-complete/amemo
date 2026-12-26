@@ -551,8 +551,10 @@ def _offer(conn, atom_id: uuid.UUID, fields: dict) -> None:
     same = conn.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'zotero' AND fields = %s::jsonb",
                         (atom_id, json.dumps(fields, ensure_ascii=False))).fetchone()
     if same is None:
-        conn.execute("INSERT INTO card_proposal (id, atom_id, origin, fields) VALUES (%s, %s, 'zotero', %s)",
-                     (uuid7(), atom_id, json.dumps(fields, ensure_ascii=False)))
+        # the revision it is made against: a field the person changes after it makes it stale (5.10)
+        conn.execute("INSERT INTO card_proposal (id, atom_id, revision_id, origin, fields) VALUES "
+                     "(%s, %s, (SELECT id FROM atom_current WHERE atom_id = %s), 'zotero', %s)",
+                     (uuid7(), atom_id, atom_id, json.dumps(fields, ensure_ascii=False)))
 
 
 def _gone(conn, library: str, version: int | None, *, base: str, server_id: str | None,

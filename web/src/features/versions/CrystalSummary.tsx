@@ -19,6 +19,7 @@ import {
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { recordPath } from "../records/RecordList";
+import { DocumentLines } from "./DocumentLines";
 import { Exposure, needsExposure } from "./Exposure";
 import { codeOf, versionError } from "./words";
 import "./i18n/load";
@@ -123,6 +124,8 @@ function Summary({ crystal, place, onLeave }: Place) {
   const c = d.counts;
   const asks = c.newer + c.mine_newer + c.sets_only + c.look + c.equal;
   const differ = asks + c.kept;
+  // the lines «Документы» (lit-32): cards are counted apart from records and never asked about one by one
+  const docs = d.documents ? d.documents.changed + d.documents.newer + d.documents.look : 0;
   if (!d.shared && !c.equal) return null;
   // «Потом» closes it for good in the dialog; Settings keeps a line
   if (place === "connect" && d.later) return null;
@@ -222,7 +225,8 @@ function Summary({ crystal, place, onLeave }: Place) {
     const parts = LINE.filter((k) => c[k] > 0).map((k) => t(`versions.summary.part_${k}`, { count: c[k] }));
     return (
       <div className="vsum vsum--row">
-        <p>{parts.length ? parts.join(" ") : t("versions.summary.line_quiet")}</p>
+        <p>{parts.length || docs ? parts.join(" ") : t("versions.summary.line_quiet")}</p>
+        <DocumentLines crystal={crystal.id} documents={d.documents} />
         {differ > 0 && (
           <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
             {t("versions.summary.open")}
@@ -238,9 +242,12 @@ function Summary({ crystal, place, onLeave }: Place) {
     <section className="vsum" aria-label={t("versions.summary.title", { crystal: crystal.name })}>
       {d.shared > 0 && (
         <p className="vsum__lead">
-          {differ ? t("versions.summary.shared", { count: d.shared }) : t("versions.summary.all_same")}
+          {differ || docs
+            ? t("versions.summary.shared", { count: d.shared })
+            : t("versions.summary.all_same")}
         </p>
       )}
+      <DocumentLines crystal={crystal.id} documents={d.documents} />
       {differ > 0 && (
         <ul className="vsum__rows">
           {ROWS.filter((r) => c[r.key] > 0).map((r) => (
