@@ -28,8 +28,8 @@ test.each(["backups", "review/stats"])(
     await renderWithApp(<BasePage />, "/base");
     await openDetails();
     expect(await screen.findByRole("alert")).toHaveTextContent("Тестовая ошибка");
-    expect(screen.getAllByRole("definition")[0]).toHaveTextContent("31");
-    expect(screen.getByRole("table", { name: "Пакеты" })).toHaveTextContent("meteo");
+    expect((await screen.findAllByRole("definition"))[0]).toHaveTextContent("31");
+    expect(await screen.findByRole("table", { name: "Пакеты" })).toHaveTextContent("meteo");
     const caption = path === "backups" ? "Записи по статусам" : "Бэкапы";
     expect(await screen.findByRole("table", { name: caption })).toBeVisible();
     expect(screen.getByRole("link", { name: "Открыть очередь" })).toHaveAttribute("href", "/review");
@@ -50,8 +50,8 @@ test("secondary tables distinguish a partial service response and an empty backu
   await openDetails();
   const statuses = await screen.findByRole("table", { name: "Записи по статусам" });
   expect(within(statuses).getByRole("row", { name: /Проверено/ })).toHaveTextContent("2");
-  expect(screen.getByRole("table", { name: "Очередь по причинам" })).toHaveTextContent("правка30");
-  expect(screen.getByRole("table", { name: "Сверка источников" })).toHaveTextContent("Нет данных");
+  expect(await screen.findByRole("table", { name: "Очередь по причинам" })).toHaveTextContent("правка30");
+  expect(await screen.findByRole("table", { name: "Сверка источников" })).toHaveTextContent("Нет данных");
   expect(await screen.findByText("Резервных копий пока нет")).toBeVisible();
 });
 
@@ -87,7 +87,7 @@ test("slow diagnostics leave primary counts and independent technical details re
     await openDetails();
     const diagnostics = await screen.findByRole("region", { name: "Диагностика проверки" });
     expect(within(diagnostics).getByRole("status")).toBeVisible();
-    expect(screen.getAllByRole("definition")[0]).toHaveTextContent("31");
+    expect((await screen.findAllByRole("definition"))[0]).toHaveTextContent("31");
     expect(await screen.findByRole("table", { name: "Бэкапы" })).toHaveTextContent(
       "amemo-2026-11-07T03-00.dump",
     );

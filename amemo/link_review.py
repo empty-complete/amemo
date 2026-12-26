@@ -295,6 +295,10 @@ def _insert_proposal(conn, *, rel, concept, src: _End, dst: _End, reason, rules_
 def _check_pair(conn, run: _Run, rel: str, concept: dict, src: _End, dst: _End) -> None:
     if src.atom == dst.atom:
         raise Invalid("same_atom", "a record cannot point to itself")
+    from .versions import view as versions_view
+    if conn.execute(f"SELECT {versions_view.paired_sql('%(a)s::uuid', '%(b)s::uuid')}",
+                    {"a": src.atom, "b": dst.atom}).fetchone()[0]:
+        raise Invalid("same_atom", "these are two versions of one record: a record cannot point to itself")
     for e, label in ((src, "src"), (dst, "dst")):
         cur = _current(conn, e.atom)
         if cur is None or not can_read(conn, run, e.atom):

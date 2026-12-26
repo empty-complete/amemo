@@ -230,11 +230,15 @@ def _existing(conn, crystal: uuid.UUID | None, kind: str) -> list[_Match]:
     rows = conn.execute(
         f"SELECT {columns}, NULL FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         "WHERE a.crystal = %s AND r.payload->'provenance'->>'import_source' = %s "
-        f"UNION ALL SELECT {columns}, c.name FROM atom a JOIN atom_current r ON r.atom_id = a.id "
-        "JOIN crystal c ON c.id = a.crystal "
-        "WHERE a.crystal <> %s AND r.payload->'provenance'->>'import_source' = %s AND EXISTS (SELECT 1 FROM "
+        # a record that left: its import identity from its newest revision that still carries it — a published
+        # record keeps its own text, but an edit made in the cloud crystal arrives without import fields
+        # (amemo.outgoing), and the note must still count as «away», never as new
+        f"UNION ALL SELECT {columns}, c.name FROM atom a JOIN crystal c ON c.id = a.crystal "
+        "JOIN LATERAL (SELECT x.payload, x.n FROM atom_revision x WHERE x.atom_id = a.id "
+        "AND x.payload->'provenance'->>'import_source' = %s ORDER BY x.n DESC LIMIT 1) r ON true "
+        "WHERE a.crystal <> %s AND EXISTS (SELECT 1 FROM "
         "crystal_log l WHERE l.atom_id = a.id AND l.action = 'move' AND l.source = %s) ORDER BY 2",
-        (REASON, crystal, kind, REASON, crystal, kind, crystal)).fetchall()
+        (REASON, crystal, kind, REASON, kind, crystal, crystal)).fetchall()
     return [_Match(path, atom_id, digest_, vault, edited, retired, n, folder, away)
             for path, atom_id, digest_, vault, edited, retired, n, folder, away in rows if path]
 
