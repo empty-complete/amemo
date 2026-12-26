@@ -128,6 +128,18 @@ def test_an_old_client_joins_by_code_as_before(kb, world):
     assert made["member"]["role"] == "reader"
 
 
+def test_a_link_after_access_closed_lets_the_key_try_again_later(kb):
+    """read-7 keys-people-3: remote._store (the road of every link) forgets «Доступ закрыт»."""
+    from versions_support import cloud_crystal
+    lab = cloud_crystal(kb)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync, sync_state) VALUES "
+               "(uuidv7(), 'lab', 'https://lab.example', '', %s, 'member', false, 'revoked')", (lab,))
+    key_join.note(kb, lab, "closed")
+    remote._store(kb, "https://lab.example", {"crystal": {"id": str(lab), "name": "lab"}, "token": "new",
+                                              "member": {"role": "member"}}, None)
+    assert key_join.noted(kb, lab) is None
+
+
 # --- без базы ---
 
 class _NoRows:
@@ -249,3 +261,18 @@ def test_go_to_a_moved_crystal_logs_in_by_key_only_at_the_checked_address(monkey
     with pytest.raises(remote.RemoteError):
         api.remote_key(_NoRows(), str(crystal), agent="person:ann", moved=True)
     assert went == [("https://new.example", crystal, True)] and notes == []
+
+
+def test_a_new_connection_forgets_the_closed_note_and_the_paused_tries(monkeypatch):
+    """read-7 keys-people-3: after «Доступ закрыт» the person comes back by a link; a later 401 tries the key again."""
+    deleted = []
+
+    class _Meta(_NoRows):
+        def execute(self, sql, params=None):
+            if sql.startswith("DELETE FROM meta"):
+                deleted.append(params[0])
+            return self
+    crystal = uuid.uuid4()
+    monkeypatch.setitem(key_join._TRIES, "lab", (0.0, float("inf")))
+    key_join.forget(_Meta(), crystal, "lab")
+    assert deleted == [f"key_join:{crystal}"] and "lab" not in key_join._TRIES

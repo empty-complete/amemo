@@ -370,7 +370,6 @@ def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: 
         except remote.RemoteError:
             pass
         raise
-    conn.execute("DELETE FROM meta WHERE key = %s", (f"key_join:{crystal}",))
     stored["member_name"] = (made.get("member") or {}).get("name")
     return stored
 
@@ -381,6 +380,14 @@ def note(conn: psycopg.Connection, crystal, outcome: str) -> None:
     """restored — «Сервер восстановлен, ждёт администратора.»; closed — «Доступ закрыт», новых попыток нет."""
     conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
                  "EXCLUDED.value", (f"key_join:{crystal}", Jsonb({"state": outcome, "at": _iso(_now())})))
+
+
+def forget(conn: psycopg.Connection, crystal, name: str | None = None) -> None:
+    """The crystal is connected again (a link or the login by key: remote._store): the note «Доступ закрыт» or «Сервер
+    восстановлен» and the paused tries go, so a later 401 tries the key again (read-7 keys-people-3)."""
+    conn.execute("DELETE FROM meta WHERE key = %s", (f"key_join:{crystal}",))
+    if name is not None:
+        _TRIES.pop(name, None)
 
 
 def noted(conn: psycopg.Connection, crystal) -> str | None:
