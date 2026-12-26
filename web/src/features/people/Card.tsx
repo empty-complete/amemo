@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { type OwnCard, ownCard, PEOPLE, removeCard } from "./api";
+import { denyClaims, keepDraft, notBefore, type OwnCard, ownCard, PEOPLE, removeCard } from "./api";
 import { CardWindow } from "./CardWindow";
 import "./i18n/load";
 import "./people.css";
@@ -47,8 +47,51 @@ export default function Card({ name }: { name: string }) {
       setBusy(false);
     }
   };
+  const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
+  const was = own.data.draft.was ?? [];
+  const short = (id: string) => id.slice(0, 4).toUpperCase();
   return (
     <span className="people__cardrow">
+      {own.data.before?.map((b) => (
+        <span key={b.id} className="people__claim">
+          <span>{t("people.card.were", { name: b.name ?? name, id: short(b.id) })}</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() =>
+              void keepDraft({
+                about: own.data?.draft.about ?? own.data?.card?.about ?? "",
+                where: own.data?.draft.where ?? [],
+                was: [...was, b.id].slice(-3),
+              }).then(refresh)
+            }
+          >
+            {t("people.card.yes")}
+          </Button>
+          <Button size="sm" variant="ghost" onPress={() => void notBefore(b.id).then(refresh)}>
+            {t("people.card.no")}
+          </Button>
+        </span>
+      ))}
+      {was.length > 0 && <span className="people__muted">{t("people.card.put_id")}</span>}
+      {(own.data.claims ?? 0) > 0 && (
+        <span className="people__claim">
+          <span>{t("people.card.claims", { count: own.data.claims })}</span>
+          {shown && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() =>
+                void denyClaims()
+                  .then(refresh)
+                  .catch(() => undefined)
+              }
+            >
+              {t("people.card.not_me")}
+            </Button>
+          )}
+        </span>
+      )}
       {shown ? (
         <>
           <span className="people__where">{where(own.data, t)}</span>

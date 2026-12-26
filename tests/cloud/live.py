@@ -478,7 +478,7 @@ class Member:
         # «Имя» stands in the dialog: the name there for a device invitation, otherwise the own one
         name = (seen.get("member") or {}).get("name") or self.name
         made = self.request("POST", "/api/v1/remotes", {"url": url, "code": code, "label": label or seen.get("label"),
-                                                        "name": name})
+                                                        "name": name, "member": (seen.get("member") or {}).get("uid")})
         self.team_id = made["crystal"]["id"]
         self.idle()
         return {"preview": seen, "made": made}

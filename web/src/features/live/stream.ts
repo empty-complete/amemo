@@ -31,6 +31,7 @@ export interface RoomAnswer {
 
 const RETRY = [1000, 2000, 4000, 8000, 15000];
 const POLL = 10_000;
+const BEAT = 30_000;
 const HIDDEN = 60_000;
 const SERVER = "*"; // the crystal key of the server page: one crystal, no crystal field
 const base = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1`;
@@ -47,6 +48,7 @@ class LiveStream {
   private tries = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private poller: ReturnType<typeof setInterval> | null = null;
+  private beater: ReturnType<typeof setInterval> | null = null;
   private hiddenSince: number | null = null;
   private marks = new Set<string>(); // `${crystal}\n${record}`
   private rooms = new Set<RoomListener>();
@@ -89,7 +91,29 @@ class LiveStream {
     return [...this.wanted.keys()].sort().join(",");
   }
 
+  private stopBeat() {
+    if (this.beater) clearInterval(this.beater);
+    this.beater = null;
+  }
+
+  /** The server page talks to the hub itself: a beat every 30 s, or the server drops the stream after 90 s. */
+  private startBeat() {
+    this.stopBeat();
+    this.beater = setInterval(() => {
+      if (!this.conn) return;
+      void globalThis
+        .fetch(`${base()}/live`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders() },
+          credentials: "same-origin",
+          body: JSON.stringify({ conn: this.conn, type: "beat" }),
+        })
+        .catch(() => undefined);
+    }, BEAT);
+  }
+
   private close() {
+    this.stopBeat();
     this.abort?.abort();
     this.abort = null;
     this.opened = "";
@@ -160,6 +184,7 @@ class LiveStream {
   }
 
   private retry(key: string) {
+    this.stopBeat();
     this.abort = null;
     for (const s of this.state.values()) s.open = false;
     this.emit();
@@ -217,6 +242,7 @@ class LiveStream {
         // the server page: the stream of the server itself
         if (data.format !== "amem.live/1") return;
         this.conn = data.conn;
+        this.startBeat();
       }
       const editing: Record<string, LivePerson[]> = {};
       for (const row of (data.editing as { record: string; people: LivePerson[] }[] | undefined) ?? [])

@@ -30,6 +30,7 @@ import {
   separate,
   setLabel,
 } from "./api";
+import { Claim } from "./Claim";
 import { personPage, usePersonPage } from "./store";
 import "./i18n/load";
 import "./people.css";
@@ -151,6 +152,14 @@ function Body({ who }: { who: string }) {
               <p className="people__muted">{t("people.of", { date: day(p.card.at, i18n.language) })}</p>
             </div>
           ))}
+        {p.claim && (
+          <Claim
+            page={p}
+            onSame={(old) => act.mutate(() => same(p.who, old))}
+            onNo={(old) => act.mutate(() => apart(p.who, old))}
+          />
+        )}
+        {p.claims > 0 && <p className="people__muted">{t("people.claim.count", { count: p.claims })}</p>}
         {p.ids.map((id) =>
           id.until ? (
             <p key={id.id} className="people__muted">

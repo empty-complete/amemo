@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { personPage, usePersonPage } from "../features/people/store";
 import { renderWithApp } from "../test/render";
-import { Author, AuthorCheck, PersonName } from "./Author";
+import { Author, AuthorCheck, CreditAuthor, PersonName } from "./Author";
 
 afterEach(() => act(() => personPage.enable(false)));
 
@@ -39,6 +39,20 @@ test("a name carries its number and «Имя у меня»; pressed, it opens th
     </>,
   );
   await user.click(screen.getByRole("button", { name: "Аня с кухни" }));
+  expect(screen.getByTestId("open").textContent).toBe(anna.uid);
+});
+
+test("people-repairs-0: a record written by a person shows the number and opens the person's page", async () => {
+  const user = userEvent.setup();
+  act(() => personPage.enable(true));
+  const anna = { uid: "0193b000-0000-7000-8000-0000000000b2", name: "Анна", num: 2 };
+  await renderWithApp(
+    <>
+      <CreditAuthor credit={{ writer: "person:anna", person: anna } as never} />
+      <Shown />
+    </>,
+  );
+  await user.click(screen.getByRole("button", { name: "Анна (2)" }));
   expect(screen.getByTestId("open").textContent).toBe(anna.uid);
 });
 

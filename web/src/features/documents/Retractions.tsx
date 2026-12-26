@@ -18,7 +18,7 @@ export function Retractions({ onClose }: { onClose: () => void }) {
     mutationFn: async () => data(await api.POST("/documents/retractions/check", { body: {} })),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["documents"] });
-      void client.invalidateQueries({ queryKey: ["card"] });
+      void client.invalidateQueries({ queryKey: ["document-card"] });
     },
   });
   const done = check.data;

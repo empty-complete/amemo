@@ -400,6 +400,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Проверить файлы»: every place, a quick check by size and time, the fingerprint again only for changed files; a changed file becomes a new version (lit-9) */
+        post: operations["documentCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/text": {
         parameters: {
             query?: never;
@@ -1634,6 +1651,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people/me/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server */
+        post: operations["denyClaims"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/me/before": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «No» at «You were»: the old id is kept apart and not asked again. Only the person of the app; off on a team server */
+        delete: operations["notBefore"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Clear»: every «Not met» without a mark goes; a threshold stays. Only the person of the app; off on a team server */
+        post: operations["clearPeopleNotMet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** «Pass cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server */
+        put: operations["changePeopleSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cards from outside on this server: the switch and their number. Administrator */
+        get: operations["getTeamPeople"];
+        /** Switch cards from outside {brought}; off removes the brought cards (thresholds stay); access log people_brought. Administrator */
+        put: operations["changeTeamPeople"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/people of the team server. Only a person. Off on a team server */
+        get: operations["getRemoteTeamPeople"];
+        /** PUT /team/people of the team server. Only a person. Off on a team server */
+        put: operations["changeRemoteTeamPeople"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people/me": {
         parameters: {
             query?: never;
@@ -2633,6 +2756,23 @@ export interface paths {
         get: operations["getObject"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/versions/{n}/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9) */
+        post: operations["objectVersionPlace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8123,6 +8263,21 @@ export interface components {
                 older?: boolean;
             }[];
             name_changed: boolean;
+            /** @description Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF» */
+            before?: {
+                id: string;
+                name: string | null;
+            }[];
+            /** @description Cards that name the own id as former: «Claim to be you: 2» */
+            claims?: number;
+        };
+        PeopleSettings: {
+            pass?: boolean;
+            get?: boolean;
+        };
+        TeamPeople: {
+            brought: boolean;
+            count: number;
         };
         /** @description A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer */
         CardEnvelope: {
@@ -8165,6 +8320,13 @@ export interface components {
             met_count: number;
             removed: number;
             removed_rows?: components["schemas"]["PersonRow"][];
+            /** @description Cards whose id belongs to nobody met here (net-13) */
+            not_met?: components["schemas"]["PersonRow"][];
+            not_met_count?: number;
+            pass?: boolean;
+            get?: boolean;
+            /** @description Connected servers with business cards: «Pass cards» shows from two */
+            servers?: number;
         };
         PersonPage: components["schemas"]["PersonRow"] & {
             me: boolean;
@@ -8195,6 +8357,27 @@ export interface components {
                 at: string | null;
                 gone: boolean;
             };
+            /** @description «Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here */
+            claim: null | {
+                was: string;
+                who: string | null;
+                name: string | null;
+                met: components["schemas"]["PersonMet"][];
+                check: boolean;
+                old: boolean;
+                before: null | {
+                    name: string | null;
+                    about: string | null;
+                    /** Format: date */
+                    at: string;
+                };
+                /** Format: date */
+                denied: string | null;
+                /** Format: date */
+                writes: string | null;
+            };
+            /** @description «Claim to be this person: 2» */
+            claims: number;
         };
         /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
         Identity: {
@@ -8670,6 +8853,10 @@ export interface components {
                 uid: string | null;
                 name: string | null;
                 agent: string | null;
+                /** @description Only in the own app, to the person: the number among equal names here, above 1 */
+                num?: number | null;
+                /** @description Only in the own app, to the person: «My name for them» */
+                label?: string | null;
             };
             /** Format: date-time */
             at: string;
@@ -10755,6 +10942,15 @@ export interface components {
         VersionPerson: {
             /** @description Who made the change, in the nominative («Анна»); null with others */
             name: string | null;
+            /**
+             * Format: uuid
+             * @description The person of name; null without a name
+             */
+            uid?: string | null;
+            /** @description Only in the own app, to the person: the number among equal names here, above 1 */
+            num?: number | null;
+            /** @description Only in the own app, to the person: «My name for them» */
+            label?: string | null;
             /** @description Several people changed it: the screen says «другие участники» / others */
             others: boolean;
             /** @description The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author */
@@ -11961,6 +12157,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         bound: number;
+                        /** @description Documents not found before, found now by fingerprint (lit-9) */
+                        found?: number;
+                        /** @description Documents that were not found (lit-9) */
+                        total?: number;
                     };
                 };
             };
@@ -12039,6 +12239,30 @@ export interface operations {
                 content: {
                     "application/json": {
                         deleted: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        not_found: number;
+                        changed: number;
                     };
                 };
             };
@@ -14315,6 +14539,209 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    denyClaims: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCard"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    notBefore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Kept apart */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearPeopleNotMet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cleared: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changePeopleSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleSettings"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brought: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRemoteTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeRemoteTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brought: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getOwnCard: {
         parameters: {
             query?: never;
@@ -16408,6 +16835,41 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    objectVersionPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    ticket?: string;
+                    paths?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "in_place";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     objectForgetText: {
         parameters: {
             query?: never;
@@ -16955,6 +17417,11 @@ export interface operations {
                      * @description The duplicate item this decides: it is closed
                      */
                     review_item?: string;
+                    /**
+                     * @description «Другая редакция» for two cards of one work (literature 5.9): each file gets an edition record under the older card, the newer one is merged into it
+                     * @enum {string}
+                     */
+                    answer?: "edition";
                 };
             };
         };
@@ -16969,6 +17436,9 @@ export interface operations {
                         a: string;
                         b: string;
                         reason: string;
+                        /** Format: uuid */
+                        merge?: string;
+                        editions?: string[];
                     };
                 };
             };
@@ -20757,6 +21227,11 @@ export interface operations {
                      * @default false
                      */
                     everywhere?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent
+                     */
+                    member?: string | null;
                     /**
                      * @description «Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
                      * @default full

@@ -143,3 +143,96 @@ def test_a_fourth_tab_reads_the_list_instead():
         return e.value
     refused = asyncio.run(open_four())
     assert (refused.status, refused.code) == (503, "live_full")
+
+
+LOCAL_BASE, WIRE_BASE = "55555555-5555-7555-8555-555555555555", "66666666-6666-7666-8666-666666666666"
+LOCAL_REF, WIRE_REF = "77777777-7777-7777-8777-777777777777", "88888888-8888-7888-8888-888888888888"
+
+
+class IdConn(Conn):
+    """Also answers sync_ids: a revision and a record of this crystal whose wire ids differ from the local ones."""
+
+    def execute(self, sql, params=()):
+        if "a.origin IS NOT NULL" in sql:
+            pairs = [(LOCAL_BASE, WIRE_BASE), (LOCAL_REF, WIRE_REF)]
+            wanted = set(params["ids"])
+            inward = "a.origin = ANY" in sql
+            return types.SimpleNamespace(fetchall=lambda: [p for p in pairs if (p[1] if inward else p[0]) in wanted])
+        return super().execute(sql, params)
+
+
+def test_a_room_message_gives_the_tab_the_answer_of_the_server_and_speaks_its_ids(monkeypatch):
+    """read-2 live-2: remote.send gives bytes; the relay lost every answer ({room, key}, the frozen version) and
+    every refusal code, and sent share.base and references as local ids."""
+    relay = _relay(IdConn(ROW))
+    reader, _ = _reader(relay)
+    reader.open, reader.conn = True, "c1"
+    sent = []
+
+    def send(url, token, path, body, **kw):
+        sent.append(body)
+        if body["type"] == "room.join":
+            return 404, b'{"code": "no_room", "detail": "no such room"}'
+        return 200, b'{"room": "r1", "key": "k1"}'
+    monkeypatch.setattr(remote, "send", send)
+    record = "44444444-4444-7444-8444-444444444444"
+    share = {"base": LOCAL_BASE, "payload": {"body": {"ru": "текст"}, "see_also": [f"atm:{LOCAL_REF}"]},
+             "slot": "ru", "client": 1}
+    got = relay.post({"crystal": CRYSTAL, "tab": "t", "type": "answer", "record": f"atm:{record}", "to": "c9",
+                      "yes": True, "share": share})
+    assert got == {"room": "r1", "key": "k1"}
+    assert sent[0]["share"]["base"] == WIRE_BASE and sent[0]["share"]["payload"]["see_also"] == [f"atm:{WIRE_REF}"]
+    with pytest.raises(live.Refused) as e:
+        relay.post({"crystal": CRYSTAL, "tab": "t", "type": "room.join", "room": "r1", "key": "k1", "client": 1})
+    assert (e.value.status, e.value.code) == (404, "no_room")
+
+
+def test_the_fields_of_a_room_event_come_in_as_local_ids():
+    relay = _relay(IdConn(ROW))
+    reader, _ = _reader(relay)
+    tab = types.SimpleNamespace(id="t", crystals=[CRYSTAL], pushed=[], push=lambda e, d: tab.pushed.append((e, d)))
+    relay.tabs["t"] = tab
+    relay.room_event(reader, "room.set", {"room": "r1", "key": "see_also", "value": [f"atm:{WIRE_REF}"]})
+    assert tab.pushed[-1][1]["value"] == [f"atm:{LOCAL_REF}"]
+
+
+def test_a_closed_tab_is_removed_although_its_scope_is_cancelled():
+    """read-2 live-3: the disconnect of the browser cancels the stream; close_tab must still run."""
+    import asyncio
+
+    import anyio
+
+    from amemo.service import http_live
+
+    relay = _relay(Conn(ROW))
+
+    async def run():
+        tab = relay.open_tab([CRYSTAL])
+        tab.queue = asyncio.Queue()
+        async with anyio.create_task_group() as tg:
+            async def consume():
+                async for _ in http_live._tab_events(relay, tab):
+                    pass
+            tg.start_soon(consume)
+            await anyio.sleep(0.05)
+            tg.cancel_scope.cancel()
+    asyncio.run(run())
+    assert relay.tabs == {}
+
+
+def test_a_beat_the_server_does_not_know_makes_the_reader_read_again():
+    """read-2 live-4: after a long sleep each beat got 409 no_stream and the reader stayed «open» for ever."""
+    relay = _relay(Conn(ROW))
+    reader, _ = _reader(relay)
+    reader.open, reader.conn = True, "c1"
+    killed = []
+    reader.watch = types.SimpleNamespace(kill=lambda: killed.append(1))
+    relay.times = {**relay.times, "beat": 0.01}
+
+    def send(body):
+        reader.open = False                      # one round of the loop
+        return 409
+    reader.open = True
+    reader.send = send
+    reader._beat()
+    assert killed == [1]

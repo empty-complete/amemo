@@ -169,3 +169,15 @@ def test_p9_16_a_chapter_under_a_new_key_is_not_tied_to_another_chapter_of_the_s
     got = refresh(kb, store, docs, zotero)
     assert got["new"] == 1 and got["gone"] == 1
     assert card_of(kb, "G6H7J8K9")[0] != old
+
+
+def test_a_collection_ticked_after_a_reading_brings_its_older_items(kb, store, docs, zotero):
+    """zotero-3: with the version of the first reading «Обновить» asked the new collection only for items changed
+    later, so its older items never came."""
+    first_read(kb, store, docs, zotero, whole=False, picked=["C2D3E4F5"])
+    assert card_of(kb, BOOK) is None
+    read.set_settings(kb, {"picked": ["C2D3E4F5", "C6D7E8F9"]})
+    got = refresh(kb, store, docs, zotero)
+    assert card_of(kb, BOOK) is not None and got["new"] == 1
+    cards = kb.execute("SELECT count(DISTINCT atom_id) FROM zotero_item WHERE item_key = %s", (ARTICLE,)).fetchone()
+    assert cards[0] == 1

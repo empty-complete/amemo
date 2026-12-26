@@ -372,7 +372,7 @@ paths:
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/held:
     get:
@@ -399,6 +399,14 @@ paths:
       parameters: [{"name": "digest", "in": "path", "required": true, "schema": {"type": "string"}}]
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["deleted"], "properties": {"deleted": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/check:
+    post:
+      summary: "«Проверить файлы»: every place, a quick check by size and time, the fingerprint again only for changed files; a changed file becomes a new version (lit-9)"
+      operationId: documentCheck
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/text:
     get:
@@ -1650,6 +1658,93 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /people/me/deny:
+    post:
+      tags: [session]
+      operationId: denyClaims
+      summary: "«It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server"
+      requestBody:
+        content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/before:
+    delete:
+      tags: [session]
+      operationId: notBefore
+      summary: "«No» at «You were»: the old id is kept apart and not asked again. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [id], properties: { id: { type: string } } } } }
+      responses:
+        "204": { description: Kept apart }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/clear:
+    post:
+      tags: [session]
+      operationId: clearPeopleNotMet
+      summary: "«Clear»: every «Not met» without a mark goes; a threshold stays. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [cleared], properties: { cleared: { type: integer } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/settings:
+    put:
+      tags: [session]
+      operationId: changePeopleSettings
+      summary: "«Pass cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PeopleSettings" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PeopleSettings" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/people:
+    get:
+      tags: [team]
+      operationId: getTeamPeople
+      summary: "Cards from outside on this server: the switch and their number. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: changeTeamPeople
+      summary: "Switch cards from outside {brought}; off removes the brought cards (thresholds stay); access log people_brought. Administrator"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [brought], properties: { brought: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/people:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: getRemoteTeamPeople
+      summary: "GET /team/people of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: changeRemoteTeamPeople
+      summary: "PUT /team/people of the team server. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [brought], properties: { brought: { type: boolean } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamPeople" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /people/me:
     get:
       tags: [session]
@@ -2871,6 +2966,16 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /objects/{id}/versions/{n}/place:
+    post:
+      summary: "«Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9)"
+      operationId: objectVersionPlace
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"type": "string", "enum": ["in_place"]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/forget-text:
     post:
       summary: "«Забыть текст»: the text of pages of every version of the object goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11)"
@@ -3212,6 +3317,7 @@ paths:
                 b: { type: string }
                 reason: { type: string, description: "How they differ; without it — «marked different in review»" }
                 review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+                answer: { type: string, enum: [edition], description: "«Другая редакция» for two cards of one work (literature 5.9): each file gets an edition record under the older card, the newer one is merged into it" }
       responses:
         "201":
           description: Remembered
@@ -3224,6 +3330,8 @@ paths:
                   a: { type: string }
                   b: { type: string }
                   reason: { type: string }
+                  merge: { type: string, format: uuid }
+                  editions: { type: array, items: { type: string, format: uuid } }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -5294,6 +5402,7 @@ paths:
                 rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
                 name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
                 everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
+                member: { type: [string, "null"], format: uuid, description: "The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent" }
                 keep: { type: string, enum: [full, brief], default: full, description: "«Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks" }
       responses:
         "201":
@@ -8765,6 +8874,24 @@ components:
               result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection" }
               older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
         name_changed: { type: boolean }
+        before:
+          type: array
+          description: "Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF»"
+          items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: [string, "null"] } } }
+        claims: { type: integer, description: "Cards that name the own id as former: «Claim to be you: 2»" }
+
+    PeopleSettings:
+      type: object
+      properties:
+        pass: { type: boolean }
+        get: { type: boolean }
+
+    TeamPeople:
+      type: object
+      required: [brought, count]
+      properties:
+        brought: { type: boolean }
+        count: { type: integer }
 
     CardEnvelope:
       type: object
@@ -8821,12 +8948,17 @@ components:
         met_count: { type: integer }
         removed: { type: integer }
         removed_rows: { type: array, items: { $ref: "#/components/schemas/PersonRow" } }
+        not_met: { type: array, items: { $ref: "#/components/schemas/PersonRow" }, description: "Cards whose id belongs to nobody met here (net-13)" }
+        not_met_count: { type: integer }
+        pass: { type: boolean }
+        get: { type: boolean }
+        servers: { type: integer, description: "Connected servers with business cards: «Pass cards» shows from two" }
 
     PersonPage:
       allOf:
         - { $ref: "#/components/schemas/PersonRow" }
         - type: object
-          required: [me, ids, like, same_id, card]
+          required: [me, ids, like, same_id, card, claim, claims]
           properties:
             me: { type: boolean }
             ids:
@@ -8863,6 +8995,31 @@ components:
                     about: { type: [string, "null"] }
                     at: { type: [string, "null"], format: date }
                     gone: { type: boolean }
+            claim:
+              description: "«Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here"
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [was, who, name, met, check, old, before, denied, writes]
+                  properties:
+                    was: { type: string }
+                    who: { type: [string, "null"] }
+                    name: { type: [string, "null"] }
+                    met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }
+                    check: { type: boolean }
+                    old: { type: boolean }
+                    before:
+                      oneOf:
+                        - type: "null"
+                        - type: object
+                          required: [name, about, at]
+                          properties:
+                            name: { type: [string, "null"] }
+                            about: { type: [string, "null"] }
+                            at: { type: string, format: date }
+                    denied: { type: [string, "null"], format: date }
+                    writes: { type: [string, "null"], format: date }
+            claims: { type: integer, description: "«Claim to be this person: 2»" }
 
     Identity:
       type: object
@@ -9216,7 +9373,7 @@ components:
         kind: { type: string }
         ref: { type: string }
         label: { type: [string, "null"] }
-        by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] } } }
+        by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] }, num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1" }, label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" } } }
         at: { type: string, format: date-time }
         related:
           description: "The second line of the event: for a new deviation — the record it replaces; for a superseded record — the deviation that replaced it; for a closed question — the decision. null — none"
@@ -11177,6 +11334,9 @@ components:
       required: [name, others]
       properties:
         name: { type: [string, "null"], description: "Who made the change, in the nominative («Анна»); null with others" }
+        uid: { type: [string, "null"], format: uuid, description: "The person of name; null without a name" }
+        num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1" }
+        label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" }
         others: { type: boolean, description: "Several people changed it: the screen says «другие участники» / others" }
         agent: { type: [string, "null"], description: "The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author" }
         observed_model: { type: [string, "null"], description: "With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known" }

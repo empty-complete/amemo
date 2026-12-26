@@ -250,7 +250,7 @@ async def remote_connect(request: Request) -> JSONResponse:
     made = await _call(request, lambda conn: api.remote_connect(
         conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), label=body.get("label"),
         moved=body.get("moved", False), rebuilt=body.get("rebuilt"), name=body.get("name"),
-        everywhere=body.get("everywhere", False), keep=body.get("keep", "full")))
+        everywhere=body.get("everywhere", False), member=body.get("member"), keep=body.get("keep", "full")))
     if made.get("keep") == "brief":                  # «кратко»: no copy, no first exchange (net-9)
         return JSONResponse(made, status_code=201)
     sync.BUSY.add(made["name"])
@@ -368,6 +368,7 @@ ROUTES = [
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),
     Route(f"{TEAM}/me", _team_proxy("me"), methods=["PUT"]),
+    Route(f"{TEAM}/people", _team_proxy("people"), methods=["GET", "PUT"]),
     Route(f"{TEAM}/people/{{card}}", _team_proxy("people/{card}"), methods=["DELETE", "PUT"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
     Route(f"{API}/sync/keys", sync_keys, methods=["GET"]),

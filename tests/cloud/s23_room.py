@@ -12,6 +12,8 @@ from pathlib import Path
 from live import URL, check, sh, step, wait
 
 HELP = Path(__file__).with_name("yhelp.py")
+# what the check asks of every note: a plain explanation and what it stands on
+SHORT = {"summary_plain": {"ru": "Проверка общего текста."}, "basis": "author"}
 
 
 class Stream:
@@ -76,7 +78,7 @@ def run(world):
     anna, boris = team.members
     server = world.server
     with step("a record of the cloud crystal; both edit it"):
-        anna.write("Общий текст", crystal=anna.team_id, kind="note", body={"ru": "Мачта стоит."})
+        anna.write("Общий текст", crystal=anna.team_id, kind="note", body={"ru": "Мачта стоит."}, **SHORT)
         anna.exchange()
         boris.exchange()
         record, base = server.sql("SELECT r.atom_id, r.id FROM atom_current r WHERE "
@@ -88,7 +90,7 @@ def run(world):
     with step("Boris asks, Anna answers yes with her text; Boris enters"):
         b.post({"type": "ask", "record": record})
         wait("Anna is asked", lambda: a.last("ask"), timeout=5, every=0.1)
-        share = {"base": base, "payload": {"kind": "note", "label": {"ru": "Общий текст"},
+        share = {"base": base, "payload": {"kind": "note", **SHORT, "label": {"ru": "Общий текст"},
                                            "body": {"ru": "Мачта стоит."}}, "slot": "ru", "client": 11}
         room = a.post({"type": "answer", "record": record, "to": b.conn, "yes": True, "share": share})
         wait("Boris has the answer", lambda: b.last("answer"), timeout=5, every=0.1)

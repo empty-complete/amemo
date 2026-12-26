@@ -1585,6 +1585,7 @@
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",
       "key_needed": "The private key is needed.",
+      "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
@@ -1786,7 +1787,8 @@
       "document_cited": "Records cite this document.",
       "records": "Records cite the file.",
       "bad_link": "Paste the link again.",
-      "nothing_connected": "No cloud crystal."
+      "nothing_connected": "No cloud crystal.",
+      "other_file": "This is another file."
     }
   },
   "roles": {
