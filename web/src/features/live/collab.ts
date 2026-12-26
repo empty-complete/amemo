@@ -185,6 +185,18 @@ export class SharedText {
     this.o.onChange?.();
   }
 
+  /** Again after a refused entry: a document the room never opened brings its draft again (resume); one that was
+   * open joins and gets the whole room. */
+  retryMode(): "join" | "resume" {
+    return this.opened ? "join" : "resume";
+  }
+
+  /** Its text may go into the draft of this computer: only a document the room has opened holds the text; an
+   * empty one waiting for the room would overwrite the draft with "". */
+  keepable() {
+    return this.opened && this.state !== "joining";
+  }
+
   /** The body of the draft with the live text in its slot. */
   payload(share: { payload: Record<string, unknown>; slot: string }) {
     const body = { ...((share.payload.body as Record<string, string> | undefined) ?? {}) };

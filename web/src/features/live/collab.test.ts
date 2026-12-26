@@ -307,3 +307,36 @@ describe("a room made again (read-3 together-send-0)", () => {
     expect(a.o.room).toBe("room-2");
   });
 });
+
+describe("a refused entry (read-3 together-send-3)", () => {
+  it("keeps the draft and brings it again: no empty text goes into the draft, the retry resumes", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let up = false;
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "room-1",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: { body: { ru: "только в черновике" } }, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        return up
+          ? ok({ room: "room-1", left: [] })
+          : { ok: false, status: 503, json: null, code: "live_off" };
+      },
+    });
+    await e.enter("resume");
+    expect(e.state).toBe("offline");
+    expect(e.keepable()).toBe(false); // the draft is not overwritten with the empty document
+    expect(e.retryMode()).toBe("resume");
+    up = true;
+    await e.enter(e.retryMode());
+    const share = sent[1]?.share as { payload: { body: { ru: string } } };
+    expect(sent[1]?.type).toBe("room.resume");
+    expect(share.payload.body.ru).toBe("только в черновике");
+    e.receive("room.open", { room: "room-1", update: b64(Y.encodeStateAsUpdate(new Y.Doc())), version: 0 });
+    expect(e.keepable()).toBe(true);
+    expect(e.retryMode()).toBe("join");
+  });
+});

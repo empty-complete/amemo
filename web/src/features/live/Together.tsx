@@ -158,7 +158,10 @@ export function useTogether(i: TogetherInput): Together {
   useEffect(() => {
     const inst = shared;
     if (inst?.state !== "offline" || !crystal) return;
-    const timer = setTimeout(() => void inst.enter("join"), liveStream.get(crystal)?.open ? 1000 : RETRY);
+    const timer = setTimeout(
+      () => void inst.enter(inst.retryMode()),
+      liveStream.get(crystal)?.open ? 1000 : RETRY,
+    );
     return () => clearTimeout(timer);
   }, [shared, tick, version, crystal]);
 
@@ -169,7 +172,7 @@ export function useTogether(i: TogetherInput): Together {
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick is every change of the shared text
   useEffect(() => {
     const inst = shared;
-    if (!inst || !key.current?.room || inst.state === "joining") return;
+    if (!inst || !key.current?.room || !inst.keepable()) return;
     const timer = setTimeout(() => {
       const share = { payload: input.current.draft(), slot: input.current.slot };
       const body: SharedDraft = {
