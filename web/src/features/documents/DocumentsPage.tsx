@@ -13,6 +13,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { FileState } from "../source/FileState";
 import { AddDocument } from "./AddDocument";
+import { JobBar } from "./JobBar";
 import "./i18n/load";
 import "./documents.css";
 
@@ -39,6 +40,7 @@ export function DocumentsPage() {
         <h1 id="docs-title">{t("docs.title")}</h1>
         {owner && <AddDocument />}
       </header>
+      {owner && <JobBar />}
       {docs.error && <p role="alert">{errorText(docs.error, t("chat.offline"))}</p>}
       {docs.isLoading && <RegionState state="loading" />}
       {docs.data && !rows.length && <p className="muted">{t("docs.empty")}</p>}

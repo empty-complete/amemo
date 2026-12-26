@@ -300,6 +300,8 @@ export const handlersDocuments = [
     return HttpResponse.json({ removed: chosen.length });
   }),
   http.get("*/api/v1/documents/:id", ({ params }) => {
+    // only a card id: other paths of /documents (jobs and later ones) go to their own mocks
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(params.id))) return undefined;
     const r = rows.find((x) => x.id === params.id || x.card === params.id);
     if (!r?.card) return problem(404, "not_found");
     return HttpResponse.json(card(r));

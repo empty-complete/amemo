@@ -614,7 +614,7 @@ class AddedFile:
     pages: int | None       # число прочитанных страниц текста (None — текста нет или выброшен)
 
 
-def _read_once(file: Path) -> tuple[str, os.stat_result, sources.Extracted | None]:
+def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
     """Отпечаток и текст файла (раздел 6.1). До READ_IN_MEMORY байты читаются один раз в память, отпечаток — из
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
     текста. Файл менялся — текст None (вызывающий показывает «Меняется»); отпечаток — до чтения текста."""
@@ -628,7 +628,7 @@ def _read_once(file: Path) -> tuple[str, os.stat_result, sources.Extracted | Non
     except OSError as e:
         raise ObjectError(f"{file.name}: the file is not readable ({e.strerror or e})", code="not_readable") from e
     try:
-        got = sources.extract_text(file)
+        got = sources.extract_text(file, only=only) if only is not None else sources.extract_text(file)
     except (OSError, sources.OcrError, ValueError, RuntimeError):
         got = sources.Extracted(None)
     try:
@@ -647,10 +647,12 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
     заменяется), и число страниц → object_facts. Число прочитанных страниц или None."""
     if conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (digest,)).fetchone() is not None:
         return None
+    numbers = list(got.numbers) if got.numbers is not None else None
     if got.pages is not None:
         pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
-        rows = [(digest, i + 1, t, "ocr" if i + 1 in got.ocr else "image" if i + 1 in got.image else "layer")
-                for i, t in enumerate(pages)]
+        nums = numbers or list(range(1, len(pages) + 1))
+        rows = [(digest, k, t, "ocr" if k in got.ocr else "image" if k in got.image else "layer")
+                for k, t in zip(nums, pages)]
     else:
         rows = [(digest, 0, "", "image" if got.ocr_unavailable else "none")]
     with conn.cursor() as cur:
@@ -658,22 +660,27 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
                         "ON CONFLICT DO NOTHING", rows)
     if got.pages is None:
         return None
-    count = len(got.pages)
+    count = got.total if numbers is not None else len(got.pages)
+    read = numbers or list(range(1, count + 1))
     if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is not None:
         conn.execute("INSERT INTO object_facts (digest, pages, read_pages, read_at) VALUES (%s, %s, %s::jsonb, %s) "
                      "ON CONFLICT (digest) DO UPDATE SET pages = EXCLUDED.pages, read_pages = EXCLUDED.read_pages, "
-                     "read_at = EXCLUDED.read_at",
-                     (digest, count, "[" + ",".join(str(i + 1) for i in range(count)) + "]", at))
+                     "read_at = EXCLUDED.read_at", (digest, count, "[" + ",".join(map(str, read)) + "]", at))
     return count
 
 
-def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent: str) -> AddedFile:
-    """«Добавить»: файл из любой папки (путь уже прошёл places.allowed) → объект и версия (описание модуля)."""
+COVER_PAGES = (1, 2, -1)      # страницы карточки: первые две и последняя (раздел 6.1)
+
+
+def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent: str,
+             only: tuple[int, ...] | None = None) -> AddedFile:
+    """«Добавить»: файл из любой папки (путь уже прошёл places.allowed) → объект и версия (описание модуля). only —
+    читать только эти страницы PDF (папка, lit-7: COVER_PAGES); остальные дочитывает extraction, когда нужны."""
     _require_autocommit(conn)
     _check_agent(agent)
     file = Path(file)
     name = _nfc(file.name)
-    digest, st, got = _read_once(file)
+    digest, st, got = _read_once(file, only)
     _remember(file, st, digest)
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -1159,13 +1166,27 @@ def text(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
     return extraction(conn, store, object_id, n).pages
 
 
-def _from_cache(cached: list) -> sources.Extracted:
-    """Текст версии из строк object_text (page, text, text_source)."""
+def _from_cache(cached: list, total: int | None = None) -> sources.Extracted:
+    """Текст версии из строк object_text (page, text, text_source). Номер страницы берётся из строки, не из места в
+    списке (lit-7): страница, которой нет (прочитана часть, total — число страниц файла), — пустая строка, и такой
+    ответ несёт numbers — номера прочитанных страниц: неполный текст не выдаётся за целый."""
     if cached[0][0] == 0:
         return sources.Extracted(None, ocr_unavailable=cached[0][2] == "image")
     image = frozenset(page for page, _, src in cached if src == "image")
-    return sources.Extracted([t for _, t, _ in cached], frozenset(page for page, _, src in cached if src == "ocr"),
-                             image, bool(image))
+    ocr = frozenset(page for page, _, src in cached if src == "ocr")
+    last = max(total or 0, cached[-1][0])
+    by_page = {page: text for page, text, _ in cached}
+    pages = [by_page.get(i, "") for i in range(1, last + 1)]
+    numbers = None if len(by_page) == last else tuple(sorted(by_page))
+    return sources.Extracted(pages, ocr, image, bool(image), numbers=numbers, total=last if numbers else None)
+
+
+def _facts_pages(conn, digest: str) -> tuple[int | None, list | None]:
+    """(число страниц файла, номера прочитанных страниц) из object_facts; до 0070 и без строки — (None, None)."""
+    if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is None:
+        return None, None
+    row = conn.execute("SELECT pages, read_pages FROM object_facts WHERE digest = %s", (digest,)).fetchone()
+    return (row[0], row[1]) if row else (None, None)
 
 
 def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int) -> sources.Extracted:
@@ -1184,14 +1205,19 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         return sources.Extracted(None)
     cached = conn.execute("SELECT page, text, text_source FROM object_text WHERE digest = %s ORDER BY page",
                           (digest,)).fetchall()
-    if cached and not (any(src == "image" for _, _, src in cached) and sources.ocr_languages()):
-        return _from_cache(cached)
+    total, read = _facts_pages(conn, digest)
+    # прочитана часть страниц (папка читает первые две и последнюю, lit-7): недостающие дочитываются сейчас
+    partial = bool(cached) and cached[0][0] != 0 and total is not None and read is not None and len(read) < total
+    if cached and not partial and not (any(src == "image" for _, _, src in cached) and sources.ocr_languages()):
+        return _from_cache(cached, total)
     try:
         file = locate(conn, store, object_id, n)
     except NotHere:
         if cached:                  # байтов здесь нет, а текст прочитан раньше: он и служит, распознавать нечего
-            return _from_cache(cached)
+            return _from_cache(cached, total)
         raise
+    if partial:
+        return _read_rest(conn, digest, name, file, cached, total)
     # чтение выбирается по имени версии, а не по имени пути, который нашёл locate: те же байты под «a.pdf.bak»
     got = sources.extract_text(file, PurePosixPath(name).suffix if name else None)
     if got.pages is None and cached and cached[0][0] != 0:
@@ -1221,6 +1247,30 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
     return got
+
+
+def _read_rest(conn, digest: str, name: str | None, file: Path, cached: list, total: int) -> sources.Extracted:
+    """Дочитать страницы, которых нет (прочитана часть, lit-7): весь текст из тех же байт; новые строки добавляются,
+    прочитанные не меняются (текст не кэш, 0070). Байты другие или текста нет — то, что есть, с numbers."""
+    got = sources.extract_text(file, PurePosixPath(name).suffix if name else None)
+    try:
+        same = _digest(file) == digest
+    except OSError:
+        same = False
+    if not same or got.pages is None:
+        return _from_cache(cached, total)
+    pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
+    have = {page for page, _, _ in cached}
+    rows = [(digest, i + 1, t, "ocr" if i + 1 in got.ocr else "image" if i + 1 in got.image else "layer")
+            for i, t in enumerate(pages) if i + 1 not in have]
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
+                        "ON CONFLICT DO NOTHING", rows)
+        cur.execute("UPDATE object_facts SET pages = %s, read_pages = %s::jsonb, read_at = %s WHERE digest = %s",
+                    (len(pages), "[" + ",".join(str(i + 1) for i in range(len(pages))) + "]", _now(), digest))
+    by_page = {page: text for page, text, _ in cached}
+    whole = [by_page.get(i + 1, t) for i, t in enumerate(pages)]      # прочитанное раньше остаётся как было
+    return sources.Extracted(whole, got.ocr, got.image, got.ocr_unavailable)
 
 
 def mark(conn: psycopg.Connection, object_id: uuid.UUID | str, status: str, *, agent: str,
