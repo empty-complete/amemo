@@ -63,3 +63,25 @@ def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):
     assert client.post(url, json={"ticket": ticket}).json() == {"state": "in_place"}
     got = client.post(url, json={"ticket": ticket})
     assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"
+
+
+def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
+        pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    """П7.7: подборка без файлов — источник no_file и пункт imported; «Указать» тот же файл — своя сверка даёт ok,
+    пункт закрыт."""
+    from amemo import bundle, lookup
+    from test_bundle_import import OTHER, _export, _prepare, _seed, _source_row
+
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "bare", with_files=False)
+    r = bundle.import_(pg2, store2, tmp_path / "bare", agent=OTHER)
+    assert _source_row(pg2, refs["@m"]) == ("no_file", None)
+    [item] = [q for q in r.queued if q["reason"] == "imported"]
+    oid = lookup.get(pg2, "atom", refs["@m"])["sources"][0]["object"].split(":", 1)[1]
+    elsewhere = tmp_path / "elsewhere" / "заметка.md"
+    elsewhere.parent.mkdir()
+    shutil.copyfile(docs / "заметка.md", elsewhere)
+    moved.bind(pg2, store2, oid, 1, elsewhere, agent="person:ann")
+    assert _source_row(pg2, refs["@m"])[0] == "ok"
+    assert pg2.execute("SELECT state FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0] == "done"
