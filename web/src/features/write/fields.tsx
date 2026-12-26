@@ -407,7 +407,7 @@ function TagsField({
           aria-expanded={sug.open}
           aria-label={pickText(f.label, lang)}
           value={text}
-          placeholder={t("edit.add_tag")}
+          placeholder={t(f.key === "codes" ? "edit.add_code" : "edit.add_tag")}
           onChange={(e) => {
             setText(e.target.value);
             sug.reopen();

@@ -789,6 +789,7 @@
     "object_unconfirmed": "Creation not confirmed. Look for the object in the list.",
     "add_record": "+ Record",
     "add_tag": "+ Tag",
+    "add_code": "+ Code",
     "add_prop": "Property",
     "prop_name": "Property name",
     "quantity": "Quantity",
@@ -940,7 +941,7 @@
     "send_public": "Save without private text",
     "public_saved": "The public part is in the crystal; the original in drafts.",
     "device_saving": "Saving…",
-    "device_saved": "Saved on device",
+    "device_saved": "Saved",
     "device_failed": "Not saved on this device. The text stays in the editor.",
     "retry_device": "Retry saving on this device",
     "hint": "@ {{kind}}, # tag, [[ link to a note"

@@ -12,6 +12,7 @@ import { apiFetch } from "../../api/auth";
 import { errorText, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
+import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
@@ -111,7 +112,10 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
     >
       <Modal className="modal docs-export docs-import">
         <Dialog ref={box} className="modal__in" aria-label={t("docs.import.do.import")}>
-          <Heading slot="title">{t("docs.import.do.import")}</Heading>
+          <div className="modal__bar">
+            <Heading slot="title">{t("docs.import.do.import")}</Heading>
+            <IconButton icon="cross" label={t("window.close")} isDisabled={run.isPending} onPress={onClose} />
+          </div>
           <FileButton
             accept={IMPORT_TYPES}
             chosen={file?.name}

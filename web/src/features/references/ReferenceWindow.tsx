@@ -16,6 +16,7 @@ import {
   referenceApi,
 } from "../../api/references";
 import { Check } from "../../ui/Check";
+import { IconButton } from "../../ui/IconButton";
 import { Radios } from "../../ui/Radios";
 import { keep, recall } from "../../ui/remember";
 import { Select } from "../../ui/Select";
@@ -120,9 +121,12 @@ export default function ReferenceWindow({
   const error = answer.error ?? job.error;
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
-      <Modal className="modal refs">
+      <Modal className="modal refs-win">
         <Dialog className="modal__in" aria-label={t("refs.title")}>
-          <Heading slot="title">{t("refs.title")}</Heading>
+          <div className="modal__bar">
+            <Heading slot="title">{t("refs.title")}</Heading>
+            <IconButton icon="cross" label={t("window.close")} onPress={onClose} />
+          </div>
           <div className="refs__controls">
             {styles.data && style && (
               <StyleSelect styles={styles.data.styles} value={style} onChange={setStyle} />

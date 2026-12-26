@@ -50,7 +50,8 @@
 .merge__opt {
   flex-wrap: wrap;
 }
-.merge__opt .merge__name {
+.merge__opt .merge__name,
+.merge__hit .merge__name {
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -74,16 +75,6 @@
 .mergebar > span:first-of-type {
   flex: 1;
   min-width: 0;
-}
-.merge__hit .merge__name {
-  flex: 1;
-}
-.merge__when {
-  flex: none;
-  font-size: var(--t-label);
-}
-.merge__hit .merge__name {
-  flex: 1;
 }
 .merge__when {
   flex: none;
