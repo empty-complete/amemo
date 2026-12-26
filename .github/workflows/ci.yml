@@ -87,6 +87,8 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
+      - name: The code of the last release (test_bundle_a18_reader reads it)
+        run: git fetch -q --depth 1 origin refs/tags/v0.1.0a18:refs/tags/v0.1.0a18
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
