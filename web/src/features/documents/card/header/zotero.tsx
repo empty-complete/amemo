@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../../api/client";
+import type { components } from "../../../../api/schema";
 import { IconButton } from "../../../../ui/IconButton";
 import { SendDialog } from "../../../zotero/SendDialog";
 import { useZoteroOn } from "../../../zotero/useZoteroOn";
@@ -23,7 +24,10 @@ export default function ZoteroButtons({ card }: { card: CardInfo }) {
   // the same address and key as the card page: the answer is already in the cache
   const got = useQuery({
     queryKey: ["document-card", card.id],
-    queryFn: async () => data(await api.GET("/documents/{id}", { params: { path: { id: card.id } } })),
+    queryFn: async () =>
+      data(
+        await api.GET("/documents/{id}", { params: { path: { id: card.id } } }),
+      ) as components["schemas"]["DocumentCard"],
   });
   const place = got.data?.zotero;
   return (
