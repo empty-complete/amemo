@@ -89,7 +89,7 @@ def test_every_line_but_mine_names_the_chats_that_would_read_its_text(app, kb):
                "ARRAY['https://claude.ai/cb'])")
     kb.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, crystals, resource) "
                "VALUES (%s, 'client-one', 'Claude', 'claude.ai', 'model:cloud-claude', 'amemo.read', %s, 'r')",
-               (str(uuid.uuid4()), [personal]))
+               (uuid7(), [personal]))
     cloud_edit(kb, cloud, {"summary_plain": {"ru": "Порядок обхода, облачный вариант"}})
     shown = graph(app, mine)
     own, other = shown["versions"][0], shown["versions"][1]
