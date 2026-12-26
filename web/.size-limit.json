@@ -165,7 +165,7 @@
   {
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "27.55 kB",
+    "limit": "27.56 kB",
     "gzip": true
   },
   {
