@@ -20,12 +20,13 @@ const ICONS: Record<State, IconName> = {
 };
 
 /** Где лежит файл версии: на месте, копия, не найден. «Не найден» — тоном ожидания, не красным (П3.2). */
-export function FileState({ state }: { state?: State | null }) {
+export function FileState({ state }: { state?: string | null }) {
   const { t } = useTranslation();
-  if (!state) return null;
+  // a state whose word comes with a later part (no place, no file, in Zotero, in a cloud crystal) is not shown yet
+  if (!state || !(state in ICONS)) return null;
   return (
     <span className={`file-state file-state-${state}`} data-state={state}>
-      <Icon name={ICONS[state]} size={14} />
+      <Icon name={ICONS[state as State]} size={14} />
       {t(`source.state.${state}`)}
     </span>
   );

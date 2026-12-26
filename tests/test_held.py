@@ -58,7 +58,7 @@ def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keep
     two = _drop(client, "замеры.pdf", _pdf("readings"))
     assert one["state"] == two["state"] == "no_place" and len(_held_files(tmp_path)) == 2
     again = _client(serve, tmp_path)                                  # a restart of the service
-    rows = {r["id"]: r for r in again.get("/api/v1/documents").json()["items"]}
+    rows = {r["object"]: r for r in again.get("/api/v1/documents").json()["items"]}
     assert rows[one["id"]]["state"] == rows[two["id"]]["state"] == "no_place"
     assert again.get("/api/v1/documents/held").json()["count"] == 2
     # a cited file is not deleted: «Записи: 1»
@@ -79,7 +79,7 @@ def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keep
     assert _held_files(tmp_path) == []
     store = tmp_path / "objects"
     assert not store.exists() or not any(p.is_file() for p in store.rglob("*"))
-    rows = {r["id"]: r for r in again.get("/api/v1/documents").json()["items"]}
+    rows = {r["object"]: r for r in again.get("/api/v1/documents").json()["items"]}
     assert rows[one["id"]]["state"] == "in_place"
     # «Удалить» touches only rows «Без места»
     assert again.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 0}

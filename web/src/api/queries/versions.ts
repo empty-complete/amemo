@@ -165,8 +165,22 @@ export const versionsApi = {
     ),
   send: async (ref: string, crystal: string, digest: string, head: string) =>
     data(await api.POST("/records/{ref}/versions/send", { ...rec(ref), body: { crystal, digest, head } })),
+  // with crystal the answer is always VersionActionResult (FamilyAnswer comes only with `with`)
   different: async (ref: string, crystal: string) =>
-    data(await api.POST("/records/{ref}/versions/different", { ...rec(ref), body: { crystal } })),
+    data(
+      await api.POST("/records/{ref}/versions/different", { ...rec(ref), body: { crystal } }),
+    ) as S["VersionActionResult"],
+  /** «Одна запись» (net-2): other stands under ref, the record where the person clicked. */
+  one: async (ref: string, other: string) =>
+    data(await api.POST("/records/{ref}/versions/one", { ...rec(ref), body: { with: other } })),
+  /** «Разные записи» between two rows of cloud crystals; undo: true takes the answer back. */
+  apart: async (ref: string, other: string, undo = false) =>
+    data(
+      await api.POST("/records/{ref}/versions/different", {
+        ...rec(ref),
+        body: { with: other, ...(undo ? { undo: true } : {}) },
+      }),
+    ) as S["FamilyAnswer"],
   answer: async (
     ref: string,
     item: string,

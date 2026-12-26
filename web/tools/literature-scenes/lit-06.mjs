@@ -6,7 +6,7 @@ export default ({ base, t, open, shot }) => ({
       (url) => url.pathname.endsWith("/api/v1/documents"),
       (route) =>
         route.request().method() === "GET"
-          ? route.fulfill({ json: { items: [], next: null } })
+          ? route.fulfill({ json: { items: [], cursor: null, no_card: 0 } })
           : route.continue(),
     );
     await open(page, "/ui/documents");

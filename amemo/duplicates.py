@@ -17,7 +17,7 @@ import uuid
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, lang, names, visibility, vocab
+from . import authorship, cards, lang, names, visibility, vocab
 from .ids import uuid7
 from .maintenance import access
 
@@ -240,6 +240,8 @@ def _ruled(conn: psycopg.Connection, rows, namings: dict) -> list[dict]:
     for x, y in rows:
         if x not in info or y not in info:
             continue
+        if cards.is_card(info[x][1], info[x][3]) or cards.is_card(info[y][1], info[y][3]):
+            continue               # карточки встречаются только по своим ключам (литература 5.7, 5.8)
         key = (info[x][1], info[x][4])
         if key not in namings:
             namings[key] = vocab.naming(conn, key[0], crystal=key[1])

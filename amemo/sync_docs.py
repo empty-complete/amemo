@@ -17,6 +17,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
+from . import cards
 from .catalyst import credits
 
 import psycopg
@@ -27,8 +28,14 @@ FORMAT = "amem.sync/1"
 # merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
+# cards — тела карточек документов (bib, bib_en, bib_by) и поле checked у карточки в push (литература 10.5);
 # keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
-FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys")
+FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
+            "same", "about", "neighbours", "cards")
+# знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
+# отвечают этим форматом — клиент 0.1.0a18 говорит «обновите amemo» и ждёт; клиенту a19 — всегда FORMAT
+STOP_FORMAT = "amem.sync/2"
+NEEDS = ("cards",)                       # умения из sync_need, которые сервер умеет требовать сам
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -85,9 +92,41 @@ def last(conn: psycopg.Connection) -> tuple[int, uuid.UUID | None]:
     return (row[0], row[1]) if row else (0, None)
 
 
-def state(conn: psycopg.Connection, role: str | None, name: str | None = None, *, person=None) -> dict:
+def client_features(value) -> frozenset[str]:
+    """Умения клиента: параметр features (через запятую) или список в теле push; клиент a18 не называет ничего."""
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, (list, tuple)):
+        return frozenset()
+    return frozenset(v.strip() for v in value if isinstance(v, str) and v.strip())
+
+
+def missing_needs(conn: psycopg.Connection, crystal: uuid.UUID, features) -> list[str]:
+    """Умения, которые кристалл требует (sync_need) и которых клиент не назвал; база до 0071 не требует ничего."""
+    if conn.execute("SELECT to_regclass('sync_need')").fetchone()[0] is None:
+        return []
+    named = client_features(features)
+    return [r[0] for r in conn.execute("SELECT need FROM sync_need WHERE crystal = %s ORDER BY need", (crystal,))
+            if r[0] not in named]
+
+
+def _stop(missing: list[str]) -> dict:
+    return {"format": STOP_FORMAT, "needs": missing}
+
+
+def require_need(conn: psycopg.Connection, crystal: uuid.UUID, need: str) -> None:
+    """Первая отправка, которая приносит карточку, пишет строку sync_need в своей транзакции (литература 10.5)."""
+    conn.execute("INSERT INTO sync_need (crystal, need) VALUES (%s, %s) ON CONFLICT DO NOTHING", (crystal, need))
+
+
+def state(conn: psycopg.Connection, role: str | None, name: str | None = None, features=None, *,
+          person=None) -> dict:
+    """GET /sync/state. features — умения клиента (литература 10.5): не названо нужного кристаллу — знак «стоп»."""
     seq, mark = last(conn)
     crystal = team_crystal(conn)
+    missing = missing_needs(conn, crystal, features)
+    if missing:
+        return _stop(missing)
     # kinds — необязательное поле amem.sync/1 (план 2026-12-14-amemo-team-work, решение c): разрешённые и личные виды
     # командного кристалла. Прежний клиент его не читает и работает как раньше; формат не меняется
     from . import team_kinds
@@ -95,7 +134,7 @@ def state(conn: psycopg.Connection, role: str | None, name: str | None = None, *
     return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
             "mark": str(mark) if mark else None, "role": role, "name": name,
             "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES), **_team_state(conn, role),
-            **_keys_state(conn, crystal, role, person)}
+            **_keys_state(conn, crystal, role, person), **_about_state(conn)}
 
 
 def _keys_state(conn: psycopg.Connection, crystal, role: str | None, person) -> dict:
@@ -138,7 +177,7 @@ def require_feature(state: dict, feature: str) -> None:
 
 
 def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None,
-            limit: int = LIMIT_DEFAULT) -> dict:
+            limit: int = LIMIT_DEFAULT, features=None) -> dict:
     """Порция amem.sync/1 после отметки after (mark — отпечаток строки after). Одним снимком: журнал и документы
     согласованы. Строки after нет или отпечаток другой — SyncError cursor_unknown (журнал не тот: сервер
     восстановлен из копии или пересоздан)."""
@@ -149,6 +188,9 @@ def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None
     with conn.transaction():
         conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         crystal = team_crystal(conn)
+        missing = missing_needs(conn, crystal, features)
+        if missing:
+            return _stop(missing)
         if after > 0:
             row = conn.execute("SELECT mark FROM sync_log WHERE seq = %s", (after,)).fetchone()
             if row is None or str(row[0]) != str(mark or ""):
@@ -332,8 +374,15 @@ def _folder_rows(conn, paths: list[str]) -> list[dict]:
     return [{"type": "folder", "path": r[0], "created_at": _iso(r[1])} for r in rows]
 
 
+def _about_state(conn) -> dict:
+    """«about»: 16 characters of the hash of the crystal page (net-8); changed — the client reads the page again."""
+    from . import about
+    found = about.state_hash(conn)
+    return {"about": found} if found else {}
+
+
 def _record_rows(conn, ids: list) -> list[dict]:
-    rows = conn.execute("SELECT id, crystal, kind, status, status_changed_at, created_at, folder FROM atom "
+    rows = conn.execute("SELECT id, crystal, kind, status, status_changed_at, created_at, folder, same FROM atom "
                         "WHERE id = ANY(%s) ORDER BY id", (ids,)).fetchall()
     status: dict = {}
     for s in conn.execute(
@@ -351,7 +400,8 @@ def _record_rows(conn, ids: list) -> list[dict]:
                                            "agent": s[4], "changed_at": _iso(s[5])})
     return [{"type": "record", "id": r[0], "crystal": r[1], "kind": r[2], "status": r[3],
              "status_changed_at": _iso(r[4]), "created_at": _iso(r[5]), "folder": r[6],
-             "status_log": status.get(r[0], []), "folder_log": moves.get(r[0], [])} for r in rows]
+             "status_log": status.get(r[0], []), "folder_log": moves.get(r[0], []),
+             **({"same": list(r[7])} if r[7] else {})} for r in rows]
 
 
 def _revision_rows(conn, ids: list) -> list[dict]:
@@ -484,7 +534,8 @@ def _check_unit(unit) -> dict:
         raise SyncError("units[]: nothing to send", code="bad_request")
     out["records"] = []
     for r in records_:
-        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent"} \
+        if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent", "same",
+                                                "checked"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
                 or isinstance(r.get("n"), bool) or r["n"] < 1 \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
@@ -502,9 +553,23 @@ def _check_unit(unit) -> dict:
                             "without base", code="bad_request")
         if r.get("parent") is not None and propose is None:
             raise SyncError("units[].records[]: parent goes only with propose", code="bad_request")
+        # same (FEATURES: same, net-2) — marks of the records a new record is made of; only with a new record
+        try:
+            from .versions.family import valid_marks
+            marks = valid_marks(r.get("same"), "units[].records[].same")
+        except Exception as e:          # VersionError: the form of the unit
+            raise SyncError(str(e), code="bad_request") from None
+        if marks is not None and (r.get("base") is not None or propose is not None):
+            raise SyncError("units[].records[]: same goes only with a new record", code="bad_request")
+        # checked (FEATURES: cards) — человек отметил свою карточку «Верно» (литература 5.7): только у тела с bib
+        checked = r.get("checked")
+        if checked is not None and (checked is not True or not cards.is_card(r["payload"].get("kind"), r["payload"])):
+            raise SyncError("units[].records[]: checked is true and only on a document card (a body with bib)",
+                            code="bad_request")
         out["records"].append({"id": _fresh(r["id"], "records[].id"), "revision": _fresh(r["revision"],
                                "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base"),
-                               "propose": propose is True,
+                               "same": marks,
+                               "propose": propose is True, "checked": checked is True,
                                "parent": _uuid(r["parent"], "records[].parent") if propose else None})
     out["links"] = []
     for link in links_:
@@ -572,6 +637,24 @@ def _rewrite(payload: dict, names: dict[str, str]) -> dict:
     for path in canon.ref_fields("atom"):
         walk(body, path.split("."))
     return body
+
+
+def _held_by_mark(conn, crystal, records_: list[dict]) -> list[str]:
+    """version_there (net-2): the new records of a unit that the crystal already holds by a mark — a record whose
+    mark is named in same, a record that names one of the same marks, or a record that names the mark of the new
+    record's id. One pass over the ids of the crystal, only when the unit carries marks."""
+    from .versions.family import MARK_SQL, mark
+    wanted = [(r["id"], r["same"]) for r in records_ if r.get("same") and r["base"] is None and not r["propose"]]
+    if not wanted:
+        return []
+    out = []
+    for rid, marks in wanted:
+        row = conn.execute(
+            f"SELECT 1 FROM atom a WHERE a.crystal = %s AND a.id <> %s AND ({MARK_SQL.format(a='a')} = ANY(%s::text[]) "
+            "OR a.same && %s::text[] OR %s = ANY(a.same)) LIMIT 1", (crystal, rid, marks, marks, mark(rid))).fetchone()
+        if row is not None:
+            out.append(f"atm:{rid}")
+    return out
 
 
 def _report(code: str, message: str, **details) -> dict:
@@ -781,6 +864,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
     if not isinstance(body, dict) or body.get("format") != FORMAT:
         raise SyncError(f"format: {FORMAT} is required", code="format", status=400)
     crystal = team_crystal(conn)
+    # знак «стоп» (литература 10.5): клиент, который не назвал умения, нужного кристаллу, ничего не отправляет
+    if missing_needs(conn, crystal, body.get("features")):
+        raise SyncError("this cloud crystal holds document cards that this amemo cannot read: update amemo",
+                        code="client_too_old", status=409)
     if str(body.get("crystal")) != str(crystal) or str(body.get("base")) != str(crystal):
         raise SyncError("crystal and base must name the team crystal of this server", code="bad_request")
     # installation — a stable id the computer keeps across invitations (sync.installation): the same computer stays
@@ -792,6 +879,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
     if not isinstance(units, list) or not 1 <= len(units) <= UNITS_MAX:
         raise SyncError(f"units: from 1 to {UNITS_MAX}", code="bad_request")
     checked = [_check_unit(u) for u in units]
+    if any(r["checked"] for u in checked for r in u["records"]) and not agent.startswith("person:"):
+        raise SyncError("units[].records[].checked: only a person marks a card as right", code="bad_request")
     sweep_uploads(state_dir)
     out = []
     for unit in checked:
@@ -879,6 +968,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         if code:
                             raise _Undo(_report(code, "the files of the sources are missing or differ: send them "
                                                       "first"))
+                    there = _held_by_mark(conn, crystal, unit["records"])
+                    if there:
+                        raise _Undo(_report("version_there", "the crystal already holds these records: send a version "
+                                                             "instead", there=there))
                     if proposals:
                         result = check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
                                               provider=provider, on_semantic_error="skip", crystal=crystal,
@@ -888,6 +981,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         for record in unit["records"]:
                             if record["base"] is None and not record["propose"] and record["n"] > 1:
                                 credits.save(conn, record["revision"], {"writer": None})
+                            if record.get("same"):     # written with the new row and never changed after
+                                conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL",
+                                             (record["same"], record["id"]))
+                        _card_status(conn, unit["records"], agent=agent)
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
             except _Undo as undo:
@@ -901,6 +998,26 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                 except OSError:
                     pass
     return {"format": FORMAT, "units": out}
+
+
+def _card_status(conn, records_: list[dict], *, agent: str) -> None:
+    """Статус карточек единицы ставит сервер (литература 5.7): с checked — verified, без него — auto_verified, то есть
+    черновик. Первая карточка в кристалле пишет строку sync_need: клиенту без умения cards — знак «стоп»."""
+    from datetime import datetime, timezone
+
+    from . import records
+    crystal = None
+    for r in records_:
+        if r["propose"] or not cards.is_card(r["payload"].get("kind"), r["payload"]):
+            continue
+        if crystal is None:
+            crystal = team_crystal(conn)
+            require_need(conn, crystal, "cards")
+        current = conn.execute("SELECT c.id FROM atom_current c WHERE c.atom_id = %s", (r["id"],)).fetchone()
+        if current is None or current[0] != r["revision"]:
+            continue                                   # ревизия не стала текущей: статус записи не её
+        records.set_status_locked(conn, "atom", r["id"], "verified" if r["checked"] else "auto_verified",
+                                  agent=agent, reason=None, at=datetime.now(timezone.utc))
 
 
 def _links_only(conn, links: list[dict], *, agent: str, reason, crystal) -> None:

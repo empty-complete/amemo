@@ -236,9 +236,12 @@ def drop(conn: psycopg.Connection, digests: list[str]) -> int:
     записей. Строки, которые не «Без места», не трогаются."""
     rows = _held(conn, digests)
     for digest, _, _ in rows:
+        # the card of the file holds it as a source without a quote (lit-15): it is not a record that cites the file
         cited = conn.execute(
-            "SELECT count(DISTINCT r.atom_id) FROM atom_current r JOIN object_version v ON v.digest = %s WHERE "
-            "EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = r.id AND s.object_id = v.object_id) OR "
+            "SELECT count(DISTINCT r.atom_id) FROM atom_current r JOIN atom a ON a.id = r.atom_id "
+            "JOIN object_version v ON v.digest = %s WHERE "
+            "EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = r.id AND s.object_id = v.object_id AND "
+            "  NOT (s.quote IS NULL AND a.kind IN ('document', 'edition'))) OR "
             "r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || v.object_id::text))",
             (digest,)).fetchone()[0]
         if cited:

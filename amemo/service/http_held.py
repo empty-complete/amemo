@@ -17,7 +17,7 @@ from pathlib import Path
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import documents, held, places, team
+from .. import cards_fill, documents, held, places, team
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from . import problems, session, tickets
@@ -58,7 +58,13 @@ async def add_bytes(request, agent: str):
         def call(conn):
             if team.initialised(conn):
                 raise Refused("unavailable", 403)
-            return held.take(conn, request.app.state.store, part, name, source=source, agent=agent)
+            got = held.take(conn, request.app.state.store, part, name, source=source, agent=agent)
+            # a file added by bytes gets its card as one added by path (lit-15, П5.1); held bytes are found by locate
+            try:
+                card = cards_fill.from_file(conn, request.app.state.store, got["id"], got["version"], agent=agent)
+            except Refused:
+                card = None
+            return {**got, "card": str(card) if card else None}
 
         result = await _call(request, call)
     except (Refused, held.HeldError) as exc:

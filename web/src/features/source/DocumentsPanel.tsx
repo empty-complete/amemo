@@ -315,7 +315,8 @@ export function DocumentActions({ id, ...context }: { id: string } & DocumentCon
     enabled: !!owner && expanded,
     gcTime: 0,
     retry: false,
-    queryFn: async () => data(await api.GET("/documents/{id}", { params: { path: { id } } })),
+    // a file id answers DocumentEntry; a card id (lit-15) never comes from this panel
+    queryFn: async () => data(await api.GET("/documents/{id}", { params: { path: { id } } })) as Doc,
   });
   if (!owner) return null;
   return (
@@ -340,7 +341,8 @@ export function DocumentsPanel() {
     initialPageParam: 0,
     gcTime: 0,
     queryFn: async ({ pageParam }) =>
-      data(await api.GET("/documents", { params: { query: { offset: pageParam } } })),
+      // with offset the service answers the earlier list of files (DocumentList)
+      data(await api.GET("/documents", { params: { query: { offset: pageParam } } })) as S["DocumentList"],
     getNextPageParam: (last) => last.next ?? undefined,
   });
   if (!owner) return null;

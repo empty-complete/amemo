@@ -80,7 +80,6 @@ const CODES = new Set([
   "review_claimed",
   "private_mark",
   "version_there",
-  "version_elsewhere",
   "places_open",
   "base_lost",
 ]);

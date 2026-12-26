@@ -529,6 +529,26 @@ Reading never moves the mark; only the person does, with `amemo news --read` or 
 lines, once per session); it does not move the mark either. `GET /api/v1/crystals` carries the unread count of each
 crystal; on a member's device it comes from the last exchange.
 
+## The crystal page, links and neighbours
+
+Every member sees the page «О кристалле» ("About"): what the crystal is about, its topics with counts, the number of
+records and the owner. An administrator writes «О чём» and picks up to 20 topics (`PUT /api/v1/about`); the number and
+the frequent tags are counted at most once an hour.
+
+Nobody outside sees the crystal until an administrator makes a link (`POST /api/v1/about/links`, at most 20 open). The
+link `https://<address>/about#<code>` shows only the name, «О чём», the chosen topics and the number rounded to two
+digits; the code is shown once and kept only as a hash. Without a link, with a wrong or a closed one the server answers
+404, the same way each time.
+
+A neighbour is an introduction: the page of another crystal, added by its link (`POST /api/v1/neighbours`, at most 50).
+Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server
+that goes down cuts nobody off from the others. «Назначить владельцем» makes an acting administrator the owner; the
+owner cannot be removed until another owner is named.
+
+One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
+«Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
+rows until the person says «Одна запись» or «Разные записи».
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.

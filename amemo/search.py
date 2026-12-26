@@ -319,15 +319,36 @@ def _channel_targets(target, kinds, classes) -> tuple[Target, ...]:
     return ("atom",)
 
 
-def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: dict, target=None) -> None:
+def _kind_conditions(table: str, kinds, classes, conditions: list[str], params: dict, target=None,
+                     cards: bool | None = None) -> None:
     """Условие вида атома: kind и устаревший entity_class сливаются в один отбор kind; устаревший target entity —
-    виды семьи object."""
+    виды семьи object. cards — карточки документов: None — только при виде document (или по доверенному ключу),
+    False — никогда (проверка одинаковых записей, литература 5.7)."""
     merged = tuple(dict.fromkeys((kinds or ()) + (classes or ()))) or None
     if merged is not None:
         conditions.append("rec.kind = ANY(%(kinds)s)")
         params["kinds"] = list(merged)
     if target == "entity":
         conditions.append(f"rec.kind IN {OBJECT_CODES_FOR_RECORD}")
+    if cards is False or merged is None or "document" not in merged:
+        # карточка — не ответ обычного поиска (литература 5.7): только по виду document или по доверенному ключу
+        known = " OR " + _CARD_KEY_MATCH if "card_keys" in params and cards is not False else ""
+        conditions.append(f"(rec.kind <> 'document' OR NOT {_CARD_REVISION}{known})")
+
+
+# ревизия находки — карточка (cards.is_card: вид document и блок bib); rec.kind уже document
+_CARD_REVISION = "EXISTS (SELECT 1 FROM atom_revision cr WHERE cr.id = d.revision_id AND cr.payload ? 'bib')"
+# запрос равен доверенному ключу карточки (card_key, литература 5.7 и 5.8)
+_CARD_KEY_MATCH = ("EXISTS (SELECT 1 FROM card_key ck WHERE ck.atom_id = d.record_id AND ck.trusted "
+                   "AND ck.kind || ':' || ck.value = ANY(%(card_keys)s))")
+
+
+def _card_keys(conn: psycopg.Connection, query: str, params: dict) -> None:
+    """Ключи карточки, которым может быть равен запрос, — в params["card_keys"]; базе без card_key (до 0071) — нет."""
+    from . import cards
+    found = [f"{kind}:{value}" for kind, value in cards.query_keys(query)]
+    if found and conn.execute("SELECT to_regclass('card_key')").fetchone()[0] is not None:
+        params["card_keys"] = found
 
 
 SCOPE_DEPTH = 3                    # уровней part_of вниз от объекта: здание → система → изделие → деталь
@@ -412,6 +433,8 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         params["exclude_record_ids"] = [str(i) for i in exclude[1]] if isinstance(exclude[1], (list, tuple, set)) \
             else [str(exclude[1])]
 
+    if channel == "code_exact":
+        _card_keys(conn, query, params)
     selects = []
     for current_target in targets:
         table = current_target                             # только из закрытого _REF_PREFIX
@@ -425,8 +448,9 @@ def _lexical_channel(conn: psycopg.Connection, query: str, channel: str, *, targ
         _crystal_condition(crystal, conditions, params)
         if channel == "code_exact":
             source_rank = "NULL::float"
-            conditions.append("EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
-                              "AND c.record_id = d.record_id AND c.code = %(query)s)")
+            known = " OR " + _CARD_KEY_MATCH if "card_keys" in params else ""
+            conditions.append("(EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
+                              f"AND c.record_id = d.record_id AND c.code = %(query)s){known})")
         elif channel == "code_prefix":
             source_rank = "NULL::float"
             conditions.append("EXISTS (SELECT 1 FROM search_code c WHERE c.target = d.target "
@@ -569,7 +593,7 @@ def _current_embedding(conn: psycopg.Connection, target: Target, record_id, mode
 
 def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=None,
             entity_class=None, statuses=None, exclude=None, scope=None, author=None, owner=None,
-            crystal=None) -> list[dict]:
+            crystal=None, cards: bool | None = None) -> list[dict]:
     """Топ-50 по фактическому cosine distance среди свежих векторов активной модели."""
     kinds, classes = _codes(kind, "kind"), _codes(entity_class, "entity_class")
     targets = _channel_targets(target, kinds, classes)
@@ -598,7 +622,7 @@ def _vector(conn: psycopg.Connection, vector, model_id, *, target=None, kind=Non
         params[f"target_{table}"] = table
         if exclude is not None:
             conditions.append("d.record_id <> ALL(%(exclude_record_ids)s::uuid[])")
-        _kind_conditions(table, kinds, classes, conditions, params, target)
+        _kind_conditions(table, kinds, classes, conditions, params, target, cards)
         _scope_conditions(table, scope, conditions, params)
         authorship.scope_condition(conn, table, "d.record_id", author, owner, conditions, params)
         _crystal_condition(crystal, conditions, params)

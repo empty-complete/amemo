@@ -132,7 +132,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List visible documents */
+        /**
+         * List visible documents
+         * @description With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation).
+         */
         get: operations["documentList"];
         put?: never;
         post?: never;
@@ -151,8 +154,127 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. The answer names no path. */
+        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one. The answer names no path. */
         post: operations["documentAdd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The seventeen simple types of a card and the fields the form shows at once (types.yaml); another CSL type is kept as it came */
+        get: operations["documentTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open proposals of one card: per field the current and the proposed value and where it comes from */
+        get: operations["documentProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/proposals/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept proposals: one revision per card. Without edit the value keeps the origin of the proposal, with edit it is the person (person:<uid>). A proposal whose base changed is stale and is not accepted */
+        post: operations["acceptProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/proposals/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline proposals: the same value from the same origin is not proposed again */
+        post: operations["declineProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Верно»: the person marks cards checked (status verified); a machine changes no field of a checked card afterwards */
+        post: operations["documentStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Создать»: cards for files that have none (files of an older base). The service never makes them by itself. Up to limit cards a call (default 500); left says how many files still have no card */
+        post: operations["documentCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed */
+        post: operations["documentRemove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -285,7 +407,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read one visible document */
+        /**
+         * Read one visible document
+         * @description The id of a card first (DocumentCard), then the id of a file (DocumentEntry, as before).
+         */
         get: operations["getDocument"];
         put?: never;
         post?: never;
@@ -3780,6 +3905,249 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The page of the crystal for a reader or member (net-8): what it is about, topics with counts, the exact number of records (counted at most once an hour), the owner and the neighbours (not for an agent token) */
+        get: operations["getAbout"];
+        /** «Изменить»: what it is about (up to 500 characters) and the chosen topics (up to 20). An administrator, a person */
+        put: operations["putAbout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Links to the page; the code is never shown again. An administrator, a person */
+        get: operations["listAboutLinks"];
+        put?: never;
+        /** «Создать ссылку»: the code is in this answer only (up to 20 open links, 429 too_many). An administrator, a person */
+        post: operations["createAboutLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/links/{lid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Закрыть»: the link shows nothing from now on. An administrator, a person */
+        delete: operations["closeAboutLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** On a team server: the page a person with the link sees, or 404 — the same answer for no link, a wrong one and a closed one (rate-limited per address). In the own amemo: the page behind a pasted link https://<address>/about#<code>, read through remote.outside() (only a person) */
+        post: operations["lookAbout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/about/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** «Назначить владельцем»: an acting administrator becomes the owner (409 not_admin otherwise). An administrator, a person */
+        put: operations["putAboutOwner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/neighbours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Neighbours of the crystal with their links: an introduction only, the server never asks them. A reader or member, a person */
+        get: operations["listNeighbours"];
+        put?: never;
+        /** «Добавить»: a neighbour from the page its link showed (up to 50). An administrator, a person */
+        post: operations["addNeighbour"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/neighbours/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Убрать». An administrator, a person */
+        delete: operations["removeNeighbour"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The page of a crystal as kept here (remote.about, or built from the copy when the server has no about); fresh=1 asks the server (a click) and keeps the answer — no_connection or closed when it cannot. Only a person. Off on a team server */
+        get: operations["getCrystalAbout"];
+        /** PUT /about of the server of the connected crystal; the new page is kept here. Only a person */
+        put: operations["putCrystalAbout"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** GET /about/links of the server of the connected crystal. Only a person */
+        get: operations["listCrystalAboutLinks"];
+        put?: never;
+        /** POST /about/links of the server: the code is in this answer only. Only a person */
+        post: operations["createCrystalAboutLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/links/{lid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DELETE /about/links/{lid} of the server. Only a person */
+        delete: operations["closeCrystalAboutLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** PUT /about/owner of the server. Only a person */
+        put: operations["putCrystalAboutOwner"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/neighbours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /neighbours of the server. Only a person */
+        post: operations["addCrystalNeighbour"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/neighbours/{nid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** DELETE /neighbours/{nid} of the server. Only a person */
+        delete: operations["removeCrystalNeighbour"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/neighbours/{nid}/look": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The page of a neighbour as a person with its link sees it: its own server is asked directly (remote.outside()); nothing is kept. Only a person */
+        post: operations["lookCrystalNeighbour"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/settings": {
         parameters: {
             query?: never;
@@ -4798,8 +5166,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. Only a person */
+        /** «Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. With with instead of crystal — «Разные записи» between two rows of cloud crystals (net-2): not folded and not offered until undone (undo: true); remembered after a disconnect and a backup. Only a person */
         post: operations["markVersionsDifferent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/records/{ref}/versions/one": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Одна запись» (net-2): the row with stands under this record — the one where the person clicked — and edits do not unfold it. From an own record to a row of another cloud crystal it writes their pair (found person). Only a person */
+        post: operations["markVersionsOne"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5325,6 +5710,11 @@ export interface components {
                 changing: boolean;
                 pages: number | null;
                 /**
+                 * Format: uuid
+                 * @description The card of the file (lit-15); null when a record already holds it
+                 */
+                card?: string | null;
+                /**
                  * @description Bytes without a path: found on the disk, or held until a place is known (lit-8)
                  * @enum {string}
                  */
@@ -5334,11 +5724,132 @@ export interface components {
                 name: string;
                 code: string;
             }[];
+            /** @description Cards made from an identifier (lit-15) */
+            cards?: string[];
             /**
              * Format: uuid
              * @description A folder: the id of the job with a count that adds its documents (lit-7)
              */
             job?: string;
+        };
+        /** @description One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name). */
+        DocumentRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            card: string | null;
+            /** Format: uuid */
+            object: string | null;
+            version: number | null;
+            label: string;
+            name: string | null;
+            type: string | null;
+            author: string | null;
+            year: string | null;
+            /** @enum {string|null} */
+            status: "draft" | "checked" | null;
+            /** @enum {string|null} */
+            state: "changing" | "copy" | "in_place" | "not_downloaded" | "no_access" | "not_found" | "in_zotero" | "in_cloud" | "no_place" | "not_here" | "no_file" | null;
+            /** @enum {string|null} */
+            kind: "file" | "web" | "message" | null;
+            size: number | null;
+            pages: number | null;
+            records: number;
+            proposals: number;
+            /** @description The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8) */
+            digest?: string | null;
+        };
+        DocumentRows: {
+            items: components["schemas"]["DocumentRow"][];
+            cursor: string | null;
+            /** @description Files without a card («Без карточки: 4 800»); on the first page only, else null */
+            no_card: number | null;
+        };
+        DocumentFile: {
+            /** Format: uuid */
+            object: string;
+            version: number;
+            name: string;
+            /** @enum {string} */
+            kind: "file" | "web" | "message";
+            size: number | null;
+            pages: number | null;
+            digest: string | null;
+            /** @enum {string|null} */
+            state: "changing" | "copy" | "in_place" | "not_downloaded" | "no_access" | "not_found" | "in_zotero" | "in_cloud" | "no_place" | "not_here" | "no_file" | null;
+        };
+        DocumentCard: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            card: string;
+            /** Format: uuid */
+            revision: string;
+            label: string;
+            type: string | null;
+            /** @enum {string} */
+            status: "draft" | "checked";
+            bib: {
+                [key: string]: unknown;
+            };
+            bib_en: {
+                [key: string]: unknown;
+            } | null;
+            bib_by: {
+                [key: string]: string;
+            };
+            records: number;
+            proposals: number;
+            files: components["schemas"]["DocumentFile"][];
+        };
+        DocumentTypes: {
+            items: {
+                code: string;
+                csl: string;
+                genre: string | null;
+                name: {
+                    ru: string;
+                    en: string;
+                };
+                fields: string[];
+            }[];
+        };
+        CardProposal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            card: string;
+            /** @description zotero, import, service, agent, pattern, file */
+            origin: string;
+            /** Format: date-time */
+            created: string;
+            fields: {
+                name: string;
+                value: unknown;
+                current: unknown;
+                latin?: unknown;
+            }[];
+            tags?: string[];
+        };
+        CardProposals: {
+            items: components["schemas"]["CardProposal"][];
+        };
+        ProposalAccept: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @description Only these fields of the proposal; absent — all */
+                fields?: string[];
+                /** @description Values the person changed before «Принять»: these fields get person:<uid> */
+                edit?: {
+                    [key: string]: unknown;
+                };
+            }[];
+        };
+        ProposalAccepted: {
+            accepted: number;
+            stale: number;
+            cards: string[];
         };
         DocJob: {
             /** Format: uuid */
@@ -5971,6 +6482,74 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        AboutTopic: {
+            name: string;
+            tag?: string;
+            folder?: string;
+            n: number;
+        };
+        /** @description The page of a crystal (net-8) */
+        AboutPage: {
+            crystal: {
+                id: string;
+                name: string;
+            };
+            about: string | null;
+            chosen?: string[];
+            topics: components["schemas"]["AboutTopic"][];
+            records: number;
+            counted_at?: string | null;
+            owner?: null | {
+                uid: string;
+                name: string | null;
+                id?: string | null;
+            };
+            moved?: Record<string, never> | null;
+            hash?: string | null;
+            neighbours?: components["schemas"]["Neighbour"][];
+            /** @description Own amemo: the role here */
+            role?: string | null;
+            /** @description Own amemo: the address of the server (a link is <url>/about#<code>) */
+            url?: string | null;
+            /** @description Own amemo: the page as kept here */
+            kept?: boolean;
+            fetched_at?: string | null;
+            no_connection?: boolean;
+            closed?: boolean;
+        };
+        /** @description The page a person with the link sees: only the chosen topics, the number rounded to two digits */
+        AboutPublic: {
+            crystal: {
+                id: string;
+                name: string;
+            };
+            about?: string | null;
+            topics: string[];
+            records: number;
+            moved?: Record<string, never> | null;
+            features?: string[];
+            key_sets?: string[];
+            url?: string;
+            link?: string;
+        };
+        AboutLink: {
+            /** Format: uuid */
+            id: string;
+            label: string | null;
+            created_at: string;
+            closed_at: string | null;
+        };
+        Neighbour: {
+            /** Format: uuid */
+            id: string;
+            crystal: string;
+            url: string;
+            link: string;
+            name?: string | null;
+            about?: string | null;
+            topics?: string[];
+            records?: number | null;
+        };
         SignedEnvelope: {
             signed: string;
             sig: string;
@@ -6023,8 +6602,13 @@ export interface components {
         };
         SyncState: {
             ontology?: components["schemas"]["OntologyPackage"];
-            /** @constant */
-            format: "amem.sync/1";
+            /**
+             * @description amem.sync/2 — the stop sign only (with needs and nothing else): this crystal needs what the client did not name in features
+             * @enum {string}
+             */
+            format: "amem.sync/1" | "amem.sync/2";
+            /** @description With amem.sync/2: what the client must be able to read */
+            needs?: string[];
             /** Format: uuid */
             base: string;
             /** Format: uuid */
@@ -6043,7 +6627,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -6058,6 +6642,8 @@ export interface components {
                 last?: string | null;
                 name?: string | null;
             };
+            /** @description 16 characters of the hash of the crystal page (feature about, net-8) */
+            about?: string;
             /** @description Administrator only: the last person who joined by a member's invitation (the point «Новый участник») */
             team?: {
                 /** @description The number of that log row */
@@ -6076,8 +6662,12 @@ export interface components {
         };
         SyncChanges: {
             ontology?: components["schemas"]["OntologyPackage"];
-            /** @constant */
-            format: "amem.sync/1";
+            /**
+             * @description amem.sync/2 — the stop sign only (with needs and nothing else), as in SyncState
+             * @enum {string}
+             */
+            format: "amem.sync/1" | "amem.sync/2";
+            needs?: string[];
             /** Format: uuid */
             base: string;
             /** Format: uuid */
@@ -6104,6 +6694,8 @@ export interface components {
             crystal: string;
             /** @description A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again */
             installation?: string;
+            /** @description What this client can read (cards). A crystal that needs what the client did not name refuses the push: 409 client_too_old */
+            features?: string[];
             units: {
                 /** Format: uuid */
                 id: string;
@@ -6128,6 +6720,11 @@ export interface components {
                      * @description With propose: the server's revision this version starts from
                      */
                     parent?: string;
+                    /**
+                     * @description A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request
+                     * @constant
+                     */
+                    checked?: true;
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -6955,6 +7552,18 @@ export interface components {
             digest?: string;
             /** @description The digest of the sending of refs with the chain */
             digest_with_links?: string;
+            /** @description The server takes marks (feature same, net-2): the box «Отметка: есть и в кристалле …» is shown, ticked */
+            mark?: boolean;
+            /** @description Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true */
+            documents?: {
+                ref: string;
+                label: string;
+                /** @description Fields of the card that stay at home */
+                stays: ("abstract" | "note" | "keyword" | "accessed" | "citation-key" | "URL" | "call-number")[];
+                chain: boolean;
+            }[];
+            /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
+            server_cards?: boolean | null;
         };
         OutgoingRecord: {
             record: string;
@@ -7003,6 +7612,10 @@ export interface components {
                 label: string;
             }[];
             digest: string;
+            /** @description A cited own card that leaves as a copy (literature 10.8) */
+            document?: boolean;
+            /** @description document: the fields that stay at home */
+            stays?: string[];
         };
         PublishRecord: {
             ref: string;
@@ -7012,6 +7625,8 @@ export interface components {
             person: boolean;
             /** @description Personal records this one refers to */
             refers?: string[];
+            /** @description net-2: the record would carry marks of these cloud crystals (names), so that it is one record there */
+            same?: string[];
         };
         CrystalKinds: {
             /** Format: uuid */
@@ -9218,8 +9833,10 @@ export interface components {
                 /** @description My record was split: its parts do not follow the cloud */
                 parts?: number;
             };
-            /** @description The versions icon carries a dot: the cloud changed after «Оставить мою» */
+            /** @description The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now */
             dot: boolean;
+            /** @description A cloud row: the rows of other cloud crystals that are the same record (net-2) */
+            family?: components["schemas"]["FamilyMember"][];
             exposes?: components["schemas"]["VersionExposure"];
             can: {
                 update: boolean;
@@ -9485,6 +10102,36 @@ export interface components {
             parent_proven?: boolean;
             /** @description Places the member who accepts it will choose in (both changed the same place) */
             places?: number;
+        };
+        /** @description The answer «Одна запись» or «Разные записи» between two rows of one record (net-2) */
+        FamilyAnswer: {
+            /** @description atm: the record where the person clicked */
+            record: string;
+            /** @description atm: the other record */
+            with: string;
+            /** @enum {string} */
+            answer: "one" | "different" | "undone";
+            /**
+             * Format: uuid
+             * @description one from an own record: the pair written
+             */
+            pair?: string;
+        };
+        /** @description A row of another cloud crystal that is the same record (atom_family, net-2) */
+        FamilyMember: {
+            /** @description atm: reference of the other row */
+            record: string;
+            /** Format: uuid */
+            crystal: string;
+            crystal_name: string | null;
+            /** @description «Такой же текст»: the present texts are equal by vk1 */
+            same: boolean;
+            /** @description Shown as one row now */
+            folded: boolean;
+            /** @description «Разные записи» */
+            apart: boolean;
+            /** @enum {string} */
+            found: "same" | "id" | "person" | "rebuilt";
         };
         VersionActionResult: {
             /** @description atm: reference of the record the action wrote or answered about */
@@ -9874,6 +10521,10 @@ export interface operations {
         parameters: {
             query?: {
                 offset?: number;
+                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place";
+                q?: string;
+                cursor?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -9887,7 +10538,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentList"];
+                    "application/json": components["schemas"]["DocumentRows"] | components["schemas"]["DocumentList"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -9910,6 +10561,8 @@ export interface operations {
                     /** Format: uuid */
                     ticket?: string;
                     paths?: string[];
+                    /** @description A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network. */
+                    identifier?: string;
                 };
                 "application/octet-stream": string;
             };
@@ -9925,6 +10578,191 @@ export interface operations {
                 };
             };
             default: components["responses"]["Problem"];
+        };
+    };
+    documentTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTypes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardProposals"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalAccept"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalAccepted"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        declined: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checked: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                        left: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRemove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: number;
+                    };
+                };
+            };
         };
     };
     documentFind: {
@@ -10122,7 +10960,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentEntry"];
+                    "application/json": components["schemas"]["DocumentCard"] | components["schemas"]["DocumentEntry"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -16991,6 +17829,506 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    about?: string | null;
+                    topics?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listAboutLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutLink"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    label?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        label?: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                lid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Closed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPublic"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putAboutOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    uid: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listNeighbours: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Neighbour"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    url: string;
+                    name?: string | null;
+                    about?: string | null;
+                    topics?: string[];
+                    records?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Neighbour"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCrystalAbout: {
+        parameters: {
+            query?: {
+                fresh?: "1";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putCrystalAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    about?: string | null;
+                    topics?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listCrystalAboutLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutLink"][];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    createCrystalAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    label?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        code: string;
+                        label?: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    closeCrystalAboutLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                lid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Closed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putCrystalAboutOwner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    uid: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    addCrystalNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    link: string;
+                    /** Format: uuid */
+                    crystal: string;
+                    url: string;
+                    name?: string | null;
+                    about?: string | null;
+                    topics?: string[];
+                    records?: number | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Neighbour"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    removeCrystalNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookCrystalNeighbour: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                nid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AboutPublic"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getTeamSettings: {
         parameters: {
             query?: never;
@@ -17207,6 +18545,11 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
+                    /**
+                     * @description net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ
+                     * @default true
+                     */
+                    mark?: boolean;
                     /** @description Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields */
                     digest: string;
                 };
@@ -17222,6 +18565,8 @@ export interface operations {
                     "application/json": {
                         name: string;
                         published: string[];
+                        /** @description The copies of the cited own cards made in the cloud crystal (literature 10.8): the own cards stay at home, whole */
+                        documents?: string[];
                     };
                 };
             };
@@ -18040,7 +19385,10 @@ export interface operations {
     };
     getSyncState: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What this client can read, comma-separated (cards). A crystal that needs what the client did not name answers {format: amem.sync/2, needs}: the stop sign an older amemo shows as «update amemo» */
+                features?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18126,6 +19474,8 @@ export interface operations {
                 /** @description The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt) */
                 mark?: string;
                 limit?: number;
+                /** @description What this client can read, comma-separated (cards). A crystal that needs what the client did not name answers {format: amem.sync/2, needs}: the stop sign an older amemo shows as «update amemo» */
+                features?: string;
             };
             header?: never;
             path?: never;
@@ -18858,7 +20208,11 @@ export interface operations {
                      * Format: uuid
                      * @description The cloud crystal of the other version
                      */
-                    crystal: string;
+                    crystal?: string;
+                    /** @description atm: reference of a row of another cloud crystal (family of this cloud row) */
+                    with?: string;
+                    /** @description With with: undo «Разные записи» */
+                    undo?: boolean;
                 };
             };
         };
@@ -18869,7 +20223,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VersionActionResult"];
+                    "application/json": components["schemas"]["VersionActionResult"] | components["schemas"]["FamilyAnswer"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    markVersionsOne: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: components["parameters"]["Ref"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description atm: reference of the other record */
+                    with: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyAnswer"];
                 };
             };
             default: components["responses"]["Problem"];
