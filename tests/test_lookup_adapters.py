@@ -71,12 +71,51 @@ def test_p5_23_the_request_names_amemo_and_its_version_and_carries_no_mail(monke
     def urlopen(request, timeout):
         seen.append(request)
         raise TimeoutError("timed out")
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(lookup.OPENER, "open", urlopen)
     with pytest.raises(Offline):
         lookup.http_get(lookup.doi.url("10.1038/nature14539"), {"Accept": lookup.doi.ACCEPT})
     [request] = seen
     assert request.get_header("User-agent") == f"amemo/{__version__}"
     assert "@" not in request.full_url and not any("@" in v for _, v in request.header_items())
+
+
+def test_a_trickling_answer_ends_at_one_deadline_and_a_redirect_is_https_only_with_its_body_unread(monkeypatch):
+    # text-lookup-6: timeout limited one socket read, so a server sending a byte every 10 s held the only runner of
+    # jobs for days; the redirect handler read an endless body into memory and followed http and ftp
+    class Trickle:
+        status, headers = 200, {}
+
+        def read1(self, amount):
+            return b"x"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(lookup.OPENER, "open", lambda request, timeout: Trickle())
+    monkeypatch.setattr(lookup.time, "monotonic", lambda: next(clock))
+    with pytest.raises(Offline):
+        lookup.http_get("https://doi.org/10.1/x", {})
+    monkeypatch.undo()
+
+    class Endless:
+        def read(self, *args):
+            raise AssertionError("the body of a redirect is read")
+
+        def close(self):
+            pass
+
+    handler = lookup._Redirect()
+    handler.parent = type("Parent", (), {"open": lambda self, request, timeout=None: request.full_url})()
+    request = urllib.request.Request("https://doi.org/10.1/x")
+    request.timeout = 1
+    assert handler.http_error_302(request, Endless(), 302, "Found", {"location": "https://a.example/w"}) \
+        == "https://a.example/w"
+    with pytest.raises(Offline):
+        handler.http_error_302(request, Endless(), 302, "Found", {"location": "http://a.example/w"})
 
 
 def test_p5_23_a_doi_without_an_answer_does_not_become_a_title_search():

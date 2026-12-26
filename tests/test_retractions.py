@@ -1,12 +1,12 @@
 """«Отозванные» (литература, lit-28): П5.26. Список Retraction Watch — три строки, сделанные руками
 (tests/fixtures/lookup/retraction_watch.csv); копии настоящего списка в репозитории нет."""
-import urllib.request
 from pathlib import Path
 
 import pytest
 
 from amemo import check
 from amemo.check import Proposal
+from amemo.cite import lookup
 from amemo.cite.lookup import retractions, work
 from test_service_write import PERSON
 
@@ -25,7 +25,12 @@ def test_a_cut_download_or_a_page_that_is_not_the_list_is_refused_and_not_counte
         status = 200
         headers = {"Content-Length": str(len(CSV))}
 
-        def read(self, amount):
+        sent = False
+
+        def read1(self, amount):
+            if self.sent:
+                return b""
+            self.sent = True
             return CSV[: len(CSV) // 2]
 
         def __enter__(self):
@@ -34,7 +39,7 @@ def test_a_cut_download_or_a_page_that_is_not_the_list_is_refused_and_not_counte
         def __exit__(self, *exc):
             return False
 
-    monkeypatch.setattr(urllib.request, "urlopen", lambda request, timeout: Cut())
+    monkeypatch.setattr(lookup.OPENER, "open", lambda request, timeout: Cut())
     with pytest.raises(retractions.Unavailable) as cut:
         retractions.download()
     assert cut.value.state == "offline"

@@ -21,6 +21,7 @@ SOURCE = "https://gitlab.com/crossref/retraction-watch-data"
 URL = SOURCE + "/-/raw/main/retraction_watch.csv"
 MAX_LIST = 512 * 1024 * 1024
 TIMEOUT = 300.0
+DEADLINE = 600.0               # секунд на весь список
 
 
 class Unavailable(Exception):
@@ -65,18 +66,16 @@ def download(get=None) -> dict[str, dict]:
         import urllib.error
         import urllib.request
 
-        from . import USER_AGENT
+        from . import USER_AGENT, open_read
 
         def get(url, headers):
             request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
             try:
-                with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                    body = response.read(MAX_LIST)
-                    # read(amount) returns fewer bytes without an error when the connection closes early
-                    length = response.headers.get("Content-Length")
-                    if length and length.isdigit() and len(body) < min(int(length), MAX_LIST):
-                        raise Offline(f"the list stopped at {len(body)} of {length} bytes")
-                    return response.status, body
+                status, body, length = open_read(request, limit=MAX_LIST, seconds=DEADLINE, timeout=TIMEOUT)
+                # a read returns fewer bytes without an error when the connection closes early
+                if length and length.isdigit() and len(body) < min(int(length), MAX_LIST):
+                    raise Offline(f"the list stopped at {len(body)} of {length} bytes")
+                return status, body
             except urllib.error.HTTPError as e:
                 return e.code, b""
             except (OSError, ValueError, http.client.HTTPException) as e:

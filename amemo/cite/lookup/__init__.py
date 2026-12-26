@@ -13,11 +13,13 @@ OpenLibrary, иначе название — поиск Crossref. DOI без о�
 /documents/lookup и работа lookup, которые начинаются только с нажатия «Искать»."""
 from __future__ import annotations
 
+import http.client
 import re
 import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable
 
@@ -40,15 +42,55 @@ class Offline(Exception):
     """Нет связи: адрес не найден, соединение оборвано, тайм-аут."""
 
 
+DEADLINE = 30.0                # секунд на весь ответ: TIMEOUT — только на одно чтение сокета
+
+
+class _Redirect(urllib.request.HTTPRedirectHandler):
+    """Переходы только на https и не больше пяти; тело ответа-перехода не читается: оно может быть бесконечным."""
+
+    max_redirections = 5
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise Offline(f"a redirect away from https: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        fp.read = lambda *args: b""      # the standard handler reads the whole body before it follows
+        return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+OPENER = urllib.request.build_opener(_Redirect)
+
+
+def open_read(request, *, limit: int, seconds: float, timeout: float) -> tuple[int, bytes, str | None]:
+    """(статус, тело не длиннее limit, Content-Length): тело читается кусками против одного срока на весь ответ,
+    так что сервер, который шлёт по байту, не держит запрос часами. Срок вышел — Offline."""
+    deadline = time.monotonic() + seconds
+    with OPENER.open(request, timeout=timeout) as response:
+        chunks, size = [], 0
+        while size < limit:
+            if time.monotonic() > deadline:
+                raise Offline("the answer took too long")
+            part = response.read1(min(1 << 16, limit - size))
+            if not part:
+                break
+            chunks.append(part)
+            size += len(part)
+        return response.status, b"".join(chunks), response.headers.get("Content-Length")
+
+
 def http_get(url: str, headers: dict) -> tuple[int, bytes]:
     """GET без токенов и без адреса почты: (статус, тело). 4xx и 5xx — ответ, а не сбой; сбой сети — Offline."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return response.status, response.read(MAX_BODY)
+        status, body, _ = open_read(request, limit=MAX_BODY, seconds=DEADLINE, timeout=TIMEOUT)
+        return status, body
     except urllib.error.HTTPError as e:
         return e.code, b""
-    except (OSError, ValueError) as e:                      # URLError, тайм-аут, обрыв
+    except (OSError, ValueError, http.client.HTTPException) as e:    # URLError, тайм-аут, обрыв
         raise Offline(str(getattr(e, "reason", None) or e)) from None
 
 
