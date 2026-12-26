@@ -3927,7 +3927,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two); long runs are folded by the service (folded > 0 on the dot that stands for them), and current dots, the shared revision, merges and sent dots are never folded. can[] says what the screen may offer at a dot (at most two); the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches */
+        /** The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two), every one of them: the service folds nothing, the browser folds long runs behind a button. revision names a dot that must be in the answer (wanted says whether it is). can[] says what the screen may offer at a dot (at most two); the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches */
         get: operations["getRecordVersions"];
         put?: never;
         post?: never;
@@ -4116,7 +4116,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A proposal waiting on the server (a review item): what accepting it would give. Accepting merges the proposal with the main version of now (base: the revision it was based on); places both changed are listed, nothing preselected. take_whole names what «Взять целиком» would remove from the current text. On a member's amemo the request goes to the server of the connected crystal (needs a connection) */
+        /** A proposal waiting on the server (a review item), or any open divergence of the record (an edit saved from an older revision): what accepting it would give. With choices (and the digest of the earlier preview) result is the text that will be written. Accepting merges the proposal with the main version of now (base: the revision it was based on); places both changed are listed, nothing preselected. take_whole names what «Взять целиком» would remove from the current text. On a member's amemo the request goes to the server of the connected crystal (needs a connection) */
         post: operations["previewProposal"];
         delete?: never;
         options?: never;
@@ -8070,7 +8070,10 @@ export interface components {
             /** @description atm: reference of the other version */
             ref: string;
             crystal: components["schemas"]["CrystalRef"];
-            /** @enum {string} */
+            /**
+             * @description Seen from this row: a cloud row that is itself the newer one gets no mark (newer is given only to my row)
+             * @enum {string}
+             */
             state: "newer" | "mine_newer" | "apart" | "retired";
         };
         /** @description What the strip of a record needs, with the record (RecordView.versions). The service computes state and rights. With several cloud crystals other is the most important one and total says how many versions there are. Absent when the record has no version the caller may read */
@@ -8107,6 +8110,11 @@ export interface components {
                  * @description suggested_mine, suggested_other: the review item of the proposal
                  */
                 proposal?: string | null;
+                /**
+                 * Format: uuid
+                 * @description suggested_mine, suggested_other: the LOCAL dot of the suggestion (a node id of the graph), for «Сравнить»; who and at are then the proposal's author and time, while head stays the main cloud text that take, keep and merge carry
+                 */
+                suggested?: string | null;
                 /** @description My record was split: its parts do not follow the cloud */
                 parts?: number;
             };
@@ -8139,7 +8147,7 @@ export interface components {
         VersionLine: {
             /** @description Key of the line in this answer */
             id: string;
-            /** @description atm: reference of the record of this line; null for a branch on the server */
+            /** @description atm: reference of the record of this line; a branch line names the cloud record it belongs to (its crystal and connection too), so an answer goes to the right cloud crystal when there are two; null only for a branch on the team server itself */
             ref: string | null;
             /**
              * @description own — my version (always first); cloud — the main version of a cloud crystal; branch — a version on the server sent by a member, labelled by author and device
@@ -8172,6 +8180,10 @@ export interface components {
                 at: string;
             };
             can: ("compare" | "send" | "different")[];
+            /** @description The record of this line is withdrawn there (rejected, deprecated or superseded): the screen says so in the line's flags */
+            retired: boolean;
+            /** @description Every line but my own: who would read its text after it is taken into my version's crystal, or into the main personal crystal when there is no own version («Вести свою»). Empty lists — no question */
+            exposes?: components["schemas"]["VersionExposure"];
         };
         VersionNode: {
             /**
@@ -8200,16 +8212,27 @@ export interface components {
             kept: boolean;
             /** @description false — the author kept the text of this revision */
             has_text: boolean;
-            /** @description This row stands for so many folded revisions («ещё 14 ревизий») */
-            folded: number;
             /**
              * Format: uuid
              * @description A proposal waiting on the server: its review item
              */
             proposal?: string | null;
-            can: ("take" | "merge" | "own" | "send" | "accept" | "branch" | "withdraw")[];
+            /** @description What the screen may offer at this dot. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record */
+            can: ("take" | "merge" | "own" | "send" | "accept" | "branch" | "withdraw" | "restore")[];
         };
         VersionGraph: {
+            /** @description Only with the revision parameter */
+            wanted: null | {
+                /** @description The revision parameter as it was given */
+                revision: string;
+                /**
+                 * Format: uuid
+                 * @description The dot it names; null when there is none
+                 */
+                id: string | null;
+                /** @description false — no such revision of this record that this login may read: the screen says so instead of showing another text */
+                found: boolean;
+            };
             /**
              * Format: uuid
              * @description The chosen dot (at), or my current revision
@@ -8279,10 +8302,18 @@ export interface components {
         };
         VersionPlace: {
             id: string;
+            /** @description Part of the body: label, text, summary_plain, content, properties, … */
             field: string;
+            /** @description The raw slot (language, property or value key) */
             slot: string | null;
-            /** @description text: number of the line or block (from 1) */
+            /** @description The property or value the place is in, by its label (its key when it has none); null for a field of its own */
+            name: string | null;
+            /** @description The language of a text in several languages; null when the field has one */
+            lang: string | null;
+            /** @description text: the number of the unit (a line, or a whole code block) counted from 1 */
             part: number | null;
+            /** @description «Написать самому» can be saved here: only where a string is written (text, label, summary_plain, retrieval_context); never for values, tables, formulas, dates or lists */
+            own_text: boolean;
             base: string | null;
             mine: string | null;
             other: string | null;
@@ -8299,12 +8330,16 @@ export interface components {
             joined: number;
             places: components["schemas"]["VersionPlace"][];
             result: {
-                /** @description The merged body; open places carry my text */
+                /** @description The body that will be written: the given choices applied; places still open carry my text */
                 payload: {
                     [key: string]: unknown;
                 };
-                /** @description Against my current text */
+                /** @description Against my current text, choices applied */
                 changes: components["schemas"]["VersionChange"][];
+                /** @description Of exactly this result and the heads: merge and the answer accept carry it as digest and write only this text; another one answers 409 version_moved */
+                digest: string;
+                /** @description Places still without a choice: the write needs 0 */
+                open: number;
             };
             status: components["schemas"]["Status"];
             exposes: components["schemas"]["VersionExposure"];
@@ -8338,10 +8373,10 @@ export interface components {
             /** @description Every personal record the text mentions; mentions lists at most 50 of them, so the confirmation says how many more there are */
             mentions_total: number;
             /**
-             * @description Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content
+             * @description Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content; places_open — my text and the cloud text since the taken revision changed the same places (places counts them): merge first, else my wording there would not leave
              * @enum {string|null}
              */
-            blocked: "reader" | "offline" | "old_server" | "private" | "person" | "nothing_new" | "file" | null;
+            blocked: "reader" | "offline" | "old_server" | "private" | "person" | "nothing_new" | "file" | "places_open" | null;
             /** @description My revisions that stay here */
             only_yours?: number;
             /** @description true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since */
@@ -8375,6 +8410,8 @@ export interface components {
              * @description send: the review item of the proposal on the server
              */
             proposal?: string | null;
+            /** @description own: the kind the own version got because the cloud kind is not allowed in the personal crystal (a deviation becomes note); null when the kind stayed */
+            kind_changed?: string | null;
         };
         CrystalVersions: {
             crystal: components["schemas"]["CrystalRef"];
@@ -8406,17 +8443,23 @@ export interface components {
             synced_at: string | null;
             /** @description «Потом» was pressed: the summary does not open by itself */
             later: boolean;
-            /** @description The last finished action, for its undo */
+            /** @description The run in progress or the last one, as the screen shows it: it stays readable after a reload until the next run or its undo */
             last?: components["schemas"]["CrystalVersionsRun"] | null;
+            /** @description The bulk actions write cloud text into the personal crystals of the paired records: who would read it there but not in the cloud crystal. Empty lists — no question */
+            exposes: components["schemas"]["VersionExposure"];
         };
         CrystalVersionsRun: {
             /** @enum {string} */
             action: "update" | "merge_sets" | "pair_equal" | "later" | "stop";
-            /** @enum {string} */
-            state: "running" | "stopped" | "done";
+            /**
+             * @description stopped — «Остановить» was pressed; failed — the run ended on an error (what was written stays and can be undone)
+             * @enum {string}
+             */
+            state: "running" | "stopped" | "done" | "failed";
             done: number;
             /** @description Moved since the stamp, retired, or outside the template check */
             skipped: number;
+            /** @description The records of the row at the click: it does not shrink during the run */
             total: number;
             /**
              * Format: uuid
@@ -15927,6 +15970,8 @@ export interface operations {
             query?: {
                 /** @description The chosen dot (revision id): the page that holds it is returned and shown is set to it */
                 at?: string;
+                /** @description A dot that must be in the answer: a revision id, or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision */
+                revision?: string;
                 limit?: number;
                 cursor?: string;
             };
@@ -15997,6 +16042,10 @@ export interface operations {
                      * @description The revision to merge with (the head of another version or a dot of it)
                      */
                     with: string;
+                    /** @description As in the draft preview: result is then the text that will be written with these choices */
+                    choices?: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest of the earlier preview; required with choices */
+                    digest?: string;
                 };
             };
         };
@@ -16072,7 +16121,7 @@ export interface operations {
                     with: string;
                     heads: components["schemas"]["VersionHeads"];
                     choices: components["schemas"]["VersionChoice"][];
-                    /** @description VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing */
+                    /** @description VersionMergePreview.result.digest of the preview with these choices: only that text is written; another one (a head or base moved since, or other choices) answers 409 version_moved and writes nothing */
                     digest: string;
                 };
             };
@@ -16322,7 +16371,15 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    choices?: components["schemas"]["VersionChoice"][];
+                    /** @description VersionMergePreview.digest of the earlier preview; required with choices */
+                    digest?: string;
+                };
+            };
+        };
         responses: {
             /** @description OK */
             200: {
@@ -16354,7 +16411,7 @@ export interface operations {
                     answer: "accept" | "take" | "branch" | "withdraw";
                     heads?: components["schemas"]["VersionHeads"];
                     choices?: components["schemas"]["VersionChoice"][];
-                    /** @description VersionMergePreview.digest; required with choices */
+                    /** @description accept: VersionMergePreview.result.digest of the preview with these choices */
                     digest?: string;
                 };
             };

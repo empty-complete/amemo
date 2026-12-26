@@ -4437,10 +4437,11 @@ paths:
     get:
       tags: [versions]
       operationId: getRecordVersions
-      summary: "The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two); long runs are folded by the service (folded > 0 on the dot that stands for them), and current dots, the shared revision, merges and sent dots are never folded. can[] says what the screen may offer at a dot (at most two); the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches"
+      summary: "The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two), every one of them: the service folds nothing, the browser folds long runs behind a button. revision names a dot that must be in the answer (wanted says whether it is). can[] says what the screen may offer at a dot (at most two); the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches"
       parameters:
         - { $ref: "#/components/parameters/Ref" }
         - { name: at, in: query, schema: { type: string, format: uuid }, description: "The chosen dot (revision id): the page that holds it is returned and shown is set to it" }
+        - { name: revision, in: query, schema: { type: string }, description: "A dot that must be in the answer: a revision id, or a revision number on the line of the opened record (?revision=n of a chat link). The page that holds it is returned and shown is set to it; when there is no such dot, wanted.found is false and shown stays the current revision" }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
         - { name: cursor, in: query, schema: { type: string } }
       responses:
@@ -4477,6 +4478,8 @@ paths:
               required: [with]
               properties:
                 with: { type: string, format: uuid, description: "The revision to merge with (the head of another version or a dot of it)" }
+                choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" }, description: "As in the draft preview: result is then the text that will be written with these choices" }
+                digest: { type: string, description: "VersionMergePreview.digest of the earlier preview; required with choices" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionMergePreview" } } } }
         "409": { $ref: "#/components/responses/Problem" }
@@ -4523,7 +4526,7 @@ paths:
                 with: { type: string, format: uuid }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
-                digest: { type: string, description: "VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing" }
+                digest: { type: string, description: "VersionMergePreview.result.digest of the preview with these choices: only that text is written; another one (a head or base moved since, or other choices) answers 409 version_moved and writes nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -4658,10 +4661,19 @@ paths:
     post:
       tags: [versions]
       operationId: previewProposal
-      summary: "A proposal waiting on the server (a review item): what accepting it would give. Accepting merges the proposal with the main version of now (base: the revision it was based on); places both changed are listed, nothing preselected. take_whole names what «Взять целиком» would remove from the current text. On a member's amemo the request goes to the server of the connected crystal (needs a connection)"
+      summary: "A proposal waiting on the server (a review item), or any open divergence of the record (an edit saved from an older revision): what accepting it would give. With choices (and the digest of the earlier preview) result is the text that will be written. Accepting merges the proposal with the main version of now (base: the revision it was based on); places both changed are listed, nothing preselected. take_whole names what «Взять целиком» would remove from the current text. On a member's amemo the request goes to the server of the connected crystal (needs a connection)"
       parameters:
         - { $ref: "#/components/parameters/Ref" }
         - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "The review item of the proposal" }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest of the earlier preview; required with choices" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionMergePreview" } } } }
         "409": { $ref: "#/components/responses/Problem" }
@@ -4686,7 +4698,7 @@ paths:
                 answer: { type: string, enum: [accept, take, branch, withdraw] }
                 heads: { $ref: "#/components/schemas/VersionHeads" }
                 choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
-                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
+                digest: { type: string, description: "accept: VersionMergePreview.result.digest of the preview with these choices" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
         "403": { $ref: "#/components/responses/Problem" }
@@ -8783,7 +8795,7 @@ components:
       properties:
         ref: { type: string, description: "atm: reference of the other version" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
-        state: { type: string, enum: [newer, mine_newer, apart, retired] }
+        state: { type: string, enum: [newer, mine_newer, apart, retired], description: "Seen from this row: a cloud row that is itself the newer one gets no mark (newer is given only to my row)" }
 
     RecordVersions:
       type: object
@@ -8809,6 +8821,7 @@ components:
                 head: { type: string, format: uuid, description: "The other version's current revision: take, keep and merge carry it" }
                 mine: { type: boolean, description: "true when this record is the cloud version and other is mine («Это версия кристалла … У вас есть своя»)" }
                 proposal: { type: [string, "null"], format: uuid, description: "suggested_mine, suggested_other: the review item of the proposal" }
+                suggested: { type: [string, "null"], format: uuid, description: "suggested_mine, suggested_other: the LOCAL dot of the suggestion (a node id of the graph), for «Сравнить»; who and at are then the proposal's author and time, while head stays the main cloud text that take, keep and merge carry" }
                 parts: { type: integer, minimum: 0, description: "My record was split: its parts do not follow the cloud" }
         dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою»" }
         exposes: { $ref: "#/components/schemas/VersionExposure" }
@@ -8837,10 +8850,10 @@ components:
 
     VersionLine:
       type: object
-      required: [id, ref, kind, crystal, who, other_device, head, state, base, synced_at, connection, answer, can]
+      required: [id, ref, kind, crystal, who, other_device, head, state, base, synced_at, connection, answer, can, retired]
       properties:
         id: { type: string, description: "Key of the line in this answer" }
-        ref: { type: [string, "null"], description: "atm: reference of the record of this line; null for a branch on the server" }
+        ref: { type: [string, "null"], description: "atm: reference of the record of this line; a branch line names the cloud record it belongs to (its crystal and connection too), so an answer goes to the right cloud crystal when there are two; null only for a branch on the team server itself" }
         kind: { type: string, enum: [own, cloud, branch], description: "own — my version (always first); cloud — the main version of a cloud crystal; branch — a version on the server sent by a member, labelled by author and device" }
         crystal: { oneOf: [{ $ref: "#/components/schemas/CrystalRef" }, { type: "null" }] }
         who: { oneOf: [{ $ref: "#/components/schemas/VersionPerson" }, { type: "null" }], description: "branch: its author" }
@@ -8860,10 +8873,12 @@ components:
                 answer: { type: string, enum: [keep, update, merge, own, send, same] }
                 at: { type: string, format: date-time }
         can: { type: array, items: { type: string, enum: [compare, send, different] } }
+        retired: { type: boolean, description: "The record of this line is withdrawn there (rejected, deprecated or superseded): the screen says so in the line's flags" }
+        exposes: { $ref: "#/components/schemas/VersionExposure", description: "Every line but my own: who would read its text after it is taken into my version's crystal, or into the main personal crystal when there is no own version («Вести свою»). Empty lists — no question" }
 
     VersionNode:
       type: object
-      required: [id, line, n, parents, at, who, current, shared, merge, sent, only_yours, kept, has_text, folded, can]
+      required: [id, line, n, parents, at, who, current, shared, merge, sent, only_yours, kept, has_text, can]
       properties:
         id: { type: string, format: uuid, description: "Revision id (local)" }
         line: { type: string, description: "VersionLine.id" }
@@ -8878,14 +8893,27 @@ components:
         only_yours: { type: boolean, description: "Exists only on this computer" }
         kept: { type: boolean, description: "A cloud dot I answered «Оставить мою» to" }
         has_text: { type: boolean, description: "false — the author kept the text of this revision" }
-        folded: { type: integer, minimum: 0, description: "This row stands for so many folded revisions («ещё 14 ревизий»)" }
         proposal: { type: [string, "null"], format: uuid, description: "A proposal waiting on the server: its review item" }
-        can: { type: array, maxItems: 2, items: { type: string, enum: [take, merge, own, send, accept, branch, withdraw] } }
+        can:
+          type: array
+          maxItems: 3
+          items: { type: string, enum: [take, merge, own, send, accept, branch, withdraw, restore] }
+          description: "What the screen may offer at this dot. send — my current dot whenever RecordVersions.can.send is true (also after «Оставить мою»); restore — an accepted, not current revision of a cloud record when the person may write there: /submit with restore_revision = n writes it again as a new revision of the cloud record"
 
     VersionGraph:
       type: object
-      required: [shown, versions, nodes, next, shortened, server]
+      required: [shown, versions, nodes, next, shortened, server, wanted]
       properties:
+        wanted:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [revision, id, found]
+              properties:
+                revision: { type: string, description: "The revision parameter as it was given" }
+                id: { type: [string, "null"], format: uuid, description: "The dot it names; null when there is none" }
+                found: { type: boolean, description: "false — no such revision of this record that this login may read: the screen says so instead of showing another text" }
+          description: "Only with the revision parameter"
         shown: { type: [string, "null"], format: uuid, description: "The chosen dot (at), or my current revision" }
         versions: { type: array, items: { $ref: "#/components/schemas/VersionLine" } }
         nodes: { type: array, items: { $ref: "#/components/schemas/VersionNode" }, description: "Newest first" }
@@ -8949,12 +8977,15 @@ components:
 
     VersionPlace:
       type: object
-      required: [id, field, slot, part, base, mine, other, both_allowed]
+      required: [id, field, slot, name, lang, part, base, mine, other, both_allowed, own_text]
       properties:
         id: { type: string }
-        field: { type: string }
-        slot: { type: [string, "null"] }
-        part: { type: [integer, "null"], description: "text: number of the line or block (from 1)" }
+        field: { type: string, description: "Part of the body: label, text, summary_plain, content, properties, …" }
+        slot: { type: [string, "null"], description: "The raw slot (language, property or value key)" }
+        name: { type: [string, "null"], description: "The property or value the place is in, by its label (its key when it has none); null for a field of its own" }
+        lang: { type: [string, "null"], description: "The language of a text in several languages; null when the field has one" }
+        part: { type: [integer, "null"], description: "text: the number of the unit (a line, or a whole code block) counted from 1" }
+        own_text: { type: boolean, description: "«Написать самому» can be saved here: only where a string is written (text, label, summary_plain, retrieval_context); never for values, tables, formulas, dates or lists" }
         base: { type: [string, "null"] }
         mine: { type: [string, "null"] }
         other: { type: [string, "null"] }
@@ -8971,10 +9002,12 @@ components:
         places: { type: array, items: { $ref: "#/components/schemas/VersionPlace" } }
         result:
           type: object
-          required: [payload, changes]
+          required: [payload, changes, digest, open]
           properties:
-            payload: { type: object, additionalProperties: true, description: "The merged body; open places carry my text" }
-            changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "Against my current text" }
+            payload: { type: object, additionalProperties: true, description: "The body that will be written: the given choices applied; places still open carry my text" }
+            changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "Against my current text, choices applied" }
+            digest: { type: string, description: "Of exactly this result and the heads: merge and the answer accept carry it as digest and write only this text; another one answers 409 version_moved" }
+            open: { type: integer, minimum: 0, description: "Places still without a choice: the write needs 0" }
         status: { $ref: "#/components/schemas/Status" }
         exposes: { $ref: "#/components/schemas/VersionExposure" }
         take_whole: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "Proposals: what «Взять целиком» would remove from the current text" }
@@ -8993,8 +9026,8 @@ components:
         mentions_total: { type: integer, minimum: 0, description: "Every personal record the text mentions; mentions lists at most 50 of them, so the confirmation says how many more there are" }
         blocked:
           type: [string, "null"]
-          enum: [reader, offline, old_server, private, person, nothing_new, file, null]
-          description: "Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content"
+          enum: [reader, offline, old_server, private, person, nothing_new, file, places_open, null]
+          description: "Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content; places_open — my text and the cloud text since the taken revision changed the same places (places counts them): merge first, else my wording there would not leave"
         only_yours: { type: integer, minimum: 0, description: "My revisions that stay here" }
         parent_proven: { type: boolean, description: "true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since" }
         places: { type: integer, minimum: 0, description: "Places the member who accepts it will choose in (both changed the same place)" }
@@ -9011,10 +9044,11 @@ components:
         answer: { type: [string, "null"], format: uuid, description: "The stored answer; undo: POST /versions/undo with answer" }
         status: { oneOf: [{ $ref: "#/components/schemas/Status" }, { type: "null" }], description: "My record's status after the action: never higher than before" }
         proposal: { type: [string, "null"], format: uuid, description: "send: the review item of the proposal on the server" }
+        kind_changed: { type: [string, "null"], description: "own: the kind the own version got because the cloud kind is not allowed in the personal crystal (a deviation becomes note); null when the kind stayed" }
 
     CrystalVersions:
       type: object
-      required: [crystal, running, done, total, shared, counts, stamp, synced_at, later]
+      required: [crystal, running, done, total, shared, counts, stamp, synced_at, later, exposes]
       properties:
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         running: { type: [string, "null"], enum: [update, merge_sets, pair_equal, null], description: "A bulk action in progress" }
@@ -9035,16 +9069,17 @@ components:
         stamp: { type: string }
         synced_at: { type: [string, "null"], format: date-time }
         later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }
-        last: { oneOf: [{ $ref: "#/components/schemas/CrystalVersionsRun" }, { type: "null" }], description: "The last finished action, for its undo" }
+        last: { oneOf: [{ $ref: "#/components/schemas/CrystalVersionsRun" }, { type: "null" }], description: "The run in progress or the last one, as the screen shows it: it stays readable after a reload until the next run or its undo" }
+        exposes: { $ref: "#/components/schemas/VersionExposure", description: "The bulk actions write cloud text into the personal crystals of the paired records: who would read it there but not in the cloud crystal. Empty lists — no question" }
 
     CrystalVersionsRun:
       type: object
       required: [action, state, done, skipped, total, changeset_id]
       properties:
         action: { type: string, enum: [update, merge_sets, pair_equal, later, stop] }
-        state: { type: string, enum: [running, stopped, done] }
+        state: { type: string, enum: [running, stopped, done, failed], description: "stopped — «Остановить» was pressed; failed — the run ended on an error (what was written stays and can be undone)" }
         done: { type: integer, minimum: 0 }
         skipped: { type: integer, minimum: 0, description: "Moved since the stamp, retired, or outside the template check" }
-        total: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0, description: "The records of the row at the click: it does not shrink during the run" }
         changeset_id: { type: [string, "null"], format: uuid, description: "Undo the whole action: POST /versions/undo with changeset (pair_equal: with pairing)" }
         pairing: { type: [string, "null"], format: uuid }
