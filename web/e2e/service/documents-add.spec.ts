@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { tick } from "../check";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -44,8 +45,7 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   await expect(block).toBeVisible();
   await block.getByRole("button", { name: "Ещё" }).click();
   await expect(block.getByText("Отпечаток")).toBeVisible();
-  await block.getByRole("checkbox", { name: "Для AI" }).check();
-  await expect(block.getByRole("checkbox", { name: "Для AI" })).toBeChecked();
+  await tick(block.getByRole("checkbox", { name: "Для AI" }));
   const popup = page.waitForEvent("popup");
   await block.getByRole("link", { name: "Открыть" }).click();
   await (await popup).close();

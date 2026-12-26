@@ -1,6 +1,7 @@
 // «Из текста», «Латиницей» and «Для LaTeX» against the real service (literature 8.3–8.6, lit-24): a pasted article
 // gives the list of its labels; a Russian card goes into Latin script; the LaTeX block reaches the clipboard.
 import { expect, test } from "@playwright/test";
+import { pick, tick } from "../check";
 
 const RU = {
   type: "article-journal",
@@ -43,10 +44,8 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/Колмогоров/)).toBeVisible();
 
-  await dialog.getByRole("radio", { name: "По алфавиту" }).click();
-  await expect(dialog.getByRole("radio", { name: "По алфавиту" })).toBeChecked();
-  await dialog.getByRole("radio", { name: "По порядку" }).click();
-  await expect(dialog.getByRole("radio", { name: "По порядку" })).toBeChecked();
+  await pick(dialog.getByRole("radio", { name: "По алфавиту" }));
+  await pick(dialog.getByRole("radio", { name: "По порядку" }));
   await dialog.getByRole("button", { name: "Скопировать" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\[1\] А\.Н\. Колмогоров/);
 
@@ -60,7 +59,7 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
     .fill(`As shown [@${key}] and @ann, \\cite{nobody${n}}.`);
   await expect(dialog.getByText(`@nobody${n}`)).toBeVisible();
 
-  await dialog.getByRole("checkbox", { name: "Латиницей" }).check();
+  await tick(dialog.getByRole("checkbox", { name: "Латиницей" }));
   await expect(dialog.getByText(/Kolmogorov, Lokalnaya struktura turbulentnosti/)).toBeVisible();
   await expect(dialog.getByText("транслит.")).toBeVisible();
 
