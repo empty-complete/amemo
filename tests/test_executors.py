@@ -291,6 +291,7 @@ def _wait_dead(pid, seconds=5):
     return not _alive(pid)
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
 def test_timeout_kills_the_whole_process_tree(tmp_path):
     argv, pidfile = _grandchild(tmp_path, "time.sleep(60)\n")
@@ -308,6 +309,7 @@ def test_children_left_behind_by_a_finished_client_are_reaped(tmp_path):
     assert _wait_dead(int(pidfile.read_text()))
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.skipif(os.name == "nt", reason="POSIX process groups")
 def test_cancel_stops_the_run_and_its_children(tmp_path):
     argv, pidfile = _grandchild(tmp_path, "time.sleep(60)\n")

@@ -11,6 +11,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["pyproject.toml", "amemo/__init__.py", "web/python/**", "README.md", "docs/team-server.md", "tools/release.py", "gate/**", "tools/gate.py",
             "constraints/**", "tools/pinned.py", "tools/server_image.sh", "Dockerfile", "docker-compose.team.yml",
             ".github/workflows/release.yml", ".github/workflows/desktop.yml"]
@@ -33,9 +34,11 @@ defaults:
 jobs:
   # amemo-gate: platform wheels of the public address helper (gate.yml), pulled in by amemo[web]
   gate:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/gate.yml
 
   build:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: gate
     runs-on: ubuntu-latest
     outputs:
@@ -206,6 +209,7 @@ jobs:
 
   # команды README «с нуля»: pipx install с PyPI в чистой машине
   verify:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: [build, publish]
     runs-on: ubuntu-latest
     env:
@@ -295,6 +299,7 @@ jobs:
   # релиз на GitHub — по нему службы узнают о новой версии (спецификация обновлений, U1). Создаётся последним:
   # к этому моменту версия на PyPI уже есть и ставится, так что служба не увидит релиз, который нечем поставить.
   github-release:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: [build, verify, release-image, publish-image, desktop]
     runs-on: ubuntu-latest
     permissions:

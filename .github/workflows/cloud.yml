@@ -13,12 +13,11 @@ name: cloud
 # workflow before anything is published.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["amemo/**", "docker-compose.team.yml", "deploy/team/**", "Dockerfile", ".env.team.example",
             "docs/team-server.md", "pyproject.toml", "web/python/**", "tests/cloud/**", ".github/workflows/cloud.yml",
             "tools/image_version.py", "tools/pinned.py", "constraints/**", "gate/**", "tools/gate.py",
             "web/**", "deploy/wheels/**"]
-  push:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -42,6 +41,7 @@ env:
 
 jobs:
   cloud:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -94,6 +94,7 @@ jobs:
 
   # amemo-gate for the wheels of the branch: gate.yml with an artifact name of its own (unique in a release run)
   cloud-gate:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/gate.yml
     with:
       artifact: cloud-gate-wheels
@@ -101,6 +102,7 @@ jobs:
   # The wheels of this branch, as a release would build them: amemo, amemo-web (with the web interface built) and
   # the amemo-gate ones of cloud-gate, in one artifact; an operator can put them into deploy/wheels before a tag.
   cloud-wheels:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: cloud-gate
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -137,6 +139,7 @@ jobs:
   # server. s01-s09 depend on one another; s10-s29 and l* each take their own people (World.team), so all of them
   # run and the end names those that failed. The sum of the greatest anon of the containers over 800 MiB fails.
   cloud-small:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: cloud-wheels
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -196,6 +199,7 @@ jobs:
   # last version on PyPI (the checkout may name one not yet published), measured, started only up to a healthy
   # service over HTTPS.
   cloud-release:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -253,6 +257,7 @@ jobs:
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
 
   cloud-upgrade:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -308,6 +313,7 @@ jobs:
   # The random walk of the versions of one record (w*.py): three computers and one server, about 200 steps from a
   # fixed seed; one seed per job, the three side by side. A failed walk cuts itself to the shortest list of steps.
   cloud-walk:
+    if: github.event_name != 'pull_request'          # by hand before a tag, and in the release
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -359,6 +365,7 @@ jobs:
   # records, a client of the older main with this server, the server rebuilt from a backup and a bundle (last: it
   # replaces the server), then this client with a server of the older main.
   cloud-versions:
+    if: github.event_name != 'pull_request'          # by hand before a tag, and in the release
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:

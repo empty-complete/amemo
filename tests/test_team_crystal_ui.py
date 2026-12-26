@@ -628,17 +628,20 @@ def _refused(response) -> bool:
     return response.status_code == 403 and response.json().get("code") == "person_required"
 
 
-@pytest.mark.parametrize("method,path,body", PERSON_ROUTES, ids=[f"{m} {p} {b and b.get('action')}"
-                                                                for m, p, b in PERSON_ROUTES])
-def test_only_the_person_of_the_app_connects_syncs_publishes_and_manages_the_team(local, two, method, path, body):
+def test_only_the_person_of_the_app_connects_syncs_publishes_and_manages_the_team(local, two):
+    """Every route of PERSON_ROUTES, on one pair of bases: a refusal changes nothing, so the routes need no fresh base
+    each."""
     a = two["a"]
-    url = V1 + path.format(id=a.crystal)
-    kw = {"json": body} if body is not None else {}
-    with_agent = local.request(method, url, headers={**PERSON, "X-Amemo-Agent": "model:helper"}, **kw)
-    assert _refused(with_agent), with_agent.text
-    local.cookies.clear()                                    # the same request without the app's session: a model
-    without = local.request(method, url, headers=PERSON, **kw)
-    assert _refused(without), without.text
+    session = type(local.cookies)(local.cookies)
+    for method, path, body in PERSON_ROUTES:
+        url = V1 + path.format(id=a.crystal)
+        kw = {"json": body} if body is not None else {}
+        local.cookies = session                              # the client keeps a copy
+        with_agent = local.request(method, url, headers={**PERSON, "X-Amemo-Agent": "model:helper"}, **kw)
+        assert _refused(with_agent), (method, path, with_agent.text)
+        local.cookies.clear()                                # the same request without the app's session: a model
+        without = local.request(method, url, headers=PERSON, **kw)
+        assert _refused(without), (method, path, without.text)
 
 
 def test_exchange_now_stays_open_to_a_model(local, two):

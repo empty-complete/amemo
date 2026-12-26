@@ -113,8 +113,8 @@ def connect(server_kb, http, conn, tmp_path, who: str, *, role: str = "member") 
 @pytest.fixture
 def pg3(request, pg):
     """Третья чистая схема на том же сервере — второй участник."""
-    from conftest import _schema
-    with _schema(request.node.callspec.params["pg"]) as conn:
+    from conftest import third_schema
+    with third_schema(request) as conn:
         yield conn
 
 

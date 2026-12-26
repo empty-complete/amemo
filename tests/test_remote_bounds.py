@@ -110,6 +110,7 @@ class _SlowBody(_Quiet):
             pass
 
 
+@pytest.mark.serial(reason="measures time")
 @pytest.mark.parametrize("handler", [_SlowHead, _SlowBody], ids=["headers", "body"])
 def test_a_slow_answer_ends_at_the_deadline_of_the_whole_request(serve, handler):
     url = serve(handler)
@@ -195,6 +196,7 @@ class _SlowStatus(_Quiet):
 
 @pytest.mark.parametrize("handler", [_SlowRefusal, _SlowChunkSize, _SlowStatus],
                          ids=["refusal-body", "chunk-size", "status-line"])
+@pytest.mark.serial(reason="measures time")
 def test_the_deadline_holds_for_a_refusal_a_chunk_size_line_and_the_status_line(serve, handler):
     url = serve(handler)
     started = time.monotonic()

@@ -16,6 +16,7 @@ name: desktop
 # одноразовым ключом этого запуска: проверяется сама подпись, но такие файлы не годятся для выпуска.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["desktop/**", ".github/workflows/desktop.yml", "web/public/favicon.svg", "web/src/setup/**",
             "web/setup.html", "web/vite.setup.config.ts", "amemo/__init__.py", "amemo/cli/commands/local.py",
             "amemo/localpg.py", "amemo/agents/**", "tools/release.py", "tools/runtime.py", "tools/carousel.py",
@@ -48,6 +49,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: windows-latest
     defaults:
       run:
@@ -173,7 +175,7 @@ jobs:
           retention-days: 14
 
   orca-plugin:
-    if: ${{ !inputs.release }}
+    if: ${{ (!inputs.release) && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -201,9 +203,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
   runtime:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/runtime.yml
 
   check:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: [build, runtime]
     runs-on: windows-latest
     defaults:

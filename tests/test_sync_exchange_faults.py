@@ -1,5 +1,6 @@
 """Faults of the exchange found by the design reviews that are also in main (present-faults.md): loss-30, simple-23,
 loss-26. Each test fails without its fix."""
+import pytest
 from sync_support import doc
 
 pytest_plugins = ["test_team_service", "sync_support"]
@@ -13,6 +14,7 @@ def test_one_exchange_asks_the_server_for_its_state_once(two):
     assert [p for m, p in a.transport.calls if p.endswith("/sync/state")] == ["/api/v1/sync/state"]
 
 
+@pytest.mark.serial(reason="measures time")
 def test_a_server_that_takes_the_connection_and_never_answers_is_given_up_on_soon():
     import socket
     import threading
@@ -35,6 +37,7 @@ def test_a_server_that_takes_the_connection_and_never_answers_is_given_up_on_soo
     listener.close()
 
 
+@pytest.mark.serial(reason="depends on real time")
 def test_one_slow_crystal_does_not_hold_the_exchange_of_the_others(monkeypatch):
     import contextlib
     import threading
@@ -100,6 +103,7 @@ def test_a_record_the_server_refuses_does_not_keep_the_others_of_its_unit_from_g
     assert server.execute("SELECT 1 FROM atom WHERE id = %s", (second,)).fetchone() is None
 
 
+@pytest.mark.serial(reason="depends on real time")
 def test_the_background_exchange_leaves_the_person_a_connection_while_servers_do_not_answer(monkeypatch):
     """A pool of 4: the names are read on a connection that goes back before the exchanges start, and at most
     PARALLEL crystals hold one while their servers do not answer; a page request still gets one at once."""
@@ -157,6 +161,7 @@ def _silent_server():
     return listener
 
 
+@pytest.mark.serial(reason="measures time")
 def test_only_a_first_state_request_gets_the_short_wait():
     import time
 

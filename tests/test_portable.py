@@ -21,6 +21,7 @@ with portable.file_lock(sys.argv[1]):
 """
 
 
+@pytest.mark.serial(reason="measures time")
 def test_file_lock_waits_for_another_process(tmp_path):
     lock = tmp_path / "x.lock"
     holder = subprocess.Popen([sys.executable, "-c", HOLDER, str(lock), "0.6"], stdout=subprocess.PIPE, text=True)

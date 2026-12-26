@@ -50,6 +50,7 @@ def timed(name: str, call, times: dict):
     return out
 
 
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     kb = scale_kb
     lab = cloud_crystal(kb)
@@ -147,6 +148,7 @@ FIRST_READ = 2_000
 PER_RECORD = 0.030                            # s; main 4b915f6d reads 20 000 records at 6.8 ms each on a runner
 
 
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 @pytest.mark.parametrize("own", [False, True], ids=["into an empty base", "beside the same own records"])
 def test_the_first_read_of_a_cloud_crystal_takes_a_bounded_time_per_record(two, own):
     """The first exchange of 2 000 server records, into an empty base and into a base that holds the same records
