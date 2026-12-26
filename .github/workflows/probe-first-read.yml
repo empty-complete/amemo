@@ -18,9 +18,20 @@ jobs:
           --health-interval 2s --health-timeout 3s --health-retries 30
     steps:
       - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -q -e ".[dev]"
       - name: profile of applying 2 000 records (empty base)
         run: PROBE_N=2000 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py -k "empty or rows_of_before" tests/test_sync_page_projection.py
+      - name: plain first read of 20 000 records, base, V2 and now, on this runner
+        run: |
+          for side in e7e2718d0a02e93a361e23dbe8248e77af76934d b5d76a66 HEAD; do
+            rm -rf /tmp/side && git worktree add -q /tmp/side $side 2>/dev/null || { echo "no $side"; continue; }
+            cp tests/test_probe_first_exchange.py /tmp/side/tests/
+            (cd /tmp/side && echo "=== $(git log --oneline -1)" && pip install -q -e ".[dev]" && \
+             PROBE_PLAIN=1 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py -k test_probe_first_read 2>&1 | grep "== plain") || true
+            git worktree remove --force /tmp/side
+          done
+
