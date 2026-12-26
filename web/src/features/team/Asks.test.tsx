@@ -115,7 +115,14 @@ test("«Подключить» refused for a known id: «Заявка ждёт �
     http.post("/api/v1/asks/:aid/connect", () => {
       state = "waiting"; // the server keeps the refusal as a request again
       return HttpResponse.json(
-        { type: "about:blank", title: "t", status: 409, code: "identity_taken", reason: "known", asked: true },
+        {
+          type: "about:blank",
+          title: "t",
+          status: 409,
+          code: "identity_taken",
+          reason: "known",
+          asked: true,
+        },
         { status: 409, headers: { "content-type": "application/problem+json" } },
       );
     }),
