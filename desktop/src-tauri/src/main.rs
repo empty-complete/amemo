@@ -126,6 +126,25 @@ fn state_dir() -> std::path::PathBuf {
     drafts::resolve_state(env.as_deref(), config.as_deref(), config_file.parent(), &paths::home())
 }
 
+/// The door of the keys folder (N5B-ACC-1, net-6): the personal service wants it on every address that touches the
+/// private key, so a cookie of a shared computer alone opens none. Only the main window on the personal service's
+/// own page gets it; the file belongs to this system user (0600).
+#[tauri::command]
+fn key_door(window: tauri::WebviewWindow) -> Result<String, String> {
+    let origin = window.url().map_err(|e| e.to_string())?;
+    if window.label() != MAIN || origin.scheme() != "http" || origin.host_str() != Some("127.0.0.1")
+        || origin.port_or_known_default() != Some(Service::port()) || !origin.path().starts_with("/ui/")
+    {
+        return Err("unavailable".into());
+    }
+    let value = std::fs::read_to_string(state_dir().join("keys").join("door")).map_err(|_| "unavailable")?;
+    let value = value.trim();
+    if value.len() != 43 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err("unavailable".into());
+    }
+    Ok(value.to_string())
+}
+
 /// Redeem a short-lived personal-service ticket. The webview never supplies a filesystem path.
 #[tauri::command]
 fn open_document(window: tauri::WebviewWindow, ticket: String, extension: String) -> Result<(), String> {
@@ -631,6 +650,7 @@ fn main() {
             drafts_list,
             drafts_save,
             open_document,
+            key_door,
             show_document,
             open_link,
             pick_folder,

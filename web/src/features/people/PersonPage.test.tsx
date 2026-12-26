@@ -1,0 +1,44 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { peopleMock } from "../../mocks/people";
+import { renderWithApp } from "../../test/render";
+import ru from "./i18n/ru.json";
+import PersonPage from "./PersonPage";
+import { personPage } from "./store";
+
+const SECOND = "0193b000-0000-7000-8000-0000000000b2";
+
+beforeEach(() => {
+  peopleMock.reset();
+  act(() => personPage.enable(true));
+});
+afterEach(() => act(() => personPage.enable(false)));
+
+test("the page: «Знакомы», «Похожее имя» · «Разные люди», «Имя у меня», «Убрать» and «Вернуть»", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(SECOND));
+  expect(await screen.findByRole("heading", { name: "Анна Петрова (2)" })).toBeInTheDocument();
+  expect(screen.getByText("Знакомы: Кухня")).toBeInTheDocument();
+  expect(screen.getByText(/^Похожее имя: Анна Петрова · Лаборатория · с 3 марта$/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: ru.people.different })).toBeInTheDocument();
+  const field = screen.getByRole("textbox", { name: ru.people.my_name });
+  await user.type(field, "Аня с кухни{Enter}");
+  await waitFor(() => expect(peopleMock.rows.find((r) => r.who === SECOND)?.label).toBe("Аня с кухни"));
+  expect(await screen.findByRole("heading", { name: "Аня с кухни" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: ru.people.remove }));
+  expect(await screen.findByText(ru.people.removed)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: ru.people.return }));
+  expect(await screen.findByRole("button", { name: ru.people.remove })).toBeInTheDocument();
+});
+
+test("«Один человек с…» joins two rows, «Разделить» parts them", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(SECOND));
+  await user.click(await screen.findByRole("button", { name: ru.people.one }));
+  await user.click(await screen.findByRole("menuitem", { name: "Анна Петрова" }));
+  expect(await screen.findByRole("button", { name: ru.people.separate })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: ru.people.separate }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: ru.people.separate })).toBeNull());
+});

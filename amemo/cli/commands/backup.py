@@ -43,7 +43,8 @@ def run_create(ctx, args) -> int:
     if args.keep is not None:
         _person_only(ctx, "sets the rotation of copies (--keep)")
     if args.snapshot:
-        made = backup.snapshot(ctx.dsn(), ctx.settings.data, target, docs=ctx.settings.docs)
+        made = backup.snapshot(ctx.dsn(), ctx.settings.data, target, docs=ctx.settings.docs,
+                               held=ctx.settings.state)
     elif ctx.is_person:
         made = backup.create(ctx.dsn(), target, **({"keep": args.keep} if args.keep is not None else {}))
     else:
@@ -92,7 +93,7 @@ def run_restore(ctx, args) -> int:
     _person_only(ctx, "restores a crystal from a copy")
     source = Path(args.source)
     objects = Path(args.objects) if args.objects else (ctx.settings.data if source.is_dir() else None)
-    done = backup.restore(source, ctx.dsn(), objects_root=objects)
+    done = backup.restore(source, ctx.dsn(), objects_root=objects, held=ctx.settings.state)
     ctx.emit(done, lambda d: f"Restored database {d['base_id']} (migrations: {len(d['migrations'])})."
              + _files_line(d.get("objects")))
     team = done.get("team")

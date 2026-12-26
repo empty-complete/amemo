@@ -18,6 +18,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import threading
 import time
@@ -212,6 +213,36 @@ def open_to_others(state: Path | str) -> str | None:
         return None
 
 
+DOOR = "door"
+_DOOR = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def door(state: Path | str) -> str:
+    """Значение двери (N5B-ACC-1): файл 0600 в папке ключей, его читает только пользователь системы, чья служба.
+    Адреса с секретом ждут его в заголовке X-Amemo-Door: cookie общего компьютера одна его не даёт. Нет — сделать."""
+    where = folder(state)
+    path = where / DOOR
+    try:
+        value = path.read_text("ascii").strip()
+        if _DOOR.fullmatch(value):
+            return value
+    except (OSError, UnicodeDecodeError):
+        pass
+    try:
+        where.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(where, 0o700)
+        value = secrets.token_urlsafe(32)
+        tmp = where / f".{DOOR}.{secrets.token_hex(6)}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(value + "\n")
+        os.replace(tmp, path)
+    except OSError as e:
+        raise _cannot("written", e) from None
+    return value
+
+
 def write(state: Path | str, doc: dict) -> None:
     """Временный файл 0600 в той же папке, fsync, замена, fsync папки. Сбой посреди — прежний файл цел, временный
     убран. Папку не записать — no_work."""
@@ -350,9 +381,25 @@ def view(conn, state: Path | str, uid: uuid.UUID) -> dict:
         "ORDER BY since DESC, id", (uid,))]
     id_ = found["id"]
     return {"id": id_, "shown": keys.shown(id_) if id_ else None,
-            "key": {"state": found["state"], "saved": found["saved"]},
+            "key": {"state": found["state"], "saved": found["saved"], "made": _made(state, conn)},
             "was": [{"id": w, "shown": keys.shown(w)} for w in was if w != id_],
-            "waiting": [], "computers": [], "asks": [], "personal": personal_records(conn)}
+            "personal": personal_records(conn), **_computers(conn, state, uid, id_)}
+
+
+def _made(state, conn) -> str | None:
+    """Когда сделан ключ человека здесь (person.made): точка «Сохраните личный ключ» ждёт следующего дня (net-6)."""
+    try:
+        person = _ours(conn, read(state))
+    except KeyfileError:
+        return None
+    return person.get("made") if person else None
+
+
+def _computers(conn, state, uid: uuid.UUID, id_: str | None) -> dict:
+    """waiting, computers и asks (net-6, person_keys.computers)."""
+    from . import person_keys
+
+    return person_keys.computers(conn, state, uid, id_)
 
 
 # --- сделать ---

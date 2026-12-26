@@ -45,8 +45,8 @@ def scenario_1(world):
                                          lines_of(labels[8])[2]])
             w.before[d.key] = d.own_rows()                       # what Дина wrote herself is hers; from here no click
             versions.CLICKS[d.key] = versions.Clicks()
-        with step("1: Дина connects with an ordinary invitation: the pairs are found, one summary"):
-            d.connect(world.server.invite(role="member"))
+        with step("1: Дина connects as the author of these records: the pairs are found, one summary"):
+            d.connect(world.server.invite(role="member", author=d.uid))
             d.exchange()
             w.look(d)
             s = summary(d)

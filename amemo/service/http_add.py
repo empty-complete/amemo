@@ -2,7 +2,8 @@
 раздел 6.2).
 
 POST /documents/add — {"ticket": id} от приложения (окно выбора, amemo/service/tickets.py) или {"paths": [...]} от
-браузера без приложения. Путь заставляет amemo прочитать файл, поэтому:
+браузера без приложения; {"identifier": "10.…"} — карточка «Без файла» по DOI, ISBN, номеру arXiv или адресу, без
+сети (lit-15). У каждого добавленного файла есть карточка (cards_fill.from_file). Путь заставляет amemo прочитать файл, поэтому:
 - только человек со своей cookie (session.person_only): модель, ключ прогона, токен общей службы, сервер команды
   и облачный запрос получают 403 person_required (облачный — ещё в session.Guard: адрес не из облачных);
 - служба, которую запустило приложение (AMEMO_DESKTOP_PIPE=1), на paths отвечает 403 ticket_required: у приложения
@@ -21,7 +22,7 @@ from pathlib import Path, PurePath
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import doc_jobs, objects, places, team
+from .. import cards_fill, doc_jobs, objects, places, team
 from ..catalyst.dispatch import Refused
 from . import problems, session, tickets
 from .app import API
@@ -73,8 +74,14 @@ def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
         except objects.ObjectError as e:
             refused.append({"name": name, "code": e.code or "not_readable"})
             continue
+        # every added file has a card (lit-15, П5.1); a file that a record already holds gets no second one
+        try:
+            card = cards_fill.from_file(conn, store, got.version.object_id, got.version.n, agent=agent, file=file)
+        except Refused:
+            card = None                     # the file stays added; «Создать» makes its card later
         added.append({"id": str(got.version.object_id), "version": got.version.n, "name": file.name,
-                      "created": got.version.created, "changing": got.changing, "pages": got.pages})
+                      "created": got.version.created, "changing": got.changing, "pages": got.pages,
+                      "card": str(card) if card else None})
     if not added and refused:
         code = refused[0]["code"]
         raise Refused(code, 403 if code == "unavailable" else 422)
@@ -84,14 +91,31 @@ def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
 async def add_endpoint(request):
     session.person_only(request, "Adding a document")
     agent = request.state.agent
-    body = await _body(request)
     settings = request.app.state.settings
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "application/octet-stream":
+        from .http_held import add_bytes
+        return await add_bytes(request, agent)          # bytes without a path: dropped or picked (lit-8)
+    body = await _body(request)
     if set(body) == {"ticket"}:
         try:
             kind, paths = tickets.take(settings.state, body["ticket"])
         except tickets.TicketRefused:
             raise problems.Problem(409, "ticket_unavailable", "the ticket is used, older than a minute or unknown") \
                 from None
+    elif set(body) == {"identifier"}:
+        if not isinstance(body["identifier"], str):
+            raise problems.Problem(422, "identifier_invalid", "a DOI, an ISBN, an arXiv id or an address")
+
+        def by_identifier(conn):
+            if team.initialised(conn):
+                raise Refused("unavailable", 403)
+            card = cards_fill.from_identifier(conn, request.app.state.store, body["identifier"], agent=agent)
+            return {"added": [], "refused": [], "cards": [str(card)]}
+        try:
+            result = await _call(request, by_identifier)
+        except Refused as exc:
+            raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
     elif set(body) == {"paths"}:
         if os.environ.get("AMEMO_DESKTOP_PIPE") == "1":
             raise problems.Problem(403, "ticket_required", "the service of the desktop app takes a ticket of its "
@@ -102,7 +126,7 @@ async def add_endpoint(request):
             raise problems.Problem(422, "path_invalid", f"paths: 1 to {MAX_PATHS} absolute paths")
         kind = "files"
     else:
-        raise problems.Problem(422, "invalid_request", "send {ticket} or {paths}")
+        raise problems.Problem(422, "invalid_request", "send {ticket}, {paths} or {identifier}")
     try:
         result = await _call(request, lambda conn: add(conn, settings, request.app.state.store, agent, kind, paths))
     except Refused as exc:

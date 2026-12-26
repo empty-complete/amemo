@@ -39,6 +39,7 @@ if (typeof document !== "undefined") await setupI18n("ru");
 import { checkResponse } from "../mocks/contract";
 import { resetRuns } from "../mocks/crystals";
 import { db } from "../mocks/db";
+import { resetDocuments } from "../mocks/documents";
 import { writeLog } from "../mocks/handlers-d";
 import { keyMock } from "../mocks/keys";
 import { server } from "../mocks/node";
@@ -62,6 +63,7 @@ afterEach(async () => {
   teamWorkMock.reset();
   resetTeam();
   resetVersions();
+  resetDocuments();
   writeLog.length = 0;
   expect(errors, "ответы моков не по контракту").toEqual([]);
 });

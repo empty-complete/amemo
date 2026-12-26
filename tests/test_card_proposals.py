@@ -1,0 +1,54 @@
+"""Предложения карточки (литература, lit-15): П5.3, П5.4, П5.6. Тесты идут только в CI."""
+from amemo import card_proposals, cards_fill, check
+from amemo.check import Proposal
+from test_service_write import PERSON
+
+pytest_plugins = ["test_service_write"]
+
+
+def card(kb, store, docs, **bib) -> str:
+    body = {"ref": "@c", "kind": "document", "label": {"ru": "x"}, "bib": {"type": "book", **bib}}
+    result = check.submit(kb, store, docs, [Proposal("atom", body)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    return str(result.records[0]["record_id"])
+
+
+def current(kb, atom_id) -> dict:
+    return kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0]
+
+
+def test_p5_3_a_field_of_a_person_is_not_changed_by_a_machine_and_the_difference_is_a_proposal(kb, store, docs):
+    atom_id = card(kb, store, docs, title="Метеостанции")
+    got = card_proposals.machine(kb, store, atom_id, {"title": "Метеостанции СССР", "publisher": "Стройиздат"},
+                                 "zotero", agent=PERSON)
+    body = current(kb, atom_id)
+    assert got["written"] == ["publisher"] and body["bib"]["title"] == "Метеостанции"
+    assert body["bib_by"] == {"type": PERSON, "title": PERSON, "publisher": "zotero"}
+    offered = card_proposals.open_(kb, atom_id)["items"]
+    assert [(p["origin"], p["fields"]) for p in offered] == [
+        ("zotero", [{"name": "title", "value": "Метеостанции СССР", "current": "Метеостанции"}])]
+
+
+def test_p5_4_accept_keeps_the_origin_of_the_proposal_and_with_an_edit_it_is_the_person(kb, store, docs):
+    atom_id = card(kb, store, docs, title="Метеостанции", publisher="Наука")
+    card_proposals.machine(kb, store, atom_id, {"title": "Метеостанции СССР"}, "zotero", agent=PERSON)
+    [offer] = card_proposals.open_(kb, atom_id)["items"]
+    assert card_proposals.accept(kb, store, [{"id": offer["id"]}], agent=PERSON)["accepted"] == 1
+    assert current(kb, atom_id)["bib_by"]["title"] == "zotero"
+    card_proposals.machine(kb, store, atom_id, {"publisher": "Стройиздат"}, "import", agent=PERSON)
+    [offer] = card_proposals.open_(kb, atom_id)["items"]
+    card_proposals.accept(kb, store, [{"id": offer["id"], "edit": {"publisher": "Стройиздат, Москва"}}],
+                          agent=PERSON)
+    body = current(kb, atom_id)
+    assert body["bib"]["publisher"] == "Стройиздат, Москва" and body["bib_by"]["publisher"] == PERSON
+
+
+def test_p5_6_a_machine_changes_no_field_of_a_checked_card(kb, store, docs):
+    atom_id = card(kb, store, docs, title="Метеостанции")
+    assert cards_fill.mark_checked(kb, store, [atom_id], agent=PERSON) == {"checked": 1}
+    revisions = kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (atom_id,)).fetchone()[0]
+    got = card_proposals.machine(kb, store, atom_id, {"publisher": "Стройиздат", "issued": {"date-parts": [[1985]]}},
+                                 "service", agent=PERSON)
+    assert got["written"] == [] and got["proposal"] is not None
+    assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (atom_id,)).fetchone()[0] == revisions
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (atom_id,)).fetchone()[0] == "verified"

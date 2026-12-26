@@ -1,0 +1,324 @@
+"""Строки страницы «Документы» (литература, lit-15; спецификация, разделы 4.7, 6.11, 12, 14).
+
+Строка — карточка (запись вида document с bib), старая запись вида document без bib или файл без держателя — по
+имени файла (раздел 4.7: служба сама карточек старым файлам не делает). Держатель файла — текущая запись вида
+document или edition, которая цитирует файл как свой источник без цитаты.
+
+rows — одна страница одним запросом: фильтр, поиск и курсор (id последней строки; строки идут от новых к старым,
+id — uuid7). Состояние файла выводится в том же запросе из записанного: копия, живое место, придержанные байты,
+место, которого больше нет, файл облачного кристалла; места вида path страница проверяет на диске без запросов к
+базе. card — карточка по id; types — семнадцать типов; remove — «Убрать»."""
+from __future__ import annotations
+
+import re
+import uuid
+from pathlib import Path
+
+from . import cards, places, visibility
+from .catalyst.dispatch import Refused
+
+PAGE, MAX_PAGE = 50, 200
+FILTERS = ("all", "drafts", "not_found", "copy", "proposals", "no_place")
+RETIRED = list(cards.RETIRED)
+
+
+class Cited(Exception):
+    """«Убрать»: записи цитируют выбранное — ничего не убрано. records — сколько текущих записей."""
+
+    def __init__(self, records: int):
+        super().__init__(f"records: {records}")
+        self.records = records
+
+
+def types() -> dict:
+    return {"items": [{"code": t["code"], "csl": t["csl"], "genre": t.get("genre"),
+                       "name": {"ru": t["ru"], "en": t["en"]}, "fields": list(t.get("fields") or [])}
+                      for t in cards.types()]}
+
+
+# Держатели: текущие записи вида document или edition, которые называют файл своим источником без цитаты.
+HELD = ("SELECT hs.object_id FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id "
+        "JOIN atom ha ON ha.id = hr.atom_id WHERE hs.quote IS NULL AND hs.object_id IS NOT NULL "
+        "AND ha.kind IN ('document', 'edition') AND ha.status <> ALL(%(retired)s)")
+
+# Файлы, которые записи держат только вложениями (картинка в заметке): не документы, строкой не идут (6.9).
+ATTACHED = ("SELECT substr(x->>'object', 5)::uuid FROM atom_current ar, "
+            "jsonb_array_elements(CASE WHEN jsonb_typeof(ar.payload->'attachments') = 'array' "
+            "THEN ar.payload->'attachments' ELSE '[]'::jsonb END) x WHERE x->>'object' LIKE 'obj:%%'")
+
+# Состояние файла версии из записанного, по порядку раздела 3 (без «Меняется», «Не скачан», «Нет доступа»:
+# их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл.
+STATE = """CASE
+  WHEN o.id IS NULL THEN 'no_file'
+  WHEN o.kind <> 'file' THEN NULL
+  WHEN EXISTS (SELECT 1 FROM object_copy c WHERE c.digest = v.digest) THEN 'copy'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path' AND p.gone_at IS NULL)
+    THEN 'in_place'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'zotero' AND p.gone_at IS NULL)
+    THEN 'in_zotero'
+  WHEN EXISTS (SELECT 1 FROM object_held h WHERE h.digest = v.digest) THEN 'no_place'
+  WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path') THEN 'not_found'
+  WHEN EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) THEN 'not_here'
+  WHEN EXISTS (SELECT 1 FROM object_path op WHERE op.object_id = o.id) THEN 'in_place'
+  ELSE 'copy' END"""
+
+# Записи, которые цитируют строку: текущие, в обороте, не сама карточка и не другие карточки; цитируют файл строки
+# или держат карточку (source.edition_id).
+RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id
+  JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card
+  AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
+  AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND cs.edition_id = d.card)))"""
+
+# Строки двух родов. Карточка и старая запись document: объект — первый собственный источник-файл.
+ROWS = """
+WITH held AS (""" + HELD + """), attached AS (""" + ATTACHED + """),
+d AS (
+  SELECT a.id AS id, a.id AS card, own.object_id AS object, own.object_version AS version,
+    coalesce(r.payload->'label'->>'ru', r.payload->'label'->>'en', a.key, '') AS label,
+    r.payload->'bib' AS bib, a.status AS status, r.payload ? 'bib' AS is_card
+  FROM atom a JOIN atom_current r ON r.atom_id = a.id
+  LEFT JOIN LATERAL (SELECT s.object_id, s.object_version FROM source s WHERE s.atom_revision_id = r.id
+    AND s.quote IS NULL AND s.object_id IS NOT NULL ORDER BY s.position LIMIT 1) own ON true
+  WHERE a.kind = 'document' AND a.status <> ALL(%(retired)s) AND {atoms}
+  UNION ALL
+  SELECT o.id, NULL, o.id, (SELECT max(n) FROM object_version mv WHERE mv.object_id = o.id),
+    coalesce(o.original_name, o.url, ''), NULL, NULL, false
+  FROM object o
+  WHERE o.id NOT IN (SELECT object_id FROM held)
+    AND (o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source s WHERE s.object_id = o.id))
+    AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived)
+    AND ({objects} OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))
+),
+x AS (
+  SELECT d.*, o.kind AS kind, coalesce(o.original_name, o.url) AS name, v.size AS size, f.pages AS pages,
+    v.digest AS digest,
+    """ + STATE + """ AS state,
+    (SELECT count(*) FROM card_proposal cp WHERE cp.atom_id = d.card AND cp.state = 'open') AS proposals
+  FROM d LEFT JOIN object o ON o.id = d.object
+  LEFT JOIN object_version v ON v.object_id = d.object AND v.n = d.version
+  LEFT JOIN object_facts f ON f.digest = v.digest
+)
+SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is_card, x.kind, x.size, x.pages,
+  x.digest, x.state, x.proposals, """ + RECORDS.replace("d.", "x.") + """ AS records,
+  (SELECT coalesce(jsonb_agg(jsonb_build_array(p.host, p.value)), '[]'::jsonb) FROM object_place p
+     WHERE p.object_id = x.object AND p.n = x.version AND p.kind = 'path' AND p.gone_at IS NULL) AS live
+FROM x WHERE {where}
+ORDER BY x.id DESC LIMIT %(limit)s"""
+
+
+def _first_family(bib: dict) -> str | None:
+    for who in bib.get("author") or bib.get("editor") or []:
+        if isinstance(who, dict):
+            name = cards._text(who.get("family") or who.get("literal"))
+            if name:
+                return name
+    return None
+
+
+def _query_keys(q: str) -> list[str]:
+    """Значения card_key, которым может быть равен запрос: DOI, ISBN, arXiv, обозначение или номер патента."""
+    keys = [cards.doi(q), cards.isbn13(q), cards.arxiv(q)]
+    if any(ch.isdigit() for ch in q):
+        folded = cards._fold(q)
+        keys += [folded, re.sub(r"\s+", "", folded)]
+    return [k for k in dict.fromkeys(keys) if k]
+
+
+def _reachable(live: list) -> bool:
+    """Хоть одно живое место вида path есть на диске (только stat, без чтения и без базы)."""
+    for host, value in live:
+        path = places.path_of(host, value)
+        try:
+            if path is not None and Path(path).is_file():
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _row(rec: dict) -> dict:
+    bib = rec["bib"] if isinstance(rec["bib"], dict) else None
+    state = rec["state"]
+    if state == "in_place" and rec["live"] and not _reachable(rec["live"]):
+        state = "not_found"
+    status = None
+    if rec["is_card"]:
+        status = "checked" if rec["status"] == "verified" else "draft"
+    year = cards._year(bib) if bib else ""
+    return {"id": str(rec["id"]), "card": str(rec["card"]) if rec["card"] else None,
+            "object": str(rec["object"]) if rec["object"] else None, "version": rec["version"],
+            "label": rec["label"] or rec["name"] or "", "name": rec["name"],
+            "type": (bib.get("type") or "document") if bib is not None else None,
+            "author": _first_family(bib) if bib else None, "year": year or None, "status": status,
+            "state": state, "kind": rec["kind"], "size": rec["size"], "pages": rec["pages"],
+            "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest")}
+
+
+def _limit(value) -> int:
+    if value is None:
+        return PAGE
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        raise Refused("invalid_limit", 422) from None
+    if not 1 <= n <= MAX_PAGE:
+        raise Refused("invalid_limit", 422)
+    return n
+
+
+def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None = None, limit=None) -> dict:
+    """Одна страница строк «Документов» одним запросом; no_card — только на первой странице."""
+    if visibility.current() is None:
+        raise Refused("scope_unavailable", 403)
+    if filter_ not in FILTERS:
+        raise Refused("invalid_filter", 422)
+    q = " ".join((q or "").split())
+    if len(q) > 200:
+        raise Refused("invalid_query", 422)
+    n = _limit(limit)
+    args: dict = {"retired": RETIRED, "limit": n + 1}
+    where = ["true"]
+    if cursor:
+        try:
+            args["cursor"] = uuid.UUID(cursor)
+        except ValueError:
+            raise Refused("invalid_cursor", 422) from None
+        where.append("x.id < %(cursor)s")
+    where.append({"all": "true", "drafts": "x.is_card AND x.status <> 'verified'",
+                  "not_found": "x.state = 'not_found'", "copy": "x.state = 'copy'",
+                  "proposals": "x.proposals > 0", "no_place": "x.state = 'no_place'"}[filter_])
+    if q:
+        args["like"] = "%" + q.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        args["keys"] = _query_keys(q)
+        where.append("(lower(x.label) LIKE %(like)s OR lower(coalesce(x.name, '')) LIKE %(like)s "
+                     "OR lower(coalesce(x.bib->>'number', '')) LIKE %(like)s "
+                     "OR lower(coalesce(x.bib->'author'->0->>'family', '')) LIKE %(like)s "
+                     "OR x.card IN (SELECT k.atom_id FROM card_key k WHERE k.value = ANY(%(keys)s)))")
+    sql = ROWS.format(atoms=visibility.sql("a"), objects=visibility.object_sql("o.id"), where=" AND ".join(where))
+    cur = conn.execute(sql, args)
+    names = [c.name for c in cur.description]
+    found = [dict(zip(names, row)) for row in cur.fetchall()]
+    items = [_row(r) for r in found[:n]]
+    return {"items": items, "cursor": items[-1]["id"] if len(found) > n else None,
+            "no_card": None if cursor else no_card(conn)}
+
+
+def no_card(conn) -> int:
+    """Файлы без карточки — строка «Без карточки: 4 800» с «Создать»."""
+    return conn.execute(
+        "WITH held AS (" + HELD + "), attached AS (" + ATTACHED + ") SELECT count(*) FROM object o "
+        "WHERE o.kind = 'file' AND o.id NOT IN (SELECT object_id FROM held) "
+        "AND (o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source s WHERE s.object_id = o.id)) "
+        "AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) AND ("
+        + visibility.object_sql("o.id") + " OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))",
+        {"retired": RETIRED}).fetchone()[0]
+
+
+def _uuid(value) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
+
+
+def card(conn, store, oid) -> dict | None:
+    """Карточка по id или None — тогда адрес ищет файл (раздел 3.4 плана). Состояние файлов — чтением мест."""
+    from . import objects
+
+    atom_id = _uuid(oid)
+    if atom_id is None:
+        return None
+    row = conn.execute(
+        "SELECT a.id, a.status, r.id, r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+        "WHERE a.id = %s AND a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) AND "
+        + visibility.sql("a"), (atom_id, RETIRED)).fetchone()
+    if row is None:
+        return None
+    _, status, revision, payload = row
+    files = []
+    for ref in payload.get("sources") or []:
+        obj = ref.get("object")
+        if not (isinstance(obj, str) and obj.startswith("obj:")) or ref.get("quote"):
+            continue
+        got = conn.execute(
+            "SELECT o.id, o.kind, coalesce(o.original_name, o.url, ''), v.n, v.size, v.digest, f.pages "
+            "FROM object o JOIN object_version v ON v.object_id = o.id LEFT JOIN object_facts f ON f.digest = v.digest "
+            "WHERE o.id = %s AND v.n = coalesce(%s, (SELECT max(n) FROM object_version WHERE object_id = o.id))",
+            (obj[4:], ref.get("object_version"))).fetchone()
+        if got is None:
+            continue
+        object_id, kind, name, n, size, digest, pages = got
+        state = (objects.file_state(conn, store, object_id, n) if kind == "file" else None) if store else None
+        files.append({"object": str(object_id), "version": n, "name": name, "kind": kind, "size": size,
+                      "pages": pages, "digest": digest, "state": state})
+    lang = cards.language(payload["bib"])
+    label = payload.get("label") or {}
+    records = conn.execute(
+        "SELECT " + RECORDS.replace("%(retired)s", "%(r)s") + " FROM (SELECT %(card)s::uuid AS card, "
+        "%(obj)s::uuid AS object) d",
+        {"r": RETIRED, "card": atom_id, "obj": files[0]["object"] if files else None}).fetchone()[0]
+    proposals = conn.execute("SELECT count(*) FROM card_proposal WHERE atom_id = %s AND state = 'open'",
+                             (atom_id,)).fetchone()[0]
+    return {"id": str(atom_id), "card": str(atom_id), "revision": str(revision),
+            "label": label.get(lang) or label.get("ru") or label.get("en") or "",
+            "type": payload["bib"].get("type") or "document",
+            "status": "checked" if status == "verified" else "draft", "bib": payload["bib"],
+            "bib_en": payload.get("bib_en") if isinstance(payload.get("bib_en"), dict) else None,
+            "bib_by": payload.get("bib_by") or {}, "records": records, "proposals": proposals, "files": files}
+
+
+def remove(conn, ids: list[str], *, agent: str) -> dict:
+    """«Убрать» (6.11): карточка выходит из оборота (deprecated), файл без карточки — из списка
+    (document_preference.archived); места помечены ушедшими, текст страниц забыт, если его байты больше ничьи.
+    Файл на диске, копия и придержанные байты остаются. Цитирует хоть одна текущая запись — Cited, ничего не
+    тронуто."""
+    from . import records as records_mod
+
+    wanted = [u for u in (_uuid(i) for i in ids) if u is not None]
+    if len(wanted) != len(ids):
+        raise Refused("invalid_request", 422)
+    with conn.transaction():
+        conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
+        cards_ = [r[0] for r in conn.execute(
+            "SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND a.kind = 'document' AND a.status <> ALL(%s) AND "
+            + visibility.sql("a"), (wanted, RETIRED))]
+        own = conn.execute(
+            "SELECT DISTINCT s.object_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+            "WHERE r.atom_id = ANY(%s) AND s.quote IS NULL AND s.object_id IS NOT NULL", (cards_,)).fetchall()
+        files = [r[0] for r in conn.execute(
+            "SELECT o.id FROM object o WHERE o.id = ANY(%s) AND (" + visibility.object_sql("o.id")
+            + " OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))",
+            ([u for u in wanted if u not in cards_],))]
+        if len(cards_) + len(files) != len(set(wanted)):
+            raise Refused("not_found", 404)
+        objects_ = list({*files, *(r[0] for r in own)})
+        cited = conn.execute(
+            "SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id "
+            "JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%s) AND NOT (ca.id = ANY(%s)) "
+            "AND NOT (ca.kind = 'document' AND cr.payload ? 'bib') "
+            "AND (cs.object_id = ANY(%s) OR cs.edition_id = ANY(%s))",
+            (RETIRED, cards_, objects_, cards_)).fetchone()[0]
+        if cited:
+            raise Cited(cited)
+        at = conn.execute("SELECT now()").fetchone()[0]
+        for atom_id in cards_:
+            records_mod.set_status_locked(conn, "atom", atom_id, "deprecated", agent=agent, reason="removed from "
+                                          "Documents", at=at)
+        for object_id in files:
+            conn.execute(
+                "INSERT INTO document_preference (object_id, version, remote_url, archived) VALUES (%s, "
+                "(SELECT max(n) FROM object_version WHERE object_id = %s), NULL, true) "
+                "ON CONFLICT (object_id) DO UPDATE SET archived = true", (object_id, object_id))
+        if objects_:
+            conn.execute("UPDATE object_place SET gone_at = %s WHERE object_id = ANY(%s) AND gone_at IS NULL",
+                         (at, objects_))
+            # текст страниц забывается у байтов, которые больше ни у какого объекта в списке не лежат
+            digests = [r[0] for r in conn.execute(
+                "SELECT DISTINCT v.digest FROM object_version v WHERE v.object_id = ANY(%s) AND v.digest IS NOT NULL "
+                "AND NOT EXISTS (SELECT 1 FROM object_version w WHERE w.digest = v.digest "
+                "AND NOT (w.object_id = ANY(%s)))", (objects_, objects_))]
+            if digests:
+                conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+                conn.execute("DELETE FROM object_text WHERE digest = ANY(%s)", (digests,))
+                conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+    return {"removed": len(cards_) + len(files)}

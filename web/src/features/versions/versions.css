@@ -432,3 +432,27 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+
+/* rows of other cloud crystals that are the same record (net-2) */
+.vfamily {
+  list-style: none;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  display: grid;
+  gap: 0.375rem;
+}
+.vfamily__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.vfamily__crystal {
+  font-weight: 600;
+}
+.vfamily__state {
+  color: var(--muted, inherit);
+}
+.vfamily__error {
+  color: var(--danger, inherit);
+}

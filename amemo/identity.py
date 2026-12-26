@@ -269,6 +269,8 @@ def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
         conn.execute("UPDATE person SET uid = %s WHERE uid = %s", (new, mine))
         _move_read_marks(conn, mine, new)
         _move_keys(conn, mine, new)
+        from . import people
+        people.moved(conn, mine, new)           # «Имя у меня» и решения о людях идут за uid (net-4)
     return show(conn, agent)
 
 

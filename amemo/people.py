@@ -1,0 +1,731 @@
+"""«Люди» своего amemo (net-4; спецификация 2026-12-24-amemo-people-directory-design, «Что видит человек», «Имена»,
+«Кто кому кто»).
+
+Строка «Людей» — один человек здесь: пока id людей неизвестен (до net-6) — его `uid`. «Люди» только читают записи,
+имена и подписи и никогда их не меняют: «Имя у меня», номер у тёзок, «Убрать», «Один человек», «Разделить» и «Разные
+люди» лежат в `people_note` и с компьютера не уходят. Агенту, модели и серверу команды ничего из этого не отдаётся:
+адреса — только человек своего приложения (service/http_people.py, session.person_only), MCP-инструмента нет.
+
+- **Номер.** Равные после `names.fold` имена различает номер по порядку появления здесь (`people_note.first_at` — время
+  первого пакета человека): первый без номера, дальше «Анна (2)». Номер хранится и не сдвигается, когда кого-то
+  убрали; новое имя после переименования получает номер заново.
+- **«Знакомы: X»** — человек писал в облачном кристалле X, который у меня есть (`remote.crystal`). Считается запросом
+  и не хранится. Записи личных кристаллов и подборок «знакомства» не доказывают.
+- **«Похожее имя»** — равны после `fold`, или в обоих два слова и больше и все слова одного есть в другом. Строка стоит
+  у того, кто появился позже, и называет раннего; её убирают «Один человек» и «Разные люди».
+"""
+from __future__ import annotations
+
+import hashlib
+import re
+import uuid
+from datetime import date, datetime, timedelta
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from . import names
+from .ids import uuid7
+
+ID = re.compile(r"^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
+UID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+LABEL_MAX = 80
+PAGE = 200
+
+
+class PeopleError(ValueError):
+    """Отказ «Людей»: code — код ответа службы (bad_request, not_found)."""
+
+    def __init__(self, message: str, *, code: str = "bad_request", status: int = 400):
+        super().__init__(message)
+        self.code, self.status = code, status
+
+
+def _who(who) -> str:
+    text = str(who or "").strip()
+    if ID.match(text):
+        return text
+    try:
+        return str(uuid.UUID(text))
+    except ValueError:
+        raise PeopleError("who: a person id of 43 characters or a uid", code="bad_request") from None
+
+
+def similar(a: str | None, b: str | None) -> bool:
+    """Два имени похожи: равны после fold, или в каждом два слова и больше и все слова одного есть в другом."""
+    fa, fb = names.fold(a or ""), names.fold(b or "")
+    if not fa or not fb:
+        return False
+    if fa == fb:
+        return True
+    wa, wb = set(fa.split()), set(fb.split())
+    return len(wa) >= 2 and len(wb) >= 2 and (wa <= wb or wb <= wa)
+
+
+def refresh(conn: psycopg.Connection) -> None:
+    """Заметка каждому человеку с именем, у которого её ещё нет (время появления — его первый пакет), и номер тем,
+    у кого его нет или чьё имя теперь другое. Номер раз выданный не сдвигается."""
+    with conn.transaction():
+        conn.execute("LOCK TABLE people_note IN SHARE ROW EXCLUSIVE MODE")
+        conn.execute(
+            "INSERT INTO people_note (who, first_at) "
+            "SELECT p.uid::text, coalesce((SELECT min(cs.created_at) FROM changeset cs WHERE cs.person = p.uid), now()) "
+            "FROM person p WHERE nullif(btrim(p.name), '') IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = p.uid::text)")
+        # визитка, чей id не назван ни одним человеком здесь, — своя строка по id (net-12)
+        conn.execute(
+            "INSERT INTO people_note (who, first_at) SELECT c.id, c.got_at FROM people_card c "
+            f"WHERE {_CARD_ONLY} AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = c.id)")
+        rows = conn.execute(
+            "SELECT n.who, coalesce(p.name, c.name), n.num, n.num_key FROM people_note n "
+            "LEFT JOIN person p ON p.uid::text = n.who LEFT JOIN people_card c ON c.id = n.who AND c.signed IS NOT NULL "
+            "WHERE p.uid IS NOT NULL OR c.id IS NOT NULL ORDER BY n.first_at, n.who").fetchall()
+        top: dict[str, int] = {}
+        for _, name, num, key in rows:
+            if num is not None and key:
+                top[key] = max(top.get(key, 0), num)
+        for who, name, num, key in rows:
+            want = names.fold(name or "")
+            if not want or (num is not None and key == want):
+                continue
+            top[want] = top.get(want, 0) + 1
+            conn.execute("UPDATE people_note SET num = %s, num_key = %s WHERE who = %s", (top[want], want, who))
+
+
+# визитка без человека здесь: подписана, не отзыв и не указатель, её id не назван ни у одного uid
+_CARD_ONLY = ("c.signed IS NOT NULL AND NOT c.gone AND c.name IS NOT NULL AND NOT EXISTS (SELECT 1 FROM person_key k "
+              "WHERE k.id = c.id AND k.state IN ('own', 'bound', 'accepted', 'replaced'))")
+
+
+def _people(conn) -> list[dict]:
+    """Все люди с именем и их заметки, по порядку появления; с ними — визитки, чей id не назван ни у одного uid."""
+    rows = conn.execute(
+        "SELECT p.uid::text, p.name, p.agent, n.label, n.one, coalesce(n.apart, '{}'), n.removed_at, n.num, n.first_at "
+        "FROM person p JOIN people_note n ON n.who = p.uid::text WHERE nullif(btrim(p.name), '') IS NOT NULL "
+        "UNION ALL SELECT c.id, c.name, NULL, n.label, n.one, coalesce(n.apart, '{}'), n.removed_at, n.num, n.first_at "
+        f"FROM people_card c JOIN people_note n ON n.who = c.id WHERE {_CARD_ONLY} "
+        "ORDER BY 9, 1").fetchall()
+    out = [{"who": who, "name": name, "agent": agent, "label": label, "one": one, "apart": list(apart),
+            "removed": removed is not None, "num": num, "first_at": first}
+           for who, name, agent, label, one, apart, removed, num, first in rows]
+    cards = _cards(conn)
+    for p in out:
+        p["card"] = cards.get(p["who"])
+    return out
+
+
+def _cards(conn) -> dict[str, dict]:
+    """Визитки по тому, кому они принадлежат здесь: uid (через person_key) или сам id; новейшая на человека.
+    card: {name, about, at, gone, crystal} — crystal — облачный кристалл, давший её первым."""
+    rows = conn.execute(
+        "SELECT coalesce(k.person::text, c.id), c.name, c.about, c.at, c.gone, coalesce(r.crystal_name, r.name), "
+        "c.n FROM people_card c LEFT JOIN LATERAL (SELECT person FROM person_key k WHERE k.id = c.id "
+        "AND k.state IN ('own', 'bound', 'accepted', 'replaced') ORDER BY k.since DESC LIMIT 1) k ON true "
+        "LEFT JOIN remote r ON r.id = c.source WHERE c.signed IS NOT NULL AND c.now_id IS NULL "
+        "ORDER BY c.at, c.n").fetchall()
+    out: dict[str, dict] = {}
+    for who, name, about, at, gone, crystal, _ in rows:
+        out[who] = {"name": name, "about": about, "at": at.isoformat() if at else None, "gone": gone,
+                    "crystal": crystal}
+    return out
+
+
+def _met(conn, uids: list[str]) -> dict[str, list[dict]]:
+    """Облачные кристаллы, где писал каждый uid: [{crystal, host}]; host — только у кристаллов с равным именем."""
+    if not uids:
+        return {}
+    rows = conn.execute(
+        "SELECT DISTINCT cs.person::text, c.id, c.name, r.url FROM changeset cs "
+        "JOIN atom_revision ar ON ar.changeset_id = cs.id JOIN atom a ON a.id = ar.atom_id "
+        "JOIN crystal c ON c.id = a.crystal JOIN remote r ON r.crystal = c.id "
+        "WHERE cs.person = ANY(%s::uuid[]) ORDER BY c.name", (uids,)).fetchall()
+    counts: dict[str, set] = {}
+    for _, cid, cname, _ in rows:
+        counts.setdefault(names.fold(cname or ""), set()).add(cid)
+    out: dict[str, list[dict]] = {}
+    for uid, _, cname, url in rows:
+        twin = len(counts.get(names.fold(cname or ""), ())) > 1
+        host = re.sub(r"^[a-z]+://", "", url or "").split("/")[0] if twin else None
+        out.setdefault(uid, []).append({"crystal": cname, "host": host})
+    return out
+
+
+def _shown(p: dict) -> dict:
+    """Имя, номер (только больше 1) и «Имя у меня» строки."""
+    return {"who": p["who"], "name": p["name"], "num": p["num"] if (p["num"] or 0) > 1 else None,
+            "label": p["label"]}
+
+
+def _like(p: dict, everyone: list[dict], met: dict) -> dict | None:
+    """Ранний человек с похожим именем: строка стоит у позднего. Убирают её «Один человек» и «Разные люди»."""
+    for q in everyone:
+        if q["who"] == p["who"]:
+            return None                      # дальше — те, кто появился позже
+        if (p["one"] is not None and q["one"] == p["one"]) or q["who"] in p["apart"] or p["who"] in q["apart"]:
+            continue
+        if similar(p["name"], q["name"]):
+            place = (met.get(q["who"]) or [{}])[0].get("crystal")
+            return {"who": q["who"], "name": q["name"], "num": _shown(q)["num"], "crystal": place, "why": "name",
+                    "since": q["first_at"].date().isoformat() if isinstance(q["first_at"], datetime) else None}
+    return None
+
+
+def _ids(conn, uid: str) -> list[dict]:
+    """id человека, которые назвал кристалл (bound — нынешний, replaced — «раньше»), и мои решения: пусто до net-6."""
+    rows = conn.execute(
+        "SELECT k.id, k.state, k.since, c.name FROM person_key k LEFT JOIN crystal c ON c.id = k.crystal "
+        "WHERE k.person = %s AND k.state IN ('own', 'bound', 'accepted', 'replaced') ORDER BY k.since",
+        (uid,)).fetchall() if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else []
+    out = []
+    for kid, state, since, crystal in rows:
+        item = {"id": kid, "now": state != "replaced", "by": crystal}
+        if state == "replaced":
+            item["until"] = since.date().isoformat()
+        out.append(item)
+    return out
+
+
+def _group(everyone: list[dict]) -> list[list[dict]]:
+    """Строки «Людей»: люди с одним значением `one` — одна строка; внутри по порядку появления."""
+    rows: dict[object, list[dict]] = {}
+    for p in everyone:
+        rows.setdefault(p["one"] or p["who"], []).append(p)
+    return list(rows.values())
+
+
+def _with_cards(everyone: list[dict], met: dict) -> dict:
+    """«Знакомы» и там, где человек показал визитку: кристалл, давший её (net-12)."""
+    for p in everyone:
+        card = p.get("card")
+        if card and card.get("crystal") and not card["gone"] and not any(
+                m["crystal"] == card["crystal"] for m in met.get(p["who"], [])):
+            met.setdefault(p["who"], []).append({"crystal": card["crystal"], "host": None})
+    return met
+
+
+def _row(group: list[dict], met: dict) -> dict:
+    """Одна строка: имя позднего (новейшее), «Знакомы» — всех вместе; прежние — в `also`."""
+    main = group[-1]
+    places, seen = [], set()
+    for p in group:
+        for m in met.get(p["who"], []):
+            if (m["crystal"], m["host"]) not in seen:
+                seen.add((m["crystal"], m["host"]))
+                places.append(m)
+    return {**_shown(main), "met": places, "removed": main["removed"],
+            "also": [_shown(p) for p in group[:-1]]}
+
+
+def listing(conn: psycopg.Connection, me: str | None, *, q: str | None = None, group: str | None = None) -> dict:
+    """«Люди»: своя строка, «Знакомы», число убранных (и они сами при group=removed). q ищет по имени и «Имени у
+    меня»."""
+    refresh(conn)
+    everyone = _people(conn)
+    met = _with_cards(everyone, _met(conn, [p["who"] for p in everyone]))
+    needle = names.fold(q or "")
+    mine = next((p for p in everyone if p["who"] == me), None)
+    rows = [g for g in _group(everyone) if not any(p["who"] == me for p in g)]
+    if needle:
+        rows = [g for g in rows if any(needle in names.fold(
+            f"{p['name']} {p['label'] or ''} {(p.get('card') or {}).get('about') or ''}") for p in g)]
+    removed = [g for g in rows if g[-1]["removed"]]
+    known = [g for g in rows if not g[-1]["removed"] and any(met.get(p["who"]) for p in g)]
+    out = {"me": _row([mine], met) if mine else None, "met": [_row(g, met) for g in known[:PAGE]],
+           "met_count": len(known), "removed": len(removed)}
+    if group == "removed":
+        out["removed_rows"] = [_row(g, met) for g in removed[:PAGE]]
+    return out
+
+
+def _find(everyone: list[dict], who: str) -> dict:
+    for p in everyone:
+        if p["who"] == who:
+            return p
+    raise PeopleError("this person is not known here", code="not_found", status=404)
+
+
+def _uid_of(conn, who: str) -> str:
+    """uid по id (person_key) или сам uid."""
+    if ID.match(who):
+        row = conn.execute("SELECT person::text FROM person_key WHERE id = %s ORDER BY since DESC LIMIT 1",
+                           (who,)).fetchone() if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else None
+        if row is not None:
+            return row[0]
+        if conn.execute("SELECT 1 FROM people_note WHERE who = %s", (who,)).fetchone():
+            return who                        # визитка без человека здесь: строка по id
+        raise PeopleError("this person is not known here", code="not_found", status=404)
+    return who
+
+
+def person(conn: psycopg.Connection, who, me: str | None) -> dict:
+    """Страница человека: имя, номер, «Имя у меня», «Знакомы», id, похожее имя, убран ли."""
+    refresh(conn)
+    uid = _uid_of(conn, _who(who))
+    everyone = _people(conn)
+    p = _find(everyone, uid)
+    met = _with_cards(everyone, _met(conn, [x["who"] for x in everyone]))
+    group = [x for x in everyone if p["one"] is not None and x["one"] == p["one"]] or [p]
+    row = _row(group, met)
+    card = p.get("card")
+    ids = _ids(conn, uid) if not ID.match(uid) else [{"id": uid, "now": True, "by": None}]
+    return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
+            "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met),
+            "same_id": None,
+            "card": {k: card[k] for k in ("name", "about", "at", "gone")} if card else None}
+
+
+def _note(conn, who: str) -> None:
+    refresh(conn)
+    if conn.execute("SELECT 1 FROM people_note WHERE who = %s", (who,)).fetchone() is None:
+        raise PeopleError("this person is not known here", code="not_found", status=404)
+
+
+def set_label(conn: psycopg.Connection, who, label) -> None:
+    """«Имя у меня»: пусто — снять. Правило имён (names.plain), до 80 знаков."""
+    uid = _uid_of(conn, _who(who))
+    if label is not None and not isinstance(label, str):
+        raise PeopleError("label: a text or null")
+    text = (label or "").strip() or None
+    if text is not None:
+        try:
+            names.plain(text)
+        except names.NotPlain:
+            raise PeopleError("the name has a hidden character", code="hidden_character") from None
+        if len(text) > LABEL_MAX:
+            raise PeopleError(f"label: up to {LABEL_MAX} characters")
+    with conn.transaction():
+        _note(conn, uid)
+        conn.execute("UPDATE people_note SET label = %s WHERE who = %s", (text, uid))
+
+
+def remove(conn: psycopg.Connection, who, *, back: bool = False) -> None:
+    """«Убрать» и «Вернуть»: только пометка здесь; записи, имена у них и подписи не меняются."""
+    uid = _uid_of(conn, _who(who))
+    with conn.transaction():
+        _note(conn, uid)
+        conn.execute("UPDATE people_note SET removed_at = CASE WHEN %s THEN NULL ELSE coalesce(removed_at, now()) END "
+                     "WHERE who = %s", (back, uid))
+
+
+def one(conn: psycopg.Connection, who, other) -> None:
+    """«Один человек с…»: оба получают одно значение `one` (если у одного оно уже есть — его)."""
+    a, b = _uid_of(conn, _who(who)), _uid_of(conn, _who(other))
+    if a == b:
+        raise PeopleError("with: another person")
+    with conn.transaction():
+        _note(conn, a)
+        _note(conn, b)
+        held = conn.execute("SELECT one FROM people_note WHERE who = ANY(%s) AND one IS NOT NULL ORDER BY first_at "
+                            "LIMIT 1", ([a, b],)).fetchone()
+        value = held[0] if held else uuid7()
+        olds = [r[0] for r in conn.execute("SELECT DISTINCT one FROM people_note WHERE who = ANY(%s) AND one IS NOT NULL",
+                                           ([a, b],)).fetchall()]
+        conn.execute("UPDATE people_note SET one = %s WHERE who = ANY(%s) OR one = ANY(%s)", (value, [a, b], olds))
+        conn.execute("UPDATE people_note SET apart = array_remove(array_remove(apart, %s), %s) WHERE who = ANY(%s)",
+                     (a, b, [a, b]))
+
+
+def separate(conn: psycopg.Connection, who) -> None:
+    """«Разделить»: человек уходит из общей строки; оставшийся один — тоже сам по себе. Прежние вместе — «разные»."""
+    uid = _uid_of(conn, _who(who))
+    with conn.transaction():
+        _note(conn, uid)
+        row = conn.execute("SELECT one FROM people_note WHERE who = %s", (uid,)).fetchone()
+        if row[0] is None:
+            return
+        others = [r[0] for r in conn.execute("SELECT who FROM people_note WHERE one = %s AND who <> %s",
+                                             (row[0], uid)).fetchall()]
+        conn.execute("UPDATE people_note SET one = NULL WHERE who = %s", (uid,))
+        conn.execute("UPDATE people_note SET one = NULL WHERE one = %s AND (SELECT count(*) FROM people_note "
+                     "WHERE one = %s) = 1", (row[0], row[0]))
+        for other in others:
+            _apart(conn, uid, other)
+
+
+def _apart(conn, a: str, b: str) -> None:
+    for x, y in ((a, b), (b, a)):
+        conn.execute("UPDATE people_note SET apart = array_append(coalesce(apart, '{}'), %s) "
+                     "WHERE who = %s AND NOT (%s = ANY(coalesce(apart, '{}')))", (y, x, y))
+
+
+def apart(conn: psycopg.Connection, who, other) -> None:
+    """«Разные люди»: строка «Похожее имя» между этими двумя больше не стоит."""
+    a, b = _uid_of(conn, _who(who)), _uid_of(conn, _who(other))
+    if a == b:
+        raise PeopleError("from: another person")
+    with conn.transaction():
+        _note(conn, a)
+        _note(conn, b)
+        _apart(conn, a, b)
+
+
+def moved(conn: psycopg.Connection, old, new) -> None:
+    """identity.adopt: заметка прежнего uid переходит к новому; у нового своя — остаётся она, пустые поля берутся из
+    прежней. Зовётся в транзакции adopt."""
+    if conn.execute("SELECT to_regclass('people_note')").fetchone()[0] is None:
+        return
+    old, new = str(old), str(new)
+    if old == new:
+        return
+    if conn.execute("SELECT 1 FROM people_note WHERE who = %s", (new,)).fetchone() is None:
+        conn.execute("UPDATE people_note SET who = %s WHERE who = %s", (new, old))
+    else:
+        conn.execute("UPDATE people_note n SET label = coalesce(n.label, o.label), one = coalesce(n.one, o.one), "
+                     "draft = coalesce(n.draft, o.draft), first_at = least(n.first_at, o.first_at) "
+                     "FROM people_note o WHERE n.who = %s AND o.who = %s", (new, old))
+        conn.execute("DELETE FROM people_note WHERE who = %s", (old,))
+    conn.execute("UPDATE people_note SET apart = array_replace(apart, %s, %s) WHERE %s = ANY(apart)", (old, new, old))
+
+
+def decorate(conn: psycopg.Connection, persons) -> None:
+    """Своя служба, ответ человеку: к каждому {uid, name} — `num` (у тёзок, больше 1) и `label` («Имя у меня»).
+    Агентам и на сервере не зовётся: там имя как сегодня."""
+    persons = [p for p in persons if isinstance(p, dict) and p.get("uid")]
+    if not persons or conn.execute("SELECT to_regclass('people_note')").fetchone()[0] is None:
+        return
+    rows = dict((who, (num, label)) for who, num, label in conn.execute(
+        "SELECT who, num, label FROM people_note WHERE who = ANY(%s)",
+        (list({str(p["uid"]) for p in persons}),)).fetchall())
+    for p in persons:
+        num, label = rows.get(str(p["uid"]), (None, None))
+        p["num"] = num if (num or 0) > 1 else None
+        p["label"] = label
+
+
+def shown(conn: psycopg.Connection, uid) -> dict:
+    """Другим частям (заявки, участники, «Анна правит»): имя с номером, «Имя у меня» и кристаллы «Знакомы»."""
+    refresh(conn)
+    everyone = _people(conn)
+    p = _find(everyone, str(uid))
+    return {**_shown(p), "met": _met(conn, [p["who"]]).get(p["who"], [])}
+
+
+# --- визитка (net-12; спецификация «Люди», раздел «Визитка») ---
+
+CARD_SIGNED_MAX = 4096                   # байт строки signed
+CARD_MAX = 16384                         # байт всей оболочки
+NAME_MAX, ABOUT_MAX, ABOUT_LINES, WAS_MAX = 80, 500, 10, 3
+EPOCH = date(2026, 1, 1)
+YEAR = 365
+
+
+def card_day(n: int) -> date:
+    """День, которому принадлежит номер визитки: дни от 1 января 2026 × 100 + счётчик 0–99."""
+    return EPOCH + timedelta(days=n // 100)
+
+
+def next_n(today: date, before: int | None) -> int:
+    """Номер новой версии своей визитки: день — больший из сегодняшнего и дня прежней, счётчик — следующий.
+    Сотая версия за день — CardError later («Попробуйте завтра»)."""
+    day = (today - EPOCH).days
+    if before is not None and before // 100 >= day:
+        if before % 100 >= 99:
+            raise CardError("a hundred versions in one day: try tomorrow", code="later")
+        return before + 1
+    return day * 100
+
+
+class CardError(ValueError):
+    """Визитка не подходит: code — слово ответа (bad, later, hidden_character, name_too_long, about_too_long)."""
+
+    def __init__(self, message: str, *, code: str = "bad"):
+        super().__init__(message)
+        self.code = code
+
+
+def _plain(text, field: str, limit: int, lines: bool = False) -> str:
+    if not isinstance(text, str):
+        raise CardError(f"{field}: a text is required")
+    try:
+        names.plain(text, lines=lines)
+    except names.NotPlain:
+        raise CardError(f"{field}: a hidden character", code="hidden_character") from None
+    if len(text) > limit:
+        raise CardError(f"{field}: up to {limit} characters", code=f"{field}_too_long")
+    if lines and text.count("\n") >= ABOUT_LINES:
+        raise CardError(f"{field}: up to {ABOUT_LINES} lines", code=f"{field}_too_long")
+    return text
+
+
+def card_fields(claim: dict) -> dict:
+    """Поля утверждения card по правилам «Визитки»: какие поля вместе, пределы и знаки, `n` сходится с `at`.
+    Отдаёт поля для строки people_card; не подходит — CardError bad (или код знака и длины)."""
+    kid, n, at = claim.get("id"), claim.get("n"), claim.get("at")
+    if not isinstance(kid, str) or not ID.match(kid) or type(n) is not int or n <= 0 or not isinstance(at, str):
+        raise CardError("id, n and at are required")
+    try:
+        day = date.fromisoformat(at)
+    except ValueError:
+        raise CardError("at: a day, 2026-12-24") from None
+    if len(at) != 10 or card_day(n) != day:
+        raise CardError("n does not belong to the day at")
+    out = {"id": kid, "n": n, "at": day, "gone": False, "name": None, "about": None, "was": None, "now_id": None,
+           "denies": False}
+    if claim.get("gone") is True:
+        if set(claim) - {"v", "set", "what", "at", "id", "n", "gone", "key"}:
+            raise CardError("a revocation carries only id, n and at")
+        return {**out, "gone": True}
+    if "key" in claim:
+        raise CardError("key only in a revocation")
+    if "now" in claim:
+        if not ID.match(str(claim["now"])) or claim["now"] == kid or {"name", "about", "not"} & set(claim):
+            raise CardError("a pointer carries only now")
+        return {**out, "now_id": claim["now"]}
+    name = _plain(claim.get("name"), "name", NAME_MAX).strip()
+    if not name:
+        raise CardError("name: 1 to 80 characters")
+    about = _plain(claim.get("about", ""), "about", ABOUT_MAX, lines=True)
+    was = claim.get("was") or []
+    if len(was) > WAS_MAX or any(not ID.match(w) or w == kid for w in was):
+        raise CardError(f"was: up to {WAS_MAX} other ids")
+    return {**out, "name": name, "about": about or None, "was": was or None, "denies": claim.get("not") is True}
+
+
+def judge_card(envelope, public: bytes, *, today: date | None = None) -> tuple[str, dict | None]:
+    """Проверка чужой или своей визитки, по порядку раздела «Визитка»: пределы, `keys.check(…, "card")`, поля и знаки,
+    `n` и `at`. Ответ: ("fits", поля), ("bad", None), ("unchecked", None) — набор или поле незнакомы, хранить нельзя;
+    ("aside", поля) — подпись верна, а день больше чем на сутки впереди своих часов: отложить."""
+    from . import keys
+
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("signed"), str):
+        return "bad", None
+    if len(envelope["signed"].encode("utf-8")) > CARD_SIGNED_MAX or len(str(envelope).encode("utf-8")) > CARD_MAX:
+        return "bad", None
+    claimed = keys.parse_signed(envelope["signed"]) or {}
+    try:
+        if keys.key_id(public) != claimed.get("id"):
+            return "bad", None               # ключ не того id: подпись чужая, сколько бы ни сходилась
+    except (keys.KeyProblem, TypeError, ValueError):
+        return "bad", None
+    verdict = keys.check(envelope, "card", public)
+    if verdict == keys.BAD:
+        return "bad", None
+    claim = keys.parse_signed(envelope["signed"]) or {}
+    try:
+        fields = card_fields(claim)
+    except CardError:
+        return "bad", None
+    if verdict != keys.FITS and claim.get("set") != keys.SET:
+        return "unchecked", None             # набор незнаком: не хранится; незнакомое поле — известные берутся
+    if fields["at"] > (today or date.today()) + timedelta(days=1):
+        return "aside", fields
+    return "fits", fields
+
+
+def newer(n: int, signed: str, than_n: int | None, than_signed: str | None) -> bool:
+    """Побеждает больший `n`; при равном — больший SHA-256 строки signed."""
+    if than_n is None:
+        return True
+    if n != than_n:
+        return n > than_n
+    digest = hashlib.sha256(signed.encode("utf-8")).hexdigest()
+    return than_signed is not None and digest > hashlib.sha256(than_signed.encode("utf-8")).hexdigest()
+
+
+def keep_card(conn: psycopg.Connection, envelope: dict, public: bytes, fields: dict, *, source=None,
+              brought_by=None, proof: str | None = None, own: bool = False) -> str:
+    """Положить проверенную визитку (judge_card → fits): `kept`, `same` или `older` (здесь новее или стоит порог).
+    Новая версия получает новый seq под блокировкой транзакции: меньший номер не появится после большего."""
+    signed = envelope["signed"]
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('amemo.people_seq'))")
+        row = conn.execute("SELECT n, signed FROM people_card WHERE id = %s FOR UPDATE", (fields["id"],)).fetchone()
+        if row is not None and row[1] == signed:
+            return "same"
+        # порог не останавливает человека, который сам кладёт свою визитку той же версией (own)
+        if row is not None and not newer(fields["n"], signed, row[0], row[1]) and not (
+                own and row[1] is None and fields["n"] >= row[0]):
+            return "older"
+        from . import keys
+
+        values = (fields["n"], fields["at"], fields["gone"], signed, keys._unb64url(envelope["sig"]), public, proof,
+                  fields["name"], fields["about"], names.fold(fields["name"] or "") or None, fields["was"],
+                  fields["now_id"], fields["denies"], source, brought_by)
+        conn.execute(
+            "INSERT INTO people_card (id, n, at, gone, signed, sig, public, proof, name, about, name_key, was, now_id, "
+            "denies, source, brought_by) VALUES (%s, " + ", ".join(["%s"] * 15) + ") ON CONFLICT (id) DO UPDATE SET "
+            "n = EXCLUDED.n, at = EXCLUDED.at, gone = EXCLUDED.gone, signed = EXCLUDED.signed, sig = EXCLUDED.sig, "
+            "public = EXCLUDED.public, proof = EXCLUDED.proof, name = EXCLUDED.name, about = EXCLUDED.about, "
+            "name_key = EXCLUDED.name_key, was = EXCLUDED.was, now_id = EXCLUDED.now_id, denies = EXCLUDED.denies, "
+            "got_at = now(), seq = nextval('people_seq'), until = NULL, "
+            "source = coalesce(people_card.source, EXCLUDED.source), brought_by = EXCLUDED.brought_by",
+            (fields["id"], *values))
+    return "kept"
+
+
+def threshold(conn: psycopg.Connection, kid: str, *, today: date | None = None) -> None:
+    """Убрать визитку и оставить порог: id и `n` на 365 дней; версия не новее порога не принимается."""
+    conn.execute("UPDATE people_card SET signed = NULL, sig = NULL, public = NULL, proof = NULL, name = NULL, "
+                 "about = NULL, name_key = NULL, was = NULL, now_id = NULL, denies = false, brought_by = NULL, "
+                 "until = %s WHERE id = %s", ((today or date.today()) + timedelta(days=YEAR), kid))
+
+
+def sign_own(pair, kid: str, *, name: str | None = None, about: str = "", was=(), n: int, today: date,
+             gone: bool = False, now: str | None = None, denies: bool = False) -> dict:
+    """Своя визитка, подписанная ключом человека (keys.sign_claim): обычная, отзыв (gone) или указатель (now).
+    Поля сначала проходят те же правила, что чужая визитка."""
+    from . import keys
+
+    claim: dict = {"what": "card", "at": today.isoformat(), "id": kid, "n": n}
+    if gone:
+        claim["gone"] = True
+    elif now:
+        claim["now"] = now
+    else:
+        claim |= {"name": (name or "").strip(), **({"about": about} if about else {}),
+                  **({"was": list(was)} if was else {}), **({"not": True} if denies else {})}
+    card_fields({"v": keys.VERSION, "set": keys.SET, **claim})
+    return keys.sign_claim(pair, claim)
+
+
+# --- своя визитка в своём amemo: черновик, «Показать», «Убрать» (net-12; «Что видит человек», «Убрать») ---
+
+def _own_id(conn) -> str | None:
+    if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] is None:
+        return None
+    row = conn.execute("SELECT id FROM person_key WHERE state = 'own'").fetchone()
+    return row[0] if row else None
+
+
+def _clouds(conn) -> list[dict]:
+    """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]."""
+    kid = _own_id(conn)
+    rows = conn.execute(
+        "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), t.result FROM remote r "
+        "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %s ORDER BY 2", (kid or "",)).fetchall()
+    from . import people_net
+    has = people_net.servers_with_cards(conn)
+    return [{"remote": str(rid), "crystal": name, "want": want, "result": result,
+             "older": has.get(str(rid)) is False} for rid, name, want, result in rows]
+
+
+def mine(conn: psycopg.Connection, uid: str, name: str | None) -> dict:
+    """GET /people/me: черновик, своя визитка, кристаллы с состояниями; «Имя изменилось», если имя в Профиле и в
+    визитке разное."""
+    draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0]
+    kid = _own_id(conn)
+    row = conn.execute("SELECT name, about, at, gone FROM people_card WHERE id = %s AND signed IS NOT NULL",
+                       (kid,)).fetchone() if kid else None
+    card = {"name": row[0], "about": row[1], "at": row[2].isoformat() if row[2] else None, "gone": row[3]} \
+        if row else None
+    return {"id": kid, "draft": draft or {}, "card": card, "crystals": _clouds(conn),
+            "name_changed": bool(card and not card["gone"] and name and card["name"] != name.strip())}
+
+
+def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
+    """PUT /people/me: черновик {about, where, was}; не подписывает и не шлёт."""
+    about = body.get("about", "")
+    where = body.get("where", [])
+    was = body.get("was", [])
+    if not isinstance(about, str) or len(about) > 4 * ABOUT_MAX:
+        raise PeopleError("about: a text")
+    if not isinstance(where, list) or not all(isinstance(w, str) and UID.match(w) for w in where):
+        raise PeopleError("where: the ids of connected crystals")
+    if not isinstance(was, list) or len(was) > WAS_MAX or not all(isinstance(w, str) and ID.match(w) for w in was):
+        raise PeopleError(f"was: up to {WAS_MAX} ids")
+    with conn.transaction():
+        conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
+        conn.execute("UPDATE people_note SET draft = %s WHERE who = %s",
+                     (Jsonb({"about": about, "where": where, "was": was}), uid))
+    return {"about": about, "where": where, "was": was}
+
+
+def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None, *,
+         today: date | None = None) -> dict:
+    """«Показать» и «Готово»: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой черновика,
+    новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает обмен."""
+    from . import keyfile, keys
+
+    today = today or date.today()
+    draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0] or {}
+    where = [w for w in draft.get("where", []) if w in {c["remote"] for c in _clouds(conn) if not c["older"]}]
+    if not where:
+        raise PeopleError("where: choose a cloud crystal", code="no_crystal", status=409)
+    kid = _own_id(conn)
+    same = conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone AND name = %s "
+                        "AND coalesce(about, '') = %s AND coalesce(was, '{}') = %s", (
+                            kid, (name or "").strip(), draft.get("about", ""), list(draft.get("was", [])))
+                        ).fetchone() if kid else None
+    if same is None:
+        # новая версия: ключ человека (сделан при первом «Показать»), секрет открыт на одно действие
+        if (keyfile.read(state) or {}).get("person") is None:
+            keyfile.make(conn, state, uuid.UUID(uid))
+        secret = keyfile.opened(state, opener)
+        pair = keys.derive(secret, "identity")
+        kid = pair.id()
+        before = conn.execute("SELECT n FROM people_card WHERE id = %s", (kid,)).fetchone()
+        envelope = sign_own(pair, kid, name=name, about=draft.get("about", ""), was=draft.get("was", []),
+                            n=next_n(today, before[0] if before else None), today=today)
+        verdict, fields = judge_card(envelope, pair.public(), today=today)
+        if verdict != "fits":
+            raise CardError("the card did not pass its own check")
+    with conn.transaction():
+        if same is None:
+            keep_card(conn, envelope, pair.public(), fields)
+        # снятая галочка: там, где визитка уже лежит, её убирает DELETE /people/cards/me при обмене
+        conn.execute("UPDATE people_there SET want = false, result = CASE WHEN result IN ('kept', 'same', 'seen', "
+                     "'old', 'older') THEN 'unshow' END WHERE id = %s AND want AND NOT (remote::text = ANY(%s))",
+                     (kid, where))
+        for remote in where:
+            # та же подпись: строка, где ответ уже есть, остаётся; новая версия — ответ пуст, обмен положит её
+            conn.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, id) "
+                         "DO UPDATE SET want = true, result = CASE WHEN %s AND people_there.want "
+                         "THEN people_there.result END, n = CASE WHEN %s THEN people_there.n END",
+                         (remote, kid, same is not None, same is not None))
+    return mine(conn, uid, name)
+
+
+def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, today: date | None = None) -> dict:
+    """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека, если секрет открыт
+    (иначе здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me); галочки сняты."""
+    from . import keyfile, keys
+
+    today = today or date.today()
+    kid = _own_id(conn)
+    row = conn.execute("SELECT n, about FROM people_card WHERE id = %s", (kid,)).fetchone() if kid else None
+    if row is None:
+        return mine(conn, uid, name)
+    with conn.transaction():
+        draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0] or {}
+        conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
+        conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(
+            {**draft, "about": row[1] or draft.get("about", ""), "where": []}), uid))
+        person = (keyfile.read(state) or {}).get("person") or {}
+        if person.get("state") == "open":
+            pair = keys.derive(keyfile.opened(state, None), "identity")
+            envelope = sign_own(pair, kid, n=next_n(today, row[0]), today=today, gone=True)
+            keep_card(conn, envelope, pair.public(), judge_card(envelope, pair.public(), today=today)[1])
+        else:
+            threshold(conn, kid, today=today)
+        conn.execute("UPDATE people_there SET want = false, result = 'remove' WHERE id = %s AND want", (kid,))
+    return mine(conn, uid, name)
+
+
+# --- вызовы других частей (net-6 person_keys._bind_people, team.remove): в той же транзакции ---
+
+def own_id(conn: psycopg.Connection, uid, kid: str) -> None:
+    """id стал id участника (`bound`): принесённая раньше визитка этого id снимается с полки, остаётся порог."""
+    row = conn.execute("SELECT brought_by FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone()
+    if row is not None and row[0] is not None:
+        threshold(conn, kid)
+
+
+def closed(conn: psycopg.Connection, uid, kid: str) -> None:
+    """id отклонён или `barred`: его визитка здесь убирается, остаётся порог."""
+    if conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
+        threshold(conn, kid)
+
+
+def left(conn: psycopg.Connection, uid) -> None:
+    """Участника исключили: его визитка и полка удаляются, остаются пороги; визитка остаётся, если тот же id принят
+    здесь у другого участника."""
+    if conn.execute("SELECT to_regclass('people_card')").fetchone()[0] is None:
+        return
+    for (kid,) in conn.execute("SELECT DISTINCT id FROM person_key k WHERE k.person = %s AND NOT EXISTS ("
+                               "SELECT 1 FROM person_key o WHERE o.id = k.id AND o.person <> k.person "
+                               "AND o.state = 'bound')", (uid,)).fetchall() \
+            if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else []:
+        closed(conn, uid, kid)
+    for (kid,) in conn.execute("SELECT id FROM people_card WHERE brought_by = %s AND signed IS NOT NULL",
+                               (uid,)).fetchall():
+        threshold(conn, kid)

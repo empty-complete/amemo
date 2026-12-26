@@ -286,6 +286,25 @@ your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`.
 the key file or the words (`«Ввести ключ»`); a lost key is replaced with «Новый ключ», and old records keep their id.
 A backup of the member's own amemo does not contain the key (`amemo backup create` says so): keep the file.
 
+### People of the crystals
+
+Each member's own amemo has Settings → «Люди» ("People"): the people who wrote in the cloud crystals of this computer
+(«Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared here). A
+press on an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides
+them from the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of
+it stays on that computer: records, the names at them and signatures do not change, nothing goes to the server, and
+models, AI tokens and the server page never see these names or numbers. Text written by AI carries a small «AI»
+bubble at the person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
+
+A member may write a business card (Profile → «Визитка»): the name of the Profile and a few words «О себе», signed by
+the member's own key. It reaches a server only after «Показать» for that crystal; the server keeps it only for an id it
+knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every member's amemo checks the
+signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
+lays a revocation (or removes it by the token when the key is locked); copies others hold may stay. An administrator
+removes a card from the server and closes its id with `DELETE /api/v1/team/people/{id}` and opens it with `PUT`
+(access log `people_close`, `people_open`). Readers lay their own card; nobody brings the cards of others in this
+release step, AI tokens get 403 on every card address, and cards are not in search, MCP or the Catalyst.
+
 ### What the roles do not protect against
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as
@@ -518,6 +537,63 @@ Reading never moves the mark; only the person does, with `amemo news --read` or 
 (a model gets 403). In a bound repository the agent gets a short summary at the start of a session (at most five
 lines, once per session); it does not move the mark either. `GET /api/v1/crystals` carries the unread count of each
 crystal; on a member's device it comes from the last exchange.
+
+## The crystal page, links and neighbours
+
+Every member sees the page «О кристалле» ("About"): what the crystal is about, its topics with counts, the number of
+records and the owner. An administrator writes «О чём» and picks up to 20 topics (`PUT /api/v1/about`); the number and
+the frequent tags are counted at most once an hour.
+
+Nobody outside sees the crystal until an administrator makes a link (`POST /api/v1/about/links`, at most 20 open). The
+link `https://<address>/about#<code>` shows only the name, «О чём», the chosen topics and the number rounded to two
+digits; the code is shown once and kept only as a hash. Without a link, with a wrong or a closed one the server answers
+404, the same way each time.
+
+A neighbour is an introduction: the page of another crystal, added by its link (`POST /api/v1/neighbours`, at most 50).
+Servers never talk to each other: «Посмотреть» in a member's amemo asks the neighbour's server directly, so a server
+that goes down cuts nobody off from the others. «Назначить владельцем» makes an acting administrator the owner; the
+owner cannot be removed until another owner is named.
+
+One record that two servers hold (one bundle on both, or a record published into a second crystal with the mark
+«Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
+rows until the person says «Одна запись» or «Разные записи».
+
+### Who edits
+
+When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
+record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
+record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
+anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить».
+
+The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
+`POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
+people only: a model, `X-Amemo-Agent` and a token for AI get 403. Everything of it lives in the memory of the server
+process: nothing is written to the database, the log or a backup. Limits: 100 streams per server, 6 per person,
+4 records a person edits at once, 10 messages a second. A revoked token or a removed member loses the stream within
+5 s. Each own amemo holds one stream per server, however many tabs are open, and closes it 30 s after the last tab;
+a crystal kept in brief or disconnected is never asked. After any change on the server the stream says `look`, and
+the own amemo exchanges with that server at once instead of waiting for its 30-second turn; each server has its own
+exchange and its own pause, so a silent server holds back no other. Caddy passes the stream as it is
+(`Cache-Control: no-transform`); the Caddyfile needs no change.
+
+### One text for two people
+
+Two members may write one record together (feature `together`). One asks («Вместе?»), the one who edits answers, and
+the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
+fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
+`POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive
+them; a reader never enters one. The writer freezes a version (`room.freeze`) and sends it with
+`together {room, version}` in `POST /api/v1/submit`: the revision is the writer's, and `atom_revision.together` names
+who typed with them (`with`) and whether letters of unknown people are in it (`more`, after a break). Someone who
+typed and erased is not named. A model or a token for AI gets 403 `person_required`.
+
+A room lives only in the memory of the server process: nothing of it is written to the database, the log or a
+backup. It closes 15 minutes after its last person left, and with every restart of the server; the own amemo then
+makes it again from the text on the screen, merged, never put in place of the room's. A revision written from
+outside while a room is open is merged into it; a single field in dispute keeps the room's value and every editor
+sees «Не вошло». Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per stream.
+A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
 
 ## Known limits
 

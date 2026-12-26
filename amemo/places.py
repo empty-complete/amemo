@@ -29,6 +29,8 @@ amemo не копирует файл, который цитирует: он за
     данных, состояния и настроек amemo; без частей, начинающихся с точки; у файла — документный тип, по первым байтам,
     где у типа есть подпись. Вернуть путь, который этот процесс открывает; иначе PathRefused с кодом отказа.
 
+  counts(path) — место, которое считается (раздел 6.7): не временная папка, не корзина и не папка amemo.
+
 Место доверяется только после сверки отпечатка: note зовут, когда отпечаток файла только что взят из его байтов.
 Модуль ничего не пишет на диск."""
 from __future__ import annotations
@@ -431,3 +433,33 @@ def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro
         raise PathRefused(f"{text}: not a document (pdf, djvu, epub, doc, docx, rtf, odt, xls, xlsx, xlsm, ods, ppt, "
                           "pptx, odp)", "path_not_document")
     return target
+
+
+def _temp_roots() -> tuple[Path, ...]:
+    import tempfile
+    roots = {Path(tempfile.gettempdir()), Path("/tmp"), Path("/var/tmp"), Path.home() / ".local" / "share" / "Trash"}
+    for env in ("TEMP", "TMP", "LOCALAPPDATA"):
+        value = os.environ.get(env)
+        if value:
+            roots.add(Path(value) / "Temp" if env == "LOCALAPPDATA" else Path(value))
+    return tuple(roots)
+
+
+TEMP_ROOTS: tuple[Path, ...] = _temp_roots()      # временные папки и корзины; тесты подменяют
+AMEMO_ROOTS: list[Path] = []                       # папки amemo (данные, состояние): служба вписывает свои
+DOCS_ROOTS: list[Path] = []                        # папка документов: считается всегда, где бы ни лежала
+
+
+def counts(path) -> bool:
+    """Место считается: файл в папке документов; иначе — не во временной папке, не в корзине (Trash, $Recycle.Bin)
+    и не в папке amemo."""
+    target = Path(path)
+    try:
+        real = target.resolve()
+    except OSError:
+        real = target
+    if any(_inside(real, root) for root in DOCS_ROOTS):
+        return True
+    if any(part.lower() in ("$recycle.bin", ".trash", ".trashes") for part in real.parts):
+        return False
+    return not any(_inside(real, root) or _inside(target, root) for root in (*TEMP_ROOTS, *AMEMO_ROOTS))

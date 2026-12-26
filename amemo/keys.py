@@ -58,8 +58,9 @@ SCHEMA: dict[str, dict[str, tuple[bool, str]]] = {
     "witness": {"uid": (REQ, "str"), "id": (REQ, "str"), "key": (REQ, "str"), "record": (REQ, "str"),
                 "text": (REQ, "str"), "source": (REQ, "str"), "digest": (REQ, "str"), "quote": (REQ, "str"),
                 "verdict": (REQ, "str"), "page": (OPT, "str|int")},
-    "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (REQ, "str"), "about": (OPT, "str"),
-             "was": (OPT, "str|strs"), "now": (OPT, "str|strs"), "not": (OPT, "str|strs"), "gone": (OPT, "true"),
+    # name is absent in a revocation (gone) and in a pointer (now): amemo/people.py checks which fields go together
+    "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (OPT, "str"), "about": (OPT, "str"),
+             "was": (OPT, "strs"), "now": (OPT, "str"), "not": (OPT, "true"), "gone": (OPT, "true"),
              "key": (OPT, "str")},
     "crystal": {"crystal": (REQ, "str"), "url": (REQ, "str"), "was": (OPT, "str"), "n": (REQ, "int"),
                 "id": (REQ, "str")},
@@ -386,6 +387,30 @@ def check(envelope: Any, what: str, public: bytes, *, public_to: bytes | None = 
     if found != what:
         return BAD if found in FIELDS else UNCHECKED
     return judge(claim, what)
+
+
+# --- решения о ключах в базе (net-6): сами строки — amemo/person_keys.py; здесь имена для других частей, без импорта
+# базы при загрузке модуля (задание CI keys зовёт этот файл без psycopg) ---
+
+def present(conn, uid, proof, how, **kw):
+    """id предъявлен при входе или PUT /sync/keys: таблица how (person_keys.present)."""
+    from . import person_keys
+    return person_keys.present(conn, uid, proof, how, **kw)
+
+
+def known(conn, uid, crystal=None):
+    from . import person_keys
+    return person_keys.known(conn, uid, crystal)
+
+
+def vouched(conn, id_, key):
+    from . import person_keys
+    return person_keys.vouched(conn, id_, key)
+
+
+def used(conn, id_, key):
+    from . import person_keys
+    return person_keys.used(conn, id_, key)
 
 
 # --- секрет под паролем (файл ключа amem.secret/1; amemo/keyfile.py зовёт только эти две функции) ---

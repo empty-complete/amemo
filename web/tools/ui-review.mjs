@@ -6,7 +6,7 @@
 // Визуальные различия не роняют прогон; падает он, если сцена не нашла свой элемент (тогда рядом
 // failed-<сцена>.png, а остальные сцены всё равно снимаются) или если ширина содержимого изменилась, когда страница
 // стала прокручиваться (layout-shift.json, failures): место под полосу прокрутки должно быть зарезервировано.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,6 +42,11 @@ for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// «Люди» (net-4) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(readFileSync(join(here, "..", "src", "features", "people", "i18n", "ru.json"), "utf8")),
+);
 // «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
 merge(
   dict,
@@ -164,6 +169,22 @@ async function open(page, path, settle = 1200) {
   await idle(page);
   await page.waitForTimeout(settle);
   await skipWizard(page);
+}
+
+/** The requests of the key pages carry the door of the keys folder, as in the desktop app: the state folder of each
+ * service comes in REVIEW_STATES («address=folder …»), and the service makes the file at the first refused request. */
+async function withDoor(page) {
+  const pair = (process.env.REVIEW_STATES ?? "").split(/\s+/).find((v) => v.startsWith(`${base}=`));
+  if (!pair) return;
+  const file = join(pair.slice(base.length + 1), "keys", "door");
+  await page.route(
+    (u) => u.pathname.startsWith("/api/v1/identity/"),
+    async (route) => {
+      if (!existsSync(file)) await route.fetch().catch(() => null); // refused (403 door), and the file is made
+      const door = existsSync(file) ? { "x-amemo-door": readFileSync(file, "ascii").trim() } : {};
+      return route.continue({ headers: { ...route.request().headers(), ...door } });
+    },
+  );
 }
 
 /** The connection wizard opens by itself on a fresh service: scene 00 shoots it; any scene that still meets it
@@ -3523,6 +3544,49 @@ const scenes = {
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
   },
+  // 112. who edits (net-7): «Анна правит» on a cloud record, from the stream of the tab; the pencil and «Своя версия»
+  async "112-live-strip"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
+    await fakeVersions(page, ref, {
+      record: () => ({
+        total: 1,
+        other: null,
+        dot: false,
+        can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
+      }),
+    });
+    const record = ref.replace(/^atm:/, "");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/live"),
+      (route) => {
+        if (route.request().method() !== "GET") return route.fulfill({ status: 204 });
+        const crystals = new URL(route.request().url()).searchParams.getAll("crystal");
+        const since = new Date(Date.now() - 4 * 60_000).toISOString();
+        const people = [{ uid: "u-anna", name: "Анна Смирнова", since }];
+        const events = [
+          ["tab", { tab: "t1" }],
+          ...crystals.map((crystal) => [
+            "hello",
+            {
+              crystal,
+              live: true,
+              open: true,
+              you: { uid: "u-me", name: "Я" },
+              editing: [{ record, people }],
+            },
+          ]),
+        ];
+        const body = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+        return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    const strip = page.locator(".livestrip").first();
+    await strip.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "112-live-strip", { strip: await box(strip) });
+  },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
   // before the first exchange, and a refused move that says why instead of vanishing
   async "53-cloud-actions"(page) {
@@ -3867,7 +3931,7 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    await page.locator(".teamsec").getByText(t("team.section.my_devices")).waitFor();
+    await page.locator(".teamsec").getByText(t("team.section.computers_there")).waitFor();
     await page.waitForTimeout(400);
     await shot(page, "47-team-member-devices");
   },
@@ -5609,10 +5673,26 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
+  // 105–106. «Люди» (net-4): раздел настроек со своей строкой и «Знакомы», страница человека по нажатию на строку
+  async "105-people"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    await win.locator(".setview__nav").getByText(t("settings.s_people"), { exact: true }).click();
+    const people = win.locator(".people");
+    await people.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "105-people", { list: await box(people) });
+    await people.locator(".people__row").last().click();
+    await page.locator(".people__page").waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "106-person");
+  },
   // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
   // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
   // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
   async "80-key-profile"(page) {
+    await withDoor(page);
     await open(page, "/ui/");
     await openSettings(page);
     const win = page.locator(".setwin");
@@ -5628,6 +5708,7 @@ const scenes = {
     await shot(page, "80-key-profile", { id: await box(win.locator(".settings__id")), row: await box(row) });
   },
   async "81-key-save"(page) {
+    await withDoor(page);
     await page.addInitScript(() => {
       window.showSaveFilePicker = async () => ({ createWritable: async () => new WritableStream() });
     });
@@ -5636,7 +5717,7 @@ const scenes = {
     const win = page.locator(".setwin");
     const row = win.locator(".settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in"); // the window «Настройки» under it is a dialog too
     await dialog.waitFor();
     const fields = dialog.locator('input[type="password"]');
     if ((await fields.count()) === 2) {
@@ -5654,12 +5735,13 @@ const scenes = {
     await shot(page, "81-key-save-done", { row: await box(row) });
   },
   async "82-key-words"(page) {
+    await withDoor(page);
     await open(page, "/ui/");
     await openSettings(page);
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in");
     await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
     await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
     await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
@@ -5670,12 +5752,13 @@ const scenes = {
     await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
   },
   async "83-key-enter"(page) {
+    await withDoor(page);
     await open(page, "/ui/");
     await openSettings(page);
     const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
     await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
     await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.locator(".modal__in");
     await dialog.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "83-key-enter", { dialog: await box(dialog) });

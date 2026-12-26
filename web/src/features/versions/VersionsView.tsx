@@ -23,13 +23,14 @@ import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { eventText } from "../changes/event";
+import { FamilyRows } from "./FamilyRows";
 import { foldRows } from "./fold";
 import { RowPicture, Swatch } from "./Graph";
 import { layout, type Row } from "./lanes";
 import { legacyGraph, legacyId } from "./legacy";
 import { Pane, WholeText } from "./Pane";
 import { Who } from "./Who";
-import { codeOf, lineName, nodeName, personSpoken, shortDate, versionError } from "./words";
+import { codeOf, lineName, nodeName, personName, personSpoken, shortDate, versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
@@ -308,6 +309,7 @@ export function VersionsView({
         <IconButton icon="back" label={t("versions.back")} onPress={toRecord} />
         <h1 className="versions__title">{t("versions.title_of", { label })}</h1>
       </header>
+      <FamilyRows recordRef={recordRef} family={view?.versions?.family} />
       <div className="versions__legend">
         <ul className="vlegend" aria-label={t("versions.title")}>
           {L.lanes.map((lane) => {
@@ -439,7 +441,15 @@ export function VersionsView({
                       ))}
                     </span>
                     <span className="vrow__meta">
-                      <Who who={n.who} />, {shortDate(n.at, lang)}
+                      {n.together ? (
+                        t(n.together.with.length ? "versions.with" : "versions.with_others", {
+                          who: personName(t, n.who),
+                          names: n.together.with.join(", "),
+                        })
+                      ) : (
+                        <Who who={n.who} />
+                      )}
+                      , {shortDate(n.at, lang)}
                     </span>
                   </span>
                 </ListBoxItem>

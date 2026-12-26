@@ -32,6 +32,8 @@ import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
 import { useMigrationOpen } from "../crystals/migrationView";
 import { personKinds, sentence } from "../kinds/shown";
+import Card from "../people/Card";
+import People from "../people/People";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";
 import { TeamSection } from "../team/lazy";
@@ -521,6 +523,13 @@ function useSections(onMine: () => void): Section[] {
                 wide: true,
                 render: () => <Identity />,
               },
+              // «Визитка» (net-12): under «Мой id» and «Личный ключ»
+              {
+                id: "person-card",
+                label: t("settings.card"),
+                wide: true,
+                render: () => <Card name={session.data?.person?.name ?? ""} />,
+              },
             ]
           : session.data?.role
             ? [{ id: "person-key", label: t("identity.key"), render: () => <ServerKeyLine /> }]
@@ -530,6 +539,17 @@ function useSections(onMine: () => void): Section[] {
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
       ],
     },
+    // «Люди» (net-4): after «Профиль», only for the person of their own app — decisions about others stay here
+    ...(session.data?.agent.startsWith("person:") && session.data.local && !session.data.role
+      ? [
+          {
+            id: "people",
+            icon: "team" as IconName,
+            title: t("settings.s_people"),
+            items: [{ id: "people", label: t("settings.s_people"), wide: true, render: () => <People /> }],
+          },
+        ]
+      : []),
     {
       id: "speech",
       icon: "mic",

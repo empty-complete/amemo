@@ -365,6 +365,14 @@ test("records the server refused: one line with the number, «Показать»
   expect(writes()).toEqual([]);
 });
 
+test("«Показать» of the summary closes the windows over the page it opens", async () => {
+  const user = userEvent.setup();
+  const onLeave = vi.fn();
+  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" onLeave={onLeave} />);
+  await user.click(await screen.findByRole("link", { name: V.summary.show }));
+  expect(onLeave).toHaveBeenCalledTimes(1);
+});
+
 test("in the crystal row the summary is one line with «Открыть»", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
@@ -598,7 +606,7 @@ async function serveCloudPage() {
 }
 const CHAT = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
 
-test("«Вести свою» on a cloud line names the chats; nothing is written before «Взять» or after «Отмена»", async () => {
+test("«Своя версия» on a cloud line names the chats; nothing is written before «Взять» or after «Отмена»", async () => {
   const user = userEvent.setup();
   versionsMock.state = "newer";
   versionsMock.ownMissing = true;
@@ -615,7 +623,7 @@ test("«Вести свою» on a cloud line names the chats; nothing is writte
   await waitFor(() => expect(calls("own")).toHaveLength(1));
 });
 
-test("«Вести свою версию» in the record menu asks in Russian first; nothing is written before «Взять»", async () => {
+test("«Своя версия» in the record menu asks in Russian first; nothing is written before «Взять»", async () => {
   const user = userEvent.setup();
   versionsMock.ownMissing = true;
   versionsMock.exposes = CHAT;

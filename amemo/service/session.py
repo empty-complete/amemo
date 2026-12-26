@@ -385,10 +385,20 @@ class Guard:
         if rule is not None and rule.role == access.NONE:
             # POST /join: порог отказов проверяет http_team.join уже после кода — верный код порог не останавливает
             return None
+        # канал «сейчас» («Сейчас», «Вход и проверки»): модель с заголовком — 403 до обращения к базе; вход — из памяти
+        # канала (Hub.principal, не старше 5 с), иначе из базы
+        hub = getattr(app.state, "live", None) if key[1].startswith(f"{API_PREFIX}live") else None
+        if hub is not None and rule is not None and rule.person and Headers(scope=scope).get(AGENT_HEADER) is not None:
+            return problems.response(403, "person_required", f"{what}: only the person, not a model")
         # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
         principal = None
         if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:
-            principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
+            digest = team_.digest(secret) if hub is not None else None
+            principal = hub.principal(digest) if digest is not None else None
+            if principal is None:
+                principal = await anyio.to_thread.run_sync(_authenticate, app, secret)
+                if principal is not None and digest is not None:
+                    hub.remember(digest, principal)
         if principal is None:
             # отказом во входе считается предъявленный неверный токен; запрос без токена (интерфейс до входа) —
             # нет: иначе страница, открытая до входа, сама исчерпала бы порог своего адреса

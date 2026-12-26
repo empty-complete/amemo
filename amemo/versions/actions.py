@@ -562,9 +562,43 @@ def keep(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
     return _result(t, None, answer_id, status=None)
 
 
-def different(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
-    """«Это разные записи»: the pair is marked for good (state 0); undo clears it."""
+def one(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
+    """«Одна запись» between two rows of cloud crystals (net-2): the row with stands under the record where the
+    person clicked; edits do not unfold it. Between an own record and a cloud row in another crystal (its family) it
+    writes their pair (found = person), and the former actions go on from there."""
     _person(agent)
+    from . import family
+    other = (body or {}).get("with")
+    if not isinstance(other, str):
+        raise VersionError("with: atm:<UUID> of the other record is required", code="bad_request", status=400)
+    with conn.transaction():
+        me, them = _record(conn, ref), _record(conn, other)
+        row = conn.execute(f"SELECT {store.CLOUD_CRYSTAL} FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+                           "WHERE a.id = %s", (me,)).fetchone()
+        if row is None:
+            raise VersionError(f"no record {ref}", code="not_found", status=404)
+        if row[0]:
+            return family.one(conn, me, them)
+        crystal, wire = conn.execute("SELECT crystal, coalesce(origin, id) FROM atom WHERE id = %s",
+                                     (them,)).fetchone() or (None, None)
+        if crystal is None or not store.is_cloud(conn, crystal):
+            raise VersionError("with: a record of a cloud crystal is required", code="not_cloud")
+        pair = store.make_pair(conn, me, crystal, wire, them, "person")
+    return {"record": f"atm:{me}", "with": f"atm:{them}", "answer": "one", "pair": str(pair.id)}
+
+
+def different(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dict:
+    """«Это разные записи»: the pair is marked for good (state 0); undo clears it. With with — two rows of cloud
+    crystals (net-2): not folded and not offered until undone (undo: true)."""
+    _person(agent)
+    if (body or {}).get("with") is not None:
+        from . import family
+        other = body["with"]
+        if not isinstance(other, str):
+            raise VersionError("with: atm:<UUID> of the other record is required", code="bad_request", status=400)
+        with conn.transaction():
+            me, them = _record(conn, ref), _record(conn, other)
+            return (family.undo_different if body.get("undo") is True else family.different)(conn, me, them)
     crystal = (body or {}).get("crystal")
     with conn.transaction():
         t = _target(conn, ref, crystal=crystal)
@@ -1451,5 +1485,5 @@ def _pair_equal(conn, crystal: uuid.UUID, *, agent: str) -> dict:
             "changeset_id": None, "pairing": str(pairing)}
 
 
-__all__ = ["take", "merge", "merge_preview", "keep", "own", "different", "send", "send_preview", "undo",
+__all__ = ["take", "merge", "merge_preview", "keep", "own", "one", "different", "send", "send_preview", "undo",
            "crystal_apply", "proposal_preview", "proposal_answer", "states"]
