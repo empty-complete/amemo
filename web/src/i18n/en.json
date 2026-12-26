@@ -1565,6 +1565,7 @@
       "not_found": "Not found",
       "method_not_allowed": "Method not allowed",
       "ambiguous": "Several records match",
+      "migration_empty": "There are no notes to move here.",
       "check_rejected": "Rejected by the check",
       "review_closed": "Already resolved",
       "review_forbidden": "This item is not yours to resolve",

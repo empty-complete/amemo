@@ -1565,6 +1565,7 @@
       "not_found": "Не найдено",
       "method_not_allowed": "Метод не поддерживается",
       "ambiguous": "Подходит несколько записей",
+      "migration_empty": "Здесь нет заметок для переноса.",
       "check_rejected": "Отклонено проверкой",
       "review_closed": "Уже решено",
       "review_forbidden": "Этот пункт решаете не вы",

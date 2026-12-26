@@ -31,7 +31,7 @@ SKIP_DIRS = frozenset({".obsidian", ".trash", ".git"})
 
 
 class MigrationError(ValueError):
-    """Источник не читается или вызов неверен. code: invalid (не папка, нет заметок, неверный путь), not_found
+    """Источник не читается или вызов неверен. code: invalid (не папка, неверный путь), empty (нет заметок), not_found
     (нет такой папки), too_large (сверх пределов распаковки)."""
 
     def __init__(self, message: str, *, code: str = "invalid"):

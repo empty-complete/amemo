@@ -372,5 +372,5 @@ def read(paths: list[Path], work: Path, *, name: str | None = None) -> Source:
             attachments=attachments, created=iso(raw["created"]), updated=iso(raw["updated"]),
             hash=_hash(raw, content), folder=path.split("/", 1)[0], origin=origin))
     if not source.notes:
-        raise MigrationError("no notes in the Evernote export")
+        raise MigrationError("no notes in the Evernote export", code="empty")
     return nfc(source)
