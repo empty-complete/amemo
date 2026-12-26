@@ -445,3 +445,104 @@ it("a saver whose screen is in another language writes the room's slot and keeps
     payload: { body: { ru: "строка и ещё", en: "line" } },
   });
 });
+
+/** A kept draft offered by the own service, and the messages «Продолжить» sends. */
+async function goOnWith(draft: Record<string, unknown>, answer?: (body: Record<string, unknown>) => unknown) {
+  server.use(http.get("*/api/v1/live/drafts/:ref", () => HttpResponse.json(draft)));
+  vi.spyOn(liveStream, "onRoom").mockImplementation(() => () => {});
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const sent: Record<string, unknown>[] = [];
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) => {
+    sent.push(body);
+    return (answer?.(body) as never) ?? { ok: true, status: 200, json: { room: "R", key: "K" } };
+  });
+  const hook = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "rev5", n: 5 },
+      slot: "ru",
+      enabled: true,
+      draft: () => ({ body: { ru: "строка" } }),
+    }),
+  );
+  await waitFor(() => expect(hook.result.current.unsaved).not.toBeNull());
+  act(() => hook.result.current.goOn());
+  await waitFor(() => expect(sent.length).toBeGreaterThan(0));
+  return { ...hook, sent };
+}
+
+const kept = (dirty: boolean) => ({
+  ref: "r",
+  room: "R",
+  key: "K",
+  base: { id: "rev5", n: 5 },
+  payload: { body: { ru: "строка" } },
+  slot: "ru",
+  dirty,
+});
+
+it("«Продолжить» with nothing unsent joins the live room, never merges its old copy in (read-10 live-asks-keys-0)", async () => {
+  const { sent } = await goOnWith(kept(false));
+  expect(sent[0]).toMatchObject({ type: "room.join", room: "R", key: "K", record: "r" });
+  expect(sent.some((b) => b.type === "room.resume" || "share" in b)).toBe(false);
+});
+
+it("«Продолжить» with unsent letters brings them by room.resume (read-10 live-asks-keys-0)", async () => {
+  const { sent } = await goOnWith(kept(true));
+  expect(sent[0]).toMatchObject({
+    type: "room.resume",
+    key: "K",
+    share: { payload: { body: { ru: "строка" } } },
+  });
+});
+
+it("a refused «Продолжить» brings back the ordinary editor and the draft with the reason (read-10 live-asks-keys-2)", async () => {
+  // another tab holds the room
+  const elsewhere = await goOnWith(kept(false), () => ({
+    ok: false,
+    status: 409,
+    json: null,
+    code: "open_elsewhere",
+  }));
+  await waitFor(() => expect(elsewhere.result.current.failed).toBe("other_tab"));
+  expect(elsewhere.result.current.shared).toBeNull();
+  await waitFor(() => expect(elsewhere.result.current.unsaved?.payload).toEqual({ body: { ru: "строка" } }));
+  elsewhere.unmount();
+  vi.restoreAllMocks();
+  // the room was made again by others, with another key
+  const other = await goOnWith(kept(true), () => ({ ok: false, status: 403, json: null, code: "bad_key" }));
+  await waitFor(() => expect(other.result.current.failed).toBe("failed"));
+  expect(other.result.current.shared).toBeNull();
+  await waitFor(() => expect(other.result.current.unsaved).not.toBeNull());
+});
+
+it("an old refusal of «Вместе» goes once a shared text opens (read-10 live-asks-keys-1)", async () => {
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) =>
+    body.type === "ask"
+      ? { ok: false, status: 409, json: null, code: "nobody" }
+      : { ok: true, status: 200, json: { room: "R", key: "K" } },
+  );
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "b", n: 1 },
+      slot: "ru",
+      enabled: true,
+      draft: () => ({ body: { ru: "текст" } }),
+    }),
+  );
+  act(() => result.current.ask?.());
+  await waitFor(() => expect(result.current.failed).toBe("failed"));
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  expect(result.current.failed).toBeNull();
+});

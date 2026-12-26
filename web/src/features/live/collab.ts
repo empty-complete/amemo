@@ -251,6 +251,10 @@ export class SharedText {
     if (mode === "join") {
       const join = await this.o.post({
         type: "room.join",
+        // first entry («Продолжить», a room made again): with the record, so the own service holds the room to this
+        // tab (open_elsewhere), as for room.resume; a return after a break joins as before, so a stream not yet seen
+        // closed never refuses its own tab
+        ...(this.opened ? {} : { record: this.o.record }),
         room: this.o.room,
         key: this.o.key,
         client: this.doc.clientID,

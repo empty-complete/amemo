@@ -108,6 +108,18 @@ describe("TogetherBar", () => {
     expect(goOn).toHaveBeenCalled();
   });
 
+  it("a refused «Продолжить»: the reason, and «Скопировать» gives the text of the draft (read-10 live-asks-keys-2)", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    const unsaved = { ref: "r", payload: { body: { ru: "строка", en: "line" } }, slot: "ru" };
+    await renderWithApp(<TogetherBar together={together({ unsaved, failed: "other_tab" })} />);
+    expect(await screen.findByText("Есть незаписанный текст")).toBeTruthy();
+    expect(screen.getByText("Открыто в другой вкладке")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Продолжить" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Скопировать" }));
+    expect(writeText).toHaveBeenCalledWith("строка");
+  });
+
   it("says whom it waits for, who said yes, and why «Вместе» did not open", async () => {
     const { unmount } = await renderWithApp(
       <TogetherBar together={together({ waiting: true, asked: "Анна" })} />,
@@ -122,6 +134,15 @@ describe("TogetherBar", () => {
     third.unmount();
     await renderWithApp(<TogetherBar together={together({ failed: "full" })} />);
     expect(await screen.findByText("Мест нет")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Вместе" })).toBeNull();
+  });
+
+  it("a refused «Вместе» keeps its button: asked again at once (read-10 live-asks-keys-1)", async () => {
+    const ask = vi.fn();
+    await renderWithApp(<TogetherBar together={together({ failed: "offline", ask })} />);
+    expect(await screen.findByText("Нет связи, текст у вас")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Вместе" }));
+    expect(ask).toHaveBeenCalled();
   });
 
   it("shows who saved and the places where both variants stand", async () => {

@@ -172,6 +172,7 @@ export function useTogether(i: TogetherInput): Together {
     (room: string, roomKey: string) =>
       void make(room, roomKey).then(async (inst) => {
         setShared(inst);
+        setFailed(null); // an old refusal never comes back after this text is closed
         await inst.enter("resume");
         setAgreed(null);
         // refused at the door (another tab, no place, any other refusal but the end of access, which has its own
@@ -283,20 +284,32 @@ export function useTogether(i: TogetherInput): Together {
   const goOn = () => {
     const d = unsaved;
     setUnsaved(null);
+    setFailed(null);
     if (!d?.room || !d.key) return;
     const saved = { payload: d.payload, slot: d.slot ?? input.current.slot };
-    void make(d.room, d.key).then((inst) => {
+    void make(d.room, d.key).then(async (inst) => {
       // the text of the draft is merged on the server, never put in place of the room's
       inst.o.share = () => ({ base: d.base?.id ?? input.current.base?.id ?? "", ...saved });
       // the document stays empty until room.open brings the room with the draft merged in: a letter typed here first
       // would come twice
       setShared(inst);
-      void inst.enter("resume");
+      // a draft with nothing unsent is an older copy of the room's own text: a live room is joined, so it is never
+      // merged in again (read-10 live-asks-keys-0); no room, and the join falls back to room.resume with the draft
+      await inst.enter(d.dirty === false ? "join" : "resume");
+      // refused (another tab, another key, no connection, an older server): the ordinary editor comes back and the
+      // draft is offered again with the reason, never an empty shared text (read-10 live-asks-keys-2)
+      if (!inst.opened && inst.refusal && (inst.state === "closed" || inst.state === "offline")) {
+        setFailed(failure(inst.refusal));
+        inst.leave();
+        setShared(null);
+        setUnsaved(d); // its file is untouched: a document the room never opened is not kept
+      }
     });
   };
 
   const drop = () => {
     setUnsaved(null);
+    setFailed(null); // the reason of a refused «Продолжить» goes with its draft
     void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
   };
 
@@ -335,6 +348,7 @@ export function useTogether(i: TogetherInput): Together {
     // the first yes makes the room from this draft: the server opens it to this stream (room.open)
     void make("", "").then(async (inst) => {
       setShared(inst);
+      setFailed(null);
       const a = await liveStream.room(crystal, {
         type: "answer",
         record,
@@ -465,6 +479,13 @@ export function useTogether(i: TogetherInput): Together {
   };
 }
 
+/** The live text of a kept draft: its slot of the body, or the only text it holds. */
+function draftText(d: SharedDraft): string {
+  const body = (d.payload.body ?? {}) as Record<string, unknown>;
+  const text = d.slot ? body[d.slot] : Object.values(body).find((v) => typeof v === "string");
+  return typeof text === "string" ? text : "";
+}
+
 /** The line of «Вместе» above the editor: the question, the waiting, the people, the state of the connection. */
 export function TogetherBar({ together }: { together: Together }) {
   const { t, i18n } = useTranslation();
@@ -482,6 +503,7 @@ export function TogetherBar({ together }: { together: Together }) {
     return (
       <div className="recsync together" role="alert">
         <span>{t("live.unsaved")}</span>
+        {failed && <span className="muted">{t(FAILED[failed] ?? "live.not_together")}</span>}
         {asking ? (
           <>
             <span>{t("live.delete_ask")}</span>
@@ -500,6 +522,15 @@ export function TogetherBar({ together }: { together: Together }) {
             <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
               {t("live.delete")}
             </Button>
+            {failed && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => void navigator.clipboard?.writeText(draftText(unsaved))}
+              >
+                {t("live.copy")}
+              </Button>
+            )}
           </>
         )}
       </div>
@@ -564,10 +595,16 @@ export function TogetherBar({ together }: { together: Together }) {
         <span>{t("live.agreed", { name: agreed })}</span>
       </div>
     );
+  // the reason stays, and «Вместе» can be pressed again: ask() clears it (read-10 live-asks-keys-1)
   if (failed)
     return (
       <div className="recsync together" aria-live="polite">
         <span>{t(FAILED[failed] ?? "live.not_together")}</span>
+        {ask && (
+          <Button size="sm" variant="ghost" onPress={ask}>
+            {t("live.together")}
+          </Button>
+        )}
       </div>
     );
   if (apart)
