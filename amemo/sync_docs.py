@@ -35,7 +35,8 @@ FORMAT = "amem.sync/1"
 # keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
-            "same", "about", "neighbours", "cards", "signatures", "live", "together", "people")
+            "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask")
+# ask — заявки на доступ: POST /asks, /asks/look, /asks/withdraw без входа, GET и POST /team/asks (net-14)
 # signatures — подпись текста у записи push и у предложения /submit, signatures документа ревизии (net-11)
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
 # отвечают этим форматом — клиент 0.1.0a18 говорит «обновите amemo» и ждёт; клиенту a19 — всегда FORMAT

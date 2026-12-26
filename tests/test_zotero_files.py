@@ -27,8 +27,9 @@ LATIN = ["Report 17/2024. The object under test and its frame.",
 
 
 @pytest.fixture
-def zotero(tmp_path):
+def zotero(tmp_path, monkeypatch):
     with fake_zotero.serve(tmp_path / "zotero") as fake:
+        monkeypatch.setattr(files, "BASE", fake.base)       # the check of a quote asks this Zotero, not the default one
         yield fake
 
 

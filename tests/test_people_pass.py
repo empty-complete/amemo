@@ -103,3 +103,45 @@ def test_without_turn_on_no_card_of_others_leaves_and_after_it_old_enough_ones_d
 def test_settings_take_only_two_switches(body):
     with pytest.raises(people_net.CardsRefused):
         people_net.set_settings(None, body)
+
+
+def test_revocations_on_the_server_keep_their_limit_and_the_oldest_becomes_a_threshold(kb, world, monkeypatch):
+    """Отзывов на полке не больше REVOKED_SHELF: самый старый становится порогом (пустой signed)."""
+    monkeypatch.setattr(limits, "REVOKED_SHELF", 1)
+    crystal = sync_docs.team_crystal(kb)
+    boris = _who(kb, world)
+    revoked = []
+    for seed in (110, 111):
+        kid, env = _card(seed)
+        people_net.take(kb, boris, {"cards": [env], "mine": []}, crystal=crystal)
+        kb.execute("UPDATE people_card SET got_at = now() - interval '8 days' WHERE id = %s", (kid,))
+        gone = _card(seed, gone=True, n=people.next_n(date.today(), people.next_n(date.today(), None)))[1]
+        assert people_net.take(kb, boris, {"cards": [gone], "mine": []}, crystal=crystal)["results"] == ["kept"]
+        revoked.append(kid)
+    rows = dict(kb.execute("SELECT id, signed IS NOT NULL FROM people_card WHERE id = ANY(%s)", (revoked,)).fetchall())
+    assert rows == {revoked[0]: False, revoked[1]: True}
+
+
+def test_not_met_cards_at_home_keep_their_limits(kb, monkeypatch):
+    """«Не встречались»: от одного сервера не больше NOT_MET_FROM_ONE — уходит самая старая; той, что 60 дней нет
+    ни на одном моём сервере, нет; названная мной в счёт не идёт и остаётся."""
+    from amemo import ids
+    monkeypatch.setattr(limits, "NOT_MET_FROM_ONE", 2)
+    rid = ids.uuid7()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (rid,))
+    kept = []
+    for seed in (120, 121, 122, 123):
+        kid, env = _card(seed)
+        public = keys.unb64url(env["public"][kid])
+        people.keep_card(kb, env, public, people.judge_card(env, public)[1], source=rid)
+        kb.execute("INSERT INTO people_there (remote, id, n) VALUES (%s, %s, 1)", (rid, kid))
+        kept.append(kid)
+    people.set_label(kb, kept[3], "Мой знакомый")                       # назван мной: не в счёт
+    old_kid, old_env = _card(124)
+    public = keys.unb64url(old_env["public"][old_kid])
+    people.keep_card(kb, old_env, public, people.judge_card(old_env, public)[1], source=rid)
+    kb.execute("INSERT INTO people_there (remote, id, n, at) VALUES (%s, %s, 1, current_date - 61)", (rid, old_kid))
+    assert people_net.trim_home(kb) == 2
+    alive = {r[0] for r in kb.execute("SELECT id FROM people_card WHERE signed IS NOT NULL").fetchall()}
+    assert alive == {kept[1], kept[2], kept[3]}

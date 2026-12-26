@@ -443,10 +443,20 @@ class Relay:
         return answer if isinstance(answer, dict) else status
 
     def ids(self, reader: Reader, value, *, inward: bool):
-        """A room message or event with the ids of this crystal translated (sync_ids: local ids stay here)."""
+        """A room message or event with the ids of this crystal translated (sync_ids: local ids stay here). Going
+        out, a reference to a row of another crystal leaves as the copy this crystal holds, as a forwarded edit
+        does (body_out); one with no copy is refused: a private id never leaves (personal_reference)."""
         with self.app.state.pool.connection() as conn:
             ids = sync_ids.Ids(conn, reader.remote_id, reader.crystal)
-            return ids.inward(value) if inward else ids.outward(value)
+            if inward:
+                return ids.inward(value)
+            out = ids.outward(ids.body_out(value))
+            refs = sorted({m.group(2) for m in sync_ids._REF.finditer(json.dumps(out)) if m.group(1) != "obj"})
+            if refs and conn.execute("SELECT 1 FROM atom WHERE id = ANY(%s::uuid[]) AND crystal <> %s LIMIT 1",
+                                     (refs, reader.crystal)).fetchone():
+                raise live.Refused(422, "personal_reference", "a record of another crystal cannot go into a shared "
+                                   "text: link it by its name")
+            return out
 
     def room_event(self, reader: Reader, event: str, data: dict) -> None:
         wire = data.get("record")

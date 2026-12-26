@@ -164,6 +164,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
     ("POST", f"{V}/about/links"): A, ("DELETE", f"{V}/about/links/{{lid}}"): A, ("PUT", f"{V}/about/owner"): A,
     ("POST", f"{V}/about/look"): PUBLIC, ("GET", "/about"): PUBLIC,
+    # заявки (net-14, amemo/service/http_asks.py): просят без входа, под общим пределом; отвечает администратор
+    ("POST", f"{V}/asks"): PUBLIC, ("POST", f"{V}/asks/look"): PUBLIC, ("POST", f"{V}/asks/withdraw"): PUBLIC,
+    ("GET", f"{V}/team/asks"): A, ("POST", f"{V}/team/asks/{{aid}}"): A,
     ("GET", f"{V}/neighbours"): _r(READER, person=True), ("POST", f"{V}/neighbours"): A,
     ("DELETE", f"{V}/neighbours/{{nid}}"): A,
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
@@ -204,6 +207,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     # файл переехал или изменился (lit-9): «Указать», «Проверить файлы»
     ("POST", f"{V}/objects/{{id}}/versions/{{n}}/place"): OWN, ("POST", f"{V}/documents/check"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
+    # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
+    ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,
+    ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,
+    ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
@@ -265,7 +272,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
     # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,
     # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
-    ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
+    ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC,
+    ("GET", f"{V}/asks"): LOC, ("DELETE", f"{V}/asks/{{aid}}"): LOC, ("POST", f"{V}/asks/{{aid}}/connect"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/asks"): LOC, ("POST", f"{V}/crystals/{{id}}/team/asks/{{aid}}"): LOC,
+    ("POST", f"{V}/remotes/pair"): LOC, ("POST", f"{V}/identity/computers/link"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
     # версии одной записи (спецификация 2026-12-23-amemo-record-versions-design): свою версию ведёт, обновляет,

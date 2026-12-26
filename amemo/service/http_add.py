@@ -39,7 +39,8 @@ def _forbidden(settings) -> tuple:
     return tuple(r for r in roots if r is not None)
 
 
-def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
+def add(conn, settings, store, agent: str, kind: str, paths: list[str], *, chosen: bool = False) -> dict:
+    """chosen — paths of a ticket of the system dialog: a text or a picture is taken too (places.CHOSEN_TYPES)."""
     if team.initialised(conn):
         raise Refused("unavailable", 403)
     folders = []
@@ -66,7 +67,7 @@ def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
     for path in paths:
         name = PurePath(path.replace("\\", "/")).name or path
         try:
-            file = places.allowed(path, forbidden=_forbidden(settings))
+            file = places.allowed(path, forbidden=_forbidden(settings), chosen=chosen)
             got = objects.add_file(conn, store, file, agent=agent)
             held.settle(conn, file, got.version.digest, name)
         except places.PathRefused as e:
@@ -97,7 +98,8 @@ async def add_endpoint(request):
         from .http_held import add_bytes
         return await add_bytes(request, agent)          # bytes without a path: dropped or picked (lit-8)
     body = await _body(request)
-    if set(body) == {"ticket"}:
+    chosen = set(body) == {"ticket"}
+    if chosen:
         try:
             kind, paths = tickets.take(settings.state, body["ticket"])
         except tickets.TicketRefused:
@@ -129,7 +131,8 @@ async def add_endpoint(request):
     else:
         raise problems.Problem(422, "invalid_request", "send {ticket}, {paths} or {identifier}")
     try:
-        result = await _call(request, lambda conn: add(conn, settings, request.app.state.store, agent, kind, paths))
+        result = await _call(request, lambda conn: add(conn, settings, request.app.state.store, agent, kind, paths,
+                                                          chosen=chosen))
     except Refused as exc:
         raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
     return JSONResponse(result, headers={"Cache-Control": "no-store"})

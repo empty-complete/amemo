@@ -11,7 +11,10 @@
       "create": "Создать",
       "more": "Ещё",
       "check": "Проверить файлы",
-      "choose": "Выбрать"
+      "choose": "Выбрать",
+      "correct": "Верно",
+      "remove": "Убрать",
+      "clear": "Снять"
     },
     "empty": "Документов нет.",
     "added": "Добавлено: {{count}}",
@@ -34,6 +37,7 @@
     },
     "jobs": {
       "read": "Прочитано {{done}} из {{total}}",
+      "failed": "Не прочитано: {{count}}",
       "do": {
         "stop": "Стоп",
         "continue": "Продолжить"
@@ -228,6 +232,17 @@
         "edition": "Другая редакция"
       },
       "edition_done": "Две редакции одной работы."
+    },
+    "selected_one": "Выбран {{count}}",
+    "selected_few": "Выбрано {{count}}",
+    "selected_many": "Выбрано {{count}}",
+    "selected_other": "Выбрано {{count}}",
+    "remove": {
+      "title_one": "Убрать {{count}} документ?",
+      "title_few": "Убрать {{count}} документа?",
+      "title_many": "Убрать {{count}} документов?",
+      "title_other": "Убрать {{count}} документа?",
+      "text": "Текст страниц забудется."
     }
   }
 }

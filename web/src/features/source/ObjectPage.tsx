@@ -16,7 +16,7 @@ import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
 import { FileBlock } from "../documents/FileBlock";
 import { Body } from "../record/Body";
-import { DocumentActions } from "./DocumentsWidget";
+import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
 import { recordPath } from "../records/RecordList";
 import { FileState } from "./FileState";

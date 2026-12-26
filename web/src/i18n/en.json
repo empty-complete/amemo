@@ -1605,6 +1605,12 @@
       "read_only": "Read-only token",
       "not_found": "Not found",
       "style_unknown": "No such style.",
+      "style_last": "The last style stays.",
+      "style_known": "Already here.",
+      "style_replace": "Replace the style?",
+      "style_parent": "Needs a style.",
+      "style_not_found": "Nothing found.",
+      "style_offline": "No connection.",
       "style_broken": "The style did not work.",
       "merge_self": "A record cannot merge with itself.",
       "merge_kind": "Only records of one kind merge.",
@@ -1787,7 +1793,13 @@
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
       "records": "Records cite the file.",
-      "other_file": "This is another file."
+      "personal_reference": "A link to a personal record cannot go here.",
+      "bad_link": "Paste the link again.",
+      "nothing_connected": "No cloud crystal.",
+      "other_file": "This is another file.",
+      "member": "You are here already",
+      "not_accepted": "The request is not accepted yet.",
+      "asks_off": "Requests are not accepted"
     }
   },
   "roles": {
@@ -2801,7 +2813,6 @@
     "consequences": "Edition {{version}}, citations: {{revisions}}. The file is not deleted.",
     "protected": "Records cite this document, so it cannot be removed.",
     "cancel": "Cancel",
-    "empty": "No accessible documents",
     "recheck": "Check this quotation against the current edition",
     "hit": "Page {{page}}, characters [{{start}}, {{end}})",
     "ambiguous": "Manual verification required",

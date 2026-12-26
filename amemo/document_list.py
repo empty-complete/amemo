@@ -310,6 +310,13 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
                 "INSERT INTO document_preference (object_id, version, remote_url, archived) VALUES (%s, "
                 "(SELECT max(n) FROM object_version WHERE object_id = %s), NULL, true) "
                 "ON CONFLICT (object_id) DO UPDATE SET archived = true", (object_id, object_id))
+        # a file that another current card or edition still holds keeps its place and its page text
+        held = {r[0] for r in conn.execute(
+            "SELECT hs.object_id FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id "
+            "JOIN atom ha ON ha.id = hr.atom_id WHERE hs.quote IS NULL AND hs.object_id = ANY(%s) "
+            "AND ha.kind IN ('document', 'edition') AND ha.status <> ALL(%s) AND NOT (ha.id = ANY(%s))",
+            (objects_, RETIRED, cards_))}
+        objects_ = [o for o in objects_ if o not in held]
         if objects_:
             conn.execute("UPDATE object_place SET gone_at = %s WHERE object_id = ANY(%s) AND gone_at IS NULL",
                          (at, objects_))

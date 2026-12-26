@@ -27,6 +27,7 @@
     "not_here": "You are not here",
     "of": "of {{date}}",
     "on_card": "On the card: {{name}}",
+    "signed": "Signed: {{n}} of {{all}}",
     "card_gone": "Card not shown",
     "card": {
       "title": "Business card",
@@ -90,6 +91,7 @@
       "find": "Find this id there or ask in person.",
       "same": "Same person",
       "no": "No"
-    }
+    },
+    "from_server": "Remove from server"
   }
 }

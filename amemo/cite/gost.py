@@ -245,7 +245,7 @@ def line(card: dict, edition: str) -> Rich:
         container = _title(bib.get("container-title"))
         eds = _editors(bib, w)
         first = _first(head, title, resp=[resp]) + f" // {container}" + (f" / {eds}" if eds else "")
-        areas = [first, _publication(bib, code), page]
+        areas = [first, _publication(bib, code), _volume_issue(bib, w), page]
     elif kind == "standard":
         number = _t(bib.get("number"))
         name = f"{number}. {title}" if number else title
@@ -290,7 +290,9 @@ def line(card: dict, edition: str) -> Rich:
         name = f"{title}. {w['vol']} {vol}" if vol and kind not in ANALYTIC else title
         first = _first(head, name, other=[_t(bib.get("genre")) if kind == "report" else ""], gmd=gmd,
                        resp=[resp, _editors(bib, w)])
-        areas = [first, _edition_text(bib.get("edition"), lang), _publication(bib, code), pages_total, isbn]
+        number = _t(bib.get("number")) if kind == "report" else ""
+        areas = [first, _edition_text(bib.get("edition"), lang), _publication(bib, code), pages_total,
+                 f"{w['no']} {number}" if number else "", isbn]
         if url:
             when = dmy(bib.get("accessed"))
             areas.append(f"URL: {url}" + (f" ({w['accessed']}: {when})" if when else ""))
