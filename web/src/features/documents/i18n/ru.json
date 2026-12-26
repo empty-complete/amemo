@@ -58,6 +58,7 @@
         "save": "Сохранить",
         "remove": "Удалить"
       },
+      "narrower": "Укажите папку точнее",
       "remove_one": "Удалить {{count}} файл?",
       "remove_few": "Удалить {{count}} файла?",
       "remove_many": "Удалить {{count}} файлов?",

@@ -125,8 +125,10 @@ def _sha(file: Path) -> str | None:
         return None
 
 
-def _search(folders: list[Path], name: str, size: int, digest: str) -> Path | None:
-    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток."""
+def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int = SEARCH_MAX,
+            cut: list | None = None) -> Path | None:
+    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток. limit — записей одной
+    папки; поиск, остановленный на нём, отмечается в cut (True)."""
     want = _nfc(name)
     same_size: list[Path] = []
     for folder in folders:
@@ -145,7 +147,9 @@ def _search(folders: list[Path], name: str, size: int, digest: str) -> Path | No
                 if _nfc(entry) == want and _sha(file) == digest:
                     return file
                 same_size.append(file)
-            if seen > SEARCH_MAX:
+            if seen > limit:
+                if cut is not None:
+                    cut.append(True)
                 break
     return next((f for f in same_size if _sha(f) == digest), None)
 
@@ -196,13 +200,16 @@ def _held(conn, digests: list[str] | None = None) -> list[tuple[str, str, int]]:
                         (list(digests),)).fetchall()
 
 
-def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str) -> int:
+def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str,
+                cut: list | None = None) -> int:
     """«Указать папку»: придержанные файлы, найденные в folder (имя, размер, отпечаток), получают место и
-    отпускаются. Вернуть число привязанных."""
+    отпускаются. Вернуть число привязанных. Папку назвал человек: предел — как у «Папка» (doc_jobs.FOLDER_MAX);
+    поиск, остановленный на нём, отмечается в cut."""
+    from .doc_jobs import FOLDER_MAX
     _remember(folder)
     bound = 0
     for digest, name, size in _held(conn):
-        found = _search([folder], name, size, digest)
+        found = _search([folder], name, size, digest, limit=FOLDER_MAX, cut=cut)
         if found is None:
             continue
         objects.add_file(conn, store, found, agent=agent)

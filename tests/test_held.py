@@ -200,3 +200,15 @@ def test_a_dropped_pdf_with_a_text_layer_is_read_by_its_name(serve, pg, tmp_path
     oid = _drop(client, "статья.pdf", data)["id"]
     got = client.get(f"/api/v1/objects/{oid}/versions/1/text")
     assert got.status_code == 200 and "facade" in json.dumps(got.json())
+
+
+def test_a_search_that_stops_at_the_limit_says_so(tmp_path):
+    """no-path-7: the walk of a large folder stops at its limit and says so («Укажите папку точнее»)."""
+    from amemo import held
+
+    for k in range(5):
+        (tmp_path / f"{k}.txt").write_bytes(b"x")
+    cut: list = []
+    assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=2, cut=cut) is None and cut == [True]
+    whole: list = []
+    assert held._search([tmp_path], "нет.pdf", 3, "sha256:0", limit=10, cut=whole) is None and whole == []
