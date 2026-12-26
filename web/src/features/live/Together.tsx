@@ -353,17 +353,27 @@ export function useTogether(i: TogetherInput): Together {
     };
     // a plain edit from the room's base, without a signature (room): a field the room never takes, or the text
     // moved under the save twice. Its payload is the room's with only this person's changes over it, so it holds
-    // everything up to the room's base; the server's check of the revision stops it if another saved meanwhile
-    const alone = async () =>
-      done(
+    // everything up to the room's base; the server's check of the revision stops it if another saved meanwhile.
+    // A server that offers together_alone takes the room version it was frozen at: it writes that text and merges the
+    // revision into the room from it, so a line typed meanwhile is not doubled (read-8 live-witness-2)
+    const alone = async () => {
+      let version: number | null = null;
+      if (liveStream.get(crystal ?? "")?.features?.includes("together_alone")) {
+        const frozen = await inst.freeze();
+        if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
+        version = frozen.json.version;
+      }
+      return done(
         await submit({
           target: "atom",
           record_id: record,
           payload: inst.alonePayload(own),
           ...(inst.baseN ? { base_revision: inst.baseN } : {}),
           room,
+          ...(version !== null ? { room_version: version } : {}),
         }),
       );
+    };
     // the title, tags and properties changed here go into the room first: the frozen version holds them
     const fields = await inst.putFields(own);
     if (fields === "moved") return "moved" as const;

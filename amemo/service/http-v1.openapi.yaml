@@ -9301,7 +9301,8 @@ components:
         restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
         together: { type: object, required: [room, version], properties: { room: { type: string }, version: { type: integer } }, description: "Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main" }
-        room: { type: string, description: "The own amemo: a text once written together, now saved alone; it goes without a signature and the field never leaves this computer" }
+        room: { type: string, description: "A text once written together, now saved alone; it goes without a signature. The own amemo sends it on only with room_version to a server that offers together_alone" }
+        room_version: { type: integer, description: "Team server (FEATURES together_alone): the room version this text saved alone was frozen at; the server writes that frozen text with the room's base and merges the revision into the room from it. 409 room_moved" }
 
     LinkProposal:
       type: object

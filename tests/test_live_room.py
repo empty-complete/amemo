@@ -376,6 +376,35 @@ def test_the_base_of_the_room_goes_out_with_its_id():
     assert (event["revision"], event["base_id"]) == (7, outside["id"])
 
 
+def test_a_text_saved_alone_is_merged_from_its_frozen_version_and_doubles_no_line():
+    """read-8 live-witness-2: Anna saves alone (a changed kind) while Boris types a new line. The save names the
+    frozen version; the server writes that text and merges the revision from it: «hello wo» does not stand above
+    «hello world»."""
+    import types as t
+    from amemo.service import http_live
+    hub, clock = _hub()
+    room = _room("A\nD\n")
+    hub.rooms[RECORD] = room
+    anna = _in(room, "anna", "a", 1)
+    boris = _in(room, "boris", "b", 2)
+    room.change("b", boris.edit(2, 0, "hello wo\n"))
+    anna.take(room.doc.get_update())
+    frozen = room.freeze("a", clock())
+    room.change("b", boris.edit(10, 0, "rld"))                 # typed on after the freeze
+    request = t.SimpleNamespace(state=t.SimpleNamespace(agent="person:anna", team=t.SimpleNamespace(
+        person="anna", agent_token=False)), app=t.SimpleNamespace(state=t.SimpleNamespace(live=hub)))
+    payload = {**BASE["payload"], "kind": "task", "body": {"ru": "A\nhello world\nD\n"}}   # read a moment later
+    body = {"proposals": [{"target": "atom", "record_id": RECORD, "payload": payload, "base_revision": 3,
+                           "room": room.id, "room_version": frozen.version}]}
+    held = http_live.save(request, body)
+    sent = body["proposals"][0]
+    assert held[4] == http_live.ALONE and "room_version" not in sent and sent["room"] == room.id
+    assert sent["payload"]["body"]["ru"] == "A\nhello wo\nD\n" and sent["payload"]["kind"] == "task"
+    hub.revision(RECORD, {"id": "66666666-6666-7666-8666-666666666666", "n": 4, "payload": sent["payload"]},
+                 by="anna", since=frozen.payload)
+    assert str(room.text) == "A\nhello world\nD\n" and room.fields["kind"] == "task"
+
+
 def test_room_messages_have_their_own_rate():
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")

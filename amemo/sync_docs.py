@@ -38,7 +38,9 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional", "join_key")
+            "files_optional", "join_key", "together_alone")
+# together_alone — a shared text saved alone names the room version it was taken from (room, room_version): the server
+# writes the frozen text and merges the revision into the room from that version (read-8 live-witness-2)
 # files_optional — a file version without bytes ({n, digest, size, pages, stored: false}) in push, pages and stored of
 # a version in the changes to a client that named it, 404 not_sent for its bytes (literature 10.5, 10.7; lit-29)
 # join_key — вход по ключу: POST /join {proof} без кода, POST /team/admit, held в /team/settings (net-10)

@@ -528,13 +528,15 @@ class Hub:
         """record → the id of the base revision of its room: the check compares them with the database."""
         return {record: str(room.base.get("id")) for record, room in self.rooms.items()}
 
-    def revision(self, record: str, current: dict, by: str | None = None) -> None:
+    def revision(self, record: str, current: dict, by: str | None = None, *, since: dict | None = None) -> None:
         """A revision written from outside the room: merged in (its letters are the base); a single field in dispute
-        keeps the room's value and is listed for everyone («Не вошло»)."""
+        keeps the room's value and is listed for everyone («Не вошло»). since — the payload of the room version the
+        revision was taken from (a shared text saved alone): the merge counts from it, so the letters typed in the
+        room since are not doubled (read-8 live-witness-2)."""
         room = self.rooms.get(record)
         if room is None or str(room.base.get("id")) == str(current.get("id")):
             return
-        ancestor = room.base.get("payload")
+        ancestor = since if since is not None else room.base.get("payload")
         try:
             update, left = room.merge_in(current["payload"], ancestor, live_room.BASE, revision=current.get("n"),
                                          by=by)
