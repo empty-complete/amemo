@@ -14,7 +14,7 @@ jobs:
       matrix:
         include:
           - {name: before, ref: 80d0ed1c5d468eeb8a5211ffa3549d29900e0b69}
-          - {name: after, ref: e991ddb6a893d74eed61f265d5074adfc1369ab4}
+          - {name: after, ref: 9e86435739fb7c3f2c3fb64e759a3ced2837d9e6}
     name: tests (${{ matrix.name }})
     env:
       AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
@@ -32,7 +32,7 @@ jobs:
           ref: ${{ matrix.ref }}
           fetch-depth: 0
       - name: the repaired tests, on the code of this job
-        run: git checkout e991ddb6a893d74eed61f265d5074adfc1369ab4 -- tests/test_versions_round5_lost.py tests/test_versions_round4_view.py
+        run: git checkout 9e86435739fb7c3f2c3fb64e759a3ced2837d9e6 -- tests/test_versions_round5_lost.py tests/test_versions_round4_view.py
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
