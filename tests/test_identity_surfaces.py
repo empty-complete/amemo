@@ -83,6 +83,8 @@ def test_amemo_identity_show_name_adopt(run, kb):
     assert code == 0 and js(out)["uid"] == born
     code, out, _ = run("identity")
     assert code == 0 and "Анна (person:ann)" in out and born in out
+    assert "key none" in out                                       # личного ключа ещё нет; секрета команда не даёт
+    assert js(run("identity", "--json")[1])["key"] == {"state": "none", "id": None, "shown": None}
 
 
 def test_amemo_identity_refuses_a_taken_id_and_a_model(run, kb):

@@ -161,6 +161,21 @@ def read(state: Path | str) -> dict | None:
     return None
 
 
+def peek(state: Path | str) -> dict:
+    """Состояние и id ключа для `amemo identity`: только чтение файла — без записи в базу и без откладывания
+    повреждённого (это делает служба). Секрета в ответе нет."""
+    try:
+        doc = json.loads((folder(state) / NAME).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"state": "none", "id": None, "shown": None}
+    except (OSError, ValueError, RecursionError):
+        doc = None
+    person = doc.get("person") if _valid(doc) else None
+    if person is None:
+        return {"state": "none" if doc is not None and _valid(doc) else "missing", "id": None, "shown": None}
+    return {"state": person["state"], "id": person["id"], "shown": keys.shown(person["id"])}
+
+
 def write(state: Path | str, doc: dict) -> None:
     """Временный файл 0600 в той же папке, fsync, замена, fsync папки. Сбой посреди — прежний файл цел, временный
     убран."""
