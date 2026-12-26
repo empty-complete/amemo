@@ -2366,6 +2366,7 @@ const scenes = {
       [t("catalogue.title")]: "kinds",
       [t("tags.title")]: "tags",
       [t("settings.s_storage")]: "storage",
+      Zotero: "zotero",
       [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
       [t("settings.s_hotkeys")]: "hotkeys",

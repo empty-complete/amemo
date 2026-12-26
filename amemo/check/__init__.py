@@ -148,7 +148,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
-           quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None) -> Submitted:
+           quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None,
+           card_origin: str | None = None) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -171,7 +172,12 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
 
     origins — происхождение изменённых полей bib, которое ставит сама служба, а не тот, кто пишет (lit-15): шаг 0
     из файла — file, «Принять» без правки — происхождение предложения. Поле вне словаря — того, кто пишет. Из тела
-    запроса происхождение не берётся никогда."""
+    запроса происхождение не берётся никогда.
+
+    card_origin — происхождение полей карточки, которую человек пишет нажатием из другой программы (zotero — «Прочитать»
+    в разделе Zotero, lit-34a): новое и изменённое поле получает его, а не имя нажавшего. Только у записи человека."""
+    if card_origin is not None and (not _is_person(agent) or cards.rank(card_origin) != 1):
+        raise CheckError(f"card_origin {card_origin!r}: a trusted machine origin of a person's press")
     if on_stale not in ("reject", "diverge"):
         raise CheckError(f"on_stale {on_stale!r}: reject or diverge")
     if person_status not in ("verified", "needs_review") or quotes not in ("strict", "soft"):
@@ -207,7 +213,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
                     report.add(1, 'violation', 'schema', 'crystal', 'Ontology changed during validation.')
                     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
             return _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
-                          reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins)
+                          reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins,
+                          card_origin=card_origin)
     except _Stale as e:
         report.add(1, "violation", "revision_stale", e.item.label,
                    f"The record changed after revision {e.base}: the current revision is {e.current} — read it again "
@@ -361,7 +368,8 @@ def _decide(plan: _Plan, status: str | None) -> None:
 
 def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[SourceCheck]], report: Report,
            levels: dict, degraded: list, *, agent: str, activity, reason, crystal=None,
-           on_stale: str = "reject", received: bool = False, origins: dict[str, str] | None = None) -> Submitted:
+           on_stale: str = "reject", received: bool = False, origins: dict[str, str] | None = None,
+           card_origin: str | None = None) -> Submitted:
     """Транзакция записи (разд. 7.5): порядок блокировок — агент, объекты, записи по возрастанию id."""
     conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
     conn.execute("SELECT pg_advisory_xact_lock_shared(%s)", (objects.OBJECTS_LOCK,))
@@ -397,7 +405,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
             _decide(p, None)
     for p in plans:
         if p.card and not received and p.same is None:
-            _card_body(conn, p, agent, origins)
+            _card_body(conn, p, card_origin or agent, origins)
         elif p.card and received:
             _card_label_note(conn, p, report)
     planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk),

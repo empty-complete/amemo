@@ -1,0 +1,23 @@
+{
+  "zotero": {
+    "title": "Zotero",
+    "closed": "Zotero is closed.",
+    "allow": "Allow access in Zotero.",
+    "allow_note": "Zotero will open the library to every program on this computer.",
+    "version": "This Zotero version is not supported.",
+    "wsl": "Not reachable from WSL.",
+    "silent": "Zotero did not answer.",
+    "collections": "Collections",
+    "whole": "Whole library",
+    "new": "New: {{count}}",
+    "do": {
+      "read": "Read",
+      "refresh": "Refresh",
+      "open": "In Zotero",
+      "read_files": "Read files"
+    },
+    "changed": "Changed: {{count}}",
+    "gone": "Gone: {{count}}",
+    "trash": "In Zotero's trash."
+  }
+}
