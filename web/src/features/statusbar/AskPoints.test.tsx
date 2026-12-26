@@ -88,3 +88,34 @@ test("«Заявки» points again for a new request after one of the seen ones
   await renderWithApp(<AsksPoint />);
   await waitFor(() => expect(currentPoint()?.label).toBe("Заявки: 2"));
 });
+
+test("«Вас приняли» points again when a seen request went back to waiting and was accepted again", async () => {
+  const id = "0193b7c2-0000-7000-8000-00000000f002";
+  let state = "waiting";
+  window.localStorage.setItem("amemo.asks.accepted_seen", JSON.stringify([id]));
+  server.use(
+    http.get("/api/v1/asks", () =>
+      HttpResponse.json({
+        asks: [
+          {
+            id,
+            url: "https://team.example.org",
+            crystal: null,
+            name: "Кухня",
+            link: null,
+            state,
+            role: state === "yes" ? "reader" : null,
+            created_at: "2026-12-26T10:00:00Z",
+            checked_at: "2026-12-26T10:05:00Z",
+          },
+        ],
+      }),
+    ),
+  );
+  const view = await renderWithApp(<AcceptedPoint />);
+  await waitFor(() => expect(window.localStorage.getItem("amemo.asks.accepted_seen")).toBe("[]"));
+  view.unmount();
+  state = "yes";
+  await renderWithApp(<AcceptedPoint />);
+  await waitFor(() => expect(currentPoint()?.label).toBe("Вас приняли: Кухня"));
+});

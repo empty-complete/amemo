@@ -106,6 +106,34 @@ test("«Подключить» on a server made again asks «созданный 
   await waitFor(() => expect(bodies).toEqual([null, { rebuilt: true }]));
 });
 
+test("«Подключить» refused for a known id: «Заявка ждёт администратора.» and the row waits again", async () => {
+  let state = "yes";
+  server.use(
+    http.get("/api/v1/asks", () =>
+      HttpResponse.json({ asks: [asked("0193b7c2-0000-7000-8000-00000000f002", state)] }),
+    ),
+    http.post("/api/v1/asks/:aid/connect", () => {
+      state = "waiting"; // the server keeps the refusal as a request again
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "t",
+          status: 409,
+          code: "identity_taken",
+          reason: "known",
+          asked: true,
+        },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(<MyAsks />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText(ru.team.error.identity_taken_asked)).toBeInTheDocument();
+  expect(await screen.findByText("Кухня · ждёт ответа")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
+});
+
 test("«Заявки: 1»: who and by which link; «Принять» sends the role", async () => {
   const answered: unknown[] = [];
   server.use(

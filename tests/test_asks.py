@@ -306,6 +306,19 @@ def test_a_refused_join_of_an_author_waits_and_this_is_the_author_lets_the_same_
     assert came["member"]["uid"] == str(olga) and came["member"]["role"] == "member"
 
 
+def test_this_is_the_author_works_when_the_maker_of_the_invitation_was_demoted_meanwhile(kb, server):
+    # asks-second-3: the answer gives the invitation anew, so join does not ask the right of its old maker
+    boris = team.join(kb, team.invite(kb, role="admin", actor=server["admin"])["code"], name="Boris")["member"]["uid"]
+    olga = _author(kb)
+    code = team.invite(kb, role="member", actor=boris)["code"]
+    with pytest.raises(team.TeamError):
+        team.join(kb, code, name="Ольга", uid=str(olga))
+    team.set_role(kb, boris, "member", actor=server["admin"])        # expires the invitations Boris made
+    (row,) = asks.listing(kb)["asks"]
+    asks.answer(kb, row["id"], {"accept": True, "as": "author"}, actor=server["admin"])
+    assert team.join(kb, code, name="Ольга", uid=str(olga))["member"]["uid"] == str(olga)
+
+
 def test_a_declined_refusal_does_not_come_back_by_itself(kb, server):
     olga = _author(kb)
     code = team.invite(kb, role="reader", actor=server["admin"])["code"]

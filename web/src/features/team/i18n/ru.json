@@ -33,6 +33,7 @@
     "disconnected": "Кристалл «{{name}}» отключён.",
     "sync_off_done": "«{{name}}» хранится кратко.",
     "publish": {
+      "home_links": "Связи останутся у вас: {{count}}",
       "mark": "Отметка: есть и в кристалле «{{crystal}}»",
       "there": "Уже есть в кристалле: {{count}}",
       "send_version": "Отправить версию",
