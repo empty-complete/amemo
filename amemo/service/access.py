@@ -187,6 +187,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,
     # список литературы (литература 8.4): вещь своего amemo, на сервере команды литература выключена
     ("POST", f"{V}/references/list"): LOC, ("GET", f"{V}/references/styles"): LOC,
+    ("GET", f"{V}/references/list/{{id:uuid}}"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,

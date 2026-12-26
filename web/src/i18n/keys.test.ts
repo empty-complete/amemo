@@ -36,9 +36,18 @@ test("ru и en имеют одинаковые ключи", () => {
   expect(flat(docsEn).sort()).toEqual(flat(docsRu).sort());
   expect(flat(refsEn).sort()).toEqual(flat(refsRu).sort());
   expect(flat(aboutEn).sort()).toEqual(flat(aboutRu).sort());
-  const keys = [en, keeperEn, builderEn, chatEn, crystalsEn, settingsEn, reviewEn, docsEn, refsEn, aboutEn].flatMap(
-    (bundle) => flat(bundle),
-  );
+  const keys = [
+    en,
+    keeperEn,
+    builderEn,
+    chatEn,
+    crystalsEn,
+    settingsEn,
+    reviewEn,
+    docsEn,
+    refsEn,
+    aboutEn,
+  ].flatMap((bundle) => flat(bundle));
   expect(new Set(keys).size).toBe(keys.length);
 });
 

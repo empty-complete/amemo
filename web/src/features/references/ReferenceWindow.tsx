@@ -1,16 +1,25 @@
-// The window «Список» (literature 8.4, lit-23b): the cards of the chosen records, a folder or a tag as a reference
-// list. The style opens on the last choice (Elsevier at first); the order and the language are remembered on this
-// computer (ui/remember). A style that sorts itself has no order; a style with its own language has no language.
+// The window «Список» (literature 8.4, lit-23b and lit-24): the cards of the chosen records, a folder, a tag or the
+// labels of a pasted text as a reference list. The style opens on the last choice (Elsevier at first); the order, the
+// language and «Латиницей» are remembered on this computer (ui/remember). A style that sorts itself has no order; a
+// style with its own language has no language; «Латиницей» is there for a CSL style when a card is not in Latin
+// script. A long list is a job: «Готово 1 200 из 5 000» and «Стоп».
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
-import { type ReferenceList, type ReferenceSource, referenceApi } from "../../api/references";
+import {
+  type ReferenceJob,
+  type ReferenceList,
+  type ReferenceSource,
+  referenceApi,
+} from "../../api/references";
+import { Check } from "../../ui/Check";
 import { Radios } from "../../ui/Radios";
 import { keep, recall } from "../../ui/remember";
 import { Select } from "../../ui/Select";
+import { FromText } from "./FromText";
 import { Lines } from "./Lines";
 import { StyleSelect } from "./StyleSelect";
 import "./i18n/load";
@@ -20,6 +29,7 @@ const ORDERS = ["cited", "alpha"] as const;
 const LANGUAGES = ["en", "ru"] as const;
 type Order = (typeof ORDERS)[number];
 type Language = (typeof LANGUAGES)[number];
+const LATIN = ["no", "yes"] as const;
 
 /** What goes to the clipboard: the lines without marks, as formatted text and as plain text. */
 export async function copyList(list: ReferenceList): Promise<void> {
@@ -46,7 +56,7 @@ function save(list: ReferenceList) {
 }
 
 export default function ReferenceWindow({
-  source,
+  source: given,
   onClose,
 }: {
   source: ReferenceSource;
@@ -57,18 +67,43 @@ export default function ReferenceWindow({
   const [style, setStyle] = useState<string | null>(null);
   const [order, setOrder] = useState<Order>(() => recall("refs-order", ORDERS, "cited"));
   const [language, setLanguage] = useState<Language>(() => recall("refs-language", LANGUAGES, "en"));
+  const [latin, setLatin] = useState(() => recall("refs-latin", LATIN, "no") === "yes");
+  const [text, setText] = useState<string | null>(null);
   useEffect(() => {
     if (style === null && styles.data) setStyle(styles.data.last);
   }, [style, styles.data]);
   const picked = styles.data?.styles.find((s) => s.id === style);
-  const list = useQuery({
-    queryKey: ["reference-list", source, style, order, language],
-    queryFn: () => referenceApi.list(source, style ?? "", order, language),
+  const gost = !!picked && picked.origin === "shipped" && picked.id.startsWith("gost-");
+  const source: ReferenceSource = text?.trim() ? { text } : given;
+  const options = { style: style ?? "", order, language, latin: latin && !gost };
+  const answer = useQuery({
+    queryKey: ["reference-list", source, options],
+    queryFn: () => referenceApi.list(source, options),
     enabled: style !== null,
     retry: false,
   });
-  const failed = list.error instanceof ApiError && list.error.code === "style_broken";
+  const jobId = answer.data && "job" in answer.data ? answer.data.job.id : null;
+  const job = useQuery({
+    queryKey: ["reference-job", jobId],
+    queryFn: () => referenceApi.job(jobId ?? ""),
+    enabled: jobId !== null,
+    refetchInterval: (q) => (q.state.data?.job.state === "running" || !q.state.data ? 1000 : false),
+  });
+  const list: ReferenceList | undefined =
+    answer.data && "lines" in answer.data ? answer.data : job.data?.list;
+  const running: ReferenceJob["job"] | null =
+    jobId && !job.data?.list && job.data?.job.state !== "failed" ? (job.data?.job ?? null) : null;
+  const failed =
+    (answer.error instanceof ApiError && answer.error.code === "style_broken") ||
+    job.data?.failed === "style_broken";
   const [message, setMessage] = useState("");
+  const copied = (work: Promise<void>) =>
+    work.then(
+      () => setMessage(t("record.copied")),
+      () => setMessage(t("record.copy_failed")),
+    );
+  const count = (n: number | null | undefined) => (n ?? 0).toLocaleString(i18n.language);
+  const error = answer.error ?? job.error;
   return (
     <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
       <Modal className="modal refs">
@@ -93,7 +128,7 @@ export default function ReferenceWindow({
                 ]}
               />
             )}
-            {picked && !picked.own_locale && !picked.id.startsWith("gost-") && (
+            {picked && !picked.own_locale && !gost && (
               <Select
                 label={t("refs.language")}
                 value={language}
@@ -106,19 +141,44 @@ export default function ReferenceWindow({
                 <option value="ru">{t("refs.languages.ru")}</option>
               </Select>
             )}
+            {picked && !gost && list?.cyrillic && (
+              <Check
+                checked={latin}
+                onChange={(on) => {
+                  setLatin(on);
+                  keep("refs-latin", on ? "yes" : "no");
+                }}
+              >
+                {t("refs.latin")}
+              </Check>
+            )}
+            <FromText value={text} onChange={setText} />
           </div>
-          <div className="refs__body" aria-busy={list.isFetching || undefined} lang={i18n.language}>
+          <div
+            className="refs__body"
+            aria-busy={answer.isFetching || !!running || undefined}
+            lang={i18n.language}
+          >
             {failed ? (
               <p className="refs__failed" role="alert">
                 {t("refs.failed")}
               </p>
-            ) : list.data ? (
-              <Lines lines={list.data.lines} />
-            ) : list.error ? (
+            ) : list ? (
+              <Lines lines={list.lines} missing={list.missing} />
+            ) : running ? (
+              <p className="refs__progress" role="status">
+                <span>{t("refs.done", { done: count(running.done), total: count(running.total) })}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => void referenceApi.stop(running.id).then(() => job.refetch())}
+                >
+                  {t("refs.do.stop")}
+                </Button>
+              </p>
+            ) : error ? (
               <p className="refs__failed" role="alert">
-                {list.error instanceof ApiError
-                  ? t(`error.code.${list.error.code}`, list.error.title)
-                  : String(list.error)}
+                {error instanceof ApiError ? t(`error.code.${error.code}`, error.title) : String(error)}
               </p>
             ) : null}
           </div>
@@ -129,22 +189,24 @@ export default function ReferenceWindow({
             <Button
               size="sm"
               variant="outline"
-              isDisabled={!list.data?.lines.length}
-              onPress={() =>
-                list.data &&
-                copyList(list.data).then(
-                  () => setMessage(t("record.copied")),
-                  () => setMessage(t("record.copy_failed")),
-                )
-              }
+              isDisabled={!list?.lines.length}
+              onPress={() => list && copied(copyList(list))}
             >
               {t("refs.do.copy")}
             </Button>
             <Button
               size="sm"
               variant="outline"
-              isDisabled={!list.data?.lines.length}
-              onPress={() => list.data && save(list.data)}
+              isDisabled={!list?.lines.length}
+              onPress={() => list && copied(navigator.clipboard.writeText(list.latex))}
+            >
+              {t("refs.do.latex")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              isDisabled={!list?.lines.length}
+              onPress={() => list && save(list)}
             >
               {t("refs.do.save")}
             </Button>

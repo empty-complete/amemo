@@ -5,8 +5,8 @@ const PREFIX = "amemo.remember.";
 export type Remembered = "docs-notice";
 /** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app). */
 export type RememberedValue = "docs-folder" | RefsChoice;
-/** The order and the language of the list window (literature 8.4). */
-export type RefsChoice = "refs-order" | "refs-language";
+/** The order, the language and «Латиницей» of the list window (literature 8.4). */
+export type RefsChoice = "refs-order" | "refs-language" | "refs-latin";
 
 export function remembered(key: Remembered): boolean {
   try {

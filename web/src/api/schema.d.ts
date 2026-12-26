@@ -134,8 +134,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
         post: operations["makeReferenceList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/list/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The count of a long list job and, once it is done, the list itself; failed carries the refusal code (style_broken). Off on a team server */
+        get: operations["referenceListJob"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -10054,11 +10071,17 @@ export interface components {
             html: string;
             /** @description The line for LaTeX, escaped */
             latex: string;
-            /** @description Shown in the window, never in the copied text */
-            marks: ("no_year" | "draft")[];
+            /** @description Shown in the window, never in the copied text; translit — transliterated by the machine */
+            marks: ("no_year" | "draft" | "translit")[];
         };
         ReferenceList: {
             style: string;
+            /** @description A card is not in Latin script: the window offers «Латиницей» for a CSL style */
+            cyrillic: boolean;
+            /** @description «Для LaTeX»: a thebibliography block, one \bibitem{label} a card, no number of the style */
+            latex: string;
+            /** @description Labels of the text that no card has (or two cards have) */
+            missing: string[];
             /** @description The style sorts itself: the window offers no order */
             sorts: boolean;
             /** @enum {string} */
@@ -10070,6 +10093,16 @@ export interface components {
             text: string;
             /** @description The lines as paragraphs */
             html: string;
+        };
+        ReferenceListStarted: {
+            job: components["schemas"]["DocJob"];
+            missing: string[];
+        };
+        ReferenceListJob: {
+            job: components["schemas"]["DocJob"];
+            list?: components["schemas"]["ReferenceList"];
+            /** @description The refusal code of a failed job */
+            failed?: string;
         };
         ReferenceStyle: {
             id: string;
@@ -10628,6 +10661,13 @@ export interface operations {
                     tag?: string;
                     /** @description Labels of cards (citation keys) */
                     keys?: string[];
+                    /** @description «Из текста»: the text of an article; its labels [@key] and \cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing */
+                    text?: string;
+                    /**
+                     * @description «Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)
+                     * @default false
+                     */
+                    latin?: boolean;
                     /** @description The id of a style of GET /references/styles */
                     style?: string;
                     /**
@@ -10655,9 +10695,42 @@ export interface operations {
                     "application/json": components["schemas"]["ReferenceList"];
                 };
             };
+            /** @description A long list: a job with a count */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceListStarted"];
+                };
+            };
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    referenceListJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceListJob"];
+                };
+            };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
