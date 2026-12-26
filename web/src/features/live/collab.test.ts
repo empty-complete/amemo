@@ -398,10 +398,10 @@ describe("fields of a shared text (read-3 together-send-2)", () => {
     e.receive("room.set", { room: "R", key: "about", value: ["atm:2"], version: 2 });
     e.text.insert(0, "текст");
     const payload = { kind: "note", label: { ru: "Новое" }, about: ["atm:1"], body: { ru: "текст" } };
-    expect(await e.putFields(payload, "ru")).toBe("together");
+    expect(await e.putFields(payload)).toBe("together");
     expect(sent.map((b) => b.type)).toEqual(["room.at", "room.set", "room.at"]);
     expect(sent[1]).toMatchObject({ key: "label", value: { ru: "Новое" } });
-    expect(e.roomPayload("ru")).toEqual({
+    expect(e.roomPayload()).toEqual({
       kind: "note",
       label: { ru: "Новое" },
       about: ["atm:2"], // the other one's value stays
