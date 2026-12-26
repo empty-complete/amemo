@@ -3361,7 +3361,10 @@ const scenes = {
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
     await shot(page, "36-migration-empty");
-    await page.getByRole("button", { name: t("migrate.change") }).click();
+    // a folder without notes offers only «Выбрать другую папку»; another failure keeps «Изменить»
+    await page
+      .getByRole("button", { name: new RegExp(`^(${t("migrate.other_folder")}|${t("migrate.change")})$`) })
+      .click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     const name = page.locator("#migr-name");

@@ -86,9 +86,6 @@
   line-height: 18px;
   white-space: nowrap;
 }
-.cryrow__first {
-  margin-left: var(--s-xs);
-}
 .cryrow--edit {
   justify-content: flex-start;
   gap: var(--s-xs);
@@ -239,7 +236,9 @@
     flex: 1 1 auto;
     min-width: min(100%, max-content);
   }
+  /* every row of one form: the count and the buttons always on the second line */
   .cryrow:not(.cryrow--edit) .cryrow__acts {
+    flex-basis: 100%;
     flex-shrink: 1;
     flex-wrap: wrap;
     justify-content: flex-end;

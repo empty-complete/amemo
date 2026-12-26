@@ -216,7 +216,6 @@ function CrystalList() {
                       <IconButton
                         icon="pencil"
                         label={t("crystals.rename")}
-                        className="cryrow__first"
                         ref={(el) => {
                           buttons.current.set(c.id, el);
                         }}

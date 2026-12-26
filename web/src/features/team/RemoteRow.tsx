@@ -189,7 +189,6 @@ export function RemoteRow({
               icon="team"
               label={t("team.team_open")}
               aria-expanded={open}
-              className="cryrow__first"
               onPress={() => setOpen((x) => !x)}
             />
           )}

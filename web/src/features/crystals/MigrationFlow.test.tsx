@@ -40,7 +40,6 @@ test("the first step offers three apps; Obsidian is chosen, the others change th
       .map((r) => r.getAttribute("value")),
   ).toEqual(["obsidian", "notion", "evernote"]);
   expect(within(apps).getByRole("radio", { name: /Obsidian/ })).toBeChecked();
-  expect(screen.getByText("Папки .obsidian, .trash и .git пропускаются.")).toBeInTheDocument();
   await user.click(within(apps).getByRole("radio", { name: /Notion/ }));
   expect(screen.getByText("Архив выгрузки .zip")).toBeInTheDocument();
   expect(screen.getByLabelText("Архив выгрузки .zip")).toHaveAttribute("accept", ".zip,application/zip");

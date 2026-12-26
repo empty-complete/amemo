@@ -20,8 +20,8 @@ export function Left({ left }: { left: Place[] }) {
         <ul>
           {left.map((p) => (
             <li key={p.field}>
-              {p.field}
-              {p.revision ? ` · ${p.revision}` : ""}
+              {t(`review.field.${p.field}`, { defaultValue: p.field })}
+              {p.revision ? ` · ${t("live.left_version", { n: p.revision })}` : ""}
               {p.by ? ` · ${p.by}` : ""}
             </li>
           ))}

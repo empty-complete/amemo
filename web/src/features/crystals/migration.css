@@ -199,6 +199,8 @@
   justify-items: center;
   gap: var(--s-xs);
   padding: var(--s-xl) 0;
+  font-size: var(--t-label);
+  line-height: 20px;
   text-align: center;
 }
 .migr__empty p {

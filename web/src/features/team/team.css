@@ -97,6 +97,12 @@
   border-radius: var(--radius);
   background: var(--surface-secondary);
 }
+/* the bars of «Вместе»: the words and the buttons in one row, wrapping only when narrow */
+.recsync.together {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
 .recsync__line {
   display: flex;
   flex-wrap: wrap;
