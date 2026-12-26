@@ -73,7 +73,9 @@ export function RemoteRow({
     }
   };
   // «Перейти» (net-17): a person whose key the new server knows goes with one press; otherwise (no key, a server
-  // without the login by key, refused) the connect window asks for an invitation code, as before
+  // without the login by key, any refusal) the connect window asks for an invitation code, as before. Only no
+  // connection and a connection kept unfinished stay a line: the window is the one road to the new address
+  // (keys-cards-3)
   const go = async (url: string) => {
     setBusy(true);
     setFailure("");
@@ -82,8 +84,14 @@ export function RemoteRow({
       onStatus(t("team.synced"));
     } catch (e) {
       const code = e instanceof ApiError ? e.code : undefined;
-      if (code === "key_refused" || code === "address_unknown" || code === "no_key") setGoing(url);
-      else setFailure(errorText(e, t("region.offline")));
+      const offline =
+        !(e instanceof ApiError) ||
+        e.status === 0 ||
+        e.status >= 500 ||
+        ["unreachable", "bad_answer", "connect_unfinished", "server_old"].includes(code ?? "");
+      if (offline || !["key_refused", "address_unknown", "no_key"].includes(code ?? ""))
+        setFailure(errorText(e, t("region.offline")));
+      if (!offline) setGoing(url);
     } finally {
       setBusy(false);
       refreshTeam(qc);
@@ -351,7 +359,10 @@ export function RemoteRow({
             moved
             onClose={(text) => {
               setGoing(null);
-              if (text) onStatus(text);
+              if (text) {
+                setFailure("");
+                onStatus(text);
+              }
             }}
           />
         )}
