@@ -1,0 +1,39 @@
+import { HttpResponse, http } from "msw";
+import { ApiError } from "../../api/errors";
+import { server } from "../../mocks/node";
+import { addAll } from "./addBytes";
+
+test("a refused file is named and the files after it are still sent", async () => {
+  const sent: string[] = [];
+  server.use(
+    http.post("/api/v1/documents/add", ({ request }) => {
+      const name = new URL(request.url).searchParams.get("name") ?? "";
+      sent.push(name);
+      if (name === "скан.pdf")
+        return HttpResponse.json(
+          { type: "about:blank", title: "too large", status: 413, code: "document_too_large" },
+          { status: 413, headers: { "Content-Type": "application/problem+json" } },
+        );
+      return HttpResponse.json({
+        added: [
+          {
+            id: "0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b",
+            version: 1,
+            name,
+            created: true,
+            changing: false,
+            pages: null,
+            state: "no_place",
+          },
+        ],
+        refused: [],
+      });
+    }),
+  );
+  const files = ["а.pdf", "скан.pdf", "б.pdf"].map((n) => new File(["%PDF-1.4"], n));
+  const got = await addAll(files, "drop");
+  expect(sent).toEqual(["а.pdf", "скан.pdf", "б.pdf"]);
+  expect(got.added).toBe(2);
+  expect(got.refused.map((r) => r.name)).toEqual(["скан.pdf"]);
+  expect((got.refused[0].error as ApiError).code).toBe("document_too_large");
+});
