@@ -73,3 +73,11 @@ def test_a_doi_followed_by_very_many_brackets_is_cleaned_at_once():
     started = time.monotonic()
     assert dois("doi: 10.1234/abc" + ")" * 200_000) == ["10.1234/abc"]
     assert time.monotonic() - started < 2
+
+
+def test_a_short_paper_without_its_own_doi_does_not_take_one_from_its_reference_list():
+    first = "Ветровая нагрузка на навесной фасад\nИванов И. И.\nТекст статьи о нагрузке."
+    second = "Окончание статьи.\nСписок литературы\n1. Holmes J. Wind loading. doi: 10.1016/j.jweia.2011.01.001"
+    assert "DOI" not in find(first, second)
+    assert "DOI" not in find(f"{first}\n{second}")
+    assert find("Paper 10.1000/own.1\nReferences\n1. 10.1016/j.jweia.2011.01.001")["DOI"] == "10.1000/own.1"

@@ -29,6 +29,10 @@ _DESIGNATIONS = [
     ("EN", re.compile(r"(?<![A-ZА-Я])EN\s+(\d+(?:-\d+)*:\d{4})")),
 ]
 _BY = re.compile(r"(?:\bпо|\bсогласно|\bсоответствии\s+с|\bсоответствует|\bacc\w*\s+to|\bto)\s*$", re.I)
+# a line that is only the heading of a reference list: what follows it is other works (same-work-5)
+_REFERENCES = re.compile(r"^[ \t]*(?:список\s+(?:использованной\s+|использованных\s+источников\s+)?литературы|"
+                         r"список\s+использованных\s+источников|литература|библиографический\s+список|references|"
+                         r"bibliography)[ \t]*:?[ \t]*$", re.I | re.M)
 TITLE_AREA = 400                   # знаков начала первой страницы — область заглавия
 _TYPES = [(re.compile(r"автореферат", re.I), {"type": "thesis", "genre": "автореферат"}),
           (re.compile(r"диссертаци", re.I), {"type": "thesis", "genre": "диссертация"}),
@@ -89,6 +93,9 @@ def find(first: str, second: str = "", last: str = "", *, xmp: str = "", title: 
     """Заплатка bib по образцу. Пустая — ничего не видно."""
     out: dict = {}
     front = f"{first}\n{second}"
+    refs = _REFERENCES.search(front)
+    if refs:
+        front = front[:refs.start()]        # a short paper or a one-page text: its reference list is not its own
     found = dois(xmp) or dois(front)
     if found:
         out["DOI"] = found[0]
