@@ -195,18 +195,55 @@ def _shown(p: dict) -> dict:
             "label": p["label"]}
 
 
-def _like(p: dict, everyone: list[dict], met: dict) -> dict | None:
+_EDGE = ".,;:!?()[]{}<>«»\"'"
+
+
+def addresses(text: str | None) -> set[str]:
+    """Адреса в «О себе» (net-12, «Тот же адрес»): слово с точкой внутри или слово после @; без регистра, схемы,
+    `www.` и косой черты в конце. «anna@lab.ru» — одно слово с точкой: адрес целиком."""
+    out: set[str] = set()
+    words = (text or "").split()
+    for i, raw in enumerate(words):
+        word = raw.strip(_EDGE)
+        if word == "@" and i + 1 < len(words):
+            word = words[i + 1].strip(_EDGE)
+        elif word.startswith("@") and "." not in word:
+            word = word[1:]
+        elif "." not in word.strip("."):
+            continue
+        word = re.sub(r"^[a-z][a-z0-9+.-]*://", "", word.lower())
+        word = word.removeprefix("www.").rstrip("/").strip(_EDGE)
+        if word:
+            out.add(word)
+    return out
+
+
+def _like(p: dict, everyone: list[dict], met: dict, me: str | None = None) -> dict | None:
     """Другой человек с похожим именем, ранний первым: строка стоит у обоих (лишняя строка не вредит, пропущенная —
-    да). Убирают её «Один человек» и «Разные люди»."""
+    да). Убирают её «Один человек» и «Разные люди». Нет похожего имени — тот же адрес в «О себе», но только с теми,
+    кто знаком, назван мной, или со мной (why: address)."""
+    def free(q):
+        return q["who"] != p["who"] and not ((p["one"] is not None and q["one"] == p["one"])
+                                             or q["who"] in p["apart"] or p["who"] in q["apart"])
+
+    def line(q, why):
+        place = (met.get(q["who"]) or [{}])[0].get("crystal")
+        return {"who": q["who"], "name": q["name"], "num": _shown(q)["num"], "crystal": place, "why": why,
+                "since": q["first_at"].date().isoformat() if isinstance(q["first_at"], datetime) else None}
+
     for q in everyone:
-        if q["who"] == p["who"]:
-            continue
-        if (p["one"] is not None and q["one"] == p["one"]) or q["who"] in p["apart"] or p["who"] in q["apart"]:
-            continue
-        if similar(p["name"], q["name"]):
-            place = (met.get(q["who"]) or [{}])[0].get("crystal")
-            return {"who": q["who"], "name": q["name"], "num": _shown(q)["num"], "crystal": place, "why": "name",
-                    "since": q["first_at"].date().isoformat() if isinstance(q["first_at"], datetime) else None}
+        if free(q) and similar(p["name"], q["name"]):
+            return line(q, "name")
+    def about(x):
+        card = x.get("card") or {}
+        return None if card.get("gone") else card.get("about")
+
+    mine = addresses(about(p))
+    if mine:
+        for q in everyone:
+            if free(q) and (met.get(q["who"]) or q["label"] or q["who"] == me) \
+                    and mine & addresses(about(q)):
+                return line(q, "address")
     return None
 
 
@@ -322,7 +359,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     ids = _ids(conn, uid) if not ID.match(uid) else [{"id": uid, "now": True, "by": None}]
     row["also"] = [_shown(x) for x in group if x["who"] != p["who"]]   # другие из общей строки, не он сам
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
-            "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met),
+            "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met, me),
             "same_id": None, "signed": _signed(conn, uid),
             "card": _card_view(card),
             "claim": None if p["who"] == me else _claim(conn, p, everyone, met, [i["id"] for i in ids]),

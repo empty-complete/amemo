@@ -9270,8 +9270,11 @@ export interface components {
                 name: string | null;
                 num: number | null;
                 crystal: string | null;
-                /** @enum {string} */
-                why: "name";
+                /**
+                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)
+                 * @enum {string}
+                 */
+                why: "name" | "address";
                 /** Format: date */
                 since: string | null;
             };
