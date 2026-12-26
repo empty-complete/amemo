@@ -384,3 +384,38 @@ fieldset.docs-filters__set {
   padding-inline-start: 0.75rem;
   border-inline-start: 3px solid var(--border, currentColor);
 }
+
+/* «Экспорт» (literature 8.1): the programs, the buttons, the remembered files with «Обновить». */
+.docs-export {
+  width: min(560px, calc(100vw - 24px));
+}
+.docs-export__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.docs-export__files {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.docs-export__file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+}
+.docs-export__name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.docs-export__changed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}

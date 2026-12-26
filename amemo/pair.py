@@ -114,10 +114,17 @@ def _state(e: Exception) -> str:
     return "refused"
 
 
-def connect(conn: psycopg.Connection, link, *, agent: str, connect_one) -> dict:
-    """«Подключить» on the second computer: every crystal of the link in turn. connect_one(url, code) is
+def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None) -> dict:
+    """«Подключить» on the second computer: every crystal of the link in turn. connect_one(url, code, uid) is
     api.remote_connect bound to this person (preview, remote.add with the yes, sync.attach); it returns its answer.
-    The name of the link becomes the name of the Profile when the uid of the link was taken here."""
+    The uid of the link is the yes for the device invitations of that uid only (member): a server that names another
+    person is still refused. The name of the link becomes the name of the Profile when the uid of the link was taken
+    here."""
+    if connect_one is None:
+        from . import api
+
+        def connect_one(url, code, uid):
+            return api.remote_connect(conn, agent=agent, url=url, code=code, member=uid)
     doc = decode(link)
     rows, made = [], []
     for c in doc["crystals"]:
@@ -131,7 +138,7 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one) -> dict:
             rows.append({"crystal": c["crystal"], "name": name, "state": "waits"})
             continue
         try:
-            done = connect_one(c["url"], c["code"])
+            done = connect_one(c["url"], c["code"], doc["uid"])
             made.append(done)
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected", "remote": done.get("name")})
         except remote.RemoteError as e:              # one crystal does not stop the others

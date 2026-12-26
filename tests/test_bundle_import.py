@@ -321,6 +321,18 @@ def test_zip_bundle_imports(pg, pg2, monkeypatch, store, store2, docs, tmp_path)
         encoding="utf-8")
 
 
+def test_p10_11_files_of_a_bundle_are_marked_copy_after_import(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    """П10.11: файлы внутри подборки после импорта — «Копия», и каждая записана строкой object_copy (lit-10a)."""
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "b")
+    bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER)
+    oid = lookup.get(pg2, "atom", refs["@m"])["sources"][0]["object"].split(":", 1)[1]
+    assert objects.file_state(pg2, store2, oid, 1) == "copy"
+    digest = pg2.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = 1", (oid,)).fetchone()[0]
+    assert pg2.execute("SELECT origin FROM object_copy WHERE digest = %s", (digest,)).fetchone() == ("bundle",)
+
+
 def _source_row(conn, rid):
     return conn.execute("SELECT s.verdict, s.page FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
                         "WHERE c.atom_id = %s", (rid,)).fetchone()

@@ -142,7 +142,7 @@ def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, stor
     assert client.post(path + "/preference", json={**before, "fingerprint": preview["fingerprint"]}).status_code == 409
     remote = {"expected_version": 2, "action": "remote", "url": "doi:10.1234/edition"}
     preview = client.post(path + "/preference", json=remote).json()
-    assert preview["allowed"] and preview["bytes_freed"] == 0 and client.get(path).json()["url"] is None
+    assert preview["allowed"] and "bytes_freed" not in preview and client.get(path).json()["url"] is None
     client.post(path + "/preference", json={**remote, "fingerprint": preview["fingerprint"]}).raise_for_status()
     assert client.get(path).json()["url"] == "https://doi.org/10.1234/edition"
     assert client.get(f"/api/v1/records/atm:{note.record_id}").json()["sources"] == old

@@ -5,8 +5,9 @@ const PREFIX = "amemo.remember.";
 export type Remembered = "docs-notice";
 /** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app), the
  * choice «Файлы» of each Zotero library, the order and the language of the list window. */
-export type RememberedValue = "docs-folder" | `zotero-files:${string}` | RefsChoice;
-/** The order, the language and «Латиницей» of the list window (literature 8.4). */
+export type RememberedValue = "docs-folder" | `zotero-files:${string}` | RefsChoice | "export-program";
+/** «export-program»: the program last chosen in «Экспорт» (literature 8.1). The order, the language and «Латиницей»
+ * of the list window (literature 8.4). */
 export type RefsChoice = "refs-order" | "refs-language" | "refs-latin";
 // «Файлы» of «Отправить в Zotero» (lit-37): its own answer for the own library and for each group
 
