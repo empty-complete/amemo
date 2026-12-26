@@ -133,7 +133,7 @@ test("a service failure keeps the draft accessible with an unconfirmed status", 
   fireEvent.change(field, { target: { value: "Оставить черновик" } });
   await userEvent.click(screen.getByRole("button", { name: "Готово" }));
   await screen.findByRole("alert");
-  expect(screen.getAllByText(/Доставка не подтверждена/)).toHaveLength(1);
+  expect(screen.getAllByText(/Ответа нет, черновик сохранён/)).toHaveLength(1);
   expect(readQuickDrafts()[0]?.delivery).toBe("unconfirmed");
   expect(screen.getByRole("button", { name: "Повторить" })).not.toHaveAttribute("title", "Ctrl+Enter");
   expect(field).toHaveValue("Оставить черновик");
@@ -162,7 +162,7 @@ test.each(["session", "rejection"])("%s failure keeps the same unsent capture fo
   const [original] = readQuickDrafts();
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
   await screen.findByRole("alert");
-  expect(screen.queryByText(/Доставка не подтверждена/)).toBeNull();
+  expect(screen.queryByText(/Ответа нет, черновик сохранён/)).toBeNull();
   expect(readQuickDrafts()).toEqual([original]);
   expect(db.submits).toBe(0);
   await userEvent.click(screen.getByRole("button", { name: "Повторить" }));

@@ -75,12 +75,12 @@ test("находка: вид и состояние словами, без код
 
 test("рецензент на той же модели: отчёт не называет проверку независимой", async () => {
   await show(false);
-  expect(await screen.findByText(/Рецензент на той же модели/)).toBeInTheDocument();
+  expect(await screen.findByText(/Другая модель выводы не проверяла/)).toBeInTheDocument();
 });
 
 test("ревизия остановилась: отчёт говорит почему", async () => {
   await show(true, "provider_limit");
-  expect(await screen.findByText(/Claude Code или Codex исчерпал лимит подписки/)).toBeInTheDocument();
+  expect(await screen.findByText(/Лимит Claude Code или Codex исчерпан/)).toBeInTheDocument();
 });
 
 test("отклонённая находка остаётся свёрнутой после перезагрузки", async () => {
