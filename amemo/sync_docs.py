@@ -14,10 +14,12 @@ push (задача 6) — новые записи и связи участник
 """
 from __future__ import annotations
 
+import json
+import logging
 import uuid
 from dataclasses import dataclass
 
-from . import cards, copies
+from . import cards, copies, limits
 from .catalyst import credits
 
 import psycopg
@@ -36,9 +38,10 @@ FORMAT = "amem.sync/1"
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
             "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
-            "files_optional")
+            "files_optional", "join_key")
 # files_optional — a file version without bytes ({n, digest, size, pages, stored: false}) in push, pages and stored of
 # a version in the changes to a client that named it, 404 not_sent for its bytes (literature 10.5, 10.7; lit-29)
+# join_key — вход по ключу: POST /join {proof} без кода, POST /team/admit, held в /team/settings (net-10)
 # ask — заявки на доступ: POST /asks, /asks/look, /asks/withdraw без входа, GET и POST /team/asks (net-14)
 # signatures — подпись текста у записи push и у предложения /submit, signatures документа ревизии (net-11)
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
@@ -257,6 +260,14 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
                                          (_ids(atoms), crystal)).fetchall()}
     rev_rows = [r for r in rev_rows if r["record"] in inside]
     kept_revisions = {r["id"] for r in rev_rows}
+    witness_people: set = set()
+    if "files_optional" in features:                 # witnesses of a revision go only to a client that named it
+        from . import witness
+        given = witness.of_revisions(conn, kept_revisions)
+        for r in rev_rows:
+            if r["id"] in given:
+                r["witnesses"] = given[r["id"]]
+        witness_people = witness.people(conn, kept_revisions)
     reviews = [r for r in reviews if r["revision"] in kept_revisions]
     links = [link for link in links if link["src"] in inside and link["dst"] in inside]
     records = _record_rows(conn, _ids(inside))
@@ -277,7 +288,7 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], fe
         agents |= {r["created_by"], r["claimed_by"]} | ({r["verification"]["agent"]} if r["verification"] else set())
     # люди — только те, на кого ссылаются документы порции (авторы пакетов, агенты журналов и пунктов): не все,
     # кого знает сервер
-    people = {c["person"] for c in cs_rows}
+    people = {c["person"] for c in cs_rows} | witness_people
     # строка журнала о человеке без других изменений (ключи, имя) доходит сама: люди и из refs["person"], у кого в
     # кристалле есть пакет
     named = _ids(refs.get("person", ()))
@@ -560,7 +571,7 @@ def _check_unit(unit) -> dict:
     """Форма единицы push; лишние поля — ошибка (статус, человек, решения проверки не передаются)."""
     if not isinstance(unit, dict):
         raise SyncError("units[]: an object is required", code="bad_request")
-    extra = set(unit) - {"id", "reason", "records", "links", "objects"}
+    extra = set(unit) - {"id", "reason", "records", "links", "objects", "witnesses"}
     if extra:
         raise SyncError(f"units[]: fields that a push does not carry: {', '.join(sorted(extra))}", code="bad_request")
     out = {"id": _fresh(unit.get("id"), "units[].id"), "reason": unit.get("reason")}
@@ -571,7 +582,15 @@ def _check_unit(unit) -> dict:
             or len(records_) > RECORDS_MAX or len(links_) > LINKS_MAX or len(objects_) > OBJECTS_MAX:
         raise SyncError(f"units[]: records up to {RECORDS_MAX}, links up to {LINKS_MAX}, objects up to "
                         f"{OBJECTS_MAX}", code="bad_request")
-    if not records_ and not links_:
+    witnesses_ = unit.get("witnesses") or []
+    if not isinstance(witnesses_, list) or not all(isinstance(w, dict) for w in witnesses_):
+        raise SyncError("units[].witnesses: a list of witnesses", code="bad_request")
+    if len(witnesses_) > limits.WITNESSES_UNIT or any(len(json.dumps(w)) > limits.WITNESS_BYTES for w in witnesses_):
+        raise SyncError(f"units[].witnesses: up to {limits.WITNESSES_UNIT}, each up to {limits.WITNESS_BYTES} bytes",
+                        code="too_large", status=413)
+    out["witnesses"] = witnesses_
+    # a unit may carry witnesses alone: a late check of a member (literature 10.6, lit-30a)
+    if not records_ and not links_ and not witnesses_:
         raise SyncError("units[]: nothing to send", code="bad_request")
     out["records"] = []
     for r in records_:
@@ -923,6 +942,48 @@ def _sent_file(conn, crystal, digest: str, person) -> None:
                  "WHERE sync_file.sent_by IS NULL", (crystal, digest, person))
 
 
+def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str | None) -> dict:
+    """DELETE /sync/objects/{digest} — «Забрать файл» (lit-31, литература 10.7): отправитель байт или администратор
+    убирает байты файла с сервера. Записи и свидетельства остаются; версия файла остаётся без байт (stored false), и
+    журнал обмена (триггер sync_file) несёт это участникам. Копию, которую держит участник, это не убирает. Файл без
+    отметки, кто его прислал (до 0072), забирает только администратор. Ответ: {digest, taken}."""
+    crystal = team_crystal(conn)
+    with conn.transaction():
+        row = conn.execute("SELECT sent_by, removed_at FROM sync_file WHERE crystal = %s AND digest = %s FOR UPDATE",
+                           (crystal, digest)).fetchone()
+        if row is not None and row[0] is None:
+            raise SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
+        if row is not None and row[1] is not None:
+            return {"digest": digest, "taken": True}
+        known = conn.execute("SELECT 1 FROM object_version WHERE digest = %s", (digest,)).fetchone()
+        if row is None and known is None:
+            raise SyncError("no file of the team crystal has this content", code="not_found", status=404)
+        if role != "admin" and (row is None or row[0] != person):
+            raise SyncError("only the person who sent the file or an administrator takes it back", code="not_yours",
+                            status=403)
+        if row is None:
+            conn.execute("INSERT INTO sync_file (crystal, digest, sent_by, removed_by, removed_at) "
+                         "VALUES (%s, %s, NULL, %s, now())", (crystal, digest, person))
+        else:
+            conn.execute("UPDATE sync_file SET removed_by = %s, removed_at = now() WHERE crystal = %s AND digest = %s",
+                         (person, crystal, digest))
+        # the bytes go with an object whose every version with bytes is taken back or never sent
+        drop = [r[0] for r in conn.execute(
+            "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND NOT EXISTS (SELECT 1 FROM "
+            "object_version o WHERE o.object_id = v.object_id AND o.digest IS NOT NULL AND o.digest <> %(d)s AND "
+            "NOT EXISTS (SELECT 1 FROM sync_file f WHERE f.crystal = %(c)s AND f.digest = o.digest AND "
+            "(f.sent_by IS NULL OR f.removed_at IS NOT NULL)))", {"d": digest, "c": crystal}).fetchall()]
+    for object_id in drop:
+        try:
+            store.drop(object_id)
+        except Exception:                          # noqa: BLE001 — the bytes stay unread: stored() says not_sent
+            log.warning("take back: the bytes of %s stay in the store", object_id, exc_info=True)
+    return {"digest": digest, "taken": True}
+
+
+log = logging.getLogger(__name__)
+
+
 class _Undo(Exception):
     """Единица отклонена после того, как её объекты уже вставлены: откатить их вместе с пакетом-отказом."""
 
@@ -964,6 +1025,8 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
     if not isinstance(units, list) or not 1 <= len(units) <= UNITS_MAX:
         raise SyncError(f"units: from 1 to {UNITS_MAX}", code="bad_request")
     checked = [_check_unit(u) for u in units]
+    if sum(len(u["witnesses"]) for u in checked) > limits.WITNESSES_PUSH:
+        raise SyncError(f"witnesses: up to {limits.WITNESSES_PUSH} in one push", code="too_large", status=413)
     if any(r["checked"] for u in checked for r in u["records"]) and not agent.startswith("person:"):
         raise SyncError("units[].records[].checked: only a person marks a card as right", code="bad_request")
     sweep_uploads(state_dir)
@@ -981,6 +1044,12 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                 "report": _report("id_taken", "this batch id belongs to another batch")})
                     continue
                 out.append(_answer(conn, uid, replayed=True))
+                continue
+            if not unit["records"] and not unit["links"]:
+                # the third road (lit-30a): witnesses alone, no batch of records; each is answered
+                out.append({"id": str(uid), "state": "accepted", "replayed": False, "report": None, "records": [],
+                            "witnesses": _keep_witnesses(conn, unit["witnesses"], person=person, agent=agent,
+                                                         crystal=crystal)})
                 continue
             # base — ревизия, которую участник отправляет снова после восстановления сервера: правка существующей
             # записи от этой ревизии сервера, со своим id и номером (если сервер с тех пор не ушёл вперёд)
@@ -1042,6 +1111,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                 links=link_ids)
             used: list = []
             kept: dict[str, str] = {}
+            witnessed: list[str] = []
             try:
                 with conn.transaction(), records.preset(given):    # точка сохранения: отказ откатывает и объекты
                     if foreign:
@@ -1058,6 +1128,10 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                     if there:
                         raise _Undo(_report("version_there", "the crystal already holds these records: send a version "
                                                              "instead", there=there))
+                    same_work = _card_exists(conn, crystal, unit["records"])
+                    if same_work:
+                        raise _Undo(_report("card_exists", "the crystal already holds a card of this work: cite it "
+                                                           "instead of sending a second one", **same_work))
                     if proposals:
                         result = check.submit(conn, store, docs, proposals, links, agent=agent, reason=unit["reason"],
                                               provider=provider, on_semantic_error="skip", crystal=crystal,
@@ -1073,15 +1147,19 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                         _card_status(conn, unit["records"], agent=agent)
                         kept = _keep_signatures(conn, unit["records"], person=person, agent=agent,
                                                 crystal=crystal)
+                        witnessed = _keep_witnesses(conn, unit["witnesses"], person=person, agent=agent,
+                                                    crystal=crystal)
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
             except _Undo as undo:
-                used, kept = [], {}
+                used, kept, witnessed = [], {}, []
                 with records.preset(given):
                     records.reject(conn, agent=agent, check_report=undo.report, reason=unit["reason"])
             answer = _answer(conn, uid, replayed=False)
             if kept:
                 answer["signatures"] = kept
+            if witnessed:
+                answer["witnesses"] = witnessed
             out.append(answer)
             for path in used:                    # файл стал объектом: присланная копия больше не нужна
                 try:
@@ -1089,6 +1167,15 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                 except OSError:
                     pass
     return {"format": FORMAT, "units": out}
+
+
+def _keep_witnesses(conn, items: list, *, person, agent: str, crystal) -> list[str]:
+    """lit-30a: witnesses of a unit, each kept or refused in order; the records are written in any case. A check is
+    a person's: a token of a model keeps none."""
+    from . import witness
+    if not agent.startswith("person:"):
+        return [witness.REFUSED] * len(items)
+    return [witness.take(conn, item, person=person, crystal=crystal) for item in items]
 
 
 def _keep_signatures(conn, records_: list[dict], *, person, agent: str, crystal) -> dict[str, str]:
@@ -1115,6 +1202,21 @@ def _keep_signatures(conn, records_: list[dict], *, person, agent: str, crystal)
                                                 wire_body=row[1], person=person, crystal=crystal,
                                                 agent_token=not agent.startswith("person:"))
     return out
+
+
+def _card_exists(conn, crystal, records_: list[dict]) -> dict | None:
+    """lit-32 (литература 10.8): новая карточка работы, карточку которой кристалл уже держит, не пишется; ответ
+    card_exists называет обе: record — присланная, card — та, что есть. Это не отказ записи: клиент ставит пару, и
+    единица уходит снова без второй карточки. Две разные работы сами в одну не сводятся (card_sync.same_work)."""
+    from . import card_sync
+    for r in records_:
+        if r["base"] is not None or r["propose"] or not cards.is_card(r["payload"].get("kind"), r["payload"]):
+            continue
+        other = card_sync.find_body(conn, crystal, r["payload"])
+        if other is not None and other != r["id"]:
+            wire = conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s", (other,)).fetchone()[0]
+            return {"record": str(r["id"]), "card": str(wire)}
+    return None
 
 
 def _card_status(conn, records_: list[dict], *, agent: str) -> None:

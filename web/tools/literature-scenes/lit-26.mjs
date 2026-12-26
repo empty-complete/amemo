@@ -7,7 +7,8 @@ export default ({ t, open, shot }) => ({
       .locator(".docs-row")
       .filter({ has: page.getByRole("checkbox") })
       .first();
-    await row.getByRole("checkbox").check();
+    // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
+    await row.getByRole("checkbox").locator("xpath=ancestor::label[1]").click();
     await page
       .locator(".docs-select")
       .getByRole("button", { name: t("docs.export.do.export") })

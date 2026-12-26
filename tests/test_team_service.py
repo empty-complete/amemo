@@ -61,7 +61,7 @@ def test_rule_totals(tmp_path):
     """Итоги таблицы — те, что записаны в плане; новая строка, открытая на сервере команды, меняет их осознанно.
     Закрытые там строки (off) не считаются: их прибавляет каждая работа своей службы."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 12, "reader": 72, "member": 21, "admin": 47}
+    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 13, "reader": 72, "member": 22, "admin": 49}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
     assert {r: tools.count(r) for r in set(tools) - {"off"}} == {"reader": 14, "member": 11}
 

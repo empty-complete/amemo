@@ -923,3 +923,17 @@ def test_key_addresses_want_the_door_not_a_bare_cookie(start, kb, tmp_path):
         assert wrong.json()["code"] == "door", end
     assert home.get(f"{V1}/identity").status_code == 200       # сам вид без секрета открыт
     assert home.post(f"{V1}/identity/window", json={"for": "save"}, headers={"X-Amemo-Door": door}).status_code == 200
+
+
+def test_make_refuses_while_a_server_names_an_id_of_this_person_unless_anyway(start, kb):
+    """repairs-net-1: on a second computer a server already names Anna's id; «Сделать» would make a second id that
+    bars the real one: 409 key_elsewhere. «Сделать новый» (anyway) makes it for a person who lost everything."""
+    person = start(person=True)
+    uid = identity.ensure(kb, PERSON)
+    other = keys.derive(bytes([56]) * 16, "identity").id()
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
+               (uid, uuid.uuid4(), other))
+    problem(person.post(f"{V1}/identity/make"), 409, "key_elsewhere", "/identity/make", "post")
+    assert kb.execute("SELECT count(*) FROM person_key WHERE person = %s AND state = 'own'", (uid,)).fetchone()[0] == 0
+    made = contract.check(person.post(f"{V1}/identity/make", json={"anyway": True}), "/identity/make", "post")
+    assert made["key"]["state"] == "open"

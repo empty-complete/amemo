@@ -1266,8 +1266,17 @@ def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> E
 
 def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
     """Файл версии (objects.locate): копия — обычный файл внутри папки объекта (инвентарь не уводит наружу), иначе
-    файл папки документов с тем же размером и отпечатком."""
+    файл папки документов с тем же размером и отпечатком. Нет байтов версии — файл другой версии с тем же текстом
+    (same_text.kin, 6.6: выделение сохранено в PDF), раньше поиска по папкам: только для показа."""
+    from . import same_text
+
     try:
+        others = same_text.kin(conn, oid, n)
+        if others:
+            for m in (n, *others):
+                found, _ = objects._find(conn, store, oid, m, ask_zotero=True)
+                if found is not None:
+                    return found
         return objects.locate(conn, store, oid, n)
     except (StoreError, OSError) as e:
         raise _store_failure(conn, store, oid, n, e) from e
@@ -2076,8 +2085,9 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
                       adopt=isinstance(member, str) and member == named)
     if keep == "brief":
-        # the flag holds the choice from the start: an unfinished connection is never copied by the background (far-5)
-        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
+        # the flags hold the choice from the start: an unfinished connection is never copied by the background (far-5).
+        # complete = false tells «кратко» from a connection of 0.1.0a18, whose row got sync = false from the update
+        conn.execute("UPDATE remote SET sync = false, complete = false WHERE name = %s", (made["name"],))
     if name is not None:
         if name != identity.show(conn, agent)["name"]:
             identity.rename(conn, agent, name, everywhere=everywhere)
@@ -2100,6 +2110,50 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
                                                 type(e).__name__, e)
     return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"],
             "keep": keep}
+
+
+def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None) -> dict:
+    """«Подключить» у кристалла этой базы без подключения (net-10): вход по ключу по запомненному адресу или
+    crystal.mirror. url — только адрес, уже проверенный вызывающим (утверждение переезда, net-17), никогда не адрес из
+    запроса страницы. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт», «Сервер восстановлен»)."""
+    from . import key_join, remote
+
+    _person_crystals(agent, "connects a team crystal")
+    crystal = _uuid_param(crystal_id, "crystal")
+    where = remote.base_url(url) if url is not None else key_join.address_of(conn, crystal)
+    return _key_connect(conn, where, crystal, agent=agent)
+
+
+def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
+    """«Подключить» у кристалла, которого в этой базе ещё нет (net-10): адрес — только из файла ключа или ссылки
+    amemo-add:, введённых в последние 10 минут, или из crystal.mirror; другой — 400 address_unknown без запроса
+    наружу."""
+    from . import key_join
+
+    _person_crystals(agent, "connects a team crystal")
+    where = key_join.checked_address(conn, url, crystal)
+    return _key_connect(conn, where, _uuid_param(crystal, "crystal"), agent=agent)
+
+
+def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str) -> dict:
+    from . import key_join, remote, sync
+
+    try:
+        made = key_join.connect(conn, url, crystal, agent=agent)
+    except remote.RemoteError as e:
+        if e.code in ("restored", "key_refused"):
+            key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
+        raise
+    try:
+        if conn.execute("SELECT base IS NULL FROM remote WHERE name = %s", (made["name"],)).fetchone()[0]:
+            # a crystal new here takes a free name, as «Подключить кристалл» does
+            conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s",
+                         (remote.free_label(conn, made.get("crystal_name") or made["name"]), made["name"]))
+        sync.attach(conn, made["name"])
+    except Exception as e:                                   # noqa: BLE001 — подключение остаётся видимым
+        _unfinished(conn, made["name"], e)
+    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": made.get("crystal_name")},
+            "role": made["role"], "keep": "full"}
 
 
 def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
@@ -2127,11 +2181,13 @@ def remote_finish(conn: psycopg.Connection, name, *, agent: str) -> dict:
     _person_crystals(agent, "connects a team crystal")
     name = _str(name, "name")
     remote_ = sync.get(conn, name or "")
-    keep = "full" if remote_.sync else "brief"           # chosen in the window, held by the flag (far-5)
     if remote_.base is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s",
                                                  (remote_.crystal,)).fetchone():
         return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)},
-                "keep": keep}
+                "keep": "full" if remote_.sync else "brief"}
+    # chosen in the window, held by the flags (far-5); a connection made by 0.1.0a18 never chose and is kept in full
+    chosen = conn.execute("SELECT NOT sync AND NOT complete FROM remote WHERE id = %s", (remote_.id,)).fetchone()[0]
+    keep = "brief" if chosen else "full"
     try:
         crystal = sync.attach(conn, name, brief=keep == "brief")
     except Exception as e:                                   # noqa: BLE001 — то же: остаётся видимо незавершённым
@@ -2171,13 +2227,28 @@ def crystal_sync_records(conn: psycopg.Connection, crystal_id) -> dict:
     return {"records": sync.record_states(conn, _remote_of(conn, crystal_id).crystal)}
 
 
-def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs) -> dict:
-    """Что тянет за собой публикация (sync.publish_preview), без изменений."""
+def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs, files=None) -> dict:
+    """Что тянет за собой публикация (sync.publish_preview), без изменений. files — галочки «Отправить файл»
+    (lit-31): {отпечаток: да или нет}."""
     from . import sync
 
     if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
-    return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs])
+    _files_choice(files)
+    return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs],
+                                files=files)
+
+
+def crystal_take_back(conn: psycopg.Connection, crystal_id, digest: str, *, store: ObjectStore | None = None) -> dict:
+    """«Забрать файл» (sync.take_back): байты уходят с сервера облачного кристалла."""
+    from . import sync
+    return sync.take_back(conn, _remote_of(conn, crystal_id).name, digest, store=store)
+
+
+def _files_choice(files) -> None:
+    if files is not None and (not isinstance(files, dict) or not all(
+            isinstance(k, str) and isinstance(v, bool) for k, v in files.items())):
+        raise BadRequest("files: {sha256:<64 hex>: true or false}")
 
 
 TEAM_PATHS_BASE = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
@@ -2191,7 +2262,9 @@ TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
 # «Люди» (net-12): администратор убирает визитку с сервера и закрывает id, открывает снова; хвост — id из 43 знаков
 TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/"), ("GET", "people"), ("PUT", "people")}
 TEAM_ASK_PATHS = {("GET", "asks"), ("POST", "asks/")}                 # «Заявки» (net-14)
-TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS | TEAM_ASK_PATHS
+TEAM_ADMIT_PATHS = {("POST", "admit")}                                 # «Впустить» после копии (net-10)
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS | TEAM_ASK_PATHS | \
+    TEAM_ADMIT_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
@@ -2343,7 +2416,7 @@ def about_neighbour_look(conn: psycopg.Connection, crystal_id, neighbour_id, *, 
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
-                    digest=None, store: ObjectStore | None = None, mark=True) -> dict:
+                    digest=None, store: ObjectStore | None = None, mark=True, files=None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
@@ -2357,12 +2430,13 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest("digest: the digest of the publish preview (a string)")
     if not isinstance(mark, bool):
         raise BadRequest("mark: true or false")
+    _files_choice(files)
     # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
-                        digest=digest, store=store, mark=mark)
+                        digest=digest, store=store, mark=mark, files=files)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только

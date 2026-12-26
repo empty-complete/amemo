@@ -141,6 +141,21 @@ def propose(conn, older: dict, newer: dict, *, agent: str) -> str | None:
     return str(item["id"]) if item else None
 
 
+def zotero_unread(conn, a, b) -> bool:
+    """Обе карточки — элементы Zotero с вложениями, и хоть одно вложение ещё не прочитано: равенства файлов не видно,
+    объединять без вопроса нельзя (5.9: тексты могут быть разные). Равный md5 вложений — тот же файл."""
+    if conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:
+        return False
+    rows = conn.execute("SELECT atom_id, md5, object_id FROM zotero_item WHERE atom_id = ANY(%s) "
+                        "AND attachment_key <> '' AND gone_at IS NULL", ([a, b],)).fetchall()
+    md5 = {a: set(), b: set()}
+    for atom_id, value, _ in rows:
+        md5[atom_id].add(value)
+    if not (md5[a] and md5[b]) or not any(object_id is None for _, _, object_id in rows):
+        return False
+    return not (md5[a] & md5[b]) - {None}
+
+
 def meet(conn, atom_id, *, agent: str) -> dict:
     """Карточка встречает другие по своим ключам. Ответ: {merged: [id], pairs: [id пункта]}."""
     me = _card(conn, uuid.UUID(str(atom_id)))
@@ -153,6 +168,8 @@ def meet(conn, atom_id, *, agent: str) -> dict:
             continue
         older, newer = sorted((me, other), key=lambda c: (c["created"], str(c["id"])))
         what = decide(conn, older, newer)
+        if what == "merge" and zotero_unread(conn, older["id"], newer["id"]):
+            what = "pair"                  # unread files of two Zotero items: the person decides (read-4 same-work-1)
         if what == "merge" and not duplicates.distinct(conn, older["id"], newer["id"]):
             try:
                 merges.merge(conn, older["id"], newer["id"], agent=agent, rule="chosen")

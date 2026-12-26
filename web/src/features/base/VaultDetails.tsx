@@ -7,6 +7,7 @@ import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { formatDate, formatSize } from "../../ui/format";
 import { RegionState } from "../../ui/RegionState";
+import { BackupFiles } from "./BackupFiles";
 
 type Counts = Record<string, number>;
 type Stats = {
@@ -164,6 +165,7 @@ export function VaultDetails({ base }: { base?: components["schemas"]["Base"] })
         />
       )}
       <section aria-label={t("basepage.backups")}>
+        <BackupFiles />
         {backups.data ? (
           <DetailTable
             title={t("basepage.backups")}

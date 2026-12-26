@@ -401,3 +401,43 @@ def test_a_draft_without_was_keeps_the_former_id_already_answered(kb):
     people.save_draft(kb, uid, {"about": "", "where": [], "was": [former]})
     assert people.save_draft(kb, uid, {"about": "lab", "where": []})["was"] == [former]
     assert people.save_draft(kb, uid, {"about": "lab", "where": [], "was": []})["was"] == []
+
+
+def test_a_server_that_backdates_an_id_does_not_take_a_card_known_from_another_crystal(kb):
+    """repairs-net-0: crystal A named Anna's id X; a later crystal B sends, with since 2020, (a) its own id Z for
+    Anna's uid and (b) Anna's real id X for another uid. seen stays local, so A, heard of first, still decides: the
+    page shows the card of X, and X stays Anna's."""
+    from datetime import datetime, timezone
+
+    from amemo import crystals, person_keys
+    from test_person_keys import AT, Who
+    anna, eve = uuid.uuid4(), uuid.uuid4()
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Анна'), (%s, 'Ева')", (anna, eve))
+    a = uuid.UUID(crystals.create(kb, "Лаборатория", agent="person:test")["id"])
+    b = uuid.UUID(crystals.create(kb, "Чужой", agent="person:test")["id"])
+    real, fake = Who(54), Who(55)
+    now = datetime.now(timezone.utc).isoformat()
+    said = real.person(anna)
+    person_keys.take_person_keys(kb, anna, a, {"ids": [{"id": real.id, "state": "bound", "since": now}],
+                                               "statements": [said], "public": real.public()})
+    kb.execute("UPDATE person_key SET seen = seen - interval '1 hour' WHERE crystal = %s", (a,))   # A came first
+    said = fake.person(anna)
+    person_keys.take_person_keys(kb, anna, b, {"ids": [{"id": fake.id, "state": "bound",
+                                                        "since": "2020-01-01T00:00:00Z"}],
+                                               "statements": [said], "public": fake.public()})
+    forger = keys.derive(bytes([99]) * 16, "computer")
+    forged = keys.sign_claim(forger, {"what": "person", "at": AT, "uid": str(eve), "id": real.id,
+                                      "key": forger.id()})
+    person_keys.take_person_keys(kb, eve, b, {"ids": [{"id": real.id, "state": "bound",
+                                                       "since": "2020-01-01T00:00:00Z"}],
+                                              "statements": [forged],
+                                              "public": {forger.id(): keys.b64url(forger.public())}})
+    assert kb.execute("SELECT count(*) FROM person_key WHERE crystal = %s", (b,)).fetchone()[0] == 2
+    today = date.today()
+    for who, about in ((real, "настоящая"), (fake, "подменённая")):
+        env = people.sign_own(who.pair, who.id, name="Анна", about=about, n=people.next_n(today, None), today=today)
+        verdict, fields = people.judge_card(env, who.pair.public(), today=today)
+        people.keep_card(kb, env, who.pair.public(), fields)
+    assert people.holder(kb, real.id) == str(anna) and people._uid_of(kb, real.id) == str(anna)
+    assert people.person(kb, str(anna), None)["card"]["about"] == "настоящая"
+    assert people.person(kb, str(eve), None).get("card") is None

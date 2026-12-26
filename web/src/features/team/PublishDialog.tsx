@@ -13,6 +13,7 @@ import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Outgoing } from "./Outgoing";
 import { PublishDocuments } from "./PublishDocuments";
+import { PublishFiles } from "./PublishFiles";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -59,12 +60,20 @@ function Publish({
   const [failure, setFailure] = useState("");
   // the mark (net-2): ticked; unticked, the records leave without same
   const [mark, setMark] = useState(true);
+  // the ticks «Отправить файл» (lit-31): a document goes only with its own tick, off; the preview and the click
+  // carry the same map, so the digest is the one of what was shown
+  const [send, setSend] = useState<Record<string, boolean>>({});
+  const files = Object.keys(send).length ? send : undefined;
   const crystal = targets.find((c) => c.id === into);
-  const seen = useQuery({ ...teamQ.publishPreview(into, refs), enabled: !!into });
+  const seen = useQuery({
+    ...teamQ.publishPreview(into, refs, files),
+    enabled: !!into,
+    placeholderData: (prev) => prev,
+  });
   const chosen = useMemo(() => [...refs, ...hand], [refs, hand]);
   // by hand: ask the service again what the chosen set still refers to
   const check = useQuery({
-    ...teamQ.publishPreview(into, chosen),
+    ...teamQ.publishPreview(into, chosen, files),
     enabled: !!into && mode === "hand" && hand.size > 0,
   });
   const p = seen.data;
@@ -105,6 +114,7 @@ function Publish({
     !!p &&
     !!effective &&
     !!digest &&
+    !seen.isFetching &&
     !refused &&
     !(effective === "chain" && person) &&
     !(
@@ -129,6 +139,7 @@ function Publish({
         effective === "chain",
         digest,
         mark,
+        files,
       );
       refreshTeam(qc);
       onDone?.(t("team.publish.done", { count: done.published.length + (done.documents?.length ?? 0) }));
@@ -195,8 +206,27 @@ function Publish({
                 <span>{t("team.publish.final")}</span>
               </p>
               <Outgoing items={outgoing.filter((o) => !o.document)} />
+              <PublishFiles
+                shown={!!p.server_files}
+                items={
+                  effective === "hand" && hand.size
+                    ? (check.data?.outgoing ?? [])
+                    : effective === "chain"
+                      ? (p.outgoing ?? [])
+                      : (p.outgoing ?? []).filter(
+                          (o) =>
+                            refs.includes(o.record) ||
+                            (o.document && documents.some((d) => d.ref === o.record)),
+                        )
+                }
+                busy={seen.isFetching || check.isFetching}
+                onChange={(digests, on) =>
+                  setSend((was) => ({ ...was, ...Object.fromEntries(digests.map((d) => [d, on])) }))
+                }
+              />
               <PublishDocuments
                 documents={documents}
+                already={(effective === "hand" && hand.size ? check.data : p)?.already_there?.length ?? 0}
                 server={p.server_cards}
                 items={(effective === "hand" && hand.size
                   ? (check.data?.outgoing ?? [])

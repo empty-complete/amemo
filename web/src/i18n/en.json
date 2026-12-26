@@ -597,7 +597,8 @@
       "unchecked": "Not checked"
     },
     "page_printed": "p. {{n}}",
-    "page_file": "file page {{n}}"
+    "page_file": "file page {{n}}",
+    "page_text": "Page text"
   },
   "card": {
     "tab_card": "Card",
@@ -1775,6 +1776,7 @@
       "zotero_off": "Zotero is off.",
       "zotero_nothing_picked": "Pick collections.",
       "zotero_busy": "Zotero is being read.",
+      "zotero_sending": "A sending is already running.",
       "zotero_closed": "Zotero is closed.",
       "zotero_silent": "Zotero did not answer.",
       "zotero_forbidden": "Allow access in Zotero.",
@@ -1814,6 +1816,12 @@
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
       "asks_off": "Requests are not accepted",
+      "key_refused": "A link from the administrator is needed.",
+      "restored": "The server was restored and waits for the administrator.",
+      "proof_invalid": "The signature was not accepted, update amemo.",
+      "address_unknown": "Paste the link again.",
+      "no_key": "There is no key on this computer.",
+      "backup_failed": "The backup is not made.",
       "owner_unknown": "The owner of the crystal is not known here.",
       "not_owner": "Only the owner can sign.",
       "bad_signature": "The signature does not match.",
@@ -1822,7 +1830,8 @@
       "other_address": "The statement names another address.",
       "clock": "Check the computer clock.",
       "not_own": "This is not your key.",
-      "export_changed": "The file was changed elsewhere."
+      "export_changed": "The file was changed elsewhere.",
+      "not_yours": "Only the person who sent the file or an administrator can take it back."
     }
   },
   "roles": {
@@ -2601,6 +2610,10 @@
     },
     "unfinished": "The connection is not finished. Nothing was sent.",
     "finish": "Finish",
+    "not_connected": "Not connected",
+    "connect_do": "Connect",
+    "access_closed": "Access closed",
+    "restored": "The server was restored and waits for the administrator.",
     "moved": "The crystal moved: {{host}}",
     "go": "Go there"
   },

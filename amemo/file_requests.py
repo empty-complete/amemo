@@ -54,11 +54,22 @@ def place_for_agent(conn, path: str) -> objects.Version | None:
     return objects.Version(row[0], row[1], digest, "file", False)
 
 
-def ask(conn, path: str, agent: str | None) -> uuid.UUID | None:
-    """Оставить открытую строку запроса (повтор того же пути — та же строка); 20 открытых — None, строки нет."""
+def _host(path: str) -> str:
     where = _form(path)
-    host = where.host if where is not None else places.this_side()
-    if host not in ("win", "wsl", "posix"):
+    return where.host if where is not None else places.this_side()
+
+
+def declined(conn, path: str) -> bool:
+    """Человек ответил «Нет» на запрос этого файла: тот же путь больше не просится (programs-7)."""
+    return conn.execute("SELECT 1 FROM file_request WHERE host = %s AND path = %s AND state = 'declined' LIMIT 1",
+                        (_host(path), path)).fetchone() is not None
+
+
+def ask(conn, path: str, agent: str | None) -> uuid.UUID | None:
+    """Оставить открытую строку запроса (повтор того же пути — та же строка); 20 открытых или путь, на который
+    человек ответил «Нет», — None, строки нет."""
+    host = _host(path)
+    if host not in ("win", "wsl", "posix") or declined(conn, path):
         return None
     found = conn.execute("SELECT id FROM file_request WHERE host = %s AND path = %s AND state = 'open'",
                          (host, path)).fetchone()

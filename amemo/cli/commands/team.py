@@ -9,7 +9,8 @@ amemo team init — включить режим команды и показат
 приглашение нового человека; с --author UID — приглашение, по которому входит под собой этот uid (автор
 перенесённых записей, человек этой базы, исключённый участник); invite --member UID [--hours N] — приглашение ещё
 одного устройства участника (восстановление, когда он потерял все устройства); для исключённого участника — его
-возвращение (--role — с какой ролью, иначе прежняя). members, role UID РОЛЬ, remove UID, log [--limit N].
+возвращение (--role — с какой ролью, иначе прежняя). members, role UID РОЛЬ, remove UID, log [--limit N]. admit —
+«Впустить» после восстановления из копии: участники снова входят по ключу (net-10).
 Код приглашения показывается один раз и больше нигде не хранится, кроме хэша.
 """
 from __future__ import annotations
@@ -37,6 +38,8 @@ def register(sub, shared) -> None:
     p.add_argument("role", metavar="ROLE", choices=("reader", "member", "admin"))
     p = add(inner, shared, "remove", "Remove a member: their tokens are revoked, their records stay.", run_remove)
     p.add_argument("uid", metavar="UID")
+    add(inner, shared, "admit", "After a restore from a copy: let the members in by key again (check them first).",
+        run_admit)
     p = add(inner, shared, "log", "Show the access log: joins, tokens, roles, refused sign-ins.", run_log)
     p.add_argument("--limit", type=int, default=50, help="how many entries (default 50)")
 
@@ -149,6 +152,18 @@ def run_remove(ctx, args) -> int:
 
     _person(ctx)
     ctx.emit(team.remove(ctx.connect(), args.uid, actor=None), lambda m: _member_line(m))
+    return 0
+
+
+def run_admit(ctx, args) -> int:
+    from ... import key_join
+
+    _person(ctx)
+    conn = ctx.connect()
+    was = key_join.held(conn)
+    key_join.admit(conn, actor=None)
+    ctx.emit({"held": None, "was": was}, lambda d: "Members can join by key again." if d["was"]
+             else "The server is not held: nothing to do.")
     return 0
 
 

@@ -202,7 +202,9 @@
       "ai_too_many": "Revoke a token you do not use.",
       "together": "Together with it:",
       "computers_there": "Computers are in Profile",
-      "cards_outside": "Cards from outside: {{n}}"
+      "cards_outside": "Cards from outside: {{n}}",
+      "copy_of": "Copy of {{date}}: check the members.",
+      "let_in": "Let in"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",
@@ -229,7 +231,13 @@
       "bad_name": "This name cannot be used.",
       "identity_remote": "This amemo has another id. Ask for an invitation for a new member.",
       "used": "This invitation is already used.",
-      "hidden_character": "Remove the hidden character."
+      "hidden_character": "Remove the hidden character.",
+      "proof_invalid": "The signature was not accepted, update amemo.",
+      "clock": "Check the computer clock.",
+      "key_refused": "A link from the administrator is needed.",
+      "restored": "The server was restored and waits for the administrator.",
+      "address_link": "Paste the link again.",
+      "address_file": "Open the file again."
     },
     "link": "Link",
     "from_browser": "Server: {{host}}",
@@ -259,7 +267,19 @@
         "citation-key": "cite label",
         "URL": "address",
         "call-number": "call number"
-      }
+      },
+      "already": "Already in cloud: {{count}}",
+      "changed": "Documents: {{count}} changed",
+      "newer": "Documents: {{count}} newer",
+      "look": "To look at: {{count}}",
+      "sent": "Sent: {{count}}.",
+      "taken": "Updated: {{count}}.",
+      "do": {
+        "send": "Send",
+        "update": "Update",
+        "send_file": "Send file"
+      },
+      "files": "Files"
     },
     "ids": {
       "title": "New ids",

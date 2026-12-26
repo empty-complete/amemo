@@ -397,9 +397,15 @@ or one of the `snapshot …` lines of `backup list`; write it down before the da
 restores the same way without the two middle lines about the volume: `amemo backup restore
 /var/lib/amemo/backups/<name>.json`; the files already in the volume stay.
 
-**After a restore every member's app shows "Access is revoked" («Доступ отозван») on purpose: the administrator makes a device invitation
-for each member on the server (`amemo team invite --member <uid>`), and each member connects the crystal again with
-it, keeping their copy and unsent records.**
+**After a restore every token is revoked and the login by key is held: members' apps show "The server was restored
+and waits for the administrator." («Сервер восстановлен, ждёт администратора.»). The administrator signs in with a
+device invitation from the command line, checks the members (Team shows "Copy of …: check the members." — «Копия от
+…: проверьте участников.»), removes or demotes anyone removed or demoted since the copy, and presses "Let in"
+(«Впустить») or runs `amemo team admit`. Then every member whose computer holds their key comes back by itself, under
+the same id, with their copy and unsent records. A member without a key on that computer needs a device invitation
+(`amemo team invite --member <uid>`) as before.**
+
+The login by key needs `AMEMO_PUBLIC_URL`: the proof of a member is signed for that address and no other.
 
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
