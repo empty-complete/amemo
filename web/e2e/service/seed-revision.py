@@ -15,7 +15,8 @@ from amemo.maintenance.attest import ModelEvidence
 
 def models(_conn):
     return tuple(
-        dispatch.Connection("fixture", "codex-api", model, cost=1, tokens=1000, calls=1)
+        # an API key holds tariffs.TOKENS: the size of each request is checked by that bound before it is sent
+        dispatch.Connection("fixture", "codex-api", model, cost=1, tokens=tariffs.TOKENS, calls=1)
         for model in tariffs.RATES
     )
 
@@ -103,7 +104,8 @@ def seed(conn, connect):
                 if not ticket:
                     break
                 jobs.execute(connect, registry, ticket, lambda: True)
-            assert jobs.inspect(conn, registry, owner, job)["state"] == "completed"
+            state = jobs.inspect(conn, registry, owner, job)
+            assert state["state"] == "completed", json.dumps(state, default=str, ensure_ascii=False)
             reports.append(rid)
         return dict(crystals=ids, labels=labels, reports=reports)
     finally:
