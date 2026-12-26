@@ -385,6 +385,26 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CardProposals"}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/parts:
+    post:
+      summary: "«Ещё документ»: a card for a range of pages of the card's file; its own source cites the file with {type: part, value: \"120-131\"} in pages of the file, container-title from the card of the whole file. The same range again gives the same card"
+      operationId: documentPart
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["pages"], "properties": {"pages": {"type": "string", "description": "Pages of the file: 120-131"}, "object": {"type": "string", "description": "The file, when the card has several"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["card"], "properties": {"card": {"type": "string", "format": "uuid"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/files:
+    post:
+      summary: "«Ещё файл»: the card cites one more file amemo already knows (a scan and a text PDF, the author's and the publisher's copy). No path is taken here"
+      operationId: documentFile
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["object"], "properties": {"object": {"type": "string"}, "version": {"type": "integer", "minimum": 1}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "boolean", "description": "false — the card already had this file"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/proposals/accept:
     post:
       summary: "Accept proposals: one revision per card. Without edit the value keeps the origin of the proposal, with edit it is the person (person:<uid>). A proposal whose base changed is stale and is not accepted"
@@ -10296,6 +10316,18 @@ components:
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
         cited_by: { type: array, items: { $ref: "#/components/schemas/ObjectCitation" } }
         agents: { type: boolean, description: "У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки" }
+        cards:
+          type: array
+          description: "У файла (lit-19): карточки, которые держат его своим источником; part — диапазон страниц файла («Ещё документ»), short — короткая ссылка"
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, part, short]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              part: { type: [string, "null"] }
+              short: { type: string }
         zotero:
           type: object
           description: "У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API"

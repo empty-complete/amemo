@@ -395,16 +395,95 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
     return None
 
 
+def part_of(payload: dict, object_id) -> tuple[int, int] | None:
+    """Диапазон страниц файла object_id в собственном источнике карточки (селектор part, 6.10) или None."""
+    for src in payload.get("sources") or []:
+        if src.get("quote") or not str(src.get("object", "")).endswith(str(object_id)):
+            continue
+        for sel in src.get("selectors") or []:
+            if sel.get("type") == "part" and (span := _pages(sel.get("value"))):
+                return span
+    return None
+
+
+def file_cards(conn, object_id: uuid.UUID) -> list[dict]:
+    """Текущие карточки, которые держат файл своим источником без цитаты: id, диапазон part (строка «120-131» или
+    None) и payload — для «Страницы» блока файла и карточки черновика «В запись» (lit-19)."""
+    rows = conn.execute(
+        "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+        "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' "
+        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL ORDER BY a.id",
+        (list(RETIRED), object_id)).fetchall()
+    out = []
+    for atom_id, payload in rows:
+        span = part_of(payload, object_id)
+        out.append({"id": f"atm:{atom_id}", "part": f"{span[0]}-{span[1]}" if span else None, "payload": payload})
+    return out
+
+
+# --- печатная страница и короткая ссылка (7.2, 7.1) ---
+
+def pdf_labels(file) -> list[str] | None:
+    """Подписи страниц PDF (Page.get_label в PyMuPDF) по порядку; у PDF без подписей, у битого или чужого файла —
+    None."""
+    try:
+        import pymupdf
+        with pymupdf.open(file) as doc:
+            if not doc.is_pdf or not doc.get_page_labels():
+                return None
+            return [page.get_label() or "" for page in doc]
+    except Exception:                                   # noqa: BLE001 — подписи необязательны
+        return None
+
+
+def printed(page: int, labels: list[str] | None, bib: dict | None, span: tuple[int, int] | None,
+            total: int | None) -> str | None:
+    """Печатная страница для страницы файла page (7.2): подпись страницы PDF; иначе первое число поля page
+    карточки плюс сдвиг, когда диапазон карточки сходится с числом страниц файла (у карточки диапазона part — с
+    числом страниц диапазона); иначе None."""
+    if labels and 0 < page <= len(labels) and labels[page - 1].strip():
+        return labels[page - 1].strip()
+    pages = _pages((bib or {}).get("page"))
+    if pages is None:
+        return None
+    first, count = (span[0], span[1] - span[0] + 1) if span else (1, total)
+    if count and pages[1] - pages[0] + 1 == count and first <= page < first + count:
+        return str(pages[0] + page - first)
+    return None
+
+
+def short(bib: dict, lang: str = "ru", printed_page: str | None = None, file_page: int | None = None) -> str:
+    """Короткая ссылка источника на записи: «Иванов, 2020, с. 12» / "Ivanov, 2020, p. 12" (7.1, docs.short)."""
+    who = ""
+    for one in bib.get("author") or bib.get("editor") or []:
+        if isinstance(one, dict) and (who := _text(one.get("family") or one.get("literal")).strip()):
+            break
+    head = who or _text(bib.get("title-short") or bib.get("title")).strip()
+    year = _year(bib)
+    page = ""
+    if printed_page:
+        page = ("с. " if lang == "ru" else "p. ") + printed_page
+    elif file_page:
+        page = ("стр. файла " if lang == "ru" else "file page ") + str(file_page)
+    return ", ".join(x for x in (head, year, page) if x)
+
+
 # --- собственный источник ---
 
 def own_file(conn, payload: dict) -> str | None:
-    """Имя файла собственного источника карточки (источник без цитаты, который называет файл)."""
+    """Имя файла собственного источника карточки (источник без цитаты, который называет файл). У карточки диапазона
+    part — с диапазоном перед расширением: «Сборник, 120–131.pdf» (название по правилу 5.5 без title)."""
     for src in payload.get("sources") or []:
         ref = src.get("object")
         if isinstance(ref, str) and ref.startswith("obj:") and not src.get("quote"):
             row = conn.execute("SELECT original_name FROM object WHERE id = %s", (ref[4:],)).fetchone()
             if row:
-                return row[0]
+                span = part_of({"sources": [src]}, ref[4:])
+                if span is None or not row[0]:
+                    return row[0]
+                stem = _stem(row[0])
+                return f"{stem}, {span[0]}–{span[1]}" + row[0][len(PurePosixPath(row[0]).stem):] \
+                    if PurePosixPath(row[0]).stem == stem else f"{stem}, {span[0]}–{span[1]}"
     return None
 
 

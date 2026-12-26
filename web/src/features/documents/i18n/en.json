@@ -14,7 +14,8 @@
       "choose": "Choose",
       "correct": "Correct",
       "remove": "Remove",
-      "clear": "Clear"
+      "clear": "Clear",
+      "to_record": "To record"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -30,7 +31,9 @@
         "ai": "For AI",
         "forget": "Forget text",
         "locate": "Locate",
-        "find": "Find"
+        "find": "Find",
+        "another_document": "Another document",
+        "another_file": "Another file"
       },
       "fingerprint": "Fingerprint",
       "other": "This is another file."
@@ -243,6 +246,9 @@
       "title_many": "Remove {{count}} documents?"
     },
     "selected_few": "{{count}} selected",
-    "selected_many": "{{count}} selected"
+    "selected_many": "{{count}} selected",
+    "parts": {
+      "pages": "Pages"
+    }
   }
 }
