@@ -170,3 +170,44 @@ def test_running_jobs_are_stepped_in_turn_so_a_young_list_job_is_not_starved(mon
     monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
     jobs._steps(Conn(), None, deadline=1.0)
     assert calls[:2] == ["folder", "list"] and calls.count("list") >= 1
+
+
+def test_a_list_job_takes_its_step_before_an_older_folder_job(monkeypatch):
+    # styles-3: a list in an added style waits for its own process; it starts that process before any folder step
+    import time
+    import uuid as _uuid
+
+    from amemo import doc_jobs as jobs
+
+    folder, listing = _uuid.uuid4(), _uuid.uuid4()
+    calls: list[str] = []
+
+    class Rows:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Conn:
+        def execute(self, sql, params=()):
+            if sql.startswith("SELECT id, kind"):
+                order = [(folder, "folder"), (listing, "list")]            # by started_at: the folder is older
+                if "(kind = 'list') DESC" in sql:
+                    order.sort(key=lambda job: job[1] != "list")
+                for job_id, kind in order:
+                    if job_id not in set(params[1]):
+                        return Rows((job_id, kind, 0, {}))
+                return Rows(None)
+            return Rows(None)
+
+    def step(name):
+        def run(conn, ctx, params, cursor):
+            calls.append(name)
+            return cursor, jobs.WAIT if name == "list" else True
+        return run
+    monkeypatch.setattr(jobs, "STEPS", {"folder": step("folder"), "list": step("list")})
+    ticks = iter([0.0] * 3 + [10.0] * 10)
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
+    jobs._steps(Conn(), None, deadline=1.0)
+    assert calls[0] == "list"
