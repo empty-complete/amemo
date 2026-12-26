@@ -42,9 +42,12 @@ export function DocumentLines({
     setNote("");
     try {
       const r = await versionsApi.apply(crystal, action);
-      setNote(
-        t(action === "send_cards" ? "team.docs_cloud.sent" : "team.docs_cloud.taken", { count: r.done }),
-      );
+      const done = t(action === "send_cards" ? "team.docs_cloud.sent" : "team.docs_cloud.taken", {
+        count: r.done,
+      });
+      // a card the server did not take is counted, never silent (documents-pages-2)
+      const skipped = r.skipped ? t("team.docs_cloud.skipped", { count: r.skipped }) : "";
+      setNote(skipped ? `${done} ${skipped}` : done);
       refreshVersions(qc);
     } catch (e) {
       setNote(versionError(e, t));

@@ -331,6 +331,34 @@ def _signature(conn, text_signatures, home, state, ids, crystal, row: dict, reco
         return None
 
 
+def _push(sync, conn, transport, remote, offered, records_: list) -> tuple[dict, dict | None]:
+    """One unit of card edits to the server: (unit, its answer or None)."""
+    from .ids import uuid7
+    unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
+    answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
+        "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+        "features": list(sync.CLIENT_FEATURES),
+        **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
+        **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+    return unit, next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]),
+                      None)
+
+
+def _refused_at(report: dict | None, size: int) -> set[int]:
+    """The records of a refused unit its report names (@s<i>, items[<i>]), as sync._split_refused reads them; empty
+    when a violation is about the unit as a whole."""
+    from .sync import _AT_RECORD
+    at: set[int] = set()
+    for issue in (report or {}).get("issues") or []:
+        if not isinstance(issue, dict) or issue.get("severity") != "violation":
+            continue
+        m = _AT_RECORD.match(str(issue.get("where") or ""))
+        if m is None or int(m.group(1) or m.group(2)) >= size:
+            return set()
+        at.add(int(m.group(1) or m.group(2)))
+    return at
+
+
 def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
     """«Отправить»: изменённые свои карточки уходят правками облачных карточек одним запросом (до SEND_MAX в
     единице), каждая от своей основной ревизии; изменённая с обеих сторон — объединением по полям, и своя карточка
@@ -351,6 +379,15 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         part = chosen[start:start + SEND_MAX]
         records_, by_wire = [], {}
         for row in part:
+            # the server's number of the cloud head, not the local one (documents-pages-2): a copy of a server
+            # restored from an older backup numbers its revisions otherwise; a lost head cannot be edited
+            try:
+                base_n, lost = sync._server_n(conn, row["cloud"], row["cloud_n"])
+            except sync.SyncError:
+                base_n, lost = row["cloud_n"], True
+            if lost:
+                rejected += 1
+                continue
             body = merged(row["base"], row["own"], row["cloud_body"])
             wired = _wire(body)
             payload = {**row["cloud_body"], "bib": wired["bib"]}
@@ -359,9 +396,9 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             else:
                 payload.pop("bib_en", None)
             # the name follows the fields, as check._card_body makes it at home (export-lists-4)
-            name = cards.label(payload["bib"], payload.get("bib_en"))
-            if name and payload["bib"].get("title"):
-                payload["label"] = name
+            label = cards.label(payload["bib"], payload.get("bib_en"))     # not «name»: the pull below needs it
+            if label and payload["bib"].get("title"):
+                payload["label"] = label
             by = dict(row["cloud_body"].get("bib_by") or {})
             own_by = cards.wire(row["own"]).get("bib_by") or {}
             for (block, field), _ in diff(row["cloud_body"], payload).items():
@@ -374,7 +411,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             revision = uuid7()
             wire_id = str(ids.record_wire(row["cloud"]))
             by_wire[str(revision)] = (row, body)
-            record = {"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1, "base": row["cloud_n"],
+            record = {"id": wire_id, "revision": str(revision), "n": base_n + 1, "base": base_n,
                       "payload": ids.body_out(text),
                       # the person marked the own card as right: the server keeps «Проверено», as the push does
                       **({"checked": True} if row["own_status"] == "verified" else {})}
@@ -386,14 +423,20 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                 if envelope is not None:
                     record["signature"] = envelope
             records_.append(record)
-        unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
-        answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
-            "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
-            "features": list(sync.CLIENT_FEATURES),
-            **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
-            **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+        if not records_:
+            continue
         sent += len(records_)
-        got = next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]), None)
+        unit, got = _push(sync, conn, transport, remote, offered, records_)
+        if got is not None and got.get("state") != "accepted":
+            # one card the server does not take does not hold back the others (documents-pages-2): the records the
+            # report names stay refused, the rest is sent once more as a new unit, as the push splits a unit
+            refused = _refused_at(got.get("report"), len(records_))
+            rest = [r for i, r in enumerate(records_) if i not in refused]
+            if refused and rest:
+                rejected += len(records_) - len(rest)
+                records_ = rest
+                by_wire = {k: v for k, v in by_wire.items() if k in {r["revision"] for r in rest}}
+                unit, got = _push(sync, conn, transport, remote, offered, records_)
         if got is None or got.get("state") != "accepted":
             rejected += len(records_)
             continue
@@ -410,8 +453,8 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
                         shared(conn, row["pair"], wire_revision)
             except Exception:                      # noqa: BLE001 — the cloud card is sent; the own one waits
                 pass
-    if accepted:
-        try:                                       # the new revisions come into the copy at once
+    if sent:
+        try:                                       # the new revisions, or what a refusal names, come into the copy
             sync.pull(conn, name, transport, store=store)
         except sync.SyncError:
             pass

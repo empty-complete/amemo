@@ -35,6 +35,17 @@ describe("DocumentLines", () => {
     expect(await screen.findByText("Отправлено: 300.")).toBeInTheDocument();
   });
 
+  it("names how many cards the server did not take", async () => {
+    server.use(
+      http.post("/api/v1/crystals/:id/versions", () =>
+        HttpResponse.json({ ...run("send_cards", 199), skipped: 1, total: 200 }),
+      ),
+    );
+    await renderWithApp(<DocumentLines crystal="c1" documents={{ changed: 200, newer: 0, look: 0 }} />);
+    await userEvent.click(screen.getByRole("button", { name: "Отправить" }));
+    expect(await screen.findByText("Отправлено: 199. Пропущено: 1.")).toBeInTheDocument();
+  });
+
   it("updates the own cards by one click and shows nothing when all are the same", async () => {
     server.use(http.post("/api/v1/crystals/:id/versions", () => HttpResponse.json(run("update_cards", 12))));
     await renderWithApp(<DocumentLines crystal="c1" documents={{ changed: 0, newer: 12, look: 0 }} />);

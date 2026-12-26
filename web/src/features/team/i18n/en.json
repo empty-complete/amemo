@@ -274,6 +274,7 @@
       "look": "To look at: {{count}}",
       "sent": "Sent: {{count}}.",
       "taken": "Updated: {{count}}.",
+      "skipped": "Skipped: {{count}}.",
       "do": {
         "send": "Send",
         "update": "Update",
