@@ -156,7 +156,8 @@ def test_a_taken_declined_version_the_server_lost_sends_from_its_confirmed_base(
     with sync.applying(b.conn, b.crystal):                 # its state, apart from the write and its triggers
         b.conn.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
         try:
-            b.conn.execute("UPDATE atom_revision SET review_state = 'declined' WHERE id = %s", (branch,))
+            b.conn.execute("UPDATE atom_revision SET review_state = 'declined', reviewed_by = %s, "
+                           "reviewed_at = recorded_at WHERE id = %s", (b.agent, branch))
         finally:
             b.conn.execute("ALTER TABLE atom_revision ENABLE TRIGGER atom_revision_immutable")
     b.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
