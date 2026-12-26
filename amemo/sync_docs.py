@@ -1014,12 +1014,33 @@ def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str
             "object_version o WHERE o.object_id = v.object_id AND o.digest IS NOT NULL AND o.digest <> %(d)s AND "
             "NOT EXISTS (SELECT 1 FROM sync_file f WHERE f.crystal = %(c)s AND f.digest = o.digest AND "
             "(f.sent_by IS NULL OR f.removed_at IS NOT NULL)))", {"d": digest, "c": crystal}).fetchall()]
+    dropped = []
     for object_id in drop:
         try:
             store.drop(object_id)
+            dropped.append(object_id)
         except Exception:                          # noqa: BLE001 — the bytes stay unread: stored() says not_sent
             log.warning("take back: the bytes of %s stay in the store", object_id, exc_info=True)
+    _forget_dropped(conn, store, dropped)
     return {"digest": digest, "taken": True}
+
+
+def _forget_dropped(conn, store, dropped: list) -> None:
+    """The rows of object_copy of the objects whose bytes were dropped go, as in copies.forget: a row left behind made
+    every later full snapshot demand the copy (reading files-lists-3). A digest found in another object of the store
+    is noted there."""
+    if not dropped or conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is None:
+        return
+    from . import objects
+    with conn.transaction():
+        objects._lock(conn)
+        digests = [r[0] for r in conn.execute(
+            "DELETE FROM object_copy WHERE layout = 'object' AND object_id = ANY(%s) RETURNING digest",
+            (dropped,)).fetchall()]
+        for d in digests:
+            got = copies.where(conn, store, d)
+            if got is not None:
+                copies._note(conn, d, got[0], got[1] if got[0] == "object" else None, got[2], "before", None)
 
 
 log = logging.getLogger(__name__)
