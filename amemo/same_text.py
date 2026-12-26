@@ -9,7 +9,9 @@
   norm_hash(pages) — хэш нормализованного текста страниц.
   remember(conn, digest, pages) — записать хэш в object_facts.text_norm.
   decide(conn, object_id, old_n, new_n, pages) — True и строка object_text_equal, когда текст тот же.
-  same(conn, a, b) — отпечатки a и b одной группы."""
+  same(conn, a, b) — отпечатки a и b одной группы.
+  kin(conn, object_id, n) — другие версии объекта с тем же текстом, что у n, сначала новые: файл любой из них
+    показывает источник версии n (6.6; только показ — не обмен и не отправка: там нужны те же байты)."""
 from __future__ import annotations
 
 import hashlib
@@ -67,3 +69,14 @@ def decide(conn: psycopg.Connection, object_id: uuid.UUID, old_n: int, new_n: in
         conn.execute("INSERT INTO object_text_equal (digest, same_as) VALUES (%s, %s) ON CONFLICT (digest) DO NOTHING",
                      (new, _root(conn, old)))
     return equal
+
+
+def kin(conn: psycopg.Connection, object_id: uuid.UUID, n: int) -> list[int]:
+    """Номера других версий объекта, чей отпечаток в одной группе с версией n (object_text_equal), новые первыми."""
+    if conn.execute("SELECT to_regclass('object_text_equal')").fetchone()[0] is None:      # база до 0070
+        return []
+    root = ("coalesce((SELECT e.same_as FROM object_text_equal e WHERE e.digest = {v}.digest), {v}.digest)")
+    return [r[0] for r in conn.execute(
+        f"SELECT w.n FROM object_version w JOIN object_version v ON v.object_id = w.object_id AND v.n = %s "
+        f"WHERE w.object_id = %s AND w.n <> v.n AND w.digest IS NOT NULL AND v.digest IS NOT NULL "
+        f"AND {root.format(v='w')} = {root.format(v='v')} ORDER BY w.n DESC", (n, object_id)).fetchall()]

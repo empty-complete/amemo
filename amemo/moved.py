@@ -173,7 +173,16 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         if row is not None:
             places.note(conn, object_id, row[0], Path(file), added_by=agent, at=at, st=st)
             return None
-        old = conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (object_id,)).fetchone()[0]
+        # these bytes are another known personal file moved or renamed onto this path, not an edit of this one: the
+        # place goes to that file, this object's place is marked gone (note) and _not_found looks for it
+        other = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s AND object_id <> %s AND NOT "
+                             "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = object_version.object_id) "
+                             f"ORDER BY {objects.personal_first(conn)}, n DESC LIMIT 1",
+                             (digest, object_id)).fetchone()
+        if other is not None:
+            places.note(conn, other[0], other[1], Path(file), added_by=agent, at=at, st=st)
+            return None
+        old =conn.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (object_id,)).fetchone()[0]
         n = old + 1
         conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                      "VALUES (%s, 'file', %s, %s, %s, %s)", (object_id, n, digest, st.st_size, at))
@@ -203,7 +212,10 @@ def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> di
     rows = conn.execute(
         "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p JOIN "
         "object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE p.kind = 'path' AND p.gone_at IS NULL AND "
-        "v.n = (SELECT max(n) FROM object_version w WHERE w.object_id = p.object_id)").fetchall()
+        "v.n = (SELECT max(n) FROM object_version w WHERE w.object_id = p.object_id) "
+        # an object of a cloud crystal never gets a version here: the server refuses it (object_conflict); the
+        # changed file becomes an object of its own when it is cited or added (read-4 moved-select-3)
+        "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = p.object_id)").fetchall()
     for row in rows:
         place = places.Place(*row)
         if places.reach(place) is not None:

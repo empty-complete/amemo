@@ -241,7 +241,7 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
            quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None,
-           card_origin: str | None = None, owned: Sequence = ()) -> Submitted:
+           card_origin: str | None = None, owned: Sequence = (), meet: bool = True) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -310,7 +310,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
             written = _write(conn, batch, plans, checks, report, levels, degraded, agent=agent, activity=activity,
                              reason=reason, crystal=crystal, on_stale=on_stale, received=received, origins=origins,
                              card_origin=card_origin)
-        if not received and written.state == "approved":
+        # meet=False: the caller lets the cards meet itself, after it wrote what the meeting must see (Zotero keys)
+        if not received and meet and written.state == "approved":
             _meet_cards(conn, batch, written, agent=agent)
         return written
     except _Stale as e:

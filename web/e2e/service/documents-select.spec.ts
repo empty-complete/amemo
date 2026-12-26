@@ -88,3 +88,14 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
   await expect(bar(page)).toHaveCount(0);
   await expect(row(page, `placed-${tag}`)).toBeVisible();
 });
+
+test("«Хранить копию» in the bar keeps a copy of each chosen file", async ({ page }) => {
+  await page.goto("./documents");
+  const tag = randomUUID().slice(0, 6);
+  await addByPath(page, `keep-${tag}.pdf`);
+  await expect(row(page, `keep-${tag}`)).toContainText("На месте");
+  await page.getByRole("checkbox", { name: `keep-${tag}` }).check();
+  await bar(page).getByRole("button", { name: "Хранить копию" }).click();
+  await expect(bar(page)).toHaveCount(0);
+  await expect(row(page, `keep-${tag}`)).toContainText("Копия");
+});

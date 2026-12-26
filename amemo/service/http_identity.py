@@ -119,8 +119,20 @@ async def open_window(request: Request) -> JSONResponse:
 
 
 async def make(request: Request) -> JSONResponse:
-    """«Сделать»: ключ человека из `none`."""
-    result = await _run(request, "making a private key", lambda c, s, a, u, n: _whole(c, a, keyfile.make(c, s, u)))
+    """«Сделать»: ключ человека из `none`. A server already names an id of this person (the key is on another
+    computer): 409 key_elsewhere, unless the body says {"anyway": true} («Сделать новый», everything is lost) —
+    a second id would bar the real one at the server (repairs-net-1). The body is optional."""
+    from .. import people
+
+    empty = request.headers.get("content-length", "0").strip() == "0" and "transfer-encoding" not in request.headers
+    body = {} if empty else await _body(request)
+    anyway = body.get("anyway") is True
+
+    def run(c, s, a, u, n):
+        if not anyway and people.key_elsewhere(c, str(u)):
+            raise problems.Problem(409, "key_elsewhere", "the key of this person is on another computer: enter it")
+        return _whole(c, a, keyfile.make(c, s, u))
+    result = await _run(request, "making a private key", run)
     return JSONResponse(result, headers=NO_STORE)
 
 

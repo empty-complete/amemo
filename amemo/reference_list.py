@@ -16,7 +16,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import records, visibility
+from . import cards, records, visibility
 from .cite import citekeys
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -65,17 +65,20 @@ def _card_row(conn, atom_id) -> tuple | None:
 
 
 def _holder_card(conn, holder) -> uuid.UUID | None:
+    # a card joined into another (merged_into) leads to the card that stays: the quote still names the joined one
+    holder = records.follow(conn, holder)
     if _card_row(conn, holder):
         return holder
     row = conn.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (holder,)).fetchone()
-    return row[0] if row and _card_row(conn, row[0]) else None
+    card = records.follow(conn, row[0]) if row else None
+    return card if card is not None and _card_row(conn, card) else None
 
 
 def _file_card(conn, object_id) -> uuid.UUID | None:
     rows = conn.execute(
         "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
-        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} LIMIT 2",
+        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} AND {cards.not_copy()} LIMIT 2",
         (list(RETIRED), object_id)).fetchall()
     return rows[0][0] if len(rows) == 1 else None
 
@@ -93,7 +96,8 @@ def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
         for object_id, holder in conn.execute(
                 "SELECT s.object_id, s.edition_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
                 "WHERE r.atom_id = %s ORDER BY s.position", (record_id,)).fetchall():
-            add(_holder_card(conn, holder) if holder is not None else _file_card(conn, object_id))
+            card = _holder_card(conn, holder) if holder is not None else None
+            add(card if card is not None or object_id is None else _file_card(conn, object_id))
     return out
 
 

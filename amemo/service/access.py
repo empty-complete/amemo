@@ -127,6 +127,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/tasks"): M,
     # синхронизация: новые записи и связи участника — тот же check.submit от его имени, что POST /submit
     ("PUT", f"{V}/sync/objects/{{digest}}"): M, ("POST", f"{V}/sync/push"): M,
+    # «Забрать файл» (lit-31): отправитель или администратор (sync_docs.take_back); только человек
+    ("DELETE", f"{V}/sync/objects/{{digest}}"): _r(MEMBER, person=True),
     # отменить пакет: участник — свой, администратор — любой
     ("POST", f"{V}/changesets/{{id}}/revert"): _r(MEMBER, person=True, scope="own_changeset"),
     # дубликаты (спецификация 2026-12-15-amemo-duplicates-design): видеть похожие и предложенный текст — читателю;
@@ -159,6 +161,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
     ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
     ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
+    ("POST", f"{V}/team/admit"): A,                       # «Впустить» после восстановления из копии (net-10)
     # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8): читает любой участник и токен агента;
     # меняет администратор-человек; страница за ссылкой — без входа, под общим пределом
     ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
@@ -285,11 +288,14 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/connections/disconnect"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
+    ("DELETE", f"{V}/crystals/{{id}}/files/{{digest}}"): DEV,
     # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,
     # предпросмотр публикации и раздел «Команда» подключённого кристалла — всё это делает amemo участника
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC,
     ("GET", f"{V}/asks"): LOC, ("DELETE", f"{V}/asks/{{aid}}"): LOC, ("POST", f"{V}/asks/{{aid}}/connect"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/asks"): LOC, ("POST", f"{V}/crystals/{{id}}/team/asks/{{aid}}"): LOC,
+    ("POST", f"{V}/remotes/key"): LOC, ("POST", f"{V}/crystals/{{id}}/remote/key"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/admit"): LOC,
     ("POST", f"{V}/remotes/pair"): LOC, ("POST", f"{V}/identity/computers/link"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,

@@ -190,3 +190,26 @@ test("no «Назначить владельцем» when the server keeps no pa
   await screen.findByRole("region", { name: W.members });
   expect(screen.queryByRole("button", { name: about.about.make_owner })).not.toBeInTheDocument();
 });
+
+test("a restored server: «Копия от …: проверьте участников.» and «Впустить» lets the members in by key", async () => {
+  const user = userEvent.setup();
+  connectTeam({ role: "admin" });
+  let held: { at: string; copied_at: string } | null = {
+    at: "2026-12-26T09:00:00Z",
+    copied_at: "2026-12-20T10:00:00Z",
+  };
+  let admitted = 0;
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/team/settings`, () => HttpResponse.json({ pass_on: false, held })),
+    http.post(`/api/v1/crystals/${TEAM}/team/admit`, () => {
+      admitted += 1;
+      held = null;
+      return HttpResponse.json({ held: null });
+    }),
+  );
+  await admin();
+  expect(await screen.findByText(W.copy_of.replace("{{date}}", "20 декабря 2026 г."))).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: W.let_in }));
+  await waitFor(() => expect(admitted).toBe(1));
+  await waitFor(() => expect(screen.queryByRole("button", { name: W.let_in })).not.toBeInTheDocument());
+});

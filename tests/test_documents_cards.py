@@ -159,8 +159,12 @@ def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and
     kb.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, 'free.pdf', 1, 'drop', "
                "now())", (b.digest,))
     assert document_list.remove(kb, [str(card_b), str(card_c)], agent=PERSON) == {"removed": 2}
-    listed = {r["card"] for r in rows(kb, store)["items"]}
+    page = rows(kb, store)
+    listed = {r["card"] for r in page["items"]}
     assert str(card_b) not in listed and str(card_c) not in listed and str(card_a) in listed
+    # the file of a removed card does not come back as a row without a card, and «Создать» has nothing to make
+    assert not {str(b.object_id), str(c.object_id)} & {r["object"] for r in page["items"]}
+    assert page["no_card"] == 0
     assert kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
                       (b.object_id,)).fetchone()[0] == 0
     assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (b.digest,)).fetchone()[0] == 0
