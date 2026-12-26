@@ -73,7 +73,8 @@ jobs:
           "$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode" --version
           export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
           export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
-          pytest -q tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
+          # -vv: a failed assertion shows in full (the linker's state, the provider's calls, the client's stderr)
+          pytest -vv tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
       # two processes (-n 2: what -n auto gave in the measured rounds), a file stays whole in one process
       # (--dist loadfile), each process with its own database (tests/conftest.py); the tests marked serial (they
       # measure time or need the test server for themselves) run after them, alone; both runs always happen
