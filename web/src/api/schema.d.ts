@@ -4741,7 +4741,7 @@ export interface components {
         DialogueStart: {
             thread: string | null;
             client_key: string;
-            /** @description Server-registered dialogue intent */
+            /** @description Server-registered dialogue intent. ontology: the scope is one crystal with atoms null, the message is a request in plain words, sources is empty; the run answers with a preview token of the crystal's ontology, never applied */
             intent: string;
             context: components["schemas"]["DialogueContext"];
         };

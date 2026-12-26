@@ -156,6 +156,8 @@ export function DialogueComposer({
         setOffer({ key: revisionKey, value });
         return;
       }
+      // /ontology in plain words: one ontologist run for the crystal; a built-in name or JSON is previewed here
+      let ontologyWords: { crystal: string; message: string } | null = null;
       if (/^\/ontology(?:\s|$)/.test(text)) {
         const crystals = entries.filter((e) => e.kind === "mention" && e.type === "crystal");
         const crystal = crystals[0];
@@ -169,19 +171,29 @@ export function DialogueComposer({
           .slice("/ontology".length)
           .replace("&" + crystal.label, "")
           .trim();
-        const request: Record<string, unknown> = ["core", "research", "project"].includes(raw)
-          ? { builtin: raw }
-          : JSON.parse(raw);
-        const { preview } = data(
-          await api.POST("/catalyst/dialogue/preview", {
-            body: { command: "ontology", crystal: crystal.id, request },
-          }),
-        );
-        return { key, text, entries, impact: preview as Preview, label: crystal.label };
+        if (raw && !["core", "research", "project"].includes(raw) && !raw.startsWith("{")) {
+          ontologyWords = { crystal: crystal.id, message: raw };
+        } else {
+          const request: Record<string, unknown> = ["core", "research", "project"].includes(raw)
+            ? { builtin: raw }
+            : JSON.parse(raw);
+          const { preview } = data(
+            await api.POST("/catalyst/dialogue/preview", {
+              body: { command: "ontology", crystal: crystal.id, request },
+            }),
+          );
+          return { key, text, entries, impact: preview as Preview, label: crystal.label };
+        }
       }
       if (confirmed && (!revision || !activeOffer)) throw Error(t("dialogue.revision_scope"));
-      const context =
-        revision && activeOffer
+      const context = ontologyWords
+        ? {
+            scope: { crystals: [ontologyWords.crystal], atoms: null },
+            message: ontologyWords.message,
+            sources: [],
+            ui_language: langOf(i18n.language),
+          }
+        : revision && activeOffer
           ? {
               message: "/deep_revision",
               scope: activeOffer.scope,

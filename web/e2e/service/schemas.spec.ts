@@ -123,8 +123,8 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await expect(picker).toBeVisible();
   await picker.getByRole("combobox").fill("Клей держит");
   await page.getByRole("option", { name: "Клей держит на морозе" }).click();
-  // the list stays open on the field after a pick, as in «О чём»: a person closes it
-  await page.keyboard.press("Escape");
+  // the empty list closes after a pick: the next field is reachable with nothing pressed
+  await expect(page.getByRole("listbox")).toHaveCount(0);
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Опыт при −20 °C");
   await page.screenshot({ path: testInfo.outputPath("ru-experiment-link.png") });
   const sent = submitted(page);

@@ -4078,6 +4078,45 @@ const scenes = {
     await page.waitForTimeout(800);
     await shot(page, "78-ontology-wizard");
   },
+  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой «Применить»; ответ, который
+  // не похож на схему, — одна короткая строка.
+  async "79b-ontologist-proposal"(page) {
+    const crystal = "0193b7c2-0000-7000-8000-00000000c001";
+    const step = (n, result) => ({
+      ...dialogueStep(n, "ontologist", "completed", null),
+      result,
+    });
+    const preview = {
+      preview: "0193b7c2-0000-7000-8000-00000000c002",
+      generation: 2,
+      digest: "a".repeat(64),
+      records: 14,
+      links: 6,
+      move: 0,
+      source: {},
+      definitions: {},
+      diff: { added: ["concept.kind.sample", "concept.rel.made_of"], removed: [], changed: [] },
+      conflicts: [],
+    };
+    const proposal = {
+      message: "/ontology Образцы для опытов с клеем",
+      job: { ...dialogueJob(5, "completed", [step(1, { crystal, preview })], null).job },
+    };
+    const invalid = {
+      message: "/ontology Что-нибудь про клей",
+      job: { ...dialogueJob(6, "completed", [step(2, { crystal, invalid: true })], null).job },
+    };
+    const panel = await catalystChat(page, { items: [proposal, invalid] });
+    const card = panel.locator(".cat-ontology");
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    const line = panel.getByText(t("dialogue.ontology_invalid"));
+    await line.waitFor();
+    await shot(page, "79b-ontologist-proposal", {
+      card: await box(card),
+      apply: await card.getByRole("button", { name: t("dialogue.ontology_apply") }).count(),
+    });
+  },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
   // попытки, тихая строка повторённой попытки в истории и причина, по которой ревизия остановилась.
   async "79-catalyst-question"(page) {
