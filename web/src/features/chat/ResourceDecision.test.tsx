@@ -53,8 +53,8 @@ test("подписка упёрлась в лимит: один вопрос н�
 });
 
 test.each([
-  ["provider_refused", /не вошёл в аккаунт или не установлен/],
-  ["provider_failed", /сейчас не отвечает/],
+  ["provider_refused", /Нет входа в Claude Code или Codex/],
+  ["provider_failed", /Claude Code или Codex не отвечает\. Продолжить/],
   ["runs_limit", /Запусков Каталиста за сутки больше нет/],
 ] as const)("причина %s — свой короткий текст", async (reason, text) => {
   await renderWithApp(
@@ -124,7 +124,7 @@ test("лимит сбросится позже срока задачи: так �
       refresh={() => {}}
     />,
   );
-  expect(await screen.findByText("Лимит сбросится 25 декабря, задача столько не ждёт")).toBeInTheDocument();
+  expect(await screen.findByText("Лимит сбросится 25 декабря, позже срока задачи")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "На ключе API" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Остановить" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
@@ -140,9 +140,7 @@ test("свои запуски Каталиста кончились: загол�
       refresh={() => {}}
     />,
   );
-  expect(
-    await screen.findByText("Ждёт новых запусков Каталиста за сутки, следующая проверка в 14:30"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Запуски за сутки кончились, проверка в 14:30")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/подписк/);
 });
 
@@ -193,11 +191,7 @@ test("ждёт, потому что нет входа: текст говорит
       refresh={() => {}}
     />,
   );
-  expect(
-    await screen.findByText(
-      "Claude Code или Codex не вошёл в аккаунт или не установлен. Войдите в нём; следующая попытка в 14:30",
-    ),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Войдите в Claude Code или Codex, попытка в 14:30")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/Ждёт подписку/);
 });
 
@@ -211,9 +205,7 @@ test("после трёх сбоев ожидание говорит, что п�
       refresh={() => {}}
     />,
   );
-  expect(
-    await screen.findByText("Claude Code или Codex не отвечает, следующая попытка в 14:30"),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Claude Code или Codex не отвечает, попытка в 14:30")).toBeInTheDocument();
 });
 
 test("время на открытой странице идёт: прошедшее время сменяется на «вот-вот»", async () => {
@@ -250,9 +242,7 @@ test("задачу держит сервис: причина и только о�
   await renderWithApp(
     <ResourceDecision job={job(null, "paused", { held: "input_changed" })} refresh={() => {}} />,
   );
-  expect(
-    await screen.findByText("Подключения или источники изменились. Задача ждёт; её можно остановить."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Подключения или источники изменились. Задача ждёт.")).toBeInTheDocument();
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
 });
 
@@ -267,7 +257,7 @@ test("вопрос без предложения, задачу держит се
   await renderWithApp(
     <ResourceDecision job={job(null, "waiting_user", { held: "connection_required" })} refresh={() => {}} />,
   );
-  expect(await screen.findByText(/Каталисту не на чем работать/)).toBeInTheDocument();
+  expect(await screen.findByText(/Нет модели. Подключите её/)).toBeInTheDocument();
   expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Остановить"]);
 });
 

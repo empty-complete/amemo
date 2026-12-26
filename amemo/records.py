@@ -91,6 +91,10 @@ class Item:
     review_state: Literal["none", "pending"] = "none"
     checkpoint: bool = False
     restore_revision: int | None = None
+    # a proposed version (records of versions, server): only an equal current revision makes a new one needless —
+    # an equal waiting proposal of another person is not this person's version
+    proposal: bool = False
+    parents: list[uuid.UUID] | None = None      # atom_revision.parents (0059): wire ids of the revisions it comes from
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -427,6 +431,7 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
     target = plan.item.target
     try:
         resolved = _resolve_payload(conn, target, plan.item.payload, refs, plan.crystal)
+        resolved = _to_versions_there(conn, resolved, plan.crystal)
         resolved = attachments.pin(conn, resolved)
         body = canon.canonical(resolved, target)
         plan.content_hash = canon.content_hash(body)
@@ -445,6 +450,57 @@ def _prepare_body(conn, plan: _Planned, refs: dict) -> None:
 
 
 TEAM_PAYLOAD_MAX = 1 << 20      # байт тела записи командного кристалла: больше участник не примет (sync.PAYLOAD_MAX)
+
+
+_REF_ID = re.compile(r"(atm|ent):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})")
+
+
+def _to_versions_there(conn, payload, crystal: uuid.UUID | None):
+    """A body written into a copy of a cloud crystal that names an own record whose version is in that crystal (a
+    row there with the same wire id, coalesce(origin, id)) names that row instead: the reference stays inside the
+    crystal, as _check_closed requires, and leaves with the record's wire id. Only whole reference values are
+    replaced, never words of a text."""
+    if _closed(conn, crystal) is None or _closed(conn, crystal)[0] != "client":
+        return payload
+    from . import crystals
+    home = crystal or crystals.main_id(conn)
+    found: set[uuid.UUID] = set()
+
+    def collect(value):
+        if isinstance(value, str):
+            m = _REF_ID.fullmatch(value)
+            if m:
+                found.add(uuid.UUID(m.group(2)))
+        elif isinstance(value, list):
+            for v in value:
+                collect(v)
+        elif isinstance(value, dict):
+            for v in value.values():
+                collect(v)
+    collect(payload)
+    if not found:
+        return payload
+    # the rule of sync_ids.held: the same wire id, or a pair with a cloud row of another id (version_pair, not marked
+    # different)
+    there = {str(a): str(t) for a, t in conn.execute(
+        "SELECT p.mine, c.id FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
+        "WHERE p.crystal = %(h)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
+        "UNION ALL SELECT a.id, t.id FROM atom a JOIN atom t ON t.crystal = %(h)s AND coalesce(t.origin, t.id) = "
+        "coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s) AND a.crystal <> %(h)s",
+        {"h": home, "ids": list(found)}).fetchall()}
+    if not there:
+        return payload
+
+    def swap(value):
+        if isinstance(value, str):
+            m = _REF_ID.fullmatch(value)
+            return f"{m.group(1)}:{there[m.group(2)]}" if m and m.group(2) in there else value
+        if isinstance(value, list):
+            return [swap(v) for v in value]
+        if isinstance(value, dict):
+            return {k: swap(v) for k, v in value.items()}
+        return value
+    return swap(payload)
 
 
 def _closed(conn, crystal: uuid.UUID | None) -> tuple[str, uuid.UUID | None] | None:
@@ -523,9 +579,9 @@ def _unchanged(conn, plan: _Planned) -> tuple[uuid.UUID, int] | None:
     t = plan.item.target
     rows = conn.execute(
         f"(SELECT id, n, content_hash, review_state FROM {t}_current WHERE {t}_id = %(id)s) UNION ALL "
-        f"(SELECT id, n, content_hash, review_state FROM {t}_revision WHERE {t}_id = %(id)s "
+        f"(SELECT id, n, content_hash, review_state FROM {t}_revision WHERE {t}_id = %(id)s AND NOT %(only)s "
         f"AND review_state = 'pending' AND n > coalesce((SELECT n FROM {t}_current WHERE {t}_id = %(id)s), 0) "
-        "ORDER BY n DESC LIMIT 1)", {"id": plan.record_id}).fetchall()
+        "ORDER BY n DESC LIMIT 1)", {"id": plan.record_id, "only": plan.item.proposal}).fetchall()
     for revision_id, n, existing_hash, state in rows:
         if existing_hash == plan.content_hash and (state != "pending" or plan.item.review_state == "pending"):
             # the same words in other code points (NFD typed again as NFC, or the reverse) are a new revision:
@@ -533,6 +589,16 @@ def _unchanged(conn, plan: _Planned) -> tuple[uuid.UUID, int] | None:
             if verbatim.load(conn, t, [revision_id]).get(revision_id, {}) == plan.verbatim:
                 return revision_id, n
     return None
+
+
+def body_hash(conn, item: Item) -> tuple[str, dict]:
+    """(content_hash, verbatim) of the body item would write to its existing record, without writing: the same
+    references, pins and canonical form as commit. Errors — RecordError, as from commit."""
+    plan = _Planned(item, as_uuid(item.record_id), item.payload.get("ref") or f"{PREFIX[item.target]}:{item.record_id}",
+                    new=False)
+    plan.crystal = conn.execute("SELECT crystal FROM atom WHERE id = %s", (plan.record_id,)).fetchone()[0]
+    _prepare_body(conn, plan, {})
+    return plan.content_hash, plan.verbatim
 
 
 def _project_atom(conn, revision_id: uuid.UUID, body: dict) -> None:
@@ -583,23 +649,29 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
     given = _PRESET.get()
     if given is not None and record_id in given.revisions:
         wanted_n = given.revisions[record_id][1]
+        if wanted_n is None:            # a proposed version: the server numbers it under the lock of the record
+            wanted_n = n
         if not plan.new and wanted_n != n:
             # своя ревизия существующей записи (отправка снова после восстановления сервера) — только с номером,
             # которого сервер ждёт: ни одна ревизия не переписывается, номера не перескакивают
             raise RecordError(f"revision_number: {plan.label}: revision {wanted_n} is not the next one on this "
                               f"server ({n})")
-        revision_id, n = given.revisions[record_id]
+        revision_id, n = given.revisions[record_id][0], wanted_n
         _taken(conn, f"{target}_revision", revision_id, "revision")
         if not isinstance(n, int) or isinstance(n, bool) or n < 1:
             raise RecordError(f"{plan.label}: the revision number must be a whole number from 1")
     if n > numbering.N_MAX:
         raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
                           f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
+    # parents (versions of one record, 0059): only when given, so a write without them reads as before
+    extra, values = ("", ()) if not item.parents else (", parents", (list(item.parents),))
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
-        "valid_from, valid_to, recorded_at, review_state) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+        "valid_from, valid_to, recorded_at, review_state" + (", parents" if item.parents else "") +
+        ") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s" + (", %s" if item.parents else "") + ")",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
-         body.get("valid_from"), body.get("valid_to"), at, item.review_state))
+         body.get("valid_from"), body.get("valid_to"), at, item.review_state,
+         *([list(item.parents)] if item.parents else [])))
     if item.restore_revision is not None:
         source = conn.execute("SELECT id, content_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
                               (record_id, item.restore_revision)).fetchone()
@@ -1023,9 +1095,19 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 out["skipped"].append({"ref": ref, "why": "changed_later"})
                 continue
             status = conn.execute(f"SELECT status FROM {t} WHERE id = %s", (record_id,)).fetchone()[0]
-            previous = conn.execute(
-                f"SELECT payload, id FROM {t}_revision WHERE {t}_id = %s AND n < %s AND review_state IN ('none', 'accepted') "
-                "ORDER BY n DESC LIMIT 1", (record_id, n)).fetchone()
+            # a merge (accepting a proposed version) has two parents, the main version before it and the proposal:
+            # undoing it brings back that main text, and the proposal waits again (review.reopen)
+            parents = conn.execute(f"SELECT parents FROM {t}_revision WHERE id = %s", (revision_id,)).fetchone()[0]
+            merge = parents if parents and len(parents) == 2 else None
+            if merge is not None:
+                previous = conn.execute(
+                    f"SELECT payload, id FROM {t}_revision WHERE {t}_id = %s AND coalesce(origin, id) = %s "
+                    "ORDER BY n LIMIT 1", (record_id, merge[0])).fetchone()
+                merge = merge if previous is not None else None
+            if merge is None:
+                previous = conn.execute(
+                    f"SELECT payload, id FROM {t}_revision WHERE {t}_id = %s AND n < %s "
+                    "AND review_state IN ('none', 'accepted') ORDER BY n DESC LIMIT 1", (record_id, n)).fetchone()
             if previous is None:                       # запись создана этим пакетом
                 if status in ("deprecated", "superseded"):
                     out["skipped"].append({"ref": ref, "why": "retired"})
@@ -1045,6 +1127,9 @@ def revert(conn: psycopg.Connection, changeset_id, *, agent: str, reason: str | 
                 if before is not None and before[0] != status:
                     set_status_locked(conn, t, record_id, before[0], agent=agent, reason=why, at=at)
                 out["restored"].append(ref)
+                if merge is not None and review.reopen(conn, t, record_id, merge[1], agent=agent, at=at,
+                                                       changeset_id=new_cs) is not None:
+                    out.setdefault("reopened", []).append(ref)
             touched.append((t, record_id))
         for t, record_id in touched:
             _refresh(conn, t, record_id)

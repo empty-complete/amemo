@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import urllib.parse
+import uuid
 
 import pytest
 
@@ -1055,6 +1056,15 @@ def test_canary_no_cloud_tool_ever_shows_or_changes_hidden_records(svc, kb, name
                                              "summary_plain": {"en": "plain"}, "about": [hidden[0]],
                                              "basis": "author"})], agent="person:ann")
     holder = str(held.revisions[0].record_id)
+    # a hidden version (amemo/versions): the visible bridge has a version in a cloud crystal the chat cannot read;
+    # its text, its crystal's name, its author and its tags carry SECRET
+    from versions_support import cloud_crystal, twin
+    lab = cloud_crystal(kb, f"{SECRET} lab")
+    version = twin(kb, uuid.UUID(bridge.split(":", 1)[1]), lab,
+                   {"kind": "note", "label": {"en": f"{SECRET} {MARK} version"}, "body": {"en": f"{SECRET} version"},
+                    "summary_plain": {"en": f"{SECRET} version"}, "tags": [SECRET], "basis": "author"},
+                   agent=f"person:{SECRET}")
+    hidden.append(f"atm:{version}")
     folders.create(kb, "Inbox", agent="person:ann")
     before = {ref: _rows(kb, ref, kept_by=[holder]) for ref in hidden}
     granted = None

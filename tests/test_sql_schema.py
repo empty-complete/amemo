@@ -47,6 +47,10 @@ NOT_ENUM = {
     ("sync_known", "kind"),
     ("sync_outbox", "state"),
     ("sync_object", "origin"),
+    # версии одной записи (0059): как найдена пара и ответ человека — местные таблицы, не поля схемы записи
+    ("version_pair", "found"),
+    ("version_answer", "answer"),
+    ("mirror_object", "origin"),  # объект копии (0059): тот же признак, что sync_object.origin, и переживает копию базы
     ("catalyst_destination", "purpose"),
     ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено

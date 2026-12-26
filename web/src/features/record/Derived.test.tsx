@@ -89,7 +89,9 @@ test("split refused: 403 for a non-owner and 409 for a stale revision are explai
   ).toBeInTheDocument();
   server.use(http.post("/api/v1/records/:ref/split", () => problem(409, "stale_revision")));
   await userEvent.click(within(dialog).getByRole("button", { name: "Разделить" }));
-  expect(await within(dialog).findByText(/Запись изменилась после проверки/)).toBeInTheDocument();
+  expect(
+    await within(dialog).findByText(/Запись изменилась. Откройте разделение заново/),
+  ).toBeInTheDocument();
 });
 
 test("group: create from linked records, membership and reasoning, map link, stale version, dissolve", async () => {
