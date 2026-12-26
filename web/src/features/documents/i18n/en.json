@@ -34,6 +34,7 @@
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",
+      "failed": "Not read: {{count}}",
       "do": {
         "stop": "Stop",
         "continue": "Continue"

@@ -639,6 +639,11 @@ class AddedFile:
     pages: int | None       # число прочитанных страниц текста (None — текста нет или выброшен)
 
 
+# the text could not be read this time (a fault of OCR or of the disk, not «no text»): nothing is stored, and
+# extraction reads the file again when the text is needed
+_NOT_READ = sources.Extracted(None)
+
+
 def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
     """Отпечаток и текст файла (раздел 6.1). До READ_IN_MEMORY байты читаются один раз в память, отпечаток — из
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
@@ -655,7 +660,7 @@ def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os
     try:
         got = sources.extract_text(file, only=only) if only is not None else sources.extract_text(file)
     except (OSError, sources.OcrError, ValueError, RuntimeError):
-        got = sources.Extracted(None)
+        got = _NOT_READ
     try:
         after = file.stat()
     except OSError:
@@ -680,7 +685,7 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
     numbers = list(got.numbers) if got.numbers is not None else None
     if got.pages is not None:
         pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
-        nums = numbers or list(range(1, len(pages) + 1))
+        nums = numbers if numbers is not None else list(range(1, len(pages) + 1))
         rows = [(digest, k, t, "ocr" if k in got.ocr else "image" if k in got.image else "layer")
                 for k, t in zip(nums, pages)]
     else:
@@ -694,7 +699,7 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
         from . import same_text
         same_text.remember(conn, digest, got.pages)        # the fast path of «the same text» (lit-9, 6.6)
     count = got.total if numbers is not None else len(got.pages)
-    read = numbers or list(range(1, count + 1))
+    read = numbers if numbers is not None else list(range(1, count + 1))
     if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is not None:
         conn.execute("INSERT INTO object_facts (digest, pages, read_pages, read_at) VALUES (%s, %s, %s::jsonb, %s) "
                      "ON CONFLICT (digest) DO UPDATE SET pages = EXCLUDED.pages, read_pages = EXCLUDED.read_pages, "
@@ -722,8 +727,22 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
             raise ObjectError("a team server adds no file from a path", code="unavailable")
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
                            f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
+        try:
+            key = places.form(file).key
+        except places.NoDistro:
+            key = None
+        # the same path with new bytes (edited in place) is a new version of its own object, as in ingest (6.6)
+        same = conn.execute("SELECT p.object_id FROM object_place p WHERE p.kind = 'path' AND p.key = %s "
+                            "AND p.gone_at IS NULL AND NOT EXISTS (SELECT 1 FROM sync_object s "
+                            "WHERE s.object_id = p.object_id)", (key,)).fetchone() if key and row is None else None
         if row is not None:
             version = Version(row[0], row[1], digest, "file", created=False)
+        elif same is not None:
+            n = conn.execute("SELECT max(n) + 1 FROM object_version WHERE object_id = %s", (same[0],)).fetchone()[0]
+            conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                         "VALUES (%s, 'file', %s, %s, %s, %s)", (same[0], n, digest, st.st_size, at))
+            review.on_new_version(conn, same[0], n, agent=agent, at=at)
+            version = Version(same[0], n, digest, "file", created=True)
         else:
             object_id = uuid7()
             conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) "
@@ -732,7 +751,7 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
                          "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, st.st_size, at))
             version = Version(object_id, 1, digest, "file", created=True)
         places.note(conn, version.object_id, version.n, file, added_by=agent, at=at, st=st)
-        pages = _keep_text(conn, digest, got, at) if got is not None else None
+        pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
     return AddedFile(version, got is None, pages)
 
 
@@ -758,7 +777,7 @@ def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, pla
             version = Version(object_id, 1, digest, "file", created=True)
         if place is not None:
             places.note(conn, version.object_id, version.n, place, added_by=agent, at=at)
-        pages = _keep_text(conn, digest, got, at) if got is not None else None
+        pages = _keep_text(conn, digest, got, at) if got is not None and got is not _NOT_READ else None
     return AddedFile(version, got is None, pages)
 
 
