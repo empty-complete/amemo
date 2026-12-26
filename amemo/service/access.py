@@ -173,6 +173,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/people/cards"): _r(READER, person=True), ("PUT", f"{V}/people/cards"): _r(READER, person=True),
     ("DELETE", f"{V}/people/cards/me"): _r(READER, person=True),
     ("DELETE", f"{V}/team/people/{{id}}"): A, ("PUT", f"{V}/team/people/{{id}}"): A,
+    ("GET", f"{V}/team/people"): A, ("PUT", f"{V}/team/people"): A,
     ("GET", f"{V}/team/ids"): A, ("POST", f"{V}/team/ids/{{uid}}"): A,
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
@@ -308,7 +309,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/people/{{who}}/apart"): LOC,
     # своя визитка (net-12): черновик, «Показать», «Убрать»
     ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
-    ("POST", f"{V}/people/me/remove"): LOC,
+    ("POST", f"{V}/people/me/remove"): LOC, ("POST", f"{V}/people/me/deny"): LOC,
+    ("DELETE", f"{V}/people/me/before"): LOC, ("POST", f"{V}/people/clear"): LOC, ("PUT", f"{V}/people/settings"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/team/people"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/people"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
     ("GET", f"{V}/zotero"): OWN, ("PUT", f"{V}/zotero"): OWN, ("GET", f"{V}/zotero/collections"): OWN,
