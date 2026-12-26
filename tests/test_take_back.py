@@ -116,3 +116,28 @@ def test_a_pdf_attached_to_a_note_is_off_and_a_picture_on(two):
                    crystal=a.personal)["records"][0]["record_id"]
     choice = sync.file_choice(a.conn, sync.get(a.conn, a.name), [uuid.UUID(str(note))], None)
     assert choice == {attached[0][1]: False}                # the PDF is off; the picture is not named: it goes
+
+
+def test_read7_files_lists_1_taking_back_leaves_the_same_file_another_member_sent(two):
+    """A and B each write a record with the same file into the cloud crystal, each ticked. A takes the file back:
+    B's object keeps its bytes, B is now its sender, and the file stays readable."""
+    from test_files_in_place import _cited, _team_fact, _team_md
+    a, b, server = two["a"], two["b"], two["server"]
+    digests = set()
+    for m in (a, b):
+        (m.docs / "договор.md").write_text(_team_md("Срок поставки десять дней."), encoding="utf-8")
+        made = m.write(_team_fact("Командная", ("договор.md", "Срок поставки десять дней.")))
+        [(_, _, digest)] = _cited(m.conn, made["records"][0]["record_id"])
+        m.conn.execute("INSERT INTO cloud_file (remote, digest, send) SELECT id, %s, true FROM remote WHERE name = %s "
+                       "ON CONFLICT (remote, digest) DO UPDATE SET send = true", (digest, m.name))
+        m.exchange()
+        digests.add(digest)
+    [digest] = digests
+    held = {r[0] for r in server.execute("SELECT DISTINCT object_id FROM object_version WHERE digest = %s", (digest,))}
+    if len(held) < 2:
+        pytest.skip("B's record cited A's object: one sending, nothing to keep apart")
+    sync.take_back(a.conn, a.name, digest, store=a.store)
+    crystal = sync_docs.team_crystal(server)
+    assert sync_docs.stored(server, crystal, digest)
+    b_uid = b.conn.execute("SELECT uid FROM person WHERE agent = %s", (b.agent,)).fetchone()[0]
+    assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchone() == (b_uid,)
