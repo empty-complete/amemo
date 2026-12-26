@@ -254,3 +254,28 @@ test("on the page of a team server a record of kind document opens as a note: th
   expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
   expect(asked).toBe(false);
 });
+
+test("what is typed in the form of a card stays when the card gets a new revision", async () => {
+  const user = userEvent.setup();
+  const CARD = "atm:0190f0a0-0000-7000-8000-000000000001";
+  let revision = 1;
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...views[A3],
+        ref: CARD,
+        revision,
+        sources: [],
+        payload: { kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } },
+      }),
+    ),
+  );
+  const { client } = await renderWithApp(<RecordPage recordRef={CARD} view="human" />, `/atom/${CARD}`);
+  await user.click(await screen.findByRole("button", { name: "Править" }));
+  await user.clear(screen.getByLabelText("Название"));
+  await user.type(screen.getByLabelText("Название"), "Ветер и снег");
+  revision = 2;
+  await client.invalidateQueries({ queryKey: ["record", CARD] });
+  await waitFor(() => expect(client.getQueryData<{ revision: number }>(["record", CARD])?.revision).toBe(2));
+  expect(screen.getByLabelText("Название")).toHaveValue("Ветер и снег");
+});

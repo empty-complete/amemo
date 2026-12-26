@@ -116,6 +116,8 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
       setEditing(false);
       refresh();
     },
+    // a refusal (the card got a revision meanwhile): the record is read again, the form stays open with the text
+    onError: () => void client.invalidateQueries({ queryKey: ["record", view.ref] }),
   });
   const correct = useMutation({
     mutationFn: async () => data(await api.POST("/documents/status", { body: { cards: [id] } })),
@@ -136,7 +138,8 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
       />
     );
   const all = types.data ?? [];
-  const bib: Bib = card.data?.bib ?? (isCard ? (payload.bib as Bib) : {});
+  // the bib of the record itself: it always belongs to view.revision, the base of a save
+  const bib: Bib = isCard ? (payload.bib as Bib) : {};
   const files: DocumentFile[] =
     card.data?.files ??
     view.sources
@@ -189,8 +192,9 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
       />
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
       <CardForm
-        // a saved revision is another form: nothing typed before stays
-        key={`${view.revision}-${editing}`}
+        // a saved revision is another form; while it is open, a new revision (an accepted proposal, another window)
+        // keeps what is typed: only the touched fields go over the current bib
+        key={editing ? "edit" : String(view.revision)}
         bib={bib}
         types={all}
         editing={editing}
