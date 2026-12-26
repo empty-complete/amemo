@@ -5,7 +5,9 @@ import socket
 import time
 from types import SimpleNamespace
 
+import psycopg
 import pymupdf
+from psycopg.conninfo import make_conninfo
 
 from amemo import doc_jobs, objects, sources
 
@@ -82,6 +84,10 @@ def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_ever
                          by="person:ann")
     while doc_jobs.view(pg)[0]["done"] < 5:
         doc_jobs.tick(pg, ctx, budget=0.01)
+    # another service on the same base is at a step: this one takes no file, so no file is counted twice
+    with psycopg.connect(make_conninfo(pg.info.dsn, password=pg.info.password), autocommit=True) as other:
+        other.execute("SELECT pg_advisory_lock(%s)", (doc_jobs.JOBS_LOCK,))
+        assert doc_jobs.tick(pg, ctx, budget=0.2) is False
     assert doc_jobs.stop(pg, job["id"])["state"] == "stopped"
     middle = doc_jobs.view(pg)[0]
     assert doc_jobs.tick(pg, ctx, budget=0.2) is False                 # nothing goes on after «Стоп»

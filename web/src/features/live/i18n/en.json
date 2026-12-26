@@ -1,0 +1,16 @@
+{
+  "live": {
+    "one": "{{a}} is editing",
+    "few": "{{names}} are editing",
+    "many": "{{a}} and {{count}} more are editing",
+    "since": "since {{time}}",
+    "too": "{{name}} is editing too",
+    "you_there": "You are on another computer: {{name}}",
+    "in_crystal": "{{name}} is editing in crystal “{{crystal}}”",
+    "open": "Open",
+    "own": "Own version",
+    "changed": "The record changed: {{name}}",
+    "merge": "Merge",
+    "someone": "Someone"
+  }
+}

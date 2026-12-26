@@ -60,14 +60,14 @@ def phase(name: str):
 
 
 class Middleware:
-    """Pure ASGI: times http requests to /api/; contextvars carry the timer into the thread pool
+    """Pure ASGI: times http requests to /api/ (not the channel /api/v1/live: a stream is long by design); contextvars carry the timer into the thread pool
     (anyio.to_thread.run_sync, under starlette's run_in_threadpool, runs the function in a copy of the context)."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or not scope["path"].startswith("/api/"):
+        if scope["type"] != "http" or not scope["path"].startswith("/api/") or scope["path"].startswith("/api/v1/live"):
             await self.app(scope, receive, send)
             return
         headers = dict(scope.get("headers") or [])
