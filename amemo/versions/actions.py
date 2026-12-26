@@ -586,7 +586,9 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
         raise VersionError("an own version goes into a personal crystal, not a cloud one", code="cloud_target")
     crystals.require_active(conn, target)
     wire = conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s", (cloud_id,)).fetchone()[0]
-    status = lower("verified", dot["status"]) if dot["status"] in store.LIVE else "needs_review"
+    # a new record of a person is verified or waits for review (check.run takes only these two): an unchecked cloud
+    # text — draft, auto_verified, needs_review — gives an own version on review, as the personal copy does (M18)
+    status = "verified" if dot["status"] == "verified" else "needs_review"
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 17))", (f"own atm:{cloud_id} {target}",))
         # looked for under the lock: two clicks at once make one own version (actions-5); a pair marked «это разные

@@ -261,7 +261,7 @@ HANDLED = (Problem, api.CheckRejected, api.Ambiguous, api.Forbidden, api.ReadOnl
            api.RunCredentialRequired, api.Conflict, binding.Conflict, link_review.LinkReviewError,
            records.RecordError, review.ReviewError, FolderError, TagError, MigrationError, mine.MineError, tasks.TaskError, bundle.BundleError,
            updates.UpdateError, team.TeamError, sync.SyncError, sync_docs.SyncError,
-           objects.ObjectError, CheckError,
+           objects.ObjectError, CheckError, VersionError,
            db.BaseNameError, vocab.VocabError, CanonError, PackError, embed.EmbeddingError, api.StoreUnavailable,
            api.QuotaExceeded, psycopg.OperationalError, psycopg.DataError, HTTPException, ValueError, Exception)
 HANDLERS = {cls: handle for cls in HANDLED}
