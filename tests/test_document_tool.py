@@ -31,7 +31,9 @@ def test_p11_1_p11_3_the_card_its_origins_proposals_and_the_text_of_a_file_in_th
         got = document_tool.read(kb, store, ref)
         assert got["card"] == f"atm:{card}" and got["bib"]["title"] == "Метеостанции"
         assert set(got["origins"]) >= {"title", "type"}
-        assert [p["fields"]["publisher"]["value"] for p in got["proposals"]] == ["Гидрометеоиздат"]
+        # fields of a proposal as card_proposals.open_ gives them: [{name, value, current}]
+        assert [(f["name"], f["value"]) for p in got["proposals"] for f in p["fields"]] == [
+            ("publisher", "Гидрометеоиздат")]
         [file] = got["files"]
         assert file["text"]["pages"] and file["text"]["pages"][0]["page"] == 1
     assert "highlight" not in json.dumps(got) and "annotation" not in json.dumps(got)       # П11.3
