@@ -752,9 +752,30 @@ async def document_settings(request: Request) -> JSONResponse:
             wake = getattr(state, "embed_wake", None)
             if body["semantic"] and wake is not None:
                 wake.set()                        # досчитать вектора записей, сделанных без поиска, сразу (M8)
-    return JSONResponse(await _call(request, lambda conn: doc_settings.view(
-                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))),
+    return JSONResponse(await _call(request, lambda conn: doc_settings_view(state, conn, request)),
                         headers={"Cache-Control": "no-store"})
+
+
+async def download_search_model(request: Request) -> JSONResponse:
+    """«Скачать» модель смыслового поиска (G25b): загрузка в фоне по нажатию человека своего приложения; ответ — тот
+    же DocumentSettings, search.download показывает, сколько уже скачано."""
+    from .. import model_download
+
+    state = request.app.state
+    session.person_only(request, "downloading the semantic search model")
+
+    def ready():
+        state.provider_chosen = False               # выбрать provider заново: у модели теперь есть файлы
+
+    model_download.start(state.pool.connection, on_ready=ready)
+    return JSONResponse(await _call(request, lambda conn: doc_settings_view(state, conn, request)), status_code=202,
+                        headers={"Cache-Control": "no-store"})
+
+
+def doc_settings_view(state, conn, request: Request) -> dict:
+    from .. import doc_settings
+
+    return doc_settings.view(conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))
 
 
 def merge_preview(request: Request) -> JSONResponse:
@@ -1509,6 +1530,7 @@ ROUTES = [
     Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
     Route(f"{API}/duplicates/scan", scan_duplicates, methods=["POST"]),
     Route(f"{API}/settings/documents", document_settings, methods=["GET", "PUT"]),
+    Route(f"{API}/settings/documents/model", download_search_model, methods=["POST"]),
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),

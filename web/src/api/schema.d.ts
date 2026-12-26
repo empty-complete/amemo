@@ -666,6 +666,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/documents/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download the semantic search model (~250 MB) in the background, the same as `amemo embed enable --yes`: then register it, compute the vectors and make it active, also when another model was active. Only on the person's press; a second press while it runs starts nothing. search.download shows the progress. Only the person of the app; off on a team server */
+        post: operations["downloadSearchModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech/models": {
         parameters: {
             query?: never;
@@ -5430,6 +5447,14 @@ export interface components {
                 why: "no_package" | "no_model" | "other_model" | "failed" | null;
                 /** @description While loading: records still without a vector, when known */
                 missing: number | null;
+                /** @description The download started by «Скачать» (POST /settings/documents/model) */
+                download?: {
+                    /** @enum {string} */
+                    state: "idle" | "downloading" | "preparing" | "done" | "failed";
+                    bytes: number;
+                    total: number;
+                    error?: string | null;
+                };
                 /** @description The switch: false — backend = none */
                 on: boolean;
                 /** @description AMEMO_BACKEND sets it */
@@ -9721,6 +9746,27 @@ export interface operations {
         responses: {
             /** @description OK */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    downloadSearchModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
