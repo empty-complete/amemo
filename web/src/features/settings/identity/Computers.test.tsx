@@ -2,8 +2,8 @@
 // saved: «Ключ был открыт», and «Новый ключ» opens with «Прежний украден» ticked; «Ноутбук ваш?» «Да» signs.
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { vi } from "vitest";
 import { HttpResponse, http } from "msw";
+import { vi } from "vitest";
 import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
 import { keyMock, SAMPLE_IDS } from "../../../mocks/keys";

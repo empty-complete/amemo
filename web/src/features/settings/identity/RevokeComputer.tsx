@@ -9,7 +9,10 @@ import { InfoTip } from "../../../ui/InfoTip";
 import { type Computer, type KeyState, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 
-type Result = { crystals: { crystal: string; name: string; state: "closed" | "waiting" | "unknown" }[]; after: string };
+type Result = {
+  crystals: { crystal: string; name: string; state: "closed" | "waiting" | "unknown" }[];
+  after: string;
+};
 
 export function RevokeComputer({
   computer,
