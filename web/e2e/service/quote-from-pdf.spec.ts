@@ -23,7 +23,9 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
   // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
-  await page.getByRole("link", { name: "Wind loads on facades are taken from the code", exact: true }).click();
+  await page
+    .getByRole("link", { name: "Wind loads on facades are taken from the code", exact: true })
+    .click();
   const card = decodeURIComponent(page.url()).match(UUID)?.[1] ?? "";
   const got = await page.request.get(`./api/v1/documents/${card}`);
   const object = (await got.json()).files[0].object as string;
@@ -46,7 +48,9 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
 
   await expect(page).toHaveURL(/\/new\?.*draft=/);
   const sources = page.getByRole("region", { name: "Источники" });
-  await expect(sources.getByText("Wind loads on facades are taken from the code", { exact: true })).toBeVisible();
+  await expect(
+    sources.getByText("Wind loads on facades are taken from the code", { exact: true }),
+  ).toBeVisible();
   await expect(sources.getByText(/стр\. файла 1/)).toBeVisible();
   await expect(sources.locator("q")).toHaveText(/Wind loads on facades/);
 });
@@ -59,7 +63,9 @@ test("«Текст страницы» in the source panel shows the words of the
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
   // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
-  await page.getByRole("link", { name: "Snow loads on roofs follow the map of regions", exact: true }).click();
+  await page
+    .getByRole("link", { name: "Snow loads on roofs follow the map of regions", exact: true })
+    .click();
   const card = decodeURIComponent(page.url()).match(UUID)?.[1] ?? "";
   const doc = await (await page.request.get(`./api/v1/documents/${card}`)).json();
   const res = await page.request.post("/api/v1/submit", {
