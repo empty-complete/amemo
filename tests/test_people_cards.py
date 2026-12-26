@@ -356,3 +356,24 @@ def test_show_makes_no_second_key_when_a_server_already_names_an_id_of_this_pers
     assert (got.value.code, got.value.status) == ("key_elsewhere", 409)
     assert (keyfile.read(state) or {}).get("person") is None
     assert kb.execute("SELECT count(*) FROM person_key WHERE state = 'own'").fetchone()[0] == 0
+
+
+def test_a_card_set_aside_for_its_date_is_checked_again_at_the_next_exchange(kb, monkeypatch):
+    """signatures-6: часы отстают на три дня — визитка отложена; часы поправили — следующий обмен проверяет
+    отложенные первым шагом и кладёт её, отложенной она больше не числится."""
+    from datetime import timedelta
+
+    from amemo import ids, people_net
+    from test_person_keys import Who
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    anna, ahead = Who(44), date.today() + timedelta(days=3)
+    env = _own(anna, name="Анна", about="a.example.org", n=people.next_n(ahead, None), today=ahead)
+    assert people_net._take_home(kb, remote, env, page=1) == 0
+    assert kb.execute("SELECT aside IS NOT NULL FROM people_there WHERE id = %s", (anna.id,)).fetchone() == (True,)
+    judge = people.judge_card
+    monkeypatch.setattr(people, "judge_card", lambda e, p, today=None: judge(e, p, today=ahead))   # clock right
+    assert people_net._recheck_aside(kb, remote) == 1
+    assert kb.execute("SELECT about FROM people_card WHERE id = %s", (anna.id,)).fetchone() == ("a.example.org",)
+    assert kb.execute("SELECT aside FROM people_there WHERE id = %s", (anna.id,)).fetchone() == (None,)

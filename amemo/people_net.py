@@ -393,12 +393,37 @@ def exchange(conn: psycopg.Connection, remote, transport, state: dict) -> dict |
         return None                       # ключей на компьютере нет: список не читается, people_after на месте
     out = {"read": 0, "sent": 0, "brought": 0}
     try:
-        out["read"] = _read(conn, remote, transport, state)
+        out["read"] = _recheck_aside(conn, remote)
+        out["read"] += _read(conn, remote, transport, state)
         out["sent"] = _send_own(conn, remote, transport)
         out["brought"] = _bring(conn, remote, transport)
     except Exception as e:                # noqa: BLE001 — обмен записей важнее визиток
         log.info("cards with %s: %s", remote.name, e)
     return out
+
+
+ASIDE_DAYS = 7                             # a card set aside for its date is checked again for a week
+
+
+def _recheck_aside(conn, remote) -> int:
+    """«Проверить отложенные», the first step of the exchange (signatures-6): each card this server gave that was set
+    aside for its date goes through _take_home again. It stays aside only while its verdict is still `aside` and for
+    at most ASIDE_DAYS; the list is not read again from its place, so nothing else would bring it."""
+    n = 0
+    rows = conn.execute("SELECT id, aside, page, at FROM people_there WHERE remote = %s AND aside IS NOT NULL",
+                        (remote.id,)).fetchall()
+    for kid, aside, page, at in rows:
+        with conn.transaction():
+            conn.execute("UPDATE people_there SET aside = NULL WHERE remote = %s AND id = %s", (remote.id, kid))
+            if at < date.today() - timedelta(days=ASIDE_DAYS):
+                continue
+            try:
+                env = json.loads(aside)
+            except ValueError:
+                continue
+            if isinstance(env, dict):
+                n += _take_home(conn, remote, env, page=page or 0)
+    return n
 
 
 def _read(conn, remote, transport, state: dict) -> int:
@@ -489,9 +514,12 @@ def _take_home(conn, remote, env, *, page: int) -> int:
         return 0
     verdict, fields = people.judge_card(env, public)
     if verdict == "aside":
+        text = json.dumps(env)
+        if len(text) > people.CARD_MAX:
+            return 0                      # a cut text could not be read again: not kept at all
         conn.execute("INSERT INTO people_there (remote, id, aside, page) VALUES (%s, %s, %s, %s) "
                      "ON CONFLICT (remote, id) DO UPDATE SET aside = EXCLUDED.aside, page = EXCLUDED.page",
-                     (remote.id, kid, json.dumps(env)[:people.CARD_MAX], page))
+                     (remote.id, kid, text, page))
         return 0
     if verdict != "fits":
         return 0
