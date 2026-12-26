@@ -61,6 +61,9 @@ const PRELUDE = [
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */
 const SECONDS = {
+  "107-people-connect-card": 8,
+  "108-people-not-here": 5,
+  "109-team-outside-cards": 7,
   "00-connection-wizard-quiet": 5,
   "39-connections": 6,
   "39-connection-wizard": 9,
