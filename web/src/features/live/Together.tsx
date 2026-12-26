@@ -12,9 +12,8 @@ import { Left } from "./Left";
 import { liveStream, useLive } from "./stream";
 import "./i18n/load";
 
-/** «Вместе» is on screen: shared typing without the return after a break would do half harm, so it shows only once
- * the drafts and the end of access are in (net-16, the last commit). */
-export const SHOWN = false;
+/** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
+export const SHOWN = true;
 const RETRY = 5000; // ms: offline, the room is asked again this often
 const KEEP = 1000; // ms: the draft of this computer follows the text this often
 
