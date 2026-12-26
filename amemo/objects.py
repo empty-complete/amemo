@@ -630,7 +630,8 @@ class AddedFile:
     pages: int | None       # число прочитанных страниц текста (None — текста нет или выброшен)
 
 
-def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
+def _read_once(file: Path, only: tuple[int, ...] | None = None,
+               suffix: str | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
     """Отпечаток и текст файла (раздел 6.1). До READ_IN_MEMORY байты читаются один раз в память, отпечаток — из
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
     текста. Файл менялся — текст None (вызывающий показывает «Меняется»); отпечаток — до чтения текста."""
@@ -644,7 +645,8 @@ def _read_once(file: Path, only: tuple[int, ...] | None = None) -> tuple[str, os
     except OSError as e:
         raise ObjectError(f"{file.name}: the file is not readable ({e.strerror or e})", code="not_readable") from e
     try:
-        got = sources.extract_text(file, only=only) if only is not None else sources.extract_text(file)
+        got = sources.extract_text(file, suffix, only=only) if only is not None else \
+            sources.extract_text(file, suffix)
     except (OSError, sources.OcrError, ValueError, RuntimeError):
         got = sources.Extracted(None)
     try:
@@ -726,7 +728,8 @@ def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, pla
     байтами во временной папке или корзине: место записывается, а байты всё равно держатся."""
     _require_autocommit(conn)
     _check_agent(agent)
-    digest, st, got = _read_once(Path(file))
+    # the bytes lie under a temporary name (<uuid>.part): they are read by the name the person dropped
+    digest, st, got = _read_once(Path(file), suffix=PurePosixPath(name).suffix or None)
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)

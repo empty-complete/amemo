@@ -183,3 +183,20 @@ def test_after_delete_the_row_says_not_found_and_never_copy(serve, pg, tmp_path,
     assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
     row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
     assert row["state"] == "not_found"
+
+
+def test_a_dropped_pdf_with_a_text_layer_is_read_by_its_name(serve, pg, tmp_path, monkeypatch):
+    """no-path-2: the bytes lie under <uuid>.part, the text is read by the name the person dropped."""
+    import pymupdf
+
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    doc = pymupdf.open()
+    page = doc.new_page()
+    for k in range(6):
+        page.insert_text((50, 72 + 20 * k), f"Wind load on the facade is 0.6 kPa by calculation, line {k}.")
+    data = doc.tobytes()
+    client = _client(serve, tmp_path)
+    oid = _drop(client, "статья.pdf", data)["id"]
+    got = client.get(f"/api/v1/objects/{oid}/versions/1/text")
+    assert got.status_code == 200 and "facade" in json.dumps(got.json())
