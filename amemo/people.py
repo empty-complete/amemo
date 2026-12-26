@@ -139,6 +139,7 @@ def _cards(conn) -> dict[str, dict]:
 
 def _met(conn, uids: list[str]) -> dict[str, list[dict]]:
     """Облачные кристаллы, где писал каждый uid: [{crystal, host}]; host — только у кристаллов с равным именем."""
+    uids = [u for u in uids if not ID.match(u)]         # a card without a person here has its id, not a uid
     if not uids:
         return {}
     rows = conn.execute(
