@@ -96,7 +96,7 @@ class Registry:
         self.verify_research_source = None
         self.dialogue_intents = set()
         self.dialogue_roles = {name: name for name in ROLES}
-        self.dialogue_roles.update(catalyst="Каталист", archivist="Архивист", librarian="Библиотекарь",
+        self.dialogue_roles.update(catalyst="Каталист", archivist="Архивариус", librarian="Библиотекарь",
                                    linker="Связующий", analyst="Аналитик", dialectician="Диалектик",
                                    researcher="Исследователь", verifier="Верификатор", reviewer="Рецензент",
                                    profiler="Профилировщик", ontologist="Онтолог")

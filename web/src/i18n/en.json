@@ -35,6 +35,7 @@
     "export": "Download schema template",
     "disk": "The ontology is on. Open the wizard again to write crystal.lock.",
     "invalid": "Select an archive or crystal.lock and a valid schema file.",
+    "rename_invalid": "Check the rename lines.",
     "file": "A .zip archive or crystal.lock",
     "git": "GitHub repository",
     "ref": "Branch, tag or commit",

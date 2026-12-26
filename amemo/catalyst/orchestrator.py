@@ -1,4 +1,5 @@
 """Exact source selection and trusted dialogue intents shared by the chat and map."""
+import json
 from dataclasses import asdict, replace
 from importlib.resources import files
 from uuid import UUID
@@ -12,6 +13,8 @@ FIELDS = {"body", "label", "summary_plain"}
 WHOLE = 4000            # an open or whole record: as much as a selection by hand may hold
 DOCUMENT_TEXT = 12000   # characters of attached files for one step, whole pages from the first one
 PAGE_TEXT = 3000        # characters of one page
+ANSWER_BYTES = 4096     # room kept for the answer of a model on an API key (adapters.text_response)
+PARENTS_BYTES = 4096    # room kept for the first answer the reviewer reads on an API key
 PROTOCOL_FILES = ("Pages of attached files, when present, are in inputs.documents. To rest a finding on one, add to "
                   "it a citations array of objects with the zero-based index of the page in inputs.documents and a "
                   "short verbatim quote that occurs once on that page.")
@@ -142,10 +145,12 @@ def edges(conn, ids):
                   key=lambda e: (e["src"], e["dst"], e["rel"]))
 
 
-def read_documents(connect, store, documents):
-    """The text of the attached files for a step: whole pages from the first one while they fit DOCUMENT_TEXT, as
-    research reads them (objects.text). Returns (pages, read): pages [{object, version, digest, name, page, text}] for
-    inputs.documents, read [{name, pages, total}] for the line «Прочитано страниц: 12 из 80»."""
+def read_documents(connect, store, documents, room=None):
+    """The text of the attached files for a step: whole pages from the first one while they fit, as research reads
+    them (objects.text). They fit DOCUMENT_TEXT characters and, on an API key, room: the UTF-8 bytes its request
+    still holds (jobs.execute). Returns (pages, read): pages [{object, version, digest, name, page, text}] for
+    inputs.documents, read [{name, pages, total, cut}] for the line «Прочитано страниц: 12 из 80». total counts the
+    pages with text (0: the file has none); cut: a page was longer than PAGE_TEXT and only its start was sent."""
     if store is None:
         raise Refused("document_unavailable", 409)
     from .. import objects
@@ -155,21 +160,31 @@ def read_documents(connect, store, documents):
         for doc in documents:
             row = conn.execute("SELECT original_name FROM object WHERE id=%s", (doc["object"],)).fetchone()
             name = (row[0] if row else None) or ""
+            if room is not None:
+                room -= sent({"name": name, "pages": 0, "total": 0, "cut": True}) + 1
             text = objects.text(conn, store, doc["object"], doc["version"]) or []
-            taken = 0
+            taken, total, cut, full = 0, 0, False, False
             for number, page in enumerate(text, 1):
                 if private.marked(page):
                     raise Refused("source_unavailable", 403)
-                page = page[:PAGE_TEXT]
                 if not page.strip():
-                    taken += 1
+                    continue    # a blank page (or a scan page without text) is neither read nor counted
+                total += 1
+                if full:
                     continue
-                if len(page) > left:
-                    break
-                left -= len(page)
+                part = page[:PAGE_TEXT]
+                entry = {**doc, "name": name, "page": number, "text": part}
+                size = sent(entry) + 1
+                if len(part) > left or (room is not None and size > room):
+                    full = True
+                    continue
+                left -= len(part)
+                if room is not None:
+                    room -= size
                 taken += 1
-                pages.append({**doc, "name": name, "page": number, "text": page})
-            read.append({"name": name, "pages": taken, "total": len(text)})
+                cut = cut or len(page) > PAGE_TEXT
+                pages.append(entry)
+            read.append({"name": name, "pages": taken, "total": total, "cut": cut})
     return pages, read
 
 
@@ -261,19 +276,84 @@ ANSWER = ("Answer the owner's question about the selected source. Use only the s
           "actions only. Use the language of the question.")
 
 
+def sent(value):
+    """Bytes of a value as it is really sent to a model: JSON with letters as they are, in UTF-8."""
+    return len(json.dumps(value, ensure_ascii=False).encode())
+
+
+def _prefix(text, room):
+    """The longest start of text whose JSON form takes at most room bytes."""
+    used, end = 2, 0
+    for ch in text:
+        size = sent(ch) - 2
+        if used + size > room:
+            break
+        used, end = used + size, end + 1
+    return text[:end]
+
+
+def fit(inputs, budget):
+    """The whole-record sources (from the start of a field) of one context share one budget of bytes: when the
+    inputs are over it, each is cut to its share, short ones leave their rest to the others. Returns the inputs and
+    the number of records cut. A fragment chosen by hand is never cut (too much of it is refused as before)."""
+    whole = [i for i, s in enumerate(inputs["sources"]) if s["start"] == 0]
+    if sent(inputs) <= budget or not whole:
+        return inputs, 0
+    sources = [dict(s) for s in inputs["sources"]]
+    for i in whole:
+        sources[i]["quote"] = ""
+    room = budget - sent({**inputs, "sources": sources})
+    if room <= len(whole) * 64:
+        return inputs, 0    # not even the start of each record fits: refused by the size of the plan
+    order = sorted(whole, key=lambda i: sent(inputs["sources"][i]["quote"]))
+    cut = 0
+    for n, i in enumerate(order):
+        share = room // (len(order) - n)
+        quote = inputs["sources"][i]["quote"]
+        part = quote if sent(quote) <= share else _prefix(quote, share)
+        room -= sent(part)
+        cut += part != quote
+        sources[i] = {**sources[i], "quote": part, "end": sources[i]["start"] + len(part)}
+    return {**inputs, "sources": sources}, cut
+
+
+def budget(policy, connections, instructions):
+    """The bytes the inputs of one step may take: the size of the mode, and on an API key what its request holds
+    besides the instruction (and the line of a resumed run), the first answer and the answer itself."""
+    from . import adapters, resources
+    room = resources.CONTEXT_BYTES[policy["mode"]]
+    keys = [c.tokens for c in connections if c.client in adapters.PROVIDERS and c.tokens]
+    if keys:
+        room = min(room, min(keys) - max(len(i.encode()) for i in instructions) - 384 - ANSWER_BYTES - PARENTS_BYTES)
+    return room
+
+
+def fitted(conn, owner, snap, chosen, instructions):
+    """The snapshot of a question to models with its connections pinned and its whole records cut to the budget of
+    the mode and of the connections (inputs.cut: how many were cut)."""
+    from . import resources
+    snap["revision"].update(tariff=tariffs.VERSION, connections=[asdict(c) for c in chosen])
+    inputs, cut = fit(snap["inputs"], budget(resources.settings(conn, owner), chosen, instructions))
+    if cut:
+        snap["inputs"] = {**inputs, "cut": cut}
+    return snap
+
+
 def register(registry, *, connections=tariffs.candidates):
     def compare_context(conn, owner, context):
-        snap = resolve(conn, owner, context)
-        snap["revision"].update(tariff=tariffs.VERSION, connections=[asdict(c) for c in connections(conn)])
-        return snap
+        return fitted(conn, owner, resolve(conn, owner, context), connections(conn),
+                      [registry.steps[k].instruction for k in ("dialectician", "reviewer", "answer")])
 
     def analyse(envelope):
         documents = envelope.inputs.get("documents") or []
         pages = [d for d in documents if isinstance(d, dict) and "text" in d]
         value = evidence.checked(envelope.generate(), envelope.inputs["sources"], pages)
-        # a file read in part says so in one line of the answer
-        if any(r["pages"] < r["total"] for r in envelope.inputs.get("read") or []):
+        # a file read in part, cut inside a page or without text says so in one line of the answer
+        if any(r["pages"] < r["total"] or r["total"] == 0 or r.get("cut") for r in envelope.inputs.get("read") or []):
             value["read"] = envelope.inputs["read"]
+        # so does a record sent only in part (fit)
+        if envelope.inputs.get("cut"):
+            value["cut"] = envelope.inputs["cut"]
         return Outcome(value, partial=any(f["unverified"] for f in value["findings"]))
 
     def open_sources(conn, owner, snap, args):

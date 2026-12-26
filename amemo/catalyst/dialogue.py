@@ -226,7 +226,8 @@ def propose(conn, registry, owner, login, job, body):
                 "cited": [{"atom": c["atom"], "revision": c["revision"]} for c in f["evidence"]
                           if isinstance(c, dict) and c.get("atom") and c.get("revision")],
                 "before": src["quote"] if body["mode"] == "edit" else "",
-                "after": text, "destination": dest, "attempt": author["attempt_id"], "human": text != f["claim"]}
+                "after": text, "destination": dest, "attempt": author["attempt_id"], "human": text != f["claim"],
+                "finding": body.get("finding")}
         if literature:
             plan.update(kind=kind, citations=f.get("citations", []), author={"role": author["role"],
                         "model": author["observed_model"]} if not plan["human"] else {"role": "person"})
@@ -249,6 +250,10 @@ def propose(conn, registry, owner, login, job, body):
                             "AND catalyst_text_proposal.receipt IS NULL THEN excluded.id ELSE catalyst_text_proposal.id END, "
                             "expires_at=excluded.expires_at "
                             "RETURNING id", (id_, job, fp, Jsonb(plan))).fetchone()
+        # the card holds only its latest offer: the earlier unconfirmed ones of the same finding stop waiting
+        conn.execute("UPDATE catalyst_text_proposal SET expires_at=now() WHERE job=%s AND receipt IS NULL "
+                     "AND expires_at>now() AND plan->'finding'=%s AND fingerprint<>%s",
+                     (job, Jsonb(body.get("finding")), fp))
         # what the offer shows: the name of the target crystal and the linked records by their titles
         name = conn.execute("SELECT name FROM crystal WHERE id=%s", (target,)).fetchone()
         labels = api._labels(conn, linked) if linked else {}

@@ -62,7 +62,7 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
           .filter(Boolean)) {
           const [old, next, extra] = line.split(/\s+/);
           if (!old || !next || extra || Object.hasOwn(mapping, old))
-            throw new LocalError(t("ontology.invalid"));
+            throw new LocalError(t("ontology.rename_invalid"));
           mapping[old] = next;
         }
         // the archive is uploaded last, right before the preview that reads and removes it

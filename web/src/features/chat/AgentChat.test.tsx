@@ -396,7 +396,8 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
     http.get("/api/v1/catalyst/dialogue/mentions", ({ request }) => {
       const q = new URL(request.url).searchParams;
       if (q.get("kind") === "role")
-        return HttpResponse.json({ items: [{ id: "dialectician", label: "Диалектик" }], next: null });
+        // a built-in role without a name of the person's own comes with its id as the label
+        return HttpResponse.json({ items: [{ id: "dialectician", label: "dialectician" }], next: null });
       const offset = Number(q.get("offset"));
       queries.push(offset);
       return HttpResponse.json({
@@ -438,8 +439,9 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   await user.click(screen.getAllByRole("button", { name: "Equal label" })[1] as HTMLElement);
   await waitFor(() => expect(field).toHaveValue("[[Equal label]] "));
   await user.click(field);
-  await user.paste("$Диа");
-  await user.click(await screen.findByRole("button", { name: "Диалектик" }));
+  await user.paste("$dia");
+  // the role is listed by its name in the language of the screen, never by its id
+  await user.click(await screen.findByRole("button", { name: "Dialectician" }));
   await user.click(field);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(submitted).toHaveLength(1));
@@ -449,6 +451,8 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
     { kind: "role", id: "dialectician" },
   ]);
   expect(submitted[0]?.context.scope.atoms).toEqual([atom]);
+  // one source with a role of the pair runs the pair, as /compare does
+  expect(submitted[0]?.intent).toBe("compare");
 });
 
 test("deep revision previews a bare command and submits only the confirmed snapshot", async () => {

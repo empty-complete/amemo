@@ -1075,14 +1075,23 @@ def test_a_denied_crystal_leaves_the_report_and_the_comparison_at_once(audit, pg
         assert [f["members"] for f in duplicate] == [2]
 
 
-def test_a_long_revision_goes_on_for_days_and_a_repeat_takes_the_reviewed_pages(audit, pg):
+def test_a_long_revision_goes_on_for_days_and_a_repeat_takes_the_reviewed_pages(audit, pg, monkeypatch):
     """Plan 04 T3: a deep revision has a month, not a day: days pass (a moved clock) and the job goes on. When it
     still ends before its last page, a repeat takes the pages it reviewed and pays only for the rest. An estimate
-    above the day's runs says about how many days it takes."""
+    above the day's runs says about how many days it takes, only when every connection is a sign-in: the runs of a
+    day hold back nothing else (review of PR 275, days-for-api-key)."""
+    from amemo.catalyst import tariffs
+    from amemo.catalyst.dispatch import Connection
+
     for n in range(5):
         note(pg, f"Long page {n}", body=f"Text of long page {n}.", tags=[f"long{n}"])
+    with monkeypatch.context() as patched:
+        patched.setattr(tariffs, "candidates",
+                        lambda conn: (Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1),))
+        signin = audit.preview(mode="full")
+    assert signin["max_calls"] == 35 and signin["days"] == 2    # 35 runs, 30 of the 40 a day are for the background
     offer = audit.preview(mode="full")
-    assert offer["max_calls"] == 35 and offer["days"] == 2      # 35 runs, 30 of the 40 a day are for the background
+    assert offer["max_calls"] == 35 and "days" not in offer     # an API key is not held back by the runs of a day
     reply = audit.start(offer)
     deadline, created = pg.execute("SELECT deadline, created_at FROM catalyst_job WHERE id=%s",
                                    (reply["id"],)).fetchone()
@@ -1135,9 +1144,57 @@ def test_the_checks_without_a_model_are_stored_before_the_first_model_call(audit
     audit.start(offer)
     early = audit.client.get(REPORTS + "/" + offer["report"]).json()
     assert [f["kind"] for f in early["findings"]] == ["duplicate"]
+    # «Проверено без модели» counts the pages that went through the checks, not the pages a model finished
+    assert early["coverage"]["structural"] == 2
     for _ in range(4):
         audit.tick()
     assert tried, "the model was called and failed"
     report = audit.client.get(REPORTS + "/" + offer["report"]).json()
     (duplicate,) = [f for f in report["findings"] if f["kind"] == "duplicate"]
     assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}
+
+
+def _stop_after_one_page(audit, pg, offer):
+    """Start a revision, let a model review a page, then let its month run out: it ends partial before its end."""
+    reply = audit.start(offer)
+    reviewed = "SELECT count(*) FROM catalyst_revision_unit WHERE report=%s AND outcome='reviewed'"
+    while not pg.execute(reviewed, (offer["report"],)).fetchone()[0]:
+        assert audit.tick()
+    pg.execute("UPDATE catalyst_job SET deadline=now()-interval '1 minute' WHERE id=%s", (reply["id"],))
+    audit.tick()
+    assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (reply["id"],)).fetchone() == ("partial",)
+    done = pg.execute(reviewed, (offer["report"],)).fetchone()[0]
+    assert 1 <= done < 5
+    return done
+
+
+def test_checking_changes_after_a_stopped_full_revision_keeps_the_pages_of_the_completed_one(audit, pg):
+    """Review of PR 275 (full-repeat-reuses): with a completed revision, a full one stopped after a page does not
+    replace it as the source of «Проверить изменения»: every unchanged page comes from the completed baseline."""
+    for n in range(5):
+        note(pg, f"Base page {n}", body=f"Text of base page {n}.", tags=[f"base{n}"])
+    first = audit.preview(mode="full")
+    audit.start(first)
+    assert audit.finish(first)["state"] == "completed"
+    full = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "full"}).json()
+    _stop_after_one_page(audit, pg, full)
+    check = audit.client.post(PREVIEW, json={"prior": first["report"], "mode": "incremental"})
+    assert check.status_code == 200, check.text
+    before = len(audit.calls)
+    audit.start(check.json())
+    result = audit.finish(check.json())
+    assert result["coverage"]["reused"] == 5 and len(audit.calls) == before
+
+
+def test_the_estimate_of_a_repeat_is_never_below_what_it_reads(audit, pg):
+    """Review of PR 275 (repeat-estimate-understated): when a page changed since a revision stopped (here a new
+    record), the repeat cannot know which neighbours go to a model again, so «Вызовов до» counts every page."""
+    for n in range(5):
+        note(pg, f"Stop page {n}", body=f"Text of stop page {n}.", tags=[f"stop{n}"])
+    offer = audit.preview(mode="full")
+    done = _stop_after_one_page(audit, pg, offer)
+    same = audit.client.post(PREVIEW, json={"prior": offer["report"], "mode": "full"}).json()
+    assert same["max_calls"] == (5 - done) * 7          # nothing changed: the reviewed pages are taken
+    note(pg, "Stop page 5", body="Text of stop page 5.", tags=["stop5"])
+    changed = audit.client.post(PREVIEW, json={"prior": offer["report"], "mode": "full"}).json()
+    assert changed["atoms"] == 6 and changed["max_calls"] == 6 * 7

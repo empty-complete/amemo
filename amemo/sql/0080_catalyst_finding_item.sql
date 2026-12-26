@@ -6,3 +6,6 @@
 ALTER TABLE catalyst_finding DROP CONSTRAINT catalyst_finding_report_unit_fkey;
 ALTER TABLE catalyst_finding ADD CONSTRAINT catalyst_finding_report_unit_fkey
     FOREIGN KEY (report, unit) REFERENCES catalyst_snapshot_item(report, atom) ON DELETE CASCADE;
+-- A report whose revision ran that pass at its start says so (runtime.bind): its counter «Проверено без модели» counts
+-- every page that went through it. A report stopped before this version keeps counting the pages a model finished.
+ALTER TABLE catalyst_report ADD COLUMN structural_first boolean NOT NULL DEFAULT false;

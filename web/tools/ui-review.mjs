@@ -4248,7 +4248,7 @@ const scenes = {
             before: "",
             after: finding.claim,
             destination: "0193b7c2-0000-7000-8000-0000000000c2",
-            destination_name: "Входящие",
+            destination_name: "От агентов",
             dependencies: kept,
             links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
             kinds: ["note", "question"],
@@ -4278,7 +4278,7 @@ const scenes = {
     await card.locator(".uifold__trigger").first().click();
     await card.getByRole("button", { name: t("dialogue.create") }).click();
     const offer = card.locator(".cat-finding__offer");
-    await offer.getByText("Входящие").waitFor();
+    await offer.getByText("От агентов").waitFor();
     await offer.scrollIntoViewIfNeeded();
     await shot(page, "80-catalyst-offer", { offer: await box(offer) });
     await offer.getByText(real[1].label).click();
@@ -4298,9 +4298,9 @@ const scenes = {
             crystal_names: ["Образец"],
             report: "0193b7c2-0000-7000-8000-00000000f501",
             scope: { crystals: ["0193b7c2-0000-7000-8000-0000000000c1"] },
-            atoms: 1155,
+            atoms: 25,
             mode: "incremental",
-            max_calls: 8085,
+            max_calls: 175,
             max_cost: 0,
             days: 6,
           }),
@@ -4323,6 +4323,11 @@ const scenes = {
     await chips.locator("li").first().waitFor();
     const chip = await chips.locator("li").first().textContent();
     if (/[0-9a-f]{8}-[0-9a-f]{4}-/.test(chip ?? "")) throw new Error(`id in a chip: ${chip}`);
+    // one pick is one chip, and a chip is one line however long its quote (the quote ends in an ellipsis)
+    const items = chips.locator("li.chat-chip");
+    if ((await items.count()) !== 1) throw new Error(`one pick, ${await items.count()} chips`);
+    const height = (await items.first().boundingBox())?.height ?? 0;
+    if (height > 48) throw new Error(`a chip of ${height}px: more than one line`);
     await shot(page, "80-catalyst-chips", { chips: await box(chips) });
   },
 

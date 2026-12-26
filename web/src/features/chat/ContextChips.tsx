@@ -15,10 +15,29 @@ export function ContextChips({
 }) {
   const { t } = useTranslation();
   if (!visible) return null;
+  const sourceOf = (id: string) => entries.some((e) => e.kind === "source" && e.source.atom === id);
+  // a picked record is one chip: its mention stands behind its source and goes with it
+  const shadow = (e: Entry) =>
+    e.kind === "mention" && (e.type === "atom" || e.type === "object") && sourceOf(e.id);
+  const remove = (i: number) => {
+    const gone = entries[i];
+    let next = entries.filter((_, j) => j !== i);
+    if (gone?.kind === "source") {
+      const id = gone.source.atom;
+      if (!next.some((e) => e.kind === "source" && e.source.atom === id))
+        next = next.filter(
+          (e) => !(e.kind === "mention" && (e.type === "atom" || e.type === "object") && e.id === id),
+        );
+      // a file is read only through the crystal of its record: without a record its chips go too
+      if (!next.some((e) => e.kind === "source")) next = next.filter((e) => e.kind !== "document");
+    }
+    change(next);
+  };
   return (
     <section aria-label={t("dialogue.context")}>
       <ul className="chat-chips">
         {entries.map((item, i) => {
+          if (shadow(item)) return null;
           // titles and names, never ids, versions or character ranges
           const label =
             item.kind === "source"
@@ -62,7 +81,7 @@ export function ContextChips({
                 icon="cross"
                 label={t("dialogue.remove")}
                 className="chat-chip__tool"
-                onPress={() => change(entries.filter((_, j) => j !== i))}
+                onPress={() => remove(i)}
               />
             </li>
           );

@@ -8120,6 +8120,7 @@ components:
               revision: { type: integer }
               label: { type: string }
               snippet: { type: string }
+              event: { type: string, description: "A news answer only: what happened to the record, who did it and when" }
     ChatHistory:
       type: object
       required: [thread, turns]

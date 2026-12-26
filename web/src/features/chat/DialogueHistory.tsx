@@ -104,7 +104,7 @@ function FindingCard({
   const toggleLink = (ref: string, keep: boolean) => {
     if (!offer?.links) return;
     const kept = offer.links.filter((l) => (l.ref === ref ? keep : l.kept)).map((l) => l.ref);
-    preview.mutate({ mode: preview.variables?.mode ?? "create", links: kept, kind: offer.record_kind });
+    preview.mutate({ mode: offer.before ? "edit" : "create", links: kept, kind: offer.record_kind });
   };
   // a new record is a note or, where the crystal has the kind, a question: the offer is made again with it
   const chooseKind = (kind: RecordKind) =>
@@ -238,7 +238,11 @@ function FindingCard({
                 )}
                 {offer.before && <del>{offer.before}</del>}
                 <ins>{offer.after}</ins>
-                <Button size="sm" isDisabled={confirm.isPending} onPress={() => confirm.mutate()}>
+                <Button
+                  size="sm"
+                  isDisabled={confirm.isPending || preview.isPending}
+                  onPress={() => confirm.mutate()}
+                >
                   {t("dialogue.confirm")}
                 </Button>
               </div>
@@ -294,7 +298,8 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
     | {
         findings?: Finding[];
         sources?: Source[];
-        read?: { name: string; pages: number; total: number }[];
+        read?: { name: string; pages: number; total: number; cut?: boolean }[];
+        cut?: number;
       }
     | undefined;
   const cited = result?.findings?.some((f) => f.citations?.length);
@@ -349,13 +354,25 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
             />
           ))}
       {result?.sources && <Sources items={result.sources} />}
-      {result?.read
-        ?.filter((r) => r.pages < r.total)
-        .map((r) => (
-          <p key={r.name} className="muted">
-            {t("dialogue.pages_read", { read: r.pages, total: r.total })}
-          </p>
-        ))}
+      {/* each file read in part, cut inside a page or without text: its name and how much the model got */}
+      {result?.read?.map(
+        (r, i) =>
+          (r.pages < r.total || r.total === 0 || r.cut) && (
+            <p key={JSON.stringify([i, r])} className="muted">
+              {[
+                r.name,
+                r.total === 0
+                  ? t("source.verdict.no_text")
+                  : r.pages < r.total
+                    ? t("dialogue.pages_read", { read: r.pages, total: r.total })
+                    : t("dialogue.pages_cut"),
+              ]
+                .filter(Boolean)
+                .join(": ")}
+            </p>
+          ),
+      )}
+      {!!result?.cut && <p className="muted">{t("dialogue.records_cut", { count: result.cut })}</p>}
       {result?.findings?.map((item, i) => (
         <FindingCard
           key={JSON.stringify([i, item])}
@@ -367,6 +384,8 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
           refresh={refresh}
         />
       ))}
+      {/* an answer of one model cannot be saved: the line says how to get one that can */}
+      {single && !!result?.findings?.length && <p className="muted">{t("dialogue.single_save")}</p>}
       <ResourceDecision job={job} refresh={refresh} />
     </>
   );

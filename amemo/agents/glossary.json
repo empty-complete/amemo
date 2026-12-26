@@ -68,13 +68,13 @@
         "term": "провайдер",
         "forms": ["провайдер", "провайдера", "провайдеру", "провайдером", "провайдере", "провайдеры", "провайдеров", "провайдерам", "провайдерами", "провайдерах"],
         "what": "Провайдер — компания, чья модель отвечает в чате, например Anthropic или OpenAI.",
-        "use": "Вопрос и найденные отрывки уходят к провайдеру выбранной модели."
+        "use": "Вопрос, последние сообщения чата, найденные отрывки и страницы приложенных файлов уходят к провайдеру выбранной модели."
       },
       "en": {
         "term": "provider",
         "forms": ["provider", "providers"],
         "what": "A provider is the company whose model answers in the chat, such as Anthropic or OpenAI.",
-        "use": "The question and the excerpts go to the provider of the chosen model."
+        "use": "The question, the last messages of the chat, the excerpts and the pages of attached files go to the provider of the chosen model."
       }
     },
     {
@@ -311,11 +311,11 @@
       "id": "where",
       "ru": {
         "q": "Куда уходят мои вопросы?",
-        "a": "Вопрос и найденные отрывки уходят к провайдеру выбранной модели. Чаты хранятся только на этом устройстве и не уходят на сервер."
+        "a": "Вопрос, последние сообщения чата, найденные отрывки и страницы приложенных файлов уходят к провайдеру выбранной модели. Чаты хранятся на этом устройстве и не уходят в облачный кристалл."
       },
       "en": {
         "q": "Where do my questions go?",
-        "a": "The question and the excerpts go to the provider of the chosen model. Chats stay on this device and never go to a server."
+        "a": "The question, the last messages of the chat, the excerpts and the pages of attached files go to the provider of the chosen model. Chats stay on this device and never go to a cloud crystal."
       }
     },
     {

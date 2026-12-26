@@ -644,6 +644,7 @@ NEWS_PLACE = re.compile(r"(?:(?:моём|моем|моих|моей|этом|в�
                         r"записях|заметках|notes|records|base)", re.IGNORECASE)
 NEWS_SHOWN = 12
 NEWS_NONE = {"ru": "Нового нет.", "en": "Nothing new."}
+NEWS_OFFLINE = {"ru": "Нет связи с облачным кристаллом.", "en": "No link to the cloud crystal."}
 NEWS_WORDS = {"ru": {"decision": "Решение", "deviation": "Отклонение", "question": "Вопрос", "note": "Заметка",
                      "question_closed": "Вопрос закрыт", "divergence": "Расхождение", "superseded": "Заменена"},
               "en": {"decision": "Decision", "deviation": "Deviation", "question": "Question", "note": "Note",
@@ -661,20 +662,29 @@ def news_topic(question: str) -> str | None:
 
 
 def _news(conn, owner, topic, language):
-    """События «Нового» видимых кристаллов (api.crystal_news), новые первыми, карточками ответа. Отметка «прочитано»
-    не двигается; записи, которых читающий сейчас не видит (приватные, «забыть», вне его кристаллов), не попадают."""
+    """События «Нового» видимых кристаллов (api.crystal_news), новые первыми, карточками ответа, и признак «нет связи»
+    (облачный кристалл не ответил или отдал свой кэш). Отметка «прочитано» не двигается; записи, которых читающий
+    сейчас не видит (приватные, «забыть», вне его кристаллов), не попадают. Кэш без связи не отобран по теме: при
+    вопросе с темой он отбрасывается. Каждая карточка несёт своё событие (event): что случилось, кто и когда."""
     from .. import sync
 
     shown = visibility.current()
     targets = [c["id"] for c in api.crystal_list(conn)["crystals"]
                if shown is None or uuid.UUID(str(c["id"])) in shown]
-    events = []
+    events, offline = [], False
     for crystal in targets:
         try:
-            events += api.crystal_news(conn, crystal, owner=owner, agent=owner, topic=topic or None,
-                                       limit=NEWS_SHOWN)["events"]
-        except (api.BadRequest, sync.SyncError):
-            continue                    # нет связи с облачным кристаллом и нет его кэша: остальные кристаллы отвечают
+            got = api.crystal_news(conn, crystal, owner=owner, agent=owner, topic=topic or None, limit=NEWS_SHOWN)
+        except sync.SyncError:
+            offline = True              # нет связи с облачным кристаллом и нет его кэша: остальные кристаллы отвечают
+            continue
+        except api.BadRequest:
+            continue
+        if got.get("offline"):
+            offline = True
+            if topic:
+                continue                # кэш без связи не отобран по теме
+        events += got["events"]
     events.sort(key=lambda e: e["at"], reverse=True)
     pins = grouping.visible_pins(conn, [e["ref"] for e in events if str(e.get("ref", "")).startswith("atm:")])
     hidden = _hidden(conn, owner, {ref[4:] for ref in pins})
@@ -688,11 +698,12 @@ def _news(conn, owner, topic, language):
         what = words.get(e["kind"] if e["event"] == "created" else e["event"], e["event"])
         who = (e.get("by") or {}).get("name") or ""
         snippet = " · ".join(x for x in (what, who, str(e.get("at", ""))[:10]) if x)
+        event = private.strip(snippet)[:600]
         sources.append({"ref": ref, "revision": pins[ref], "label": private.strip(e.get("label") or ref)[:220],
-                        "snippet": private.strip(snippet)[:600]})
+                        "snippet": event, "event": event})
         if len(sources) == NEWS_SHOWN:
             break
-    return sources
+    return sources, offline
 
 
 def _unlinked(conn):
@@ -791,11 +802,18 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         return text
 
     query = None
+    news = None
     topic = news_topic(payload.get("question", "")) if task == "ask" else None
     if task == "ask" and wants_duplicates(payload.get("question", "")):
         task = "duplicates"
-    elif topic is not None:
+    elif topic == "":
         task = "news"
+    elif topic is not None:
+        # «что нового в ГОСТ …», «что изменилось в …»: новостью это остаётся, только если события нашлись; иначе это
+        # обычный вопрос к базе
+        news = _news(conn, owner, topic, language)
+        if news[0]:
+            task = "news"
     if task == "ask":
         remember = ('When the owner asks you to remember something, or you and the owner agreed on something worth '
                     'keeping, return {"remember":"one short note in your own words, in the owner’s language",'
@@ -816,15 +834,18 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         elif isinstance(choice, dict) and choice.get("action") in ("statistics", "organize", "duplicates"):
             task = choice["action"]
         elif isinstance(choice, dict) and choice.get("action") == "news":
-            task = "news"
+            task, news = "news", None
             topic = private.strip(choice["topic"]).strip()[:200] if isinstance(choice.get("topic"), str) else ""
         else:
             return reply, [], None, None
     if task == "news":
         stage("searching")
-        sources = _news(conn, owner, topic, language)
+        if news is None:
+            news = _news(conn, owner, topic, language)
+        sources, offline = news
+        said = "ru" if language == "ru" else "en"
         if not sources:
-            return NEWS_NONE["ru" if language == "ru" else "en"], [], None, None
+            return (NEWS_OFFLINE if offline else NEWS_NONE)[said], [], None, None
         payload["news_events"] = sources
         stage("answering")
         reply = ask("The application shows news_events next to your answer as cards: records that other people and "
@@ -832,6 +853,8 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
                     "newest first; each snippet says what happened, who did it and when. Say in one or two sentences "
                     "what most of it is about. Do not cite or list them: every one of them is shown as a card. "
                     "Reading the news does not mark it as read.")
+        if offline:
+            reply = reply.rstrip() + "\n\n" + NEWS_OFFLINE[said]
         return reply, sources, None, None
     if task == "statistics":
         stage("statistics")

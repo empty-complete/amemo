@@ -73,7 +73,7 @@ def build(registry, intent, snap, policy):
                                  "connections": digest([asdict(c) for c in definition.connections]),
                                  "tools": sorted(definition.tools)}
     levels = layers({k: p["after"] for k, p in result.items()})
-    if len(levels) > resources.DEPTH[policy["mode"]] or len(json.dumps(snap["inputs"]).encode()) > resources.CONTEXT_BYTES[policy["mode"]]:
+    if len(levels) > resources.DEPTH[policy["mode"]] or orchestrator.sent(snap["inputs"]) > resources.CONTEXT_BYTES[policy["mode"]]:
         raise Refused("plan_limit")
     return result
 
@@ -287,7 +287,7 @@ def about(row):
 
 
 def normalized(context):
-    if not isinstance(context, dict) or "scope" not in context or len(json.dumps(context)) > 64000:
+    if not isinstance(context, dict) or "scope" not in context or orchestrator.sent(context) > 64000:
         raise Refused("explicit_scope_required")
     scope = context["scope"]
     if not isinstance(scope, dict) or set(scope) != {"crystals", "atoms"}:
@@ -935,6 +935,10 @@ def execute(connect, registry, ticket, live):
             raise Refused("adapter_unavailable")
         with connect() as conn, conn.transaction():
             fenced(conn, registry, ticket, live)
+            if not signin and adapters.room(candidate, prompt, snapshot["inputs"], ticket["parents"]) < 16:
+                # the request cannot hold the input: nothing is sent, nothing is owed, the step fails plainly
+                resources.record(conn, attempt, "settled", candidate, (0, 0, 0))
+                raise Refused("input_limit")
             keys = {} if signin else accounts.for_attempt(conn, provider=adapters.PROVIDERS[candidate.client],
                                                            account=candidate.id)
             if not conn.execute("UPDATE catalyst_step SET dispatched=true,uncertain=true WHERE attempt_id=%s AND NOT dispatched "
@@ -969,10 +973,18 @@ def execute(connect, registry, ticket, live):
             snapshot = fenced(conn, registry, ticket, live)
         if "role" in snapshot.get("team", {}):
             snapshot = {**snapshot, "inputs": team_runtime.filter_inputs(snapshot["team"]["role"], snapshot["inputs"])}
+        prompt = definition.instruction
+        if ticket["retried"]:
+            prompt = RESUME + "\n" + prompt
         if row["intent"] in READS_FILES and snapshot["inputs"].get("documents"):
-            # the model reads the attached files: their pages, not only their ids (orchestrator.read_documents)
-            from . import orchestrator
-            pages, read = orchestrator.read_documents(connect, registry.store, snapshot["inputs"]["documents"])
+            # the model reads the attached files: their pages, not only their ids (orchestrator.read_documents); on
+            # an API key as many as its request holds besides the rest and the answer, in UTF-8 bytes
+            room = None
+            if candidate.client in adapters.PROVIDERS and candidate.tokens:
+                rest = {**snapshot["inputs"], "documents": [], "read": []}
+                room = adapters.room(candidate, prompt, rest, ticket["parents"]) - orchestrator.ANSWER_BYTES
+            pages, read = orchestrator.read_documents(connect, registry.store, snapshot["inputs"]["documents"],
+                                                      max(room, 0) if room is not None else None)
             snapshot = {**snapshot, "inputs": {**snapshot["inputs"], "documents": pages, "read": read}}
         if row["intent"] == "deep_revision":
             from .revision import runtime
@@ -980,9 +992,6 @@ def execute(connect, registry, ticket, live):
             page_bytes = json.dumps([snapshot["inputs"], ticket["parents"]], ensure_ascii=False).encode()
             if len(page_bytes) > ticket["context_limit"]:
                 raise Refused("input_limit")
-        prompt = definition.instruction
-        if ticket["retried"]:
-            prompt = RESUME + "\n" + prompt
         out = definition.handle(Envelope(str(row["id"]), ticket["spec"]["key"], str(attempt), prompt,
                                          snapshot["inputs"], ticket["parents"], candidate, call, generate))
         if not isinstance(out, Outcome) or not isinstance(out.value, dict) or len(json.dumps(out.value)) > 64000:

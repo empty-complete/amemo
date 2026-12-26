@@ -7345,6 +7345,8 @@ export interface components {
                 revision: number;
                 label: string;
                 snippet: string;
+                /** @description A news answer only: what happened to the record, who did it and when */
+                event?: string;
             }[];
         };
         ChatHistory: {

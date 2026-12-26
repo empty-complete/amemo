@@ -208,7 +208,7 @@ test("предложение называет кристалл, показыва
         before: "",
         after: finding.claim,
         destination: "0193b7c2-0000-7000-8000-0000000000c2",
-        destination_name: "Входящие",
+        destination_name: "От агентов",
         dependencies: kept,
         links: [
           { ref: morning, title: "Утренний замер", kept: kept.includes(morning) },
@@ -224,7 +224,7 @@ test("предложение называет кристалл, показыва
   await user.click(await screen.findByText("Действия с выводом"));
   await user.click(screen.getByRole("button", { name: "Предпросмотр нового атома" }));
   // only the name of the crystal, never its id
-  expect(await screen.findByText(/Входящие/)).toBeInTheDocument();
+  expect(await screen.findByText(/От агентов/)).toBeInTheDocument();
   expect(document.body.textContent).not.toContain("0000000000c2");
   const links = screen.getByRole("list", { name: "Связи" });
   expect(within(links).getByRole("checkbox", { name: "Утренний замер" })).toBeChecked();
@@ -237,13 +237,32 @@ test("предложение называет кристалл, показыва
   await waitFor(() => expect(bodies.at(-1)).toMatchObject({ kind: "question", links: [morning] }));
 });
 
-test("ответ одной модели по файлу, прочитанному не целиком, говорит об этом одной строкой", async () => {
+test("ответ одной модели называет каждый файл, прочитанный не целиком или без текста, сокращённые записи и как сохранить", async () => {
+  const finding = {
+    kind: "hypothesis",
+    claim: "Ветер района II",
+    status: "supported",
+    alternative: "",
+    limitations: "",
+    action: "",
+    evidence: [],
+    unverified: false,
+  };
   const answer = {
     ...step(1, "completed", null),
     step: "answer",
     role: "catalyst",
     label: "Каталист",
-    result: { findings: [], read: [{ name: "Отчёт.pdf", pages: 12, total: 80 }] },
+    result: {
+      findings: [finding],
+      cut: 2,
+      read: [
+        { name: "Отчёт.pdf", pages: 12, total: 80, cut: false },
+        { name: "Записка.md", pages: 1, total: 1, cut: true },
+        { name: "Скан.pdf", pages: 0, total: 0, cut: false },
+        { name: "Полный.txt", pages: 1, total: 1, cut: false },
+      ],
+    },
   };
   const job = {
     id: "0193b7c2-0000-7000-8000-0000000000ea",
@@ -254,5 +273,12 @@ test("ответ одной модели по файлу, прочитанном
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText("Прочитано страниц: 12 из 80")).toBeInTheDocument();
+  expect(await screen.findByText("Отчёт.pdf: Прочитано страниц: 12 из 80")).toBeInTheDocument();
+  expect(screen.getByText("Записка.md: Страницы прочитаны не целиком")).toBeInTheDocument();
+  expect(screen.getByText("Скан.pdf: В файле нет текста")).toBeInTheDocument();
+  expect(screen.queryByText(/Полный\.txt/)).toBeNull();
+  expect(screen.getByText("Сокращено записей: 2")).toBeInTheDocument();
+  // an answer of one model is not saved: one line says how to get one that is
+  expect(screen.getByText("Чтобы сохранить, спросите $Рецензента.")).toHaveClass("muted");
+  expect(screen.queryByText("Действия с выводом")).toBeNull();
 });

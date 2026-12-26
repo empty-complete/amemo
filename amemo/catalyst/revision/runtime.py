@@ -24,8 +24,9 @@ def bind(conn, registry, owner, context, job):
     with registry.boundary(conn, owner, context):
         unreadable = unreadable_items(conn, report)
     incremental.dependencies(conn, report, selection, unreadable)
-    # a repeat of a revision that did not finish takes the pages it reviewed (in either mode); otherwise an
-    # incremental revision takes them from the completed baseline
+    # a full repeat continues a full revision that stopped before its last page; an incremental one takes an
+    # unfinished incremental revision, or any unfinished one without a completed baseline, otherwise the baseline
+    # (snapshot.unfinished)
     from .snapshot import unfinished
     resume = unfinished(conn, report)
     source = resume or (baseline if mode == "incremental" else None)
@@ -43,6 +44,7 @@ def bind(conn, registry, owner, context, job):
         for unit, values in structural(conn, report, rest).items():
             store(conn, report, unit, values, carry=False)
         carry_declines(conn, report)
+    conn.execute("UPDATE catalyst_report SET structural_first=true WHERE id=%s", (report,))
 
 
 def unreadable_items(conn, report):
