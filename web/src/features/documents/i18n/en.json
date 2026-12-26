@@ -153,7 +153,11 @@
       },
       "list": "The list comes from GitLab.",
       "found": "Retracted: {{count}}",
-      "source": "Source: {{source}}"
+      "source": "Source: {{source}}",
+      "selected_one": "{{count}} DOI goes to Crossref.",
+      "selected_few": "{{count}} DOIs go to Crossref.",
+      "selected_many": "{{count}} DOIs go to Crossref.",
+      "selected_other": "{{count}} DOIs go to Crossref."
     },
     "proposal": {
       "title": "Proposal",

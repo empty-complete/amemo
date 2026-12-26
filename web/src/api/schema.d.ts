@@ -904,7 +904,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline) */
+        /** «Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline, with dois: how many DOIs the fallback would send). via crossref — the fallback: the DOIs of own cards not yet retracted go to Crossref on this press */
         post: operations["documentRetractionsCheck"];
         delete?: never;
         options?: never;
@@ -14224,7 +14224,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @enum {string} */
+                    via?: "crossref";
+                };
             };
         };
         responses: {
