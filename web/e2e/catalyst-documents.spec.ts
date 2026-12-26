@@ -47,7 +47,7 @@ test("the document count of the source opens the same twelve visible atoms in th
   await page.getByRole("tab", { name: "Источник", exact: true }).click();
   await page.getByRole("button", { name: "Управление документом", exact: true }).click();
   const source = page.getByRole("complementary", { name: "Источник" });
-  await source.getByRole("button", { name: "12 атомов" }).click();
+  await source.getByRole("button", { name: "12 записей" }).click();
   await expect(source.getByRole("link", { name: /^Visible / })).toHaveCount(12);
   await expect(
     source.getByRole("link", { name: "Сохранить копию" }).and(page.locator('a[href$="/versions/2/content"]')),

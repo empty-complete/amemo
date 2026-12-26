@@ -10,9 +10,9 @@ test("Settings lists atom kinds in place and a row opens its exact ordinary list
     .getByRole("button", { name: /Профиль$/ })
     .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
-  await settings.getByRole("button", { name: "Виды атомов", exact: true }).press("Enter");
+  await settings.getByRole("button", { name: "Виды записей", exact: true }).press("Enter");
   await expect(settings.getByRole("button", { name: "Открыть таблицу" })).toHaveCount(0);
-  const kinds = settings.getByRole("region", { name: "Виды атомов" });
+  const kinds = settings.getByRole("region", { name: "Виды записей" });
   const row = kinds.getByRole("link", { name: /^Вопрос/ });
   const search = new URL(await row.evaluate((el) => (el as HTMLAnchorElement).href)).search;
   const count = (await (await page.request.get(`/api/v1/records${search}`)).json()).total;
@@ -29,7 +29,7 @@ test("Settings lists atom kinds in place and a row opens its exact ordinary list
 
   // the full table stays at /kinds: tiles after «Настроить шаблоны» in tab order
   await page.goto("./kinds");
-  const catalogue = page.getByRole("region", { name: "Виды атомов" });
+  const catalogue = page.getByRole("region", { name: "Виды записей" });
   await expect(catalogue.getByRole("link", { name: /Вопрос/ })).toContainText(/Открытый вопрос/);
   await page.getByRole("link", { name: "Настроить шаблоны" }).focus();
   await page.keyboard.press("Tab");
@@ -63,7 +63,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   const home = await activateSampleLibrary(page);
   // the catalogue left the column for Settings; its full table stays at /kinds
   await page.goto("./kinds");
-  const region = page.getByRole("region", { name: "Atom types" });
+  const region = page.getByRole("region", { name: "Record types" });
   const vocab = (await (await page.request.get("/api/v1/vocab/kind")).json()) as { code: string }[];
   const tiles = region.locator("ul a");
   await expect(tiles).toHaveCount(vocab.length);
@@ -105,7 +105,7 @@ test("the English catalogue on a narrow screen: and every tile agrees with its p
   await activateSampleLibrary(page);
 });
 
-test("the command palette opens atom types and the full editor opens «Мои виды» in Settings", async ({
+test("the command palette opens record types and the full editor opens «Мои виды» in Settings", async ({
   page,
 }) => {
   await page.goto("./new?kind=question");
@@ -114,17 +114,17 @@ test("the command palette opens atom types and the full editor opens «Мои в
   await page.getByRole("button", { name: "Настроить виды", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await expect(settings.getByRole("region", { name: "Мои виды" })).toBeVisible();
-  await expect(settings.getByRole("button", { name: "Виды атомов" }).first()).toBeVisible();
+  await expect(settings.getByRole("button", { name: "Виды записей" }).first()).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toBeHidden();
   await expect(kind).toBeVisible();
   await page.keyboard.press("Control+k");
   const search = page.getByRole("search").getByRole("combobox");
   await expect(search).toBeFocused();
-  await search.pressSequentially("Виды атомов");
+  await search.pressSequentially("Виды записей");
   await search.press("ArrowDown");
-  await page.getByRole("option", { name: /Виды атомов/ }).click();
-  await expect(page.getByRole("heading", { name: "Виды атомов", level: 1 })).toBeVisible();
+  await page.getByRole("option", { name: /Виды записей/ }).click();
+  await expect(page.getByRole("heading", { name: "Виды записей", level: 1 })).toBeVisible();
   await page.keyboard.press("Control+n");
   const capture = page.getByRole("dialog");
   await expect(capture.getByRole("textbox")).toBeFocused();

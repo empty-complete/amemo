@@ -61,10 +61,10 @@ test("перенос папки с клавиатуры сохраняет ра�
     await user.click(await screen.findByRole("menuitem", { name: "Перенести…" }));
     const dialog = within(await screen.findByRole("dialog"));
     await user.click(selectTrigger("Куда перенести"));
-    expect(await screen.findByRole("option", { name: "Корень папок" })).toBeInTheDocument();
+    expect(await screen.findByRole("option", { name: "Верхний уровень" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: source })).toBeNull();
     expect(screen.queryByRole("option", { name: `${source}/Листы` })).toBeNull();
-    await user.click(screen.getByRole("option", { name: "Корень папок" }));
+    await user.click(screen.getByRole("option", { name: "Верхний уровень" }));
     expect(dialog.getByRole("alert")).toHaveTextContent(/уже есть/i);
     expect(dialog.getByRole("button", { name: "Перенести" })).toBeDisabled();
     expect(rename).not.toHaveBeenCalled();

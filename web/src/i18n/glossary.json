@@ -62,7 +62,10 @@
       "ru": "запись",
       "en": "record",
       "note": "What a person writes and finds. A thing the notes are about is «объект»; its type is «вид».",
-      "do_not_write": { "ru": ["сущност", "класс объект"], "en": ["\\bentit(y|ies)\\b"] }
+      "do_not_write": {
+        "ru": ["сущност", "класс объект", "(?<![а-яё])атом"],
+        "en": ["\\bentit(y|ies)\\b", "(?<!\\{\\{)\\batoms?\\b(?!\\}\\})"]
+      }
     },
     {
       "id": "plain",
