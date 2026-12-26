@@ -8962,6 +8962,7 @@ components:
           properties:
             joined: { type: [integer, "null"], description: "The number of that log row" }
             name: { type: [string, "null"] }
+            asks: { type: integer, minimum: 0, description: "Requests for access that wait for an answer (feature ask, net-14; the point «Заявки: N»)" }
     SyncDocument:
       type: object
       required: [type]
@@ -9862,6 +9863,7 @@ components:
             pass_on: { type: boolean, description: "«Приглашают: все» on the server" }
             joined: { type: [integer, "null"], description: "Administrator only: the number of the last log row of a person who joined by a member's invitation (the point «Новый участник»); the app remembers the one it saw" }
             name: { type: [string, "null"], description: "The name of that person" }
+            asks: { type: integer, minimum: 0, description: "Administrator only (feature ask, net-14): requests for access that wait for an answer (the point «Заявки: N»)" }
             ids:
               type: ["object", "null"]
               description: "Administrator only (feature keys): ids that wait for the administrator (the point «Новый id»)"
