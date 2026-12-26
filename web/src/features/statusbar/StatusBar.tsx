@@ -451,7 +451,10 @@ function PointItem() {
 export function StatusBar({ onChat }: { onChat: () => void }) {
   const { owner, session, query } = useConnections();
   const paused = session.fetchStatus === "paused" || query.fetchStatus === "paused";
-  if (!owner && !session.isError && !paused) return null;
+  // a refused session keeps the bar while it is asked again: a bar that left meanwhile asked anew on each return,
+  // three requests a second from a page waiting for the sign-in
+  const failed = session.isError || (!session.data && session.errorUpdateCount > 0);
+  if (!owner && !failed && !paused) return null;
   return (
     <footer className="keeper-status sbar">
       <div className="sbar__left">

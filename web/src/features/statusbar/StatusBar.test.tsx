@@ -504,3 +504,19 @@ test("cloud access off: no cloud icon", async () => {
   await new Promise((r) => setTimeout(r, 50));
   expect(screen.queryByRole("button", { name: /cloud chats/i })).toBeNull();
 });
+
+test("a session that cannot be read keeps the bar and is not asked in a circle", async () => {
+  let asked = 0;
+  server.use(
+    http.get("/api/v1/session", () => {
+      asked += 1;
+      return HttpResponse.error();
+    }),
+  );
+  const { bar: footer } = await bar();
+  const before = asked;
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(footer).toBeInTheDocument();
+  // the bar asks once more when it appears; the old one left and came back with two questions a second
+  expect(asked - before).toBeLessThanOrEqual(1);
+});
