@@ -157,8 +157,11 @@ def test_a_team_record_cannot_cite_a_personal_object_directly(two):
     payload = {"kind": "fact", "label": {"ru": "Ссылка на личный"}, "summary_plain": {"ru": "Ссылка."},
                "sources": [{"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
                             "selectors": [{"type": "heading", "value": "Пункт"}], "quote": "Личный текст."}]}
-    with pytest.raises(api.CheckRejected):
+    with pytest.raises(api.CheckRejected) as refused:
         a.write(payload)
+    # one short line of its own code, without the file's id
+    issue, = refused.value.issues
+    assert issue["code"] == "personal_file" and issue["message"] == "The file is not in this crystal."
 
 
 def test_old_staged_uploads_are_swept(tmp_path):
