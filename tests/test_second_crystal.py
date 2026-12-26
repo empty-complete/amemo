@@ -141,3 +141,20 @@ def test_a_record_linked_to_a_record_of_another_cloud_crystal_is_published_and_t
     assert server.execute("SELECT count(*) FROM link WHERE src_atom = %s", (y,)).fetchone()[0] == 0
     assert b.conn.execute("SELECT count(*) FROM link WHERE src_atom = %s AND retired_at IS NULL",
                           (y,)).fetchone()[0] == 1
+
+
+def test_after_the_own_version_went_into_a_second_crystal_the_first_row_may_get_one_again(pg, monkeypatch):
+    # read-8 import-second-7: the sleeping pair was taken for the own version of the first row
+    from amemo import crystals, db
+    from amemo.versions import view
+    from versions_support import cloud_crystal, twin, write
+
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    db.prepare(pg)
+    a, b = cloud_crystal(pg, "a"), cloud_crystal(pg, "b")
+    mine = write(pg, {"kind": "note", "label": {"ru": "Насос"}}, status="verified")
+    row = twin(pg, mine, a)
+    crystals.move(pg, b, [f"atm:{mine}"], agent="person:ann")
+    v = view.record_versions(pg, row, agent="person:ann")
+    assert v["other"] is None and v["can"]["own"] is True
+    assert set(v["held"]) == {str(a), str(b)}
