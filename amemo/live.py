@@ -521,7 +521,8 @@ class Hub:
 
     def saved(self, room: live_room.Room, revision: dict, snap: live_room.Snapshot | None = None) -> None:
         room.saved(revision, snap)
-        self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"], "version": room.version})
+        self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"],
+                                           "base_id": live_room.id_of(revision), "version": room.version})
 
     def bases(self) -> dict[str, str]:
         """record → the id of the base revision of its room: the check compares them with the database."""
@@ -545,7 +546,8 @@ class Hub:
         # over it (read-6 live-moved-5)
         room.snapshots.clear()
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
-                                              "revision": current.get("n"), "version": room.version,
+                                              "revision": current.get("n"), "base_id": live_room.id_of(current),
+                                              "version": room.version,
                                               "fields": room.fields})
 
     # --- the check: silence, tokens and roles, look ---

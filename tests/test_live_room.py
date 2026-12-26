@@ -355,6 +355,27 @@ def test_a_version_frozen_before_a_revision_from_outside_cannot_be_saved():
     assert e.value.code == "room_moved"
 
 
+def test_the_base_of_the_room_goes_out_with_its_id():
+    """read-8 live-witness-1: room.open, room.saved and room.revision give the base {id, n}: the text typed on after
+    another's save is merged from that save when the room is made again."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    room = _room("строка\n")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", a.id, 1)
+    assert room.state(a.id)["base_id"] == BASE["id"]
+    _events(a)
+    saved = {"id": "55555555-5555-7555-8555-555555555555", "n": 6, "payload": room.payload()}
+    hub.saved(room, saved)
+    event = next(d for e, d in _events(a) if e == "room.saved")
+    assert (event["revision"], event["base_id"]) == (6, saved["id"])
+    outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 7,
+               "payload": {**BASE["payload"], "body": {"ru": "строка\nещё\n"}}}
+    hub.revision(RECORD, outside, by="vera")
+    event = next(d for e, d in _events(a) if e == "room.revision")
+    assert (event["revision"], event["base_id"]) == (7, outside["id"])
+
+
 def test_room_messages_have_their_own_rate():
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")

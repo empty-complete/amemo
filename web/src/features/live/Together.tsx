@@ -203,14 +203,16 @@ export function useTogether(i: TogetherInput): Together {
     const timer = setTimeout(() => {
       // saved and left meanwhile: the text is written, nothing is kept again (read-6 live-moved-3)
       if (current.current !== inst || inst.state === "closed") return;
-      const share = { payload: input.current.draft() };
+      // the room's base and text (read-8 live-witness-1); from an older server, the editor's start and its draft
+      const room = inst.roomShare();
+      const start = input.current.base ? { id: input.current.base.id, n: input.current.base.n } : null;
       const body: SharedDraft = {
         ref: record,
         crystal: crystal ?? null,
         room: key.current?.room ?? null,
         key: key.current?.key ?? null,
-        base: input.current.base ? { id: input.current.base.id, n: input.current.base.n } : null,
-        payload: inst.payload(share),
+        base: room && inst.base ? { id: room.base, n: inst.base.n } : start,
+        payload: room?.payload ?? inst.payload({ payload: input.current.draft() }),
         slot: inst.slot,
         version: inst.version,
         dirty: inst.dirty,

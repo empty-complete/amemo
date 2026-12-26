@@ -410,3 +410,44 @@ describe("fields of a shared text (read-3 together-send-2)", () => {
     expect(e.baseN).toBe(5);
   });
 });
+
+it("a room made again after another's save starts from that save, with the room's text (read-8 live-witness-1)", async () => {
+  const sent: Record<string, unknown>[] = [];
+  const e = new SharedText({
+    crystal: "c",
+    record: "r",
+    room: "R",
+    key: "k",
+    me: { name: "Борис", color: "#000", colorLight: "#0003" },
+    // the editor opened revision 5
+    share: () => ({
+      base: "rev5",
+      payload: { kind: "note", label: "Старое", body: { ru: "C old" } },
+      slot: "ru",
+    }),
+    post: async (body) => {
+      sent.push(body);
+      if (body.type === "room.join") return { ok: false, status: 404, json: null, code: "no_room" };
+      return ok({ room: "R2" });
+    },
+  });
+  e.receive("room.open", {
+    room: "R",
+    update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
+    version: 1,
+    base: 5,
+    base_id: "rev5",
+    slot: "ru",
+    fields: { kind: "note", label: "Старое" },
+  });
+  e.receive("room.set", { key: "label", value: "Аннино", version: 2 });
+  e.receive("room.saved", { revision: 6, base_id: "rev6", version: 2 });
+  e.text.insert(0, "C changed and more");
+  await e.enter("join"); // the server restarted: no room
+  const resume = sent.find((b) => b.type === "room.resume") as { share: Record<string, unknown> };
+  expect(resume.share).toMatchObject({
+    base: "rev6",
+    payload: { kind: "note", label: "Аннино", body: { ru: "C changed and more" } },
+  });
+  expect(e.baseN).toBe(6);
+});

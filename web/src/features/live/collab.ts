@@ -171,8 +171,22 @@ export class SharedText {
   /** The fields of the room (all but the live text) now, and those this person's editor began from (see from). */
   fields: Record<string, unknown> = {};
   start: Record<string, unknown> = {};
-  /** The revision the room's text is based on: a save that cannot go together goes as a plain edit from it. */
-  baseN: number | null = null;
+  /** The revision the room's text is based on, the one value every later step counts from (read-8 live-witness-1):
+   * set by room.open, room.saved (own or another's) and room.revision. A room made again, the kept draft and a save
+   * alone read it; until the room opens, the editor's own start is the base. id is null from an older server. */
+  base: { id: string | null; n: number } | null = null;
+  get baseN(): number | null {
+    return this.base?.n ?? null;
+  }
+  /** The base and the text a room made again, or the kept draft, start from: the room's base with the room's text;
+   * never an older draft with a newer base, or its old title and tags would count as changes. null: an older server
+   * gives no id of the base. */
+  roomShare(): { base: string; payload: Record<string, unknown> } | null {
+    return this.opened && this.base?.id ? { base: this.base.id, payload: this.roomPayload() } : null;
+  }
+  private moveBase(n: unknown, id: unknown) {
+    if (typeof n === "number") this.base = { n, id: typeof id === "string" ? id : null };
+  }
   /** The body slot of the live text: the room's (room.open), whatever the language of this screen; until the room
    * opens, the one this draft gives (read-8 live-witness-0). */
   slot: string;
@@ -249,6 +263,8 @@ export class SharedText {
       ...given,
       // a document the room never opened is empty: its text is the draft's, never ""
       payload: this.rebuild && this.opened ? this.payload(given) : given.payload,
+      // one the room opened brings the room's text from the room's base, also after another's save
+      ...(this.rebuild ? (this.roomShare() ?? {}) : {}),
       client: this.doc.clientID,
     };
     const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });
@@ -300,7 +316,7 @@ export class SharedText {
         const from = this.o.from?.();
         this.start = from ? withoutSlot(structuredClone(from), this.slot) : structuredClone(this.fields);
       }
-      if (typeof data.base === "number") this.baseN = data.base;
+      this.moveBase(data.base, data.base_id);
       this.opened = true;
       this.state = "open";
       this.version = Number(data.version ?? 0);
@@ -319,7 +335,7 @@ export class SharedText {
         }));
         if (data.fields && typeof data.fields === "object")
           this.fields = data.fields as Record<string, unknown>;
-        if (typeof data.revision === "number") this.baseN = data.revision;
+        this.moveBase(data.revision, data.base_id);
       }
     } else if (event === "room.set") {
       const key = String(data.key ?? "");
@@ -333,7 +349,7 @@ export class SharedText {
       this.held = (data.held as Record<string, number | null> | undefined) ?? this.held;
     } else if (event === "room.saved") {
       this.saved = { revision: Number(data.revision), at: Date.now() };
-      this.baseN = Number(data.revision);
+      this.moveBase(Number(data.revision), data.base_id);
       this.left = [];
     } else return;
     this.o.onChange?.();
