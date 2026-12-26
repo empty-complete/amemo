@@ -294,9 +294,12 @@ class _Level2:
             return {**{k: v for k, v in source.items() if k != "digest"}, "object": found.ref,
                     "object_version": found.n, **({"digest": found.digest} if found.digest else {})}
         local = not self.agent.startswith("model:cloud-")
+        refused = local and file_requests.document_name(path) and file_requests.declined(self.conn, path)
         asked = file_requests.ask(self.conn, path, self.agent) \
-            if local and file_requests.document_name(path) else None
+            if local and file_requests.document_name(path) and not refused else None
         self.add("violation", "add_in_amemo", where,
+                 "The file is not in amemo: the person answered No to this file — do not ask for it again"
+                 if refused else
                  "The file is not in amemo: the person is asked to add it in Documents — repeat after their answer"
                  if asked else "The file is not in amemo: a path from the root of the documents folder or obj: is "
                  "required; the person adds other files in Documents", path=path)
