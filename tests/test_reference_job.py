@@ -76,3 +76,27 @@ def test_p8_28_a_long_list_is_a_job_with_a_count_and_stop(kb, store, docs, tmp_p
     assert doc_jobs.stop(kb, again["id"])["state"] == "stopped"
     with pytest.raises(styles.StyleUnknown):
         reference_list.make(kb, tag="long", style="nope", state=tmp_path)  # the style first: no job for it
+
+
+def test_repairs_docs_5_a_job_list_from_an_article_warns_of_labels_without_a_card(kb, store, docs, tmp_path,
+                                                                                  monkeypatch):
+    # a label of the pasted article with no card was dropped in silence when the list came as a job
+    from test_references_api import ARTICLE, PERSON, written
+    keys = []
+    for i in range(3):
+        made = written(kb, store, docs, {"ref": "@c", "kind": "document", "label": {"en": f"c{i}"},
+                                         "bib": {**ARTICLE, "title": f"Work {i}"}}, agent=PERSON)
+        keys.append(kb.execute("SELECT key FROM cite_key WHERE atom_id = %s AND main",
+                               (made.records[0]["record_id"],)).fetchone()[0])
+    monkeypatch.setattr(reference_list, "SYNC_MAX", 2)
+    text = " ".join(f"\\cite{{{k}}}" for k in keys) + " \\cite{nobody1999}"
+    started = reference_list.make(kb, text=text, style="ieee", state=tmp_path)
+    assert started["missing"] == ["nobody1999"]
+    ctx = type("Ctx", (), {"state": tmp_path})()
+    end = time.monotonic() + 60
+    while reference_list.job_view(kb, started["job"]["id"], state=tmp_path)["job"]["state"] == "running":
+        doc_jobs.tick(kb, ctx, budget=0.2)
+        assert time.monotonic() < end
+        time.sleep(0.2)
+    view = reference_list.job_view(kb, started["job"]["id"], state=tmp_path)
+    assert len(view["list"]["lines"]) == 3 and view["list"]["missing"] == ["nobody1999"]
