@@ -43,9 +43,10 @@ const TOGETHER = [
   ["70-profile-name", "71-profile-adopt"],
 ];
 /** Scenes whose changes to the base the later scenes show: the wizard's first start, the crystals of the sample
- * (ensureCrystals moves records into them; 45-crystal and others only read them). A part, or the scenes run alone,
- * that begin after one of these first run it on their base into a folder that is thrown away. */
-const PRELUDE = ["00-connection-wizard-quiet", "30-crystal-search"];
+ * (ensureCrystals moves records into them; 45-crystal and others only read them), the Obsidian vault moved into
+ * «Заметки Obsidian» (74-migration-again moves the same vault into it again). A part, or the scenes run alone, that
+ * begin after one of these first run it on their base into a folder that is thrown away. */
+const PRELUDE = ["00-connection-wizard-quiet", "30-crystal-search", "36-crystal-migration"];
 /** Seconds of a scene on CI (light, desktop); a scene not listed counts as DEFAULT. Only the sizes of the parts
  * depend on them. */
 const SECONDS = {
