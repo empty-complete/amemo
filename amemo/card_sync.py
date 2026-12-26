@@ -197,9 +197,13 @@ def rows(conn, crystal) -> list[dict]:
     if not found:
         return []
     mine_keys: dict[uuid.UUID, set[str]] = {}
-    for atom_id, payload in conn.execute("SELECT atom_id, payload FROM atom_revision WHERE atom_id = ANY(%s)",
-                                         ([r[1] for r in found],)).fetchall():
+    mine_texts: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
+    for atom_id, rev, payload, live in conn.execute(
+            "SELECT atom_id, id, payload, review_state IN ('none', 'accepted') FROM atom_revision "
+            "WHERE atom_id = ANY(%s)", ([r[1] for r in found],)).fetchall():
         mine_keys.setdefault(atom_id, set()).add(_key(payload))
+        if live:
+            mine_texts.setdefault(atom_id, []).append((rev, _key(payload)))
     history: dict[uuid.UUID, list[tuple[uuid.UUID, dict]]] = {}
     for atom_id, wire, payload in conn.execute(
             "SELECT atom_id, coalesce(origin, id), payload FROM atom_revision WHERE atom_id = ANY(%s) "
@@ -207,15 +211,25 @@ def rows(conn, crystal) -> list[dict]:
         history.setdefault(atom_id, []).append((wire, payload))
     # the last text both sides shared, as written when it was shared (documents-pages-0): an older text of my card
     # that a colleague put back in the cloud is no common text
-    common = dict(conn.execute(
-        "SELECT DISTINCT ON (pair) pair, seen_revision FROM version_answer WHERE pair = ANY(%s) "
+    common = {pair: (seen, answer_id) for pair, seen, answer_id in conn.execute(
+        "SELECT DISTINCT ON (pair) pair, seen_revision, id FROM version_answer WHERE pair = ANY(%s) "
         "AND undone_at IS NULL AND seen_revision IS NOT NULL ORDER BY pair, at DESC, id DESC",
-        ([r[0] for r in found],)).fetchall())
+        ([r[0] for r in found],)).fetchall()}
     out = []
     for pair, mine, cloud, own, cloud_body, n, own_status, cloud_status in found:
-        base = next((p for w, p in history.get(cloud, []) if common.get(pair) is not None and w == common[pair]),
-                    None) or \
-            next((p for _, p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
+        hist = history.get(cloud, [])
+        base = None
+        if pair in common:
+            seen, answer_id = common[pair]
+            at = next((i for i, (w, _) in enumerate(hist) if w == seen), None)
+            if at is not None:
+                # both sides may reach one text with no answer recorded (the same look-up on both cards, or the
+                # answer to «Отправить» lost): a newer cloud text my card had after the answer is common too
+                # (keys-cards-0); ids are uuid7, so an own revision written after the answer has a greater id
+                later = {k for rev, k in mine_texts.get(mine, []) if rev > answer_id}
+                base = next((p for _, p in hist[:at] if _key(p) in later), hist[at][1])
+        if base is None:
+            base = next((p for _, p in hist if _key(p) in mine_keys.get(mine, set())), None)
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
                     "base": base, "what": classify(base, own, cloud_body), "own_status": own_status,
                     "cloud_status": cloud_status})
