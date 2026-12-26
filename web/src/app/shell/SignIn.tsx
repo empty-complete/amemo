@@ -33,13 +33,8 @@ export function SignIn() {
     setValue("");
     void qc.invalidateQueries();
   };
-  return (
-    <div
-      className={aside ? "signin signin--aside" : "signin"}
-      role={aside ? "region" : "dialog"}
-      aria-modal={aside ? undefined : true}
-      aria-labelledby="signin-title"
-    >
+  const content = (
+    <>
       <form className="signin__box" onSubmit={submit}>
         <h1 id="signin-title" className="title">
           {t("signin.title")}
@@ -70,6 +65,16 @@ export function SignIn() {
         </Button>
       </form>
       {!aside && <LeftDrafts />}
+    </>
+  );
+  // an editor with unsaved text: a plain region in the corner; otherwise the sign-in covers the app
+  return aside ? (
+    <section className="signin signin--aside" aria-labelledby="signin-title">
+      {content}
+    </section>
+  ) : (
+    <div className="signin" role="dialog" aria-modal="true" aria-labelledby="signin-title">
+      {content}
     </div>
   );
 }
