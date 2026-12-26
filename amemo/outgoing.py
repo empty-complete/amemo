@@ -77,8 +77,10 @@ def clean(payload: dict) -> tuple[dict, list[str]]:
 
 def wire(payload: dict) -> tuple[dict, list[str]]:
     """The body of a revision as it leaves (ids still local: sync_ids.Ids.body_out maps them), and the removed
-    fields. The one function every road uses for a record's text."""
-    return clean(payload)
+    fields. The one function every road uses for a record's text. A document card leaves in its wire form
+    (cards.wire, literature 10.3): its home fields are not listed as removed, they never leave."""
+    from . import cards
+    return clean(cards.wire(payload) if isinstance(payload, dict) else payload)
 
 
 def body_digest(body: dict) -> str:

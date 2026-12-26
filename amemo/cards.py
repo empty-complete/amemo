@@ -218,6 +218,116 @@ def refresh_keys(conn, atom_id: uuid.UUID, kind: str | None, payload: dict | Non
                      "ON CONFLICT DO NOTHING", (atom_id, k, value, origin, trust))
 
 
+# --- вид для отправки (10.3) ---
+
+# поля bib, которые уходят в облачный кристалл и в подборку выбранных записей; остальные (abstract, note, keyword,
+# accessed, citation-key, поля архива и шифра, другие адреса) остаются дома
+WIRE_FIELDS = ("type", "title", "title-short", "author", "editor", "translator", "container-title",
+               "collection-title", "volume", "issue", "page", "number-of-pages", "number-of-volumes", "edition",
+               "issued", "publisher", "publisher-place", "number", "authority", "genre", "status", "event-title",
+               "event-place", "DOI", "ISBN", "ISSN", "language")
+# имена узлов, которые не открыты всем: этот компьютер, его сеть, домены внутренних сетей
+_PRIVATE_SUFFIXES = (".local", ".localhost", ".lan", ".home", ".internal", ".intranet", ".corp", ".private", ".arpa")
+
+
+def open_url(value) -> str | None:
+    """URL, который может уйти: http или https, открытое имя узла, без имени пользователя, запроса и якоря."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    if not isinstance(value, str) or not value.strip() or any(ch.isspace() for ch in value.strip()):
+        return None
+    try:
+        parts = urlsplit(value.strip())
+        host = (parts.hostname or "").rstrip(".").lower()
+        parts.port                                          # noqa: B018 — неверный порт — ValueError
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not host or parts.username is not None \
+            or parts.password is not None or parts.query or parts.fragment or "@" in parts.netloc:
+        return None
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        if "." not in host or host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
+            return None
+    else:
+        if not address.is_global:
+            return None
+    return value.strip()
+
+
+def _wire_block(block) -> dict | None:
+    if not isinstance(block, dict):
+        return None
+    out = {k: block[k] for k in WIRE_FIELDS if k in block}
+    url = open_url(block.get("URL"))
+    if url:
+        out["URL"] = url
+    return out
+
+
+def wire(payload: dict) -> dict:
+    """Тело карточки в виде для отправки (10.3): bib и bib_en — по постоянному списку полей, URL — только открытый;
+    из bib_by — только записи person:<uid> о полях, которые уходят. Тело не карточки — как есть. Одна функция для
+    обмена, подборки, предпросмотра и ключа версии: уходит ровно то, что показано и подписано."""
+    if not is_card(payload.get("kind"), payload):
+        return payload
+    out = dict(payload)
+    out["bib"] = _wire_block(payload["bib"])
+    sent = set(out["bib"])
+    if "bib_en" in payload:
+        en = _wire_block(payload.get("bib_en"))
+        if en:
+            out["bib_en"] = en
+            sent |= set(en)
+        else:
+            out.pop("bib_en")
+    if "bib_by" in payload:
+        by = {k: v for k, v in (payload.get("bib_by") or {}).items()
+              if k in sent and isinstance(v, str) and v.startswith("person:")} \
+            if isinstance(payload.get("bib_by"), dict) else {}
+        if by:
+            out["bib_by"] = by
+        else:
+            out.pop("bib_by")
+    return out
+
+
+# --- роль ревизии (10.4, пункт 7) ---
+
+MACHINE = ("file", "pattern", "import", "service", "zotero")      # роль sender: ни одно поле не писал человек
+
+
+def origin(conn, revision_id: uuid.UUID) -> str | None:
+    """Роль ревизии карточки по происхождению полей, которые она меняет относительно прежней ревизии: author —
+    хотя бы одно поле от person:<uid> или человек правил поле вне bib; agent — ни одного от человека, хотя бы одно
+    от агента или Каталиста; sender — только file, pattern, import, service, zotero. Роль из тела не берётся.
+    Не карточка — None."""
+    row = conn.execute("SELECT r.atom_id, r.n, r.payload, a.kind, cs.agent FROM atom_revision r "
+                       "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
+                       "WHERE r.id = %s", (revision_id,)).fetchone()
+    if row is None or not is_card(row[3], row[2]):
+        return None
+    atom_id, n, payload, _kind, agent = row
+    before = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n < %s ORDER BY n DESC LIMIT 1",
+                          (atom_id, n)).fetchone()
+    old = before[0] if before and isinstance(before[0], dict) else {}
+    by = payload.get("bib_by") if isinstance(payload.get("bib_by"), dict) else {}
+    origins = []
+    for block in ("bib", "bib_en"):
+        new_b = payload.get(block) if isinstance(payload.get(block), dict) else {}
+        old_b = old.get(block) if isinstance(old.get(block), dict) else {}
+        origins += [by.get(k) for k in set(new_b) | set(old_b) if new_b.get(k) != old_b.get(k)]
+    outside = {k for k in set(payload) | set(old)
+               if k not in ("bib", "bib_en", "bib_by", "label") and payload.get(k) != old.get(k)}
+    if any(isinstance(o, str) and o.startswith("person:") for o in origins) \
+            or (outside and isinstance(agent, str) and agent.startswith("person:")):
+        return "author"
+    if any(o not in MACHINE for o in origins) or outside:
+        return "agent"
+    return "sender"
+
+
 # --- тишина (5.7) ---
 
 # Карточки, которых не цитирует ни одна текущая запись: у них нет вектора (5.7, «Векторы»). Цитирует — текущая
