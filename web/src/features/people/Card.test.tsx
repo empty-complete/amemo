@@ -92,3 +92,19 @@ test("«Раньше вы были» · «Да», then «Показать»: the
   await waitFor(() => expect(screen.queryByRole("dialog", { name: w.title })).toBeNull());
   expect(peopleMock.own.draft.was).toEqual([before]);
 });
+
+test("«Это не я» with a key saved with a password asks for it, then refuses the claim", async () => {
+  const user = userEvent.setup();
+  Object.assign(peopleMock.own, {
+    claims: 1,
+    locked: true,
+    id: "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0",
+    card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
+  });
+  peopleMock.own.crystals[0].want = true;
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.not_me }));
+  await user.type(await screen.findByLabelText(w.password), "липа-Кедр-47-ольха");
+  await user.click(screen.getByRole("button", { name: w.not_me }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: w.not_me })).toBeNull());
+});
