@@ -57,9 +57,22 @@ def run(world):
         refused = say(boris, tb, {"type": "room.join", "room": room["room"], "key": "wrong", "client": 42},
                       ok=(403,))
         check((refused or {}).get("code") == "bad_key", "a refusal of the server lost its code", refused)
+    with step("a reference to a personal record never goes into the shared text; a [[link]] goes by its name"):
+        mine = anna.write("Личная заметка Анны", crystal=anna.personal, kind="note")
+        say(anna, ta, {"type": "room.at", "room": room["room"], "hold": ["about"]})
+        refused = say(anna, ta, {"type": "room.set", "room": room["room"], "key": "about", "value": [mine]},
+                      ok=(422,))
+        check((refused or {}).get("code") == "personal_reference", "a private id went into the shared text", refused)
+        check(mine.split(":")[1] not in world.server.sql("SELECT string_agg(payload::text, '') FROM atom_revision"),
+              "the server holds the id of a personal record")
+        say(anna, ta, {"type": "room.at", "room": room["room"], "hold": []})
+        anna.write("Парус", crystal=anna.team_id, kind="note")
+        anna.exchange()
+        boris.exchange()
+        sail = _local(boris, boris.team_id, "Парус")
     with step("Boris types and saves through his own amemo: the frozen version comes back, the revision names Anna"):
         start = _last(tb, "room.open")["update"]
-        his = _edit(boris, start, 42, len("Начало."), " Вместе.")
+        his = _edit(boris, start, 42, len("Начало."), " Вместе. [[Парус]]")
         say(boris, tb, {"type": "room.change", "room": room["room"], "update": his["update"]})
         wait("Anna's tab has Boris's letters", lambda: _last(ta, "room.change"), timeout=5, every=0.1)
         frozen = say(boris, tb, {"type": "room.freeze", "room": room["room"]})
@@ -68,10 +81,17 @@ def run(world):
         payload = {**share["payload"], "body": {"ru": his["text"]}}
         boris.request("POST", "/api/v1/submit", {"proposals": [{
             "target": "atom", "record_id": rb, "payload": payload,
-            "together": {"room": room["room"], "version": frozen["version"]}}]})
+            "together": {"room": room["room"], "version": frozen["version"]}}],
+            # the page sends the [[links]] of the text resolved by name on this computer, as a plain save does
+            "links": [{"src": rb, "dst": sail, "rel": "see_also"}]})
         boris.exchange()
         together = world.server.sql("SELECT together->'with'->0->>'name' FROM atom_current WHERE "
                                     "payload->'label'->>'ru' = 'Вместе через своё'")
         check(together.strip() == "Анна", "the revision written through the own amemo does not name Anna", together)
+        linked = world.server.sql(
+            "SELECT count(*) FROM link l JOIN atom_current s ON s.atom_id = l.src_atom "
+            "JOIN atom_current d ON d.atom_id = l.dst_atom WHERE s.payload->'label'->>'ru' = 'Вместе через своё' "
+            "AND d.payload->'label'->>'ru' = 'Парус'")
+        check(linked.strip() == "1", "the [[link]] of the shared text is not a link on the server", linked)
         world.report.append("- shared text through the own amemo: yes, typing and saving went through the relay")
     ta.close(), tb.close()
