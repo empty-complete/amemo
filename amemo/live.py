@@ -518,8 +518,8 @@ class Hub:
             raise Refused(409, "room_moved", "this version of the room is not frozen (or no longer): freeze again")
         return room, snap
 
-    def saved(self, room: live_room.Room, revision: dict) -> None:
-        room.saved(revision)
+    def saved(self, room: live_room.Room, revision: dict, snap: live_room.Snapshot | None = None) -> None:
+        room.saved(revision, snap)
         self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"], "version": room.version})
 
     def bases(self) -> dict[str, str]:

@@ -366,13 +366,18 @@ def save(request: Request, body: dict):
     return room, snap, value, same
 
 
-def saved(request: Request, held, result: dict) -> None:
-    """After the commit: the new revision is the base of the room; everyone in it gets room.saved."""
+async def saved(request: Request, held, result: dict) -> None:
+    """After the commit: the new revision is the base of the room; everyone in it gets room.saved. The Hub has no
+    locks: it is touched on the event loop only, the database in a thread."""
     room, snap, _, _ = held
     rec = next(iter(result.get("records") or []), None)
     if not rec or not rec.get("revision_id"):
         return
-    with request.app.state.pool.connection() as conn:
-        row = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()
+
+    def number():
+        with request.app.state.pool.connection() as conn:
+            return conn.execute("SELECT n FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()
+    row = await anyio.to_thread.run_sync(number)
     if row:
-        request.app.state.live.saved(room, {"id": str(rec["revision_id"]), "n": row[0], "payload": snap.payload})
+        request.app.state.live.saved(room, {"id": str(rec["revision_id"]), "n": row[0], "payload": snap.payload},
+                                     snap)

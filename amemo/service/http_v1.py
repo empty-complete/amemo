@@ -936,7 +936,7 @@ async def submit(request: Request) -> JSONResponse:
         state.capture_work.wake.set()
     if room is not None and not result.get("replayed"):
         from .http_live import saved
-        await run_in_threadpool(saved, request, room, result)
+        await saved(request, room, result)
     if state.team:                                  # look goes out to the streams of the channel at once («Сейчас»)
         from .http_live import poke
         poke(request.app)

@@ -81,9 +81,19 @@ def _uint(data: bytes, at: int) -> tuple[int, int]:
 
 
 def clients(update: bytes) -> dict[int, int]:
-    """The Yjs client ids whose letters an update adds, with the clock it reaches: its state vector."""
+    """The state vector of an update: client ids with the clock reached. An update whose blocks of a client do not
+    start at clock 0 leaves that client out (yrs), so a guard decides on the document after it (Room._try)."""
     try:
-        state = pycrdt.get_state(update)
+        return _vector(pycrdt.get_state(update))
+    except Refused:
+        raise
+    except Exception:
+        raise Refused(400, "bad_change", "update: not a Yjs update") from None
+
+
+def _vector(state: bytes) -> dict[int, int]:
+    """A decoded state vector: client id → clock."""
+    try:
         count, at = _uint(state, 0)
         out = {}
         for _ in range(count):
@@ -155,6 +165,9 @@ class Snapshot:
     unknown: bool
     at: float
     by: str
+    # whose letters and fields came after this freeze: they are not in this version, so saving it keeps them
+    marks: list[int] = field(default_factory=list)
+    field_by: dict[str, set[int]] = field(default_factory=dict)
 
 
 class Room:
@@ -232,26 +245,28 @@ class Room:
         person = self.who(conn)
         if len(update) > limits.LIVE_CHANGE:
             raise Refused(413, "too_large", f"a change of at most {limits.LIVE_CHANGE} bytes")
-        known = clients(self.doc.get_update())
-        for client, clock in clients(update).items():
-            if clock > known.get(client, 0) and client not in person.clients:
-                raise Refused(400, "bad_change", "the change adds letters under the client id of another editor")
         old = str(self.text)
-        new = self._try(update)
+        new = self._try(update, person.clients)
         self.doc.apply_update(update)
-        self.marks = follow(self.marks, old, new, person.n)
+        self._follow(old, new, person.n)
         self.version += 1
         return update
 
-    def _try(self, update: bytes) -> str:
-        """The text after the update, on a copy: refused before the room keeps or sends anything."""
+    def _try(self, update: bytes, own=()) -> str:
+        """The text after the update, on a copy: refused before the room keeps or sends anything. Nobody writes
+        letters in another's name: decided by the clocks of the copy before and after, not by the update's own
+        state vector, which leaves out every change after a client's first."""
         copy = pycrdt.Doc()
         copy[TEXT] = text = pycrdt.Text()
         copy.apply_update(self.doc.get_update())
+        before = _vector(copy.get_state())
         try:
             copy.apply_update(update)
         except Exception:
             raise Refused(400, "bad_change", "update: the document cannot take it") from None
+        for client, clock in _vector(copy.get_state()).items():
+            if clock > before.get(client, 0) and client not in own:
+                raise Refused(400, "bad_change", "the change adds letters under the client id of another editor")
         if set(copy.keys()) != {TEXT}:
             raise Refused(400, "bad_change", f"update: only the text {TEXT!r} is shared")
         if len(copy.get_update()) > limits.LIVE_DOC:
@@ -298,7 +313,7 @@ class Room:
             self.fields.pop(key, None)
         else:
             self.fields[key] = value
-        self.field_by.setdefault(key, set()).add(person.n)
+        self._field(key, person.n)
         self.left.pop(key, None)
         self.version += 1
 
@@ -314,13 +329,29 @@ class Room:
             out["body"] = body
         return out
 
+    def _follow(self, old: str, new: str, mark: int) -> None:
+        """Letters of `mark` from old to new: in the room and in every frozen version since."""
+        self.marks = follow(self.marks, old, new, mark)
+        for snap in self.snapshots.values():
+            snap.marks = follow(snap.marks, old, new, mark)
+
+    def _field(self, key: str, mark: int) -> None:
+        if mark == BASE:
+            return
+        self.field_by.setdefault(key, set()).add(mark)
+        for snap in self.snapshots.values():
+            snap.field_by.setdefault(key, set()).add(mark)
+
     def freeze(self, conn: str, now: float) -> Snapshot:
         person = self.who(conn)
         numbers = {m for m in self.marks if m not in (BASE, UNKNOWN)}
+        unknown = UNKNOWN in self.marks
         for by in self.field_by.values():
-            numbers |= by
+            numbers |= by - {BASE, UNKNOWN}
+            unknown = unknown or UNKNOWN in by
         others = sorted(p.uid for p in self.people.values() if p.n in numbers and p.uid != person.uid)
-        snap = Snapshot(self.version, self.payload(), others, bool(others), UNKNOWN in self.marks, now, person.uid)
+        snap = Snapshot(self.version, self.payload(), others, bool(others), unknown, now, person.uid,
+                        marks=[BASE] * len(str(self.text)))
         self.snapshots[self.version] = snap
         return snap
 
@@ -328,11 +359,16 @@ class Room:
         self.snapshots = {v: s for v, s in self.snapshots.items() if now - s.at < keep}
         return self.snapshots.get(version) if isinstance(version, int) else None
 
-    def saved(self, revision: dict) -> None:
-        """The text was written: the new revision is the base, the count of letters starts from it."""
+    def saved(self, revision: dict, snap: Snapshot | None = None) -> None:
+        """The text was written: the new revision is the base, the count of letters starts from it. What came after
+        the written freeze is not in it and keeps its people (read-2 live-7)."""
         self.base = revision
-        self.marks = [BASE] * len(str(self.text))
-        self.field_by.clear()
+        if snap is not None and len(snap.marks) == len(str(self.text)):
+            self.marks = list(snap.marks)
+            self.field_by = {k: set(v) for k, v in snap.field_by.items()}
+        else:
+            self.marks = [BASE] * len(str(self.text))
+            self.field_by = {}
         self.snapshots.clear()
         self.left.clear()
 
@@ -351,8 +387,12 @@ class Room:
             raise Refused(413, "too_large", f"a shared text of at most {limits.LIVE_TEXT} bytes")
         if private.marked(new) or private.marked_fields(_without_slot(merged, self.slot)):
             raise Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        before = self.fields
         update = self._rewrite(new, mark)
         self.fields = _without_slot(merged, self.slot)
+        for key in {*before, *self.fields}:              # a field the incoming text changed is of its person
+            if before.get(key) != self.fields.get(key):
+                self._field(key, mark)
         for key in left:
             self.left[key] = {"revision": revision, "by": by}
         self.version += 1
@@ -368,7 +408,7 @@ class Room:
                     del self.text[start:stop]
                 if text:
                     self.text.insert(start, text)
-        self.marks = follow(self.marks, old, new, mark)
+        self._follow(old, new, mark)
         return self.doc.get_update(state)
 
     # --- what a stream receives ---
