@@ -8,7 +8,9 @@
     "do": {
       "add": "Add",
       "folder": "Folder",
-      "choose": "Choose"
+      "choose": "Choose",
+      "more": "More",
+      "check": "Check files"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -22,9 +24,12 @@
         "open": "Open",
         "reveal": "In folder",
         "ai": "For AI",
-        "forget": "Forget text"
+        "forget": "Forget text",
+        "locate": "Locate",
+        "find": "Find"
       },
-      "fingerprint": "Fingerprint"
+      "fingerprint": "Fingerprint",
+      "other": "This is another file."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",
@@ -61,6 +66,10 @@
         "unused": "Forget unused"
       },
       "size": "Text: {{size}}"
-    }
+    },
+    "find": {
+      "found": "Found {{found}} of {{total}}"
+    },
+    "checked": "Not found: {{not_found}} · Changed: {{changed}}"
   }
 }

@@ -1775,7 +1775,8 @@
       "job_running": "This job is running already.",
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
-      "records": "Records cite the file."
+      "records": "Records cite the file.",
+      "other_file": "This is another file."
     }
   },
   "roles": {

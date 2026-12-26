@@ -18,6 +18,7 @@ import { FileLink } from "../../ui/FileLink";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
+import { FindFiles } from "./FindFiles";
 import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
@@ -80,6 +81,7 @@ export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; own
         <span>{info}</span>
         <FileState state={last.state} />
       </p>
+      {owner && last.state === "not_found" && <FindFiles id={o.id} version={last.n} />}
       <div className="file-block__do">
         {app ? (
           <Button size="sm" variant="secondary" onPress={() => open.mutate(last.n)}>

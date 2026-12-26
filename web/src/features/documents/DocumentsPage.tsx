@@ -57,6 +57,33 @@ function RemoveHeld({ row }: { row: { digest?: string | null } }) {
 
 type DocumentRows = components["schemas"]["DocumentRows"];
 
+// the actions under «Ещё», one file per part (plan, rule 3.2): actions/check.tsx is the first (lit-9)
+const ACTIONS = Object.entries(
+  import.meta.glob<{ default: ComponentType }>("./actions/*.tsx", { eager: true }),
+)
+  .sort(([a], [b]) => a.localeCompare(b))
+  .map(([, m]) => m.default);
+
+function More() {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <span className="docs-more">
+      <Button size="sm" variant="ghost" aria-expanded={open} onPress={() => setOpen(!open)}>
+        <Icon name="more" />
+        {t("docs.do.more")}
+      </Button>
+      {open && (
+        <span className="docs-more__list">
+          {ACTIONS.map((Action, i) => (
+            <Action key={String(i)} />
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function DocumentsPage() {
   const { t, i18n } = useTranslation();
   const session = useQuery(q.session());
@@ -106,6 +133,7 @@ export function DocumentsPage() {
       <header className="docs-page__head">
         <h1 id="docs-title">{t("docs.title")}</h1>
         {owner && <AddDocument />}
+        {owner && ACTIONS.length > 0 && <More />}
       </header>
       {owner && TOP.map((Top, i) => <Top key={String(i)} />)}
       {owner && <JobBar />}
