@@ -151,20 +151,29 @@ def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UU
         copies.follow(conn, store, object_id, n, Path(file), (name and name[0]) or Path(file).name, digest, by=agent)
         if got is not None and got is not objects._NOT_READ:
             objects._keep_text(conn, digest, got, at)
-        old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
-                                  (object_id, old)).fetchone()[0]
-        if old_digest is not None:
-            facts = conn.execute("SELECT text_norm FROM object_facts WHERE digest = %s", (old_digest,)).fetchone()
-            if facts is None or facts[0] is None:
-                try:
-                    same_text.remember(conn, old_digest, objects._from_cache(conn.execute(
-                        "SELECT page, text, text_source FROM object_text WHERE digest = %s ORDER BY page",
-                        (old_digest,)).fetchall()).pages)
-                except IndexError:
-                    pass
-        if not (got is not None and same_text.decide(conn, object_id, old, n, got.pages)):
-            review.on_new_version(conn, object_id, n, agent=agent, at=at)
+        questions(conn, object_id, old, n, got, agent=agent, at=at)
     return n
+
+
+def questions(conn: psycopg.Connection, object_id: uuid.UUID, old: int, n: int, got, *, agent: str, at) -> None:
+    """После новой версии n (в её транзакции): тот же текст, что у old (same_text.decide), — пунктов нет; иначе
+    source_changed (review.on_new_version). got — текст новой версии (sources.Extracted); не прочитан или прочитана
+    часть страниц — пункты, как раньше: равенства не видно."""
+    if got is objects._NOT_READ or (got is not None and got.numbers is not None):
+        got = None
+    old_digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                              (object_id, old)).fetchone()[0]
+    if old_digest is not None and got is not None:
+        facts = conn.execute("SELECT text_norm FROM object_facts WHERE digest = %s", (old_digest,)).fetchone()
+        if facts is None or facts[0] is None:
+            try:
+                same_text.remember(conn, old_digest, objects._from_cache(conn.execute(
+                    "SELECT page, text, text_source FROM object_text WHERE digest = %s ORDER BY page",
+                    (old_digest,)).fetchall()).pages)
+            except IndexError:
+                pass
+    if not (got is not None and same_text.decide(conn, object_id, old, n, got.pages)):
+        review.on_new_version(conn, object_id, n, agent=agent, at=at)
 
 
 def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> dict:
