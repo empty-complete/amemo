@@ -2193,9 +2193,9 @@ def _held_there(conn, remote: Remote, object_id, n) -> bool:
         (object_id, remote.id, n)).fetchone() is not None
 
 
-def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None]:
-    """The bytes a unit sends (digest, data), read before it is marked sent, and the local reason (code, text) when it
-    has to wait. Only this object's own bytes, the personal file of the pair or files this server delivered: never a
+def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None, list]:
+    """The bytes a unit sends (digest, data), read before it is marked sent, the local reason (code, text) when it
+    has to wait, and the names of the files chosen to be sent that leave without their bytes. Only this object's own bytes, the personal file of the pair or files this server delivered: never a
     private file that happens to have the digest (review paths-3). A file not here: the server holds it — nothing to
     send; a server with files_optional — the version leaves with stored false (lit-29), and the record goes without
     it; an older server — the unit waits and names the file (changed in place: cite it again)."""
@@ -2203,12 +2203,12 @@ def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[lis
 
     from . import objects
     if store is None:
-        return [], None
+        return [], None, []
     optional = server_has(conn, remote.crystal, "files_optional")
     wire = {(o["id"], v["n"]): v for o in body.get("objects") or [] for v in o.get("versions") or []}
     from .sync_ids import Ids
     ids = Ids(conn, remote.id, remote.crystal)
-    out = []
+    out, left = [], []
     for object_id, n, digest in files:
         changed = False
         try:
@@ -2222,15 +2222,16 @@ def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[lis
         if _held_there(conn, remote, object_id, n):
             continue
         version = wire.get((str(ids.object_wire(object_id)), n))
+        name = (outgoing_name(conn, object_id)) or "file"
         if optional and version is not None:
             version["stored"] = False
+            left.append(name)
             continue
-        name = (outgoing_name(conn, object_id)) or "file"
         if changed:
-            return [], ("file_changed", f"not sent: the file «{name}» changed after it was cited: cite it again")
+            return [], ("file_changed", f"not sent: the file «{name}» changed after it was cited: cite it again"), []
         return [], ("file_not_here", f"not sent: the file «{name}» is not on this computer; the record leaves "
-                                     "by itself when the file is back")
-    return out, None
+                                     "by itself when the file is back"), []
+    return out, None, left
 
 
 def outgoing_name(conn, object_id) -> str | None:
@@ -2328,7 +2329,11 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         # the bytes, before the unit is marked sent (lit-29; reading of lit-3): a file not here that the server does
         # not hold yet goes without bytes to a server with files_optional; an older server would refuse the unit, so
         # it stays unsent with a reason that names the file and leaves by itself when the file is back
-        uploads, waiting = _bytes_of(conn, remote, store, body, files)
+        uploads, waiting, left = _bytes_of(conn, remote, store, body, files)
+        # files chosen to be sent that could not be read: the record leaves without them, and the reason names them
+        # and stays after the answer (reading copies-send-4)
+        left_report = Jsonb(_local_report("file_left_here", "sent without the file " + ", ".join(
+            f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")) if left else None
         if waiting is not None:
             conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s",
                          (Jsonb(_local_report(*waiting)), unit_id))
@@ -2381,8 +2386,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             with conn.transaction():
                 if got.get("state") == "accepted":
                     accepted += 1
-                    conn.execute("UPDATE sync_outbox SET state = 'accepted', reason = NULL, answered_at = now() "
-                                 "WHERE id = %s", (unit_id,))
+                    conn.execute("UPDATE sync_outbox SET state = 'accepted', reason = %s, answered_at = now() "
+                                 "WHERE id = %s", (left_report, unit_id))
                     # известны серверу — только записи и ревизии, которые ответ называет: повтор старого ответа на тот
                     # же id (replayed) не делает известной ревизию, которой в единице тогда не было. Ревизия единицы,
                     # которой нет в ответе, остаётся неподтверждённой: обмен показывает её потерянной (lost), она

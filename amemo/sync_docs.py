@@ -856,6 +856,9 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
         if version is not None:
             if want is not None and want.get("digest") != version[0]:
                 return "object_conflict", used
+            if (want is None or want.get("stored") is not False) and _late_bytes(conn, store, state_dir, object_id, n,
+                                                                                 version[0], person, crystal, agent):
+                used.append(_staged(state_dir, version[0], person))
             continue
         if o is None or want is None:
             return "object_missing", used
@@ -923,6 +926,31 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
             conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, %s, now())",
                          (object_id, kind, n))
     return None, used
+
+
+def _late_bytes(conn, store, state_dir, object_id, n: int, digest, person, crystal, agent: str) -> bool:
+    """Bytes that come for a version sent without them before (sync_file: no sender, not taken back), with another
+    record that cites it: kept now, so the file reaches the members after all (reading copies-send-4). True when the
+    staged file was used."""
+    if crystal is None or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        return False
+    if conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s AND sent_by IS NULL AND removed_at IS "
+                    "NULL", (crystal, digest)).fetchone() is None:
+        return False
+    path = _staged(state_dir, digest, person)
+    if not path.is_file():
+        return False
+    if copies.where(conn, store, digest) is None:
+        name = conn.execute("SELECT original_name FROM object WHERE id = %s", (object_id,)).fetchone()
+        name = (name[0] if name else None) or "file"
+        message = f"amemo sync: obj:{object_id}"
+        if not copies.add_in_row(conn, store, object_id, n, path, name, digest, user=agent, message=message,
+                                 origin="fetched"):
+            if store.version_digest(object_id, n) != digest:
+                return False                     # another file stands under n in the store: nothing is overwritten
+            copies.add(conn, store, object_id, n, path, name, digest, user=agent, message=message, origin="fetched")
+    _sent_file(conn, crystal, digest, person)
+    return True
 
 
 def _held_unnamed(conn, store, crystal, digest: str) -> bool:

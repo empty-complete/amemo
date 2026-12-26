@@ -218,3 +218,27 @@ def test_a_record_without_its_file_leaves_a_file_sent_before_the_update_with_eve
     assert server.execute("SELECT count(*) FROM sync_file WHERE digest = %s", (version.digest,)).fetchone() == (0,)
     got = http.get(f"{V1}/sync/objects/{version.digest}", headers=auth(world, "reader"))
     assert got.status_code == 200 and got.content == TEXT.encode("utf-8")
+
+
+def test_a_file_that_could_not_be_read_is_named_and_goes_with_the_next_record_that_cites_it(two):
+    """Reading copies-send-4: the unit says which file it left behind, and bytes that come later with another record
+    citing the same version are kept, so the members get the file after all."""
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    record, version = cite(a)
+    publish(a, record)
+    (a.docs / "протокол.md").unlink()
+    a.exchange()
+    state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
+                                   (record,)).fetchone()
+    assert state == "accepted" and reason["issues"][0]["code"] == "file_left_here"
+    assert "протокол.md" in reason["issues"][0]["message"]
+    (a.docs / "протокол.md").write_text(TEXT, encoding="utf-8")
+    second = records.commit(a.conn, [records.Item("atom", {**doc("Опора, второй акт"), "sources": [
+        {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
+         "quote": "Опора выдержала нагрузку."}]})], agent=a.agent).revisions[0].record_id
+    publish(a, second)
+    a.exchange()
+    assert server.execute("SELECT sent_by IS NOT NULL FROM sync_file WHERE digest = %s",
+                          (version.digest,)).fetchone() == (True,)
+    got = http.get(f"{V1}/sync/objects/{version.digest}", headers=auth(world, "reader"))
+    assert got.status_code == 200 and got.content == TEXT.encode("utf-8")
