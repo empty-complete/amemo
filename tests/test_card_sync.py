@@ -364,6 +364,33 @@ def test_documents_pages_2_one_card_the_server_refuses_does_not_hold_back_the_ot
                           (cloud_1,)).fetchone()[0] == "7"
 
 
+def test_read10_exchange_cards_1_a_quote_written_into_the_cloud_crystal_after_a_join_cites_the_cloud_card(two):
+    """A published card joined into another own card: the file's holder is that card now, and a new quote written
+    straight into the cloud crystal names the cloud card of the joined one, not a record outside the crystal."""
+    from sync_support import publish
+    from test_cards_publish import file_of
+    from test_service_write import QUOTE, fact
+    from amemo import merges
+    a = two["a"]
+    card_1, note = _card_and_note(a)
+    publish(a, [note])
+    a.exchange()
+    cloud = a.conn.execute("SELECT p.cloud FROM version_pair p WHERE p.mine = %s AND p.crystal = %s",
+                           (card_1, a.crystal)).fetchone()[0]
+    card_2 = a.write({"kind": "document", "label": {"ru": "Ветровые нагрузки"},     # no common key: no join by itself
+                      "bib": {"type": "book", "title": "Ветровые нагрузки"}}, crystal=a.personal)["records"][0]["record_id"]
+    pa, pb = (a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (x,)).fetchone()[0]
+              for x in (card_2, card_1))
+    conflicts = merges.plan(pa, pb, f"atm:{card_2}", f"atm:{card_1}")["conflicts"]
+    merges.merge(a.conn, card_2, card_1, agent=a.agent, choices={c["field"]: "survivor" for c in conflicts})
+    version = file_of(a)
+    own = {"object": version.ref, "object_version": version.n, "digest": version.digest}
+    done = a.write(fact(sources=[{**own, "selectors": [{"type": "heading", "value": "Кронштейн"}], "quote": QUOTE}]))
+    body = a.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                          (done["records"][0]["record_id"],)).fetchone()[0]
+    assert body["sources"][0]["edition"] == f"atm:{cloud}"
+
+
 def _person_edit(member, card_id, **bib):
     from amemo import records
     body = member.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]

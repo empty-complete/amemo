@@ -487,12 +487,17 @@ def _to_versions_there(conn, payload, crystal: uuid.UUID | None):
     if not found:
         return payload
     # the rule of sync_ids.held: the same wire id, or a pair with a cloud row of another id (version_pair, not marked
-    # different)
-    there = {str(a): str(t) for a, t in conn.execute(
-        "SELECT p.mine, c.id FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
+    # different). An own card joined into another one is that card now (cards.not_copy): its pair holds the card it
+    # was joined into, first in the list so that a pair of the card itself wins (read-10 exchange-cards-1)
+    there = {str(a): str(t) for a, t, _ in conn.execute(
+        "SELECT l.dst_atom, c.id, 0 FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
+        "JOIN atom j ON j.id = p.mine AND j.status = 'superseded' JOIN link l ON l.src_atom = p.mine "
+        "AND l.rel = 'merged_into' AND l.retired_at IS NULL WHERE p.crystal = %(h)s AND p.different IS NULL "
+        "AND l.dst_atom = ANY(%(ids)s) "
+        "UNION ALL SELECT p.mine, c.id, 1 FROM version_pair p JOIN atom c ON c.id = p.cloud AND c.crystal = %(h)s "
         "WHERE p.crystal = %(h)s AND p.different IS NULL AND p.mine = ANY(%(ids)s) "
-        "UNION ALL SELECT a.id, t.id FROM atom a JOIN atom t ON t.crystal = %(h)s AND coalesce(t.origin, t.id) = "
-        "coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s) AND a.crystal <> %(h)s",
+        "UNION ALL SELECT a.id, t.id, 1 FROM atom a JOIN atom t ON t.crystal = %(h)s AND coalesce(t.origin, t.id) = "
+        "coalesce(a.origin, a.id) WHERE a.id = ANY(%(ids)s) AND a.crystal <> %(h)s ORDER BY 3",
         {"h": home, "ids": list(found)}).fetchall()}
     if not there:
         return payload
