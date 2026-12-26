@@ -155,7 +155,11 @@
       },
       "list": "The list comes from GitLab.",
       "found": "Retracted: {{count}}",
-      "source": "Source: {{source}}"
+      "source": "Source: {{source}}",
+      "selected_one": "{{count}} DOI goes to Crossref.",
+      "selected_few": "{{count}} DOIs go to Crossref.",
+      "selected_many": "{{count}} DOIs go to Crossref.",
+      "selected_other": "{{count}} DOIs go to Crossref."
     },
     "proposal": {
       "title": "Proposal",
@@ -244,7 +248,9 @@
       "do": {
         "edition": "Another edition"
       },
-      "edition_done": "Two editions of one work."
+      "edition_done": "Two editions of one work.",
+      "pages": "{{n}} pp.",
+      "differ": "They differ from p. {{n}}"
     },
     "request": {
       "title": "File requests",
@@ -327,7 +333,8 @@
       "do": {
         "import": "Import",
         "run": "Import",
-        "undo": "Undo"
+        "undo": "Undo",
+        "link": "Link files"
       },
       "entries": "Entries: {{count}}",
       "new": "New: {{count}}",
@@ -336,7 +343,12 @@
       "unread": "Not read: {{count}}",
       "line": "line {{line}}",
       "done": "Added: {{added}} · Proposals: {{proposals}}",
-      "undone": "Undone"
+      "undone": "Undone",
+      "files": "Files: {{found}} of {{count}}",
+      "kept_one": "Undone. {{count}} card stays: it was edited since",
+      "kept_other": "Undone. {{count}} cards stay: they were edited since",
+      "kept_few": "Undone. {{count}} cards stay: they were edited since",
+      "kept_many": "Undone. {{count}} cards stay: they were edited since"
     }
   },
   "docs_cloud": {

@@ -232,7 +232,18 @@ def _sent_card(conn, library: str, item_key: str) -> uuid.UUID | None:
     (cards-zotero-1)."""
     row = conn.execute("SELECT atom_id FROM zotero_sent WHERE library = %s AND item_key = %s AND sent_at IS NOT NULL "
                        "ORDER BY sent_at LIMIT 1", (library, item_key)).fetchone()
-    return records.follow(conn, row[0]) if row else None
+    if row is None:
+        return None
+    atom = records.follow(conn, row[0])
+    if conn.execute("SELECT 1 FROM atom a JOIN remote r ON r.crystal = a.crystal WHERE a.id = %s",
+                    (atom,)).fetchone() is None:
+        return atom
+    # a card of a cloud crystal is changed only through its server (cards-programs-0): the item is the live own card
+    # of that card, or none, and then it becomes an own card as before
+    retired = list(cards.RETIRED)
+    mine = conn.execute("SELECT p.mine FROM version_pair p JOIN atom o ON o.id = p.mine WHERE p.cloud = %s "
+                        "AND p.different IS NULL AND o.status <> ALL(%s) LIMIT 1", (atom, retired)).fetchone()
+    return records.follow(conn, mine[0]) if mine else None
 
 
 def _card_of(conn, library: str, item_key: str) -> uuid.UUID | None:
@@ -394,12 +405,15 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
         lone = data.get("itemType") == "attachment"
         children = [item] if lone else attachments.get(key, [])
         files = [(child, _known_file(conn, child["data"].get("md5"))) for child in children]
-        atom, seen = _card_and_version(conn, library, key)
+        atom, seen, sent = _card_and_version(conn, library, key)
         plan = {"item": item, "files": files, "atom": atom, "lone": lone}
         if atom is not None:
             totals["known"] += 1
             if not lone and seen is not None and isinstance(item.get("version"), int) and item["version"] > seen:
                 plan["changed"] = True
+            elif not lone and sent and (fields := _since_sent(conn, atom, data)):
+                # changed in Zotero before the first reading after «Отправить» (cards-programs-5)
+                plan.update(changed=True, fields=fields)
             plans.append(plan)
             continue
         bib = {"type": "document", "title": zmap.attachment_title(data)} if lone else zmap.bib(data)
@@ -437,7 +451,7 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
         else:
             totals["new"] += 1
     totals["changed"] += _follow(conn, store, docs, [p for p in plans if p.get("changed") or p.get("again")],
-                                 agent=agent)
+                                 agent=agent, totals=totals)
     with conn.transaction():
         for plan in plans:
             if plan["atom"] is None or plan.get("kept"):
@@ -464,13 +478,26 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             totals["gone"] += gone
 
 
-def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | None, int | None]:
-    """Карточка элемента и версия, которую amemo видел в последний раз (строка элемента или вложения без родителя)."""
+def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | None, int | None, bool]:
+    """Карточка элемента, версия, которую amemo видел в последний раз (строка элемента или вложения без родителя), и
+    True, когда строки ещё нет и карточку amemo сам отправил этим элементом."""
     row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s "
                        "AND atom_id IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
     if row is None:
-        return _sent_card(conn, library, item_key), None
-    return records.follow(conn, row[0]), row[1]
+        atom = _sent_card(conn, library, item_key)
+        return atom, None, atom is not None
+    return records.follow(conn, row[0]), row[1], False
+
+
+def _since_sent(conn, atom: uuid.UUID, data: dict) -> dict:
+    """Fields of a sent item that differ from what amemo sent (the card's bib through zmap.item and back): only these
+    reach the card, so what the round trip loses (a type outside the table, a field Zotero has no place for) never
+    touches it (cards-programs-5)."""
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()
+    if row is None or not isinstance(row[0], dict) or not isinstance(row[0].get("bib"), dict):
+        return {}
+    sent = zmap.bib(zmap.item(row[0]["bib"]))
+    return {k: v for k, v in zmap.bib(data).items() if sent.get(k) != v}
 
 
 def _norm_title(value) -> str:
@@ -522,7 +549,7 @@ def _same_work(conn, library: str, bib: dict, md5s: list) -> uuid.UUID | None:
     return None
 
 
-def _follow(conn, store, docs, plans: list[dict], *, agent: str) -> int:
+def _follow(conn, store, docs, plans: list[dict], *, agent: str, totals: dict) -> int:
     """Изменённые в Zotero элементы → новые ревизии карточек (9.2): поле с происхождением zotero следует за Zotero
     (и уходит, когда в Zotero его больше нет); пустое заполняется; поле человека и любое поле проверенной карточки
     («Верно») не меняются — значение Zotero становится предложением card_proposal (правило cards.patch, П5.3).
@@ -534,7 +561,9 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str) -> int:
         if row is None or not isinstance(row[1], dict) or not isinstance(row[1].get("bib"), dict):
             continue
         n, payload, status = row
-        fresh = zmap.bib(plan["item"]["data"])
+        # a sent item read for the first time brings only the fields that differ from what amemo sent
+        part = "fields" in plan
+        fresh = dict(plan["fields"]) if part else zmap.bib(plan["item"]["data"])
         bib, by = dict(payload["bib"]), dict(payload.get("bib_by") or {})
         # the label amemo or Zotero gave the card stays (8.3): Zotero's later key is only one more name of the card
         label = bib.get("citation-key") or citekeys.main(conn, plan["atom"])
@@ -545,7 +574,7 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str) -> int:
                              "ON CONFLICT DO NOTHING", (theirs, plan["atom"]))
         verified = status == "verified"
         offers: dict = {}
-        if not verified:
+        if not verified and not part:
             for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh
                          and k != "citation-key"]:
                 bib.pop(name, None)
@@ -563,9 +592,16 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str) -> int:
             continue
         body = {k: v for k, v in payload.items() if k not in ("bib_by",)}
         body["bib"] = bib
-        result = check.submit(conn, store, docs, [check.Proposal("atom", body, record_id=plan["atom"],
-                                                                 base_revision=n)],
-                              agent=agent, card_origin="zotero", reason="Zotero")
+        try:
+            with conn.transaction():
+                result = check.submit(conn, store, docs, [check.Proposal("atom", body, record_id=plan["atom"],
+                                                                         base_revision=n)],
+                                      agent=agent, card_origin="zotero", reason="Zotero")
+        except psycopg.Error:
+            # one refused card (a cloud card the database guards) never stops the library (cards-programs-0)
+            log.exception("zotero: the card %s was not changed", plan["atom"])
+            totals["failed"] += 1
+            continue
         if result.state == "approved":
             changed += 1
     return changed

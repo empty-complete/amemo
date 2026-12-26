@@ -1634,6 +1634,26 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     return {"applied": applied, "batches": batches}
 
 
+# the versions fetch_files asks for (v: object_version, so: its sync_object): a file the server holds no bytes of (sent
+# without them, lit-29) is not asked for, it would answer not_sent; the file of a document (cited by a source) is not
+# fetched by itself any more (lit-31, literature 10.5): «Открыть» brings it into the view cache. Pictures of notes
+# (attachments) come as before
+_FETCHED = (
+    "NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
+    "AND cf.stored IS FALSE) "
+    "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
+    "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
+    "jsonb_build_object('object', 'obj:' || v.object_id::text))))")
+
+
+def brings(conn: psycopg.Connection, object_id, n: int) -> bool:
+    """The exchange will still bring the file of this version of a pulled object: fetch_files asks for it."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM object_version v JOIN sync_object so ON so.object_id = v.object_id "
+        f"AND so.origin = 'pulled' WHERE v.object_id = %s AND v.n = %s AND v.digest IS NOT NULL AND {_FETCHED})",
+        (object_id, n)).fetchone()[0]
+
+
 def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, store) -> int:
     """Содержимое файлов копии, которого ещё нет в хранилище (кроме файлов документов, lit-31: их приносит
     «Открыть» в кэш просмотра; картинки заметок — как раньше): GET /sync/objects/{digest} во временный файл, сверка
@@ -1651,14 +1671,7 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         "JOIN object o ON o.id = v.object_id JOIN sync_object so ON so.object_id = v.object_id AND so.remote = %s "
         "WHERE v.digest IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sync_fetch f WHERE f.remote = %s "
         "AND f.digest = v.digest AND f.next_at > now()) "
-        # a file the server holds no bytes of (sent without them, lit-29) is not asked for: it would answer not_sent
-        "AND NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
-        "AND cf.stored IS FALSE) "
-        # the file of a document (cited by a source) is not fetched by itself any more (lit-31, literature 10.5):
-        # «Открыть» brings it into the view cache. Pictures of notes (attachments) come as before
-        "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
-        "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
-        "jsonb_build_object('object', 'obj:' || v.object_id::text)))) "
+        f"AND {_FETCHED} "
         # of the person's own object only versions the server holds: those cited by a revision it confirmed. A
         # private edition, never published, is not asked for: its digest does not leave (review lost-7)
         "AND (so.origin = 'pulled' OR EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "
@@ -3830,8 +3843,12 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # later refuses the publishing now, and the transaction leaves all as it was
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
                                                 (sorted(chosen | set(copies)),)).fetchall()]
-        links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
-                                            "ORDER BY id", (sorted(chosen),)).fetchall()]
+        # only the links whose other end leaves too or the crystal holds (the rule of outgoing.links_of and
+        # queue_units): a link to a record of another cloud crystal stays at home (net-2, read-8 import-second-6)
+        live = conn.execute("SELECT id, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
+                            "ORDER BY id", (sorted(chosen),)).fetchall()
+        ends = held(conn, remote.crystal, {dst for _, dst in live})
+        links = [i for i, dst in live if dst in chosen or dst in documents or dst in ends]
         body, files, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
         if problem is not None:
             raise SyncError(problem[1], code=problem[0], status=409)
@@ -4128,11 +4145,15 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     start = [records.resolve(conn, ref)[1] for ref in refs]
     _refuse_other_cloud(conn, name, start, remote.crystal)
     there = sorted(held(conn, remote.crystal, set(start)), key=str)
-    if there:
+    if there and set(there) >= set(start):
         # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
         raise SyncError(f"the crystal {name} already has a version of {', '.join(f'atm:{a}' for a in there[:5])}: "
                         "compare the versions and send yours instead of publishing", code="version_there",
-                        status=409)
+                        status=409, extra={"there": [{"ref": f"atm:{a}", "label": label} for a, label in
+                                                     sorted(_labels(conn, there).items(), key=lambda kv: str(kv[0]))]})
+    # net-2: of several records, those whose version is there already are shown apart with «Отправить версию»; the
+    # preview, its digest and the publishing take the others
+    start = [a for a in start if a not in set(there)]
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",
@@ -4215,7 +4236,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
     server = conn.execute("SELECT value FROM meta WHERE key = %s",
                           (f"versions_features:{remote.crystal}",)).fetchone()
+    there_labels = _labels(conn, there)
     return {"name": name, **shown,
+            "there": [{"ref": f"atm:{a}", "label": there_labels.get(a, "")} for a in there],
             "documents": [{"ref": f"atm:{i['record']}", "label": doc_labels.get(i["record"], ""),
                            "stays": i["stays"], "chain": i["record"] not in docs_alone}
                           for i in leaving["items"] if i.get("document")],

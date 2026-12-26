@@ -421,7 +421,8 @@ class Room:
             except Refused:
                 me = None
         return {"room": self.id, "record": self.record, "version": self.version, "slot": self.slot,
-                "base": self.base.get("n"), "update": b64(self.doc.get_update()), "fields": self.fields,
+                "base": self.base.get("n"), "base_id": id_of(self.base), "update": b64(self.doc.get_update()),
+                "fields": self.fields,
                 "people": [{"uid": p.uid, "name": p.name, "n": p.n, "color": p.color} for p in self.people.values()
                            if p.conns],
                 "held": {k: self._holder(v) for k, v in self.held.items()},
@@ -432,6 +433,13 @@ class Room:
             if conn in person.conns:
                 return person.n
         return None
+
+
+def id_of(revision: dict) -> str | None:
+    """The id of a base revision, as room.open, room.saved and room.revision give it with its number (the base of
+    the typed text, read-8 live-witness-1)."""
+    value = revision.get("id")
+    return str(value) if value is not None else None
 
 
 def _without_slot(payload: dict, slot: str) -> dict:

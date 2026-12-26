@@ -354,6 +354,37 @@ def test_export_lists_4_send_gives_the_cloud_card_its_new_name_and_keeps_checked
     assert label == {"en": "Wind loads on glass facades"} and status == "verified"
 
 
+def test_cards_programs_1_a_merge_with_an_unchecked_cloud_field_leaves_as_a_draft_and_unsigned(signing):
+    """B changed a field of the cloud card without «Верно», A changed another field of a checked own card: «Отправить»
+    sent the merge as checked and signed, so B's value became «Проверено» for all and in A's own card."""
+    from sync_support import publish
+    a, b, server = signing["a"], signing["b"], signing["server"]
+    card_a, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    b.exchange()
+    [cloud] = _cards_of_work(server)
+    copy, n, body = b.conn.execute("SELECT a.id, c.n, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                                   "WHERE a.crystal = %s AND coalesce(a.origin, a.id) = %s",
+                                   (b.crystal, cloud)).fetchone()
+    b.write(records=[(copy, n, {k: v for k, v in body.items() if k != "bib_by"} | {"bib": {**body["bib"],
+                                                                                         "page": "12-20"}})])
+    b.exchange()
+    assert server.execute("SELECT status FROM atom WHERE id = %s", (cloud,)).fetchone()[0] != "verified"
+    a.exchange()
+    _person_edit(a, card_a, title="Wind loads on glass facades")
+    a.conn.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card_a,))
+    assert _send_cards(a)["done"] == 1
+    there, status, page = server.execute("SELECT c.id, a.status, c.payload->'bib'->>'page' FROM atom a "
+                                         "JOIN atom_current c ON c.atom_id = a.id WHERE a.id = %s",
+                                         (cloud,)).fetchone()
+    assert (status, page) == ("auto_verified", "12-20")
+    assert server.execute("SELECT count(*) FROM revision_signature WHERE revision = %s", (there,)).fetchone()[0] == 0
+    home = a.conn.execute("SELECT a.status, c.payload->'bib'->>'page' FROM atom a JOIN atom_current c "
+                          "ON c.atom_id = a.id WHERE a.id = %s", (card_a,)).fetchone()
+    assert home == ("auto_verified", "12-20")
+
+
 def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
     """lit-31: the preview names the cited file with send false; the record leaves without the bytes; the tick on
     sends them. An older server would get the file as before (file_choice asks files_optional)."""

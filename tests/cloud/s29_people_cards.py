@@ -54,9 +54,10 @@ def run(world):
         check(_card(second.sql, kid) == "none", "Anna's card is on the second server before anyone passed it on")
 
     with step("Boris turns on «Передавать»: his exchange with the second brings Anna's card there"):
+        # first the age, then the switch: an exchange of the service between them would spend the pass of the day
+        boris.sql(f"UPDATE people_card SET got_at = now() - interval '{DAYS}' WHERE id = '{kid}'")
         got = boris.request("PUT", "/api/v1/people/settings", {"pass": True})
         check(got.get("pass") is True, "«Передавать» did not turn on", got)
-        boris.sql(f"UPDATE people_card SET got_at = now() - interval '{DAYS}' WHERE id = '{kid}'")
         boris.team_id = second_crystal
         boris.exchange()
         check(_card(second.sql, kid) == "kept", "Boris's exchange did not bring Anna's card to the second server")

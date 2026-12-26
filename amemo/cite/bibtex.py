@@ -173,10 +173,13 @@ def entry_fields(bib: dict, paths: list[str] | None = None) -> tuple[str, list[t
         put("year", str(issued[0]))
         if len(issued) > 1 and 1 <= issued[1] <= 12:
             put("month", MONTHS[issued[1] - 1], raw=True)
-    if _text(bib.get("DOI")):
-        fields.append(("doi", _link(_text(bib.get("DOI")))))
-    if _text(bib.get("URL")):
-        fields.append(("url", _link(_text(bib.get("URL")))))
+    doi, url = _link(_text(bib.get("DOI"))), _link(_text(bib.get("URL")))
+    if "%" in doi:                 # elsarticle prints a DOI inside an argument, where % opens a comment: \url takes it
+        doi, url = "", url or f"https://doi.org/{doi}"
+    if doi:
+        fields.append(("doi", doi))
+    if url:
+        fields.append(("url", url))
         accessed = _parts(bib.get("accessed"))
         if len(accessed) == 3:
             put("urldate", f"{accessed[0]:04d}-{accessed[1]:02d}-{accessed[2]:02d}")
@@ -255,6 +258,27 @@ def _value(raw: str, strings: dict[str, str | None]) -> str:
     return "".join(out)
 
 
+_OPTIONAL = re.compile(r"\\[A-Za-z]+\*?\s*\[")
+MAX_OPTIONAL = 4                # nested optional arguments of commands: pylatexenc reads them again and again
+
+
+def _shallow(text: str) -> None:
+    """Unread для поля, где необязательные аргументы команд вложены глубже MAX_OPTIONAL: время pylatexenc растёт с
+    вложенностью показательно (read-8 import-second-1), и 200 знаков заняли бы службу на часы."""
+    depth, i = 0, 0
+    while i < len(text):
+        m = _OPTIONAL.match(text, i) if text[i] == "\\" else None
+        if m:
+            depth += 1
+            if depth > MAX_OPTIONAL:
+                raise Unread("broken")
+            i = m.end()
+            continue
+        if text[i] == "]" and depth:
+            depth -= 1
+        i += 1
+
+
 def latex(text: str) -> str:
     """LaTeX поля → текст: {\\"u} → ü, \\& → &, {\\textbackslash} → \\. Скобки, которые берегли заглавные, уходят.
     Команды не исполняются: незнакомая команда пропадает, её аргумент остаётся текстом."""
@@ -263,6 +287,9 @@ def latex(text: str) -> str:
     for word, ch in _WORDS_BACK.items():
         s = s.replace(word, "\x00" + str(ord(ch)) + "\x01")
     if "\\" in s or "{" in s or "$" in s or "~" in s:
+        _shallow(s)
+        # % is no comment inside a BibTeX field: publishers write it bare (read-8 import-second-2)
+        s = re.sub(r"(?<!\\)%", r"\\%", s)
         s = LatexNodes2Text(math_mode="verbatim", strict_latex_spaces=True).latex_to_text(s)
     s = re.sub("\x00(\\d+)\x01", lambda m: chr(int(m.group(1))), s)
     return " ".join(s.split())

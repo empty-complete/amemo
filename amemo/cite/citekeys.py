@@ -70,7 +70,7 @@ def valid(key) -> bool:
 
 
 def names_of(cards: list[dict]) -> list[tuple[dict, list[str]]]:
-    """The labels a written file gives each card (reference_list.collect: key, keys): the main ones of all cards are
+    """The labels a written file gives each card (reference_list.collect: key, keys, also): the main ones of all cards are
     reserved first, a taken or invalid one gets a tail; then each valid other name not taken yet (files-lists-6)."""
     taken: set[str] = set()
     mains = []
@@ -82,7 +82,7 @@ def names_of(cards: list[dict]) -> list[tuple[dict, list[str]]]:
     out = []
     for card, key in zip(cards, mains):
         names = [key]
-        for other in card.get("keys") or []:
+        for other in [*(card.get("keys") or []), *(card.get("also") or [])]:
             if valid(other) and other not in taken:
                 taken.add(other)
                 names.append(other)

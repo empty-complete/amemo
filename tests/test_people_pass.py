@@ -80,8 +80,9 @@ def test_without_turn_on_no_card_of_others_leaves_and_after_it_old_enough_ones_d
     from amemo import ids, keyfile
     monkeypatch.setattr(keyfile, "works", lambda: True)
     rid = ids.uuid7()
-    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name, people_after) VALUES (%s, 'lab', "
-               "'https://lab.example.org', 'amt_x', 'Лаборатория', 0)", (rid,))
+    # a new server: nothing of its list was read, and the list is empty (people_after stayed NULL and nothing left)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', "
+               "'https://lab.example.org', 'amt_x', 'Лаборатория')", (rid,))
     remote = type("R", (), {"id": rid, "name": "lab"})()
     kid, env = _card(90)
     fields = people.judge_card(env, keys.unb64url(env["public"][kid]))[1]

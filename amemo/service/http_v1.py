@@ -950,7 +950,7 @@ async def submit(request: Request) -> JSONResponse:
         given = body.get("proposals")                  # the receipt answers; the room is not asked again
         shared = isinstance(given, list) and any(isinstance(p, dict) and "together" in p for p in given)
         if shared:                                     # as save rewrote them; a plain batch repeats as it came
-            body["proposals"] = [{k: v for k, v in p.items() if k not in ("together", "room")}
+            body["proposals"] = [{k: v for k, v in p.items() if k not in ("together", "room", "room_version")}
                                  if isinstance(p, dict) else p for p in given]
     elif state.team:
         from .http_live import save

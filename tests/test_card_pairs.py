@@ -118,6 +118,38 @@ def test_editions_of_cards_with_other_values_are_refused_before_anything_is_writ
     assert kb.execute("SELECT count(*) FROM atom WHERE kind = 'edition'").fetchone()[0] == 0
 
 
+def test_cards_programs_2_what_the_editions_hold_needs_no_choice(kb, store, docs, tmp_path):
+    """A title or a date of the younger card asked for a choice, though its own edition record keeps it (5.9)."""
+    std = {"type": "standard", "number": "СП 20.13330.2016", "title": "Нагрузки и воздействия"}
+    first = file(kb, store, tmp_path, "sp20.pdf", "SP 20.13330.2016 as issued")
+    second = file(kb, store, tmp_path, "sp20-izm.pdf", "SP 20.13330.2016 with amendments 1-6")
+    a = card(kb, store, docs, std, file=first)
+    b = card(kb, store, docs, {**std, "title": "Нагрузки и воздействия (с изменениями 1-6)"}, file=second)
+    done = card_pairs.edition(kb, store, a, b, agent=PERSON)
+    assert len(done["editions"]) == 2 and status(kb, b) == "superseded"
+    labels = [r[0] for r in kb.execute("SELECT r.payload->'label'->>'ru' FROM atom_current r "
+                                       "WHERE r.atom_id = ANY(%s::uuid[])", (done["editions"],))]
+    assert sum("(с изменениями 1-6)" in (x or "") for x in labels) == 1
+    title = kb.execute("SELECT payload->'bib'->>'title' FROM atom_current WHERE atom_id = %s", (a,)).fetchone()[0]
+    assert title == "Нагрузки и воздействия"
+
+
+def test_cards_programs_3_the_undo_of_another_edition_takes_its_editions_away(kb, store, docs, tmp_path):
+    """The undo restored both cards but left the edition of B's file under A: quotes of B's file named work A."""
+    from amemo import cards
+    std = {"type": "standard", "number": "СП 20.13330.2016", "title": "Нагрузки и воздействия"}
+    first = file(kb, store, tmp_path, "sp20.pdf", "SP 20.13330.2016 as issued")
+    second = file(kb, store, tmp_path, "sp20-izm.pdf", "SP 20.13330.2016 with amendments 1-6")
+    a = card(kb, store, docs, std, file=first)
+    b = card(kb, store, docs, std, file=second)
+    done = card_pairs.edition(kb, store, a, b, agent=PERSON)
+    assert cards.holder(kb, second.object_id, second.n) in [f"atm:{e}" for e in done["editions"]]
+    merges.undo(kb, done["merge"], agent=PERSON)
+    assert {status(kb, e) for e in done["editions"]} == {"deprecated"}
+    assert cards.holder(kb, second.object_id, second.n) == f"atm:{b}"
+    assert cards.holder(kb, first.object_id, first.n) == f"atm:{a}"
+
+
 def test_p5_18_iso_12543_and_its_adoption_as_gost_are_two_cards(kb, store, docs):
     iso = card(kb, store, docs, {"type": "standard", "number": "ISO 12543-1:2011", "title": "Laminated glass"})
     gost = card(kb, store, docs, {"type": "standard", "number": "ГОСТ Р ИСО 12543-1-2014", "title": "Laminated glass"})

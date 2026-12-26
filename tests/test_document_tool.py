@@ -81,11 +81,12 @@ def test_a_fuzzy_quote_of_a_program_keeps_no_text_of_a_document_closed_to_ai(kb,
     from amemo import check
     from amemo.check import Proposal
     from test_documents_cards import pdf
-    paper = pdf(tmp_path / "elsewhere" / "wind.pdf")
+    # Latin words: the font of the test file has no Cyrillic, its text would read as dots
+    paper = pdf(tmp_path / "elsewhere" / "wind.pdf", text="The wind load on the facade is set by the code of practice.")
     v = objects.add_file(kb, store, paper, agent=PERSON).version
     source = {"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest,
               "selectors": [{"type": "page", "value": "1"}],
-              "quote": "Ветровая нагрузка на фасад определяеться по своду правил"}
+              "quote": "The wind loda on the facade is set by the code of practice"}
     result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@p", "kind": "project",
                                                               "label": {"ru": "Фасад"}, "sources": [source]})],
                           agent="model:bot")

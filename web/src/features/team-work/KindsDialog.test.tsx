@@ -3,7 +3,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
-import { MAIN_CRYSTAL } from "../../mocks/db";
+import { db, MAIN_CRYSTAL } from "../../mocks/db";
 import vocabKind from "../../mocks/fixtures/vocab-kind.json";
 import { server } from "../../mocks/node";
 import { teamWorkMock } from "../../mocks/teamWork";
@@ -91,6 +91,30 @@ test("поле записи: только разрешённые виды кри
   teamWorkMock.state.kinds.clear();
   await renderWithApp(<Allowed />, "/");
   expect(await screen.findByText("все")).toBeInTheDocument();
+});
+
+test("«Все кристаллы»: виды «Входящих», куда ляжет новая запись, а не главного", async () => {
+  const INBOX = "0193b7c2-0000-7000-8000-0000000000e9";
+  db.crystals.push({
+    id: INBOX,
+    name: "Входящие",
+    main: false,
+    purpose: "inbox",
+    created_at: "2026-12-14T09:00:00Z",
+  });
+  teamWorkMock.state.kinds.set(MAIN_CRYSTAL, { allowed: ["decision"] });
+  teamWorkMock.state.kinds.set(INBOX, { allowed: ["note"] });
+  try {
+    await renderWithApp(<Allowed />, "/");
+    expect(await screen.findByText(/^note,/)).toBeInTheDocument();
+    expect(screen.queryByText(/decision/)).toBeNull();
+  } finally {
+    db.crystals.splice(
+      db.crystals.findIndex((c) => c.id === INBOX),
+      1,
+    );
+    teamWorkMock.state.kinds.clear();
+  }
 });
 
 function KindsOfTeam() {

@@ -593,7 +593,7 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
     absent = ("SELECT 1 FROM sync_file f WHERE f.digest = v.digest AND (f.sent_by IS NULL OR f.removed_at IS NOT NULL)"
               if server else "SELECT 1 FROM mirror_object m WHERE m.object_id = v.object_id AND m.origin = 'pulled'")
     return {(str(object_id), n) for object_id, n in conn.execute(
-        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND ((EXISTS (SELECT 1 FROM "
+        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND (((EXISTS (SELECT 1 FROM "
         f"object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) {place}) "
         + before + f") OR EXISTS ({absent}))")}
 
@@ -606,6 +606,7 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
     копия в хранилище числится с тем же digest, а файла нет, остаётся в проверяемых: повреждённую копию найдёт
     _check_store (readers-2). finder — хранилище, знающее папку документов: им версии вне снимка ищутся на месте;
     не нашлась ни копией, ни на месте — в третий список (missing) с именем файла."""
+    from . import copies
     from .objects import _copy_file, _find
 
     candidates = _outside_candidates(conn)
@@ -614,8 +615,12 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
         own = store is not None and _copy_file(store, v["object"], v["n"], v["digest"]) is not None
         held = store.version_digest(v["object"], v["n"]) if store is not None else None
         listed = held == v["digest"]
-        # the store keeps another version's file in this place (a gap filled in a row): this version was never kept
-        if ((v["object"], v["n"]) in candidates or held is not None) and not own and not listed:
+        # the store keeps another version's file in this place (a gap filled in a row): this version was never kept;
+        # nothing demands a copy of the digest (a bundle or a cloud crystal brought the version without bytes), or its
+        # bytes lie in this store under another object (two objects of one file on a server): the snapshot holds them
+        if not own and not listed and ((v["object"], v["n"]) in candidates or held is not None
+                                       or not copies.owed(conn, v["digest"])
+                                       or (store is not None and copies.where(conn, store, v["digest"]) is not None)):
             outside.append(v)
         else:
             kept.append(v)

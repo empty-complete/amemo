@@ -23,10 +23,10 @@ def test_a_cyrillic_name_is_one_whole_and_a_latin_accent_is_a_command():
 
 def test_signs_are_escaped_except_in_doi_and_url():
     text = one({"type": "article-journal", "language": "en", "title": "50% of R&D_x #1 costs $5",
-                "container-title": "A&B", "DOI": "10.1000/a_b%c", "URL": "https://x.org/a_b#c"})
+                "container-title": "A&B", "DOI": "10.1000/a_b", "URL": "https://x.org/a_b#c"})
     assert "title = {50\\% of {R\\&D\\_x} \\#1 costs \\$5}" in text
     assert "journal = {A\\&B}" in text
-    assert "doi = {10.1000/a_b%c}" in text and "url = {https://x.org/a_b#c}" in text
+    assert "doi = {10.1000/a_b}" in text and "url = {https://x.org/a_b#c}" in text
 
 
 def test_an_english_title_keeps_inner_capitals_and_another_language_is_braced_whole():
@@ -81,7 +81,9 @@ def test_export_lists_3_tex_signs_of_a_card_never_run_or_break_the_file():
     assert [line for line in text.splitlines() if line.startswith("@")] == ["@article{k,"]     # no entry is added
     assert text.count("{") - text.count("\\{") == text.count("}") - text.count("\\}")     # braces balance
     assert "{\\textbackslash}input{\\textbraceleft}" in text and "{\\textasciitilde}{\\textasciicircum}" in text
-    assert "doi = {10.1/x%7D,%20note=%7Bhi}" in text and "url = {https://x.org/a%20b%5Cc}" in text
+    assert "url = {https://x.org/a%20b%5Cc}" in text and "doi =" not in text       # % of a DOI breaks elsarticle
+    alone = one({"type": "article-journal", "title": "x", "DOI": "10.1/x}, note={hi"})
+    assert "url = {https://doi.org/10.1/x%7D,%20note=%7Bhi}" in alone and "doi =" not in alone
     card = {"id": "atm:1", "bib": CARDS["book_3"], "key": "k"}
     assert "file = {C:\\Users\\u\\Deep.pdf}" in bibtex.write([card], paths={"atm:1": ["C:\\Users\\u\\Deep.pdf"]})
     # a path is written as it is on the disk: \\_ or a TeX accent would point other programs to no file

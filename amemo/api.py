@@ -46,7 +46,7 @@ from . import __version__, authorship, backup, bundle, check, db, folders, forms
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
-from . import cards, cloud_file
+from . import card_pairs, cards, cloud_file
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -2110,8 +2110,15 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     # the window showed «Вы там: …» for a device invitation of another id: pressing «Подключить» is the yes — for that
     # uid only (member); a fresh check that names another one is refused before the code is spent
     named = seen["member"].get("uid") if isinstance(seen.get("member"), dict) else None
-    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
-                      adopt=isinstance(member, str) and member == named)
+    try:
+        made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt,
+                          person_name=name, adopt=isinstance(member, str) and member == named)
+    except remote.RemoteError as e:
+        if e.code == "identity_taken" and e.extra.get("asked") is True:     # net-14: kept here as a request
+            from . import asks
+            asks.mine_refused(conn, url=url, crystal=seen["crystal"].get("id"), name=seen["crystal"].get("name"),
+                              code=code)
+        raise
     if keep == "brief":
         # the flags hold the choice from the start: an unfinished connection is never copied by the background (far-5).
         # complete = false tells «кратко» from a connection of 0.1.0a18, whose row got sync = false from the update
@@ -2140,14 +2147,25 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
             "keep": keep}
 
 
-def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None) -> dict:
+def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None, moved=False) -> dict:
     """«Подключить» у кристалла этой базы без подключения (net-10): вход по ключу по запомненному адресу или
-    crystal.mirror. url — только адрес, уже проверенный вызывающим (утверждение переезда, net-17), никогда не адрес из
-    запроса страницы. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт», «Сервер восстановлен»)."""
-    from . import key_join, remote
+    crystal.mirror. url — только адрес, уже проверенный вызывающим, никогда не адрес из запроса страницы. moved —
+    «Перейти» (net-17): адрес берётся из утверждения переезда, проверенного по запомненному id владельца
+    (about.moved: со своего сервера или вставленный человеком и подтверждённый утверждением); нет такого — 400
+    address_unknown, запроса наружу нет. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт»,
+    «Сервер восстановлен»); у moved — нет: там остаётся код приглашения."""
+    from . import about, key_join, remote
 
     _person_crystals(agent, "connects a team crystal")
+    if not isinstance(moved, bool):
+        raise BadRequest("moved: true or false")
     crystal = _uuid_param(crystal_id, "crystal")
+    if moved:
+        found = about.moved(conn, crystal)
+        if not found:
+            raise remote.RemoteError("no checked statement of a new address is here", code="address_unknown",
+                                     status=400)
+        return _key_connect(conn, found["url"], crystal, agent=agent, moved=True)
     where = remote.base_url(url) if url is not None else key_join.address_of(conn, crystal)
     return _key_connect(conn, where, crystal, agent=agent)
 
@@ -2163,13 +2181,13 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
     return _key_connect(conn, where, _uuid_param(crystal, "crystal"), agent=agent)
 
 
-def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str) -> dict:
+def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str, moved: bool = False) -> dict:
     from . import key_join, remote, sync
 
     try:
-        made = key_join.connect(conn, url, crystal, agent=agent)
+        made = key_join.connect(conn, url, crystal, agent=agent, moved=moved)
     except remote.RemoteError as e:
-        if e.code in ("restored", "key_refused"):
+        if e.code in ("restored", "key_refused") and not moved:
             key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
         raise
     try:
@@ -2341,9 +2359,11 @@ ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links")
                ("PUT", "about/owner"), ("PUT", "about/moved"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
 
 
-def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
+def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
+                          keep: bool = False):
     """An administrator's change of the page of a connected crystal (net-8): the same path of its server, with the
-    token of this computer; the server decides the rights. A changed page is kept here at once."""
+    token of this computer; the server decides the rights. A changed page is kept here at once. keep — «Оставить»
+    when a link with waiting requests closes (net-14): its requests stay."""
     from . import about, sync
 
     _person_crystals(agent, "changes the page of a crystal")
@@ -2360,6 +2380,8 @@ def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, m
             raise BadRequest(f"{method} {path}: the id must be a UUID") from None
     remote = _remote_of(conn, crystal_id)
     target = f"/api/v1/{head}" + (f"/{tail}" if tail else "")
+    if keep and method == "DELETE" and head == "about/links":
+        target += "?keep=1"
     out = sync.forward(conn, remote, method, target, body, agent=agent)
     if method == "PUT" and isinstance(out, dict) and "hash" in out:
         about.store(conn, remote.crystal, out)
@@ -2584,17 +2606,18 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
 
 def _files_arrived(conn, store: ObjectStore, source: str, payload: dict) -> None:
     """Файл, который обмен ещё должен принести (объект пришёл с сервера), без копии и без прочитанного текста —
-    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно."""
+    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно. Файл,
+    которого обмен не принесёт (документ источника, lit-31; файл без байтов на сервере, lit-29), не ждут: цитата
+    получает вердикт «нет файла» (copies-files-2)."""
+    from . import sync
     for src in payload.get("sources") or []:
         ref, n = src.get("object"), src.get("object_version")
         if not isinstance(ref, str) or not ref.startswith("obj:") or not isinstance(n, int):
             continue
         oid = objects.object_uuid(ref)
-        row = conn.execute("SELECT v.digest FROM object_version v WHERE v.object_id = %s AND v.n = %s AND EXISTS ("
-                           "SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled')",
-                           (oid, n)).fetchone()
-        if row is None or row[0] is None:
+        if not sync.brings(conn, oid, n):
             continue
+        row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (oid, n)).fetchone()
         if conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (row[0],)).fetchone() is not None:
             continue
         if objects.file_state(conn, store, oid, n) == "not_found":
@@ -3058,7 +3081,23 @@ def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:
     return {"other": record(conn, other), "rule": details.get("rule", "same_name"),
             **({"why": details["why"]} if details.get("why") else {}),
             "same": details.get("same", proposal["same"] if proposal else []),
-            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal}
+            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal,
+            **_pair_files(conn, row["ref"], other)}
+
+
+def _pair_files(conn: psycopg.Connection, ref: str, other: str) -> dict:
+    """lit-21: how the files of two cards differ, from the text already read; {} for records without files."""
+    payloads = []
+    for r in (other, ref):
+        if not str(r).startswith("atm:"):
+            return {}
+        row = conn.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = %s "
+                           "AND a.kind = 'document'", (records.as_uuid(r.removeprefix("atm:"), "ref"),)).fetchone()
+        if row is None:
+            return {}
+        payloads.append(row[0])
+    files = card_pairs.pair_files(conn, *payloads)
+    return {"files": files} if files else {}
 
 
 def _number(value, name: str, *, low: float, high: float) -> float | None:
@@ -3826,7 +3865,13 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             # it is (the base is the room's, not renumbered); the field room — a text written together, now saved
             # alone — never leaves this computer. Either one means: no signature of the person
             shared_text = any(isinstance(p, dict) and ("room" in p or "together" in p) for p in proposals)
-            proposals = [{k: v for k, v in p.items() if k != "room"} if isinstance(p, dict) else p for p in proposals]
+            # a text saved alone that names its frozen room version goes with room and room_version to a server
+            # that takes them (together_alone, read-8 live-witness-2); an older server gets neither
+            alone_ok = getattr(remote, "crystal", None) is not None and sync.server_has(conn, remote.crystal,
+                                                                                    "together_alone")
+            proposals = [{k: v for k, v in p.items()
+                          if not (k == "room_version" or k == "room") or (alone_ok and "room_version" in p)}
+                         if isinstance(p, dict) else p for p in proposals]
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
             sign_as = None if shared_text else \

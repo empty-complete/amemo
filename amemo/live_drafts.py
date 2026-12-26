@@ -104,6 +104,16 @@ def done(conn, draft: dict) -> bool:
     return bool(row) and isinstance(payload, dict) and content.version_key(payload) == content.version_key(row[0])
 
 
+def kept(conn, state: Path, ref) -> dict | None:
+    """The draft of one record, the rule of deletion applied first: a draft that is done is deleted and not given
+    (read-6 live-moved-3: the text saved together came back as «Есть незаписанный текст»)."""
+    draft = load(state, ref)
+    if draft is not None and done(conn, draft):
+        delete(state, ref)
+        return None
+    return draft
+
+
 def listing(conn, state: Path) -> list[dict]:
     """Every draft here, the rule of deletion applied on the way."""
     out = []

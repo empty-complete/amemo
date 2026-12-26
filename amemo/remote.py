@@ -290,8 +290,10 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
                 problem = {}
             detail = problem.get("detail") or problem.get("title") or e.reason
             code = problem.get("code") if isinstance(problem.get("code"), str) else None
-            # окну нужны reason отказа identity_taken и срок Retry-After («Попробуйте завтра.»); другого не несём
+            # окну нужны reason отказа identity_taken, asked и срок Retry-After («Попробуйте завтра.»); другого не несём
             extra = {k: problem[k] for k in ("reason",) if isinstance(problem.get(k), str)}
+            if problem.get("asked") is True:          # net-14: the refused join waits as a request
+                extra["asked"] = True
             wait = e.headers.get("Retry-After") if e.headers else None
             if wait and wait.isdigit():
                 extra["retry_after"] = int(wait)
@@ -963,6 +965,8 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
             from . import people_net, sync           # список визиток — тоже с начала (net-12)
             people_net.forget(conn, conn.execute("SELECT id FROM remote WHERE name = %s", (old[0],)).fetchone()[0])
             sync.mirror(conn, conn.execute("SELECT id FROM remote WHERE name = %s", (old[0],)).fetchone()[0])
+            from . import key_join
+            key_join.forget(conn, crystal["id"], old[0])
         return get(conn, old[0])
     rid = uuid7()
     # синхронизация включена по умолчанию (спецификация синхронизации, решение 8): копию заводит первый обмен
@@ -971,6 +975,9 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
                  "checked_at, state, sync) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, now(), 'connected', true)",
                  (rid, final, url, made["token"], made.get("token_id"), crystal.get("id"), crystal.get("name"),
                   member.get("role"), member.get("uid")))
+    if crystal.get("id"):
+        from . import key_join
+        key_join.forget(conn, crystal["id"], final)
     return get(conn, final)
 
 

@@ -54,12 +54,15 @@ def taken(conn: psycopg.Connection, object_id) -> list[int]:
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT v.n FROM object_version v JOIN cloud_file cf ON cf.digest = v.digest "
         "JOIN sync_object so ON so.remote = cf.remote AND so.object_id = v.object_id "
-        "WHERE v.object_id = %s AND cf.taken_at IS NOT NULL ORDER BY v.n", (object_id,)).fetchall()]
+        # only a colleague's file: the person's own document published with the tick is not «taken» from her
+        "WHERE v.object_id = %s AND so.origin = 'pulled' AND cf.taken_at IS NOT NULL ORDER BY v.n",
+        (object_id,)).fetchall()]
 
 
 def settle(conn: psycopg.Connection, store, object_id, *, remove: bool, by: str) -> dict:
     """«Убрать»: копии забранных версий уходят из хранилища (только объект своего отпечатка: старый объект
-    хранилища с другими версиями остаётся); «Оставить»: копия остаётся. В обоих случаях строка гаснет."""
+    хранилища с другими версиями остаётся; копия, которая — единственный файл своего документа человека, тоже
+    остаётся, copies.only_own); «Оставить»: копия остаётся. В обоих случаях строка гаснет."""
     from . import copies, objects
     object_id = objects.object_uuid(object_id)
     numbers = taken(conn, object_id)
@@ -69,7 +72,8 @@ def settle(conn: psycopg.Connection, store, object_id, *, remove: bool, by: str)
         for n in numbers:
             digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
                                   (object_id, n)).fetchone()[0]
-            if remove:
+            # the same bytes are the file of the person's own document and lie nowhere else: they stay
+            if remove and not copies.only_own(conn, store, digest):
                 got = copies.where(conn, store, digest)
                 if got is not None and got[0] == "digest":
                     store.drop(digest)

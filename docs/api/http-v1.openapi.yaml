@@ -384,7 +384,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/import:
     post:
-      summary: "«Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. Only the person of this amemo"
+      summary: "«Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo"
       operationId: runReferenceImport
       tags: [references]
       parameters:
@@ -405,6 +405,17 @@ paths:
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [undone, skipped], properties: { undone: { type: integer }, skipped: { type: integer } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/import/{id}/files:
+    post:
+      summary: "«Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo"
+      operationId: linkReferenceImportFiles
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [linked, missing, count], properties: { linked: { type: integer }, missing: { type: integer }, count: { type: integer } } } } } }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
@@ -725,10 +736,10 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/retractions/check:
     post:
-      summary: "«Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline)"
+      summary: "«Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline, with dois: how many DOIs the fallback would send). via crossref — the fallback: the DOIs of own cards not yet retracted go to Crossref on this press"
       operationId: documentRetractionsCheck
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"via": {"type": "string", "enum": ["crossref"]}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RetractionsChecked"}}}}
         default: { $ref: "#/components/responses/Problem" }
@@ -3878,7 +3889,7 @@ paths:
     post:
       tags: [write]
       operationId: undoMerge
-      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed"
+      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed, edition_cited"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200":
@@ -5076,7 +5087,7 @@ paths:
       tags: [team]
       operationId: joinTeam
       security: [{}]
-      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once"
+      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent; asked: true — the refusal waits for the administrator as a request, net-14), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once"
       requestBody:
         required: true
         content:
@@ -5284,8 +5295,8 @@ paths:
     delete:
       tags: [team]
       operationId: closeAboutLink
-      summary: "«Закрыть»: the link shows nothing from now on. An administrator, a person"
-      parameters: [{ name: lid, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: "«Закрыть»: the link shows nothing from now on; its waiting requests close too unless keep=1. An administrator, a person"
+      parameters: [{ name: lid, in: path, required: true, schema: { type: string, format: uuid } }, { name: keep, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "«Оставить»: the waiting requests by the link stay (net-14)" }]
       responses:
         "204": { description: Closed }
         default: { $ref: "#/components/responses/Problem" }
@@ -5379,11 +5390,11 @@ paths:
     post:
       tags: [team]
       operationId: answerAsk
-      summary: "«Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}. An administrator, a person"
+      summary: "«Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" } } } } }
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5408,7 +5419,7 @@ paths:
         - { name: aid, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" } } } } }
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5532,8 +5543,8 @@ paths:
     delete:
       tags: [sync]
       operationId: closeCrystalAboutLink
-      summary: "DELETE /about/links/{lid} of the server. Only a person"
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: lid, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: "DELETE /about/links/{lid} of the server (keep=1 goes with it). Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: lid, in: path, required: true, schema: { type: string, format: uuid } }, { name: keep, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "«Оставить»: the waiting requests by the link stay (net-14)" }]
       responses:
         "204": { description: Closed }
         default: { $ref: "#/components/responses/Problem" }
@@ -5911,12 +5922,25 @@ paths:
             schema:
               type: object
               properties:
-                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10)" }
+                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {features, key_sets}, no name or id of the crystal (net-10)" }
                 key: { type: boolean }
                 uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
                 device: { type: string, description: "The device name that the join sends" }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationPreview" } } } }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/TeamInvitationPreview"
+                  - type: object
+                    description: "With key true and no code: what the server can do for the login by key; no name or id of the crystal"
+                    additionalProperties: false
+                    required: [features, key_sets]
+                    properties:
+                      features: { type: array, items: { type: string } }
+                      key_sets: { type: array, items: { type: string } }
         "403": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
@@ -6081,7 +6105,10 @@ paths:
     post:
       tags: [sync]
       operationId: keyRemoteCrystal
-      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. With moved — «Перейти»: the address of the owner's statement checked here (CrystalRemote.moved), never one of the page; none — 400 address_unknown. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { moved: { type: boolean } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -8788,6 +8815,12 @@ components:
               created_at: { type: string, format: date-time }
               link: { type: [string, "null"], description: "The label of the crystal link it came by" }
               no_address: { type: boolean, description: "The server saw no address (a private one)" }
+              invited_at: { type: [string, "null"], format: date-time, description: "A refused join waits as a request: when its invitation was made" }
+              uid: { type: string, format: uuid, description: "A known uid the request names (a refused join)" }
+              known: { type: string, enum: [author, removed], description: "What the server knows of that uid" }
+              records: { type: integer, minimum: 0, description: "Records of that uid" }
+              removed_at: { type: [string, "null"], format: date-time }
+              proven: { type: boolean, description: "The request is signed by the accepted id of that uid; false — the uid is only named" }
 
     MovedStatement:
       type: object
@@ -8843,6 +8876,7 @@ components:
         label: { type: [string, "null"] }
         created_at: { type: string }
         closed_at: { type: [string, "null"] }
+        asks: { type: integer, minimum: 0, description: "Requests by this link that wait (feature ask, net-14): closing it asks «Оставить» or «Закрыть»" }
 
     Neighbour:
       type: object
@@ -9301,7 +9335,8 @@ components:
         restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
         together: { type: object, required: [room, version], properties: { room: { type: string }, version: { type: integer } }, description: "Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main" }
-        room: { type: string, description: "The own amemo: a text once written together, now saved alone; it goes without a signature and the field never leaves this computer" }
+        room: { type: string, description: "A text once written together, now saved alone; it goes without a signature. The own amemo sends it on only with room_version to a server that offers together_alone" }
+        room_version: { type: integer, description: "Team server (FEATURES together_alone): the room version this text saved alone was frozen at; the server writes that frozen text with the room's base and merges the revision into the room from it. 409 room_moved" }
 
     LinkProposal:
       type: object
@@ -9664,7 +9699,7 @@ components:
                     name: { type: [string, "null"] }
                     num: { type: [integer, "null"] }
                     crystal: { type: [string, "null"] }
-                    why: { type: string, enum: [name] }
+                    why: { type: string, enum: [name, address], description: "name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)" }
                     since: { type: [string, "null"], format: date }
             same_id: { type: "null", description: "Comes with the ids of people (net-6)" }
             signed:
@@ -9804,6 +9839,17 @@ components:
         done: { type: boolean }
         before: { type: string }
         identity: { $ref: "#/components/schemas/Identity" }
+        join:
+          type: array
+          description: "With done, from a key file (net-10): its crystals, a row each with «Подключить» (POST /remotes/key with this url and id, good for 10 minutes); connected — this computer is connected already"
+          items:
+            type: object
+            required: [id, name, url, connected]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              url: { type: string }
+              connected: { type: boolean }
 
     Crystal:
       type: object
@@ -9994,6 +10040,10 @@ components:
           items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
         server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
         server_files: { type: boolean, description: "lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents" }
+        there:
+          type: array
+          description: "net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле: N» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there"
+          items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }
         already_there:
           type: array
           description: "Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave"
@@ -10210,7 +10260,7 @@ components:
         at: { type: string, format: date-time }
         agent: { type: string, description: "Who merged" }
         undoable: { type: boolean }
-        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, null], description: "Why undo is not possible now" }
+        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, edition_cited, null], description: "Why undo is not possible now" }
 
     RecordMerges:
       type: object
@@ -10955,6 +11005,14 @@ components:
         same: { type: array, items: { type: string }, description: "Fields equal in both records" }
         differs: { type: array, items: { type: string }, description: "Fields that differ" }
         proposal: { oneOf: [{ $ref: "#/components/schemas/MergeProposal" }, { type: "null" }] }
+        files:
+          type: object
+          description: "Two document cards with files: how the files differ, from the text already read (lit-21)"
+          required: [pages, differ, other_file]
+          properties:
+            pages: { type: array, items: { type: [integer, "null"] }, minItems: 2, maxItems: 2, description: "Pages of the file of the other card, then of this one" }
+            differ: { type: [integer, "null"], description: "The first page where the texts differ" }
+            other_file: { type: boolean, description: "Another file of the same work: the texts are not equal" }
 
     MergeResult:
       type: object
@@ -12354,7 +12412,7 @@ components:
         reason: { type: string, enum: [broken, too_long, too_many, empty, refused] }
     ImportPreview:
       type: object
-      required: [format, encoding, entries, new, known, files, unread, unread_count, first]
+      required: [format, encoding, entries, new, known, files, files_found, unread, unread_count, first]
       properties:
         format: { type: string, enum: [bibtex, ris, csl] }
         encoding: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] }
@@ -12362,6 +12420,7 @@ components:
         new: { type: integer }
         known: { type: integer }
         files: { type: integer, description: "paths of files the list names; none is opened" }
+        files_found: { type: integer, description: "of them, how many are on the disk (a look at the name only, nothing is read)" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
         first:
@@ -12378,7 +12437,7 @@ components:
               type: { type: string }
     ImportDone:
       type: object
-      required: [id, format, encoding, added, proposals, known, unread, unread_count]
+      required: [id, format, encoding, added, proposals, known, files, unread, unread_count]
       properties:
         id: { type: string, format: uuid }
         format: { type: string, enum: [bibtex, ris, csl] }
@@ -12386,6 +12445,7 @@ components:
         added: { type: integer }
         proposals: { type: integer }
         known: { type: integer }
+        files: { type: integer, description: "paths of files named for the new cards: «Привязать файлы» links them" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
     ExportFileRemembered:
@@ -12561,6 +12621,29 @@ components:
             newer: { type: integer, minimum: 0 }
             look: { type: integer, minimum: 0 }
             look_cards: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service" }
+        also:
+          type: array
+          description: "Per other cloud crystal, how many live records of this one are in a family with a row there, not «Разные записи» (net-2): «Есть и в кристалле «X»: N»"
+          items:
+            type: object
+            required: [crystal, count]
+            properties:
+              crystal: { $ref: "#/components/schemas/CrystalRef" }
+              count: { type: integer, minimum: 0 }
+        also_differ:
+          type: object
+          description: "Of them, those whose present texts differ (net-2): «Текст другой: N», with up to 200 records for «Показать»; each pair is decided in «Версии»"
+          required: [count, records]
+          properties:
+            count: { type: integer, minimum: 0 }
+            records:
+              type: array
+              items:
+                type: object
+                required: [ref, label]
+                properties:
+                  ref: { type: string }
+                  label: { description: "The label of the record, a string or a text per language" }
         stamp: { type: string }
         synced_at: { type: [string, "null"], format: date-time }
         later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }

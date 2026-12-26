@@ -480,3 +480,31 @@
   display: grid;
   gap: 4px;
 }
+
+/* publish (net-2): records whose version the crystal holds already, each with «Отправить версию» */
+.teampub__there p {
+  margin: 0;
+  font-size: var(--t-label);
+}
+.teampub__there ul {
+  display: grid;
+  gap: 2px;
+  max-height: min(160px, 26dvh);
+  margin: var(--s-xs) 0 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.teampub__there li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  min-width: 0;
+  font-size: var(--t-label);
+}
+.teampub__there li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

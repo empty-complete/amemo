@@ -174,7 +174,7 @@ amemo: по нажатию открывается окно приложения,
 | Часть | Что | Проверка |
 |---|---|---|
 | D1 | `amemo setup --non-interactive` (initdb, порт, пароль, расширения, миграции, агенты, `auto_update = false`) | тесты в CI Windows и Linux на переносимом PostgreSQL |
-| D2 | Комплект `amemo-runtime-…-windows-x64.zip`: PostgreSQL без лишнего, pgvector, Python с колёсами `amemo[web,embed]`; архив модели смыслового поиска | размер комплекта ≤ 250 МБ, `amemo --version`, `pg_ctl` и вектор пробного текста из комплекта в CI |
+| D2 | Комплект `amemo-runtime-…-windows-x64.zip`: PostgreSQL без лишнего, pgvector, Python с колёсами `amemo[web,embed]`; архив модели смыслового поиска | размер комплекта ≤ 256 МиБ, `amemo --version`, `pg_ctl` и вектор пробного текста из комплекта в CI |
 | D3 | Каркас `desktop/` на Tauri v2: окно без рамки, single-instance, tray, NSIS для пользователя, updater, capability окна службы | `tauri build` в CI; тихая установка и удаление |
 | D4 | Мастер первого запуска в `web/` (точка входа `setup`), экран установки с каруселью | снимки Playwright страниц мастера в обеих темах и языках |
 | D5 | Управление фоном: запуск и остановка PostgreSQL и службы, автозапуск, запускатель `bin\amemo.exe` | `--background` в CI — `/health`; перезапуск — ручная проверка |

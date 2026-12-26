@@ -466,7 +466,7 @@ class Relay:
             if local is None:
                 return                                    # a record this computer does not have: not shown
             data = {**data, "record": local}
-        if event in ("room.open", "room.set", "room.revision"):
+        if event in ("room.open", "room.set", "room.revision", "room.saved"):
             data = self.ids(reader, data, inward=True)   # the fields of the room speak the server's ids
         room = data.get("room") if isinstance(data.get("room"), str) else None
         if event == "room.open" and room and local:

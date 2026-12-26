@@ -217,9 +217,11 @@ def put(conn: psycopg.Connection, about, topics, *, actor, address=None) -> dict
 
 
 def links(conn: psycopg.Connection) -> list[dict]:
-    return [{"id": str(i), "label": label, "created_at": at.isoformat(), "closed_at": closed and closed.isoformat()}
-            for i, label, at, closed in conn.execute(
-                "SELECT id, label, created_at, closed_at FROM about_link ORDER BY created_at DESC, id")]
+    """The links; asks — how many requests by it wait (closing it asks «Оставить» or «Закрыть», net-14)."""
+    return [{"id": str(i), "label": label, "created_at": at.isoformat(), "closed_at": closed and closed.isoformat(),
+             "asks": asks} for i, label, at, closed, asks in conn.execute(
+                "SELECT l.id, l.label, l.created_at, l.closed_at, (SELECT count(*) FROM access_ask a WHERE a.link = l.id "
+                "AND a.state = 'waiting' AND a.expires_at > now()) FROM about_link l ORDER BY l.created_at DESC, l.id")]
 
 
 def link_create(conn: psycopg.Connection, label=None, *, actor, address=None) -> dict:
@@ -237,7 +239,8 @@ def link_create(conn: psycopg.Connection, label=None, *, actor, address=None) ->
     return {"id": str(lid), "code": code, "label": label}
 
 
-def link_close(conn: psycopg.Connection, link_id, *, actor, address=None) -> None:
+def link_close(conn: psycopg.Connection, link_id, *, actor, address=None, keep: bool = False) -> None:
+    """«Закрыть»: the link and, unless the administrator keeps them («Оставить»), its waiting requests."""
     from . import asks
 
     lid = _uuid(link_id, "link")
@@ -246,8 +249,9 @@ def link_close(conn: psycopg.Connection, link_id, *, actor, address=None) -> Non
                          (lid,)).rowcount
         if not n:
             raise AboutError("no open link with this id", code="not_found", status=404)
-        asks.link_closed(conn, lid, keep=False)
-        team._log(conn, "link_close", actor=actor, address=address, detail={"link": str(lid)})
+        closed = asks.link_closed(conn, lid, keep=keep)
+        team._log(conn, "link_close", actor=actor, address=address,
+                  detail={"link": str(lid), **({"asks_kept": True} if keep else {"asks_closed": closed})})
 
 
 def _uuid(value, what: str) -> uuid.UUID:

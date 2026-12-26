@@ -509,6 +509,9 @@ def _read(conn, remote, transport, state: dict) -> int:
         after = nxt
         if not cards or nxt == start:
             break
+    if after is None and top == 0:
+        # an empty list is read to its end too: without the mark no card was ever passed on to a new server (_bring)
+        conn.execute("UPDATE remote SET people_after = 0 WHERE id = %s", (remote.id,))
     if (after or 0) >= top:
         _own_seen(conn, remote)
     if read:

@@ -202,6 +202,14 @@ def _differ(conflict: dict) -> bool:
     return va != vb
 
 
+_HELD = ("bib.title", "bib.number", "valid_from", "valid_to")
+
+
+def _own_files(card: dict) -> list[dict]:
+    return [s for s in card["payload"].get("sources") or [] if not s.get("quote")
+            and isinstance(s.get("object"), str) and s["object"].startswith("obj:")]
+
+
 def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None = None) -> dict:
     """«Другая редакция»: по записи-редакции на файл под старшей карточкой; младшая объединяется со старшей;
     старшая теряет собственные источники-файлы в той же ревизии объединения, так что его можно отменить. Значения
@@ -211,7 +219,10 @@ def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None 
     if a is None or b is None:
         raise merges.MergeError("both cards must be live", code="merge_missing")
     plan = merges.plan(a["payload"], b["payload"], f"atm:{a['id']}", f"atm:{b['id']}", choices)
-    differ = [c for c in plan["conflicts"] if _differ(c)]
+    # what an edition record holds (5.9: its label, valid_from, valid_to) stays on the younger card's own editions:
+    # those values need no choice; without a file of its own the younger card gets no edition, and nothing is held
+    held = set(_HELD) if _own_files(b) else set()
+    differ = [c for c in plan["conflicts"] if _differ(c) and c["field"] not in held]
     if differ:
         fields = ", ".join(c["field"] for c in differ)
         raise merges.MergeError(f"the cards differ in {fields}: choose which value stays (choices)",
@@ -219,18 +230,58 @@ def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None 
     choices = {**(choices or {}), **{c["field"]: "survivor" for c in plan["conflicts"]}}
     made = []
     for card in (a, b):
-        own = [s for s in card["payload"].get("sources") or [] if not s.get("quote")
-               and isinstance(s.get("object"), str) and s["object"].startswith("obj:")]
-        label = card["payload"].get("label") or {"ru": str(card["bib"].get("number") or card["bib"].get("title"))}
-        for src in own:
-            made.append(Proposal("atom", {"ref": f"@e{len(made)}", "kind": "edition", "label": label,
+        # the label of the card's own fields (number and title, cards.label), so the words of each edition stay
+        label = cards.label(card["bib"], card["payload"].get("bib_en")) or card["payload"].get("label") or \
+            {"ru": str(card["bib"].get("number") or card["bib"].get("title"))}
+        dates = {k: card["payload"][k] for k in ("valid_from", "valid_to") if card["payload"].get(k)}
+        for src in _own_files(card):
+            made.append(Proposal("atom", {"ref": f"@e{len(made)}", "kind": "edition", "label": label, **dates,
                                           "edition_of": f"atm:{a['id']}", "sources": [src]}))
     editions: list[str] = []
-    if made:
-        result = check.submit(conn, store, None, made, agent=agent)
-        if result.state != "approved":
-            raise merges.MergeError("the editions were not written", code="merge_text")
-        editions = [str(r["record_id"]) for r in result.records]
-    # the files go to the editions: the card loses them in the merge revision itself, which stays the last one
-    done = merges.merge(conn, a["id"], b["id"], agent=agent, rule="chosen", choices=choices, files=False)
+    # the editions and the merge are one transaction, and the merge keeps their ids: its undo retires them
+    # (cards-programs-3)
+    with conn.transaction():
+        if made:
+            result = check.submit(conn, store, None, made, agent=agent)
+            if result.state != "approved":
+                raise merges.MergeError("the editions were not written", code="merge_text")
+            editions = [str(r["record_id"]) for r in result.records]
+        # the files go to the editions: the card loses them in the merge revision itself, which stays the last one
+        done = merges.merge(conn, a["id"], b["id"], agent=agent, rule="chosen", choices=choices, files=False,
+                            editions=editions)
     return {"merge": done["id"], "editions": editions}
+
+
+def _norm(text: str) -> str:
+    return " ".join(text.split()).lower()
+
+
+def compare_pages(a: dict[int, str], b: dict[int, str]) -> int | None:
+    """Первая страница, где тексты двух файлов расходятся; None — расхождения нет. Страница есть у одного — расхождение."""
+    for page in sorted(set(a) | set(b)):
+        if _norm(a.get(page, "")) != _norm(b.get(page, "")):
+            return page
+    return None
+
+
+def pair_files(conn, a_payload: dict, b_payload: dict) -> dict | None:
+    """Чем различаются файлы двух карточек пары: число страниц каждого, первая разная страница и «другой файл той же
+    работы». Только из того, что уже прочитано (object_facts, object_text): файлы здесь не читаются. None — у одной из
+    карточек нет файла."""
+    fa, fb = _files(conn, a_payload), _files(conn, b_payload)
+    if not fa or not fb:
+        return None
+    da, db = next(iter(fa)), next(iter(fb))
+    if da == db:
+        return None
+    pages = []
+    texts = []
+    for digest in (da, db):
+        row = conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (digest,)).fetchone()
+        text = dict(conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND page > 0", (digest,))
+                    .fetchall())
+        pages.append(row[0] if row and row[0] is not None else (max(text) if text else None))
+        texts.append(text)
+    differ = compare_pages(*texts) if texts[0] and texts[1] else None
+    same = fa[da] is not None and fa[da] == fb[db]
+    return {"pages": pages, "differ": None if same else differ, "other_file": not same}

@@ -6,10 +6,11 @@ import { q } from "../../api/queries";
 import { tw } from "../../api/queries/teamWork";
 import { useCrystal } from "../crystals/choice";
 
-/** Разрешённые виды кристалла записи (выбранного или главного); undefined — любые. */
+/** Разрешённые виды кристалла, куда ляжет новая запись: выбранного для записи, при «Все кристаллы» — «Входящих»
+ * (как в NewRecord), иначе главного; undefined — любые. */
 export function useAllowedKinds(): string[] | undefined {
-  const { id, main } = useCrystal();
-  return useKindsOf(id ?? main?.id ?? "");
+  const { writeId, inbox, main } = useCrystal();
+  return useKindsOf(writeId ?? inbox?.id ?? main?.id ?? "");
 }
 
 /** «Записать отклонение» на странице записи: человек, запись в обороте и не сама отклонение, а в её кристалл можно

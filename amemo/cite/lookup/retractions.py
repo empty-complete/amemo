@@ -129,3 +129,43 @@ def retracted(dois: dict[str, object], rows: dict[str, dict]) -> dict[object, di
         if doi and doi in rows:
             out[key] = rows[doi]
     return out
+
+
+# --- запасная дорога (спецификация, глава 17, вопрос 6): DOI уходят в Crossref по нажатию, когда списка нет ---
+
+CROSSREF = "https://api.crossref.org"
+BATCH = 50                     # DOI в одном запросе: повтор фильтра updates — «или»
+ROWS = 1000
+
+
+def crossref_url(dois: list[str]) -> str:
+    """Извещения, которые обновляют любой из DOI пачки (фильтр updates)."""
+    import urllib.parse
+    return CROSSREF + "/works?" + urllib.parse.urlencode(
+        {"filter": ",".join(f"updates:{d}" for d in dois), "rows": ROWS})
+
+
+def crossref_retracted(dois: list[str], get, wait=lambda: None) -> set[str]:
+    """Какие из DOI (приведённых) Crossref называет отозванными: у извещения в update-to есть этот DOI с типом
+    retraction. Сбой — Unavailable, как у списка."""
+    found: set[str] = set()
+    for start in range(0, len(dois), BATCH):
+        part = dois[start:start + BATCH]
+        wait()
+        try:
+            status, body = get(crossref_url(part), {"Accept": "application/json"})
+        except Offline:
+            raise Unavailable("offline") from None
+        if status != 200 or not body:
+            raise Unavailable("busy")
+        try:
+            items = ((json.loads(body) or {}).get("message") or {}).get("items") or []
+        except (ValueError, AttributeError):
+            raise Unavailable("busy") from None
+        asked = set(part)
+        for item in items:
+            for update in (item.get("update-to") or []) if isinstance(item, dict) else []:
+                doi = cards.doi(update.get("DOI")) if isinstance(update, dict) else None
+                if doi in asked and str(update.get("type") or "").lower() == "retraction":
+                    found.add(doi)
+    return found

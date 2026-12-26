@@ -35,7 +35,7 @@ def run(world):
         admin.connect(world.notes["admin_link"])
     with step("the administrator switches «Приглашают» to «все» in their own amemo"):
         before = admin.get(_team(admin, "settings"))
-        check(before == {"pass_on": False}, "«Приглашают» is not «администраторы» by default", before)
+        check(before.get("pass_on") is False, "«Приглашают» is not «администраторы» by default", before)
         admin.request("PUT", _team(admin, "settings"), {"pass_on": True})
     hana = world.member("hana", "Хана")
     with step("a member invites a new person; the administrator sees «Новый участник»"):

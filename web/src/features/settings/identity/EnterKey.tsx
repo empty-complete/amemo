@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { ApiError } from "../../../api/errors";
+import { remoteApi } from "../../../api/queries/team";
 import {
   type Identity,
   isStale,
@@ -19,6 +20,18 @@ import {
 import { KeyDialog } from "./KeyDialog";
 
 type File = { text: string; id: string };
+type Join = NonNullable<KeyFound["join"]>[number];
+/** what «Подключить» of a crystal of the file gave: connected, the server waits for the administrator (restored),
+ * no connection, access closed, or the file must be opened again (its ten minutes ran out) */
+type Outcome = "done" | "admin" | "no_link" | "closed" | "again";
+
+export function outcomeOf(e: unknown): Outcome {
+  if (!(e instanceof ApiError)) return "no_link";
+  if (e.code === "restored") return "admin";
+  if (e.code === "address_unknown") return "again";
+  if (e.code === "unreachable" || e.code === "bad_answer" || e.status >= 500) return "no_link";
+  return "closed";
+}
 
 export function EnterKey({
   personal,
@@ -46,6 +59,9 @@ export function EnterKey({
   const [failure, setFailure] = useState("");
   const [wrong, setWrong] = useState(false);
   const [busy, setBusy] = useState(false);
+  // after the key was written: the crystals of the file, a row each with «Подключить» (net-10)
+  const [joined, setJoined] = useState<{ rows: Join[]; identity: Identity; line: string } | null>(null);
+  const [outcomes, setOutcomes] = useState<Record<string, Outcome | "busy">>({});
   const picker = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // the same opener is not checked twice (Enter, then leaving the field): a wrong password counts once
@@ -94,10 +110,10 @@ export function EnterKey({
       if (extra.yes) win.current = null; // a write spends the value
       setWrong(false);
       if (result.done && result.identity) {
-        onDone(
-          result.identity,
-          result.before ? t("identity.result_before", { id: result.before.slice(0, 4) }) : "",
-        );
+        const doneLine = result.before ? t("identity.result_before", { id: result.before.slice(0, 4) }) : "";
+        const rows = result.join ?? [];
+        if (rows.some((r) => !r.connected)) setJoined({ rows, identity: result.identity, line: doneLine });
+        else onDone(result.identity, doneLine);
         return;
       }
       setFound(result);
@@ -136,6 +152,53 @@ export function EnterKey({
     }
     setFile({ text, id });
   };
+  /** «Подключить» of one crystal of the file: the login by key at the address the file named */
+  const join = async (row: Join) => {
+    setOutcomes((o) => ({ ...o, [row.id]: "busy" }));
+    let outcome: Outcome = "done";
+    try {
+      await remoteApi.keyAt(row.url, row.id);
+    } catch (e) {
+      outcome = outcomeOf(e);
+    }
+    setOutcomes((o) => ({ ...o, [row.id]: outcome }));
+  };
+  if (joined) {
+    const finish = () => onDone(joined.identity, joined.line);
+    return (
+      <KeyDialog
+        title={t("identity.enter_key")}
+        busy={false}
+        onClose={finish}
+        actions={
+          <Button size="sm" onPress={finish}>
+            {t("identity.done")}
+          </Button>
+        }
+      >
+        <ul className="keydlg__join">
+          {joined.rows.map((row) => {
+            const got = row.connected ? "done" : outcomes[row.id];
+            const crystal = row.name || row.url;
+            // no connection: the same press tries once more
+            const press = got === undefined || got === "busy" || got === "no_link";
+            return (
+              <li key={row.id}>
+                <span role="status">
+                  {got && got !== "busy" ? t(`identity.join_${got}`, { crystal }) : crystal}
+                </span>
+                {press && (
+                  <Button size="sm" variant="ghost" isPending={got === "busy"} onPress={() => void join(row)}>
+                    {t("identity.connect")}
+                  </Button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </KeyDialog>
+    );
+  }
   const line = found ? foundLine(found, t) : "";
   return (
     <KeyDialog
@@ -288,7 +351,7 @@ export function EnterKey({
 }
 
 /** «Id K7QF-… · Анна · 412 записей»; a part that is not known (no name, no records) is left out, not shown empty.
- * The crystals of a key file are not listed: this window enters only the key (they come with net-10). */
+ * The crystals of a key file get their rows with «Подключить» after the key is written. */
 function foundLine(found: KeyFound, t: (key: string, o?: Record<string, unknown>) => string): string {
   const id = found.shown;
   const name = found.name ?? "";

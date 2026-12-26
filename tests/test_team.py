@@ -84,7 +84,7 @@ def test_presented_uid_already_known_here_is_refused_and_the_code_is_kept(kb):
     kb.execute("INSERT INTO person (uid, name, agent) VALUES (%s, 'Хозяин', 'person:local')", (local,))
     with pytest.raises(team.TeamError, match="already known") as e:
         team.join(kb, invitation["code"], name="Mallory", uid=str(local))
-    assert e.value.extra == {"reason": "known"}
+    assert e.value.extra == {"reason": "known", "asked": True}         # net-14: the refusal waits as a request
     assert team.join(kb, invitation["code"], name="Boris")["member"]["role"] == "member"   # код не потрачен
 
 
@@ -114,7 +114,8 @@ def test_a_uid_that_is_or_was_a_member_is_refused(kb, store, docs):
         authored(kb, store, docs, uid, label)                   # и записи у них есть — всё равно отказ
         with pytest.raises(team.TeamError) as e:
             joined(kb, "member", "Mallory", uid=str(uid))
-        assert e.value.code == "identity_taken" and e.value.extra == {"reason": reason}
+        assert e.value.code == "identity_taken" and e.value.extra == (
+            {"reason": reason} if reason == "member" else {"reason": reason, "asked": True})
     assert kb.execute("SELECT count(*) FROM member").fetchone()[0] == 2
 
 
@@ -525,7 +526,7 @@ def test_an_author_only_uid_joins_with_an_invitation_for_that_uid(kb, store, doc
     plain = team.invite(kb, role="member", actor=world["admin"])["code"]
     with pytest.raises(team.TeamError) as e:                    # держатель обычного кода — не автор
         team.join(kb, plain, name="Mallory", uid=str(olga), device="laptop")
-    assert e.value.code == "identity_taken" and e.value.extra == {"reason": "known"}
+    assert e.value.code == "identity_taken" and e.value.extra == {"reason": "known", "asked": True}
     said = str(e.value).replace(str(olga), "")
     assert "2" not in said and "Ольга" not in said                     # ни числа записей, ни прежнего имени
     made = team.invite(kb, role="member", author=str(olga), actor=world["admin"])
@@ -602,7 +603,7 @@ def test_the_person_of_the_base_joins_under_their_id_with_an_invitation_for_them
     assert e.value.code == "not_found"
     with pytest.raises(team.TeamError) as e:                    # обычное приглашение — отказ
         joined(kb, "member", "Хозяин", uid=str(owner))
-    assert e.value.code == "identity_taken" and e.value.extra == {"reason": "known"}
+    assert e.value.code == "identity_taken" and e.value.extra == {"reason": "known", "asked": True}
     made = team.invite(kb, role="admin", author=str(owner))
     assert made["role"] == "admin" and made["member"] is None and made["author"] == str(owner)
     came = team.join(kb, made["code"], name="Филипп", uid=str(owner), device="laptop")
@@ -665,7 +666,7 @@ def test_the_first_administrator_joins_under_their_id_after_an_import(kb, store,
     authored(kb, store, docs, olga, "Стеклопакет ставят на подкладки")
     with pytest.raises(team.TeamError) as e:
         team.join(kb, team.invite(kb, role="member")["code"], name="Ольга", uid=str(olga))
-    assert e.value.extra == {"reason": "known"}
+    assert e.value.extra == {"reason": "known", "asked": True}
 
 
 def test_a_removed_member_comes_back_with_an_invitation_for_them(kb):

@@ -212,3 +212,13 @@ test("долистал до конца — отметка «прочитано»
     vi.unstubAllGlobals();
   }
 });
+
+test("запись модели подписана именем человека и знаком AI, без имени программы", async () => {
+  const ai = { ...by, agent: "model:claude-code" };
+  teamWorkMock.state.news.set(MAIN_CRYSTAL, { events: [{ ...EVENTS[0], by: ai }] });
+  await renderWithApp(<NewsPage />, "/");
+  const day = await screen.findByRole("region", { name: "Сегодня" });
+  expect(within(day).getByText("Борис Ким")).toBeInTheDocument();
+  expect(within(day).getByText("AI")).toBeInTheDocument();
+  expect(within(day).queryByText(/Claude Code/)).toBeNull();
+});

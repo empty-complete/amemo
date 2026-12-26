@@ -759,9 +759,26 @@ FILE_TYPES = {
 }
 
 
+CARD_WORDS = 8                         # words of a query matched against a card; the rest are ignored
+
+
+def _card_match(words: list[str]) -> tuple[str, dict]:
+    """lit-17b: a file is found by its card too: every word of the query is in the title, label, authors, year or a
+    cite key of a live card whose own file (a source without a quote) it is. Only cards the call may see."""
+    text = lang_.unicode_lower("concat_ws(' ', cr.payload->'bib'->>'title', cr.payload->>'label', "
+                               "cr.payload->'bib'->>'author', cr.payload->'bib'->>'issued', "
+                               "(SELECT string_agg(k.key, ' ') FROM cite_key k WHERE k.atom_id = ca.id))")
+    args = {f"w{n}": w for n, w in enumerate(words[:CARD_WORDS])}
+    every = " AND ".join(f"strpos({text}, {lang_.unicode_lower(f'%({name})s')}) > 0" for name in args)
+    return ("EXISTS (SELECT 1 FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id "
+            "JOIN atom ca ON ca.id = cr.atom_id WHERE cs.object_id = o.id AND cs.quote IS NULL "
+            f"AND ca.kind = 'document' AND cr.payload ? 'bib' AND {visibility.sql('ca')} AND {every})", args)
+
+
 def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int = 20, cursor=None,
                   file_type: str | None = None) -> dict:
-    """Объекты по части имени файла, адреса страницы или пути в папке документов, без учёта регистра:
+    """Объекты по части имени файла, адреса страницы, пути в папке документов или карточки (_card_match), без учёта
+    регистра:
     {items: [object_view], next_cursor}. Пустой q — все объекты; порядок — от новых к старым (id — UUIDv7),
     курсор — id последнего объекта страницы. Регистр сравнивается по правилам Unicode;
     запрос — в NFC, «\\» в нём — «/», как у путей объектов.
@@ -774,6 +791,7 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
     text = unicodedata.normalize("NFC", (q or "").strip().replace("\\", "/")) or None
     after = _object_after(cursor)
     where = [visibility.object_sql("o.id")]
+    card_args: dict = {}
     if text is not None:
         # strpos, а не LIKE: «%» и «_» в запросе — обычные знаки
         query = lang_.unicode_lower("%(q)s")
@@ -781,6 +799,8 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
         if visibility.current() is None:
             matches.append("EXISTS (SELECT 1 FROM object_path p WHERE p.object_id=o.id "
                            f"AND strpos({lang_.unicode_lower('p.path')}, {query}) > 0)")
+        card, card_args = _card_match(text.split())
+        matches.append(card)
         where.append("(" + " OR ".join(matches) + ")")
     if after is not None:
         where.append("o.id < %(after)s")
@@ -795,7 +815,8 @@ def object_search(conn: psycopg.Connection, q: str | None = None, *, limit: int 
                      + "OR lower(coalesce(o.original_name, '')) ~ %(exts)s)")
     rows = conn.execute(f"SELECT o.id FROM object o WHERE {' AND '.join(where) or 'TRUE'} "
                         "ORDER BY o.id DESC LIMIT %(take)s",
-                        {"q": text, "after": after, "take": limit + 1, "media": list(media), "exts": exts}).fetchall()
+                        {"q": text, "after": after, "take": limit + 1, "media": list(media), "exts": exts,
+                         **card_args}).fetchall()
     page = [r[0] for r in rows[:limit]]
     items = [view for view in (object_view(conn, oid) for oid in page) if view is not None]
     return {"items": items, "next_cursor": _object_cursor(page[-1]) if len(rows) > limit else None}

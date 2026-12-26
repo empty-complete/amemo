@@ -72,6 +72,23 @@ export function RemoteRow({
       refreshTeam(qc);
     }
   };
+  // «Перейти» (net-17): a person whose key the new server knows goes with one press; otherwise (no key, a server
+  // without the login by key, refused) the connect window asks for an invitation code, as before
+  const go = async (url: string) => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await remoteApi.key(crystal.id, true);
+      onStatus(t("team.synced"));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (code === "key_refused" || code === "address_unknown" || code === "no_key") setGoing(url);
+      else setFailure(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+      refreshTeam(qc);
+    }
+  };
   const keyed = person && (state === "detached" || state === "revoked") && remote.key !== "closed";
   const line =
     remote.key === "restored" && state === "revoked"
@@ -235,7 +252,12 @@ export function RemoteRow({
         <div className="teamrow__do" data-state="moved">
           <p>{t("team.moved", { host: remote.moved.host })}</p>
           {person && (
-            <Button size="sm" variant="ghost" onPress={() => setGoing(remote.moved?.url ?? null)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              isPending={busy}
+              onPress={() => remote.moved && void go(remote.moved.url)}
+            >
               <Icon name="link" />
               {t("team.go")}
             </Button>
@@ -282,7 +304,7 @@ export function RemoteRow({
           )}
           {person && state === "offline" && !remote.moved && (
             <Suspense fallback={null}>
-              <MovedLook crystal={crystal.id} onFound={setGoing} />
+              <MovedLook crystal={crystal.id} onFound={(url) => void go(url)} />
             </Suspense>
           )}
           {person && state === "off" && (

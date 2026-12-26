@@ -41,7 +41,10 @@ def test_the_guard_lets_a_dropped_file_through_as_bytes_and_nothing_else(tmp_pat
         return Response(status_code=204)
 
     app = Starlette(routes=[Route(ADD, ok, methods=["POST"]), Route("/api/v1/documents/{id:uuid}", ok,
-                                                                    methods=["POST"])])
+                                                                    methods=["POST"]),
+                            Route("/api/v1/references/import/inspect", ok, methods=["POST"]),
+                            Route("/api/v1/references/import", ok, methods=["POST"]),
+                            Route("/api/v1/references/export", ok, methods=["POST"])])
     guard = session.Guard(app, settings=settings.load({"AMEMO_STATE": str(tmp_path)}), secret="s")
 
     def refused(path, media):
@@ -56,6 +59,11 @@ def test_the_guard_lets_a_dropped_file_through_as_bytes_and_nothing_else(tmp_pat
     assert refused(ADD, "application/octet-stream") != 415
     assert refused(ADD, "text/plain") == 415
     assert refused("/api/v1/documents/0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b", "application/octet-stream") == 415
+    # lit-27: a reference list goes to the import as bytes (read-8 import-second-0)
+    assert refused("/api/v1/references/import/inspect", "application/octet-stream") != 415
+    assert refused("/api/v1/references/import", "application/octet-stream") != 415
+    assert refused("/api/v1/references/import", "text/plain") == 415
+    assert refused("/api/v1/references/export", "application/octet-stream") == 415
 
 
 def _held_files(tmp_path):
