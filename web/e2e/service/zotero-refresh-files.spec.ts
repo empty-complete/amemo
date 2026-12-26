@@ -1,6 +1,7 @@
 // Zotero's files against the real service and the fake local Zotero on Zotero's own port (literature, lit-35): after
 // a reading, «Прочитать файлы» starts the work zotero_files, its count goes to the page «Документы», and the block
 // «Файл» of a document from Zotero has «В Zotero» (zotero://select of its item). The text stays in Zotero.
+// The file sorts after zotero-read.spec.ts (one worker, files in name order): that one needs a library never read.
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
