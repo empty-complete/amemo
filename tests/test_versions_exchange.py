@@ -121,6 +121,12 @@ def test_send_waits_as_a_proposal_and_changes_nothing_here(uploaded):
     assert b.conn.execute("SELECT parents IS NOT NULL FROM atom_revision WHERE atom_id = %s AND "
                           "review_state = 'pending'", (t,)).fetchone() == (True,)
     assert other_state(b.conn, p, b.agent) == "suggested_mine"
+    # the strip names the waiting version by its local dot and its sender, read through the real store (svc2-7)
+    pending = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND review_state = 'pending'",
+                             (t,)).fetchone()[0]
+    other = view.record_versions(b.conn, p, agent=b.agent)["other"]
+    assert other["suggested"] == str(pending)
+    assert other["who"] == view._who(b.conn, *view._author(b.conn, pending))
     # an accepted proposal moves the base to my text: no question afterwards
     admin = uploaded["world"]["admin"]["agent"]
     shown = actions.proposal_preview(server, f"atm:{p}", done["proposal"], agent=admin)
