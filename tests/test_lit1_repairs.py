@@ -172,3 +172,28 @@ def test_a_snapshot_with_a_lost_copy_names_the_version_found_nowhere(pgdb, tmp_p
         [(str(v1.object_id), 1, "узел.md")]
     assert [(v["object"], v["n"]) for v in snap["objects"]["outside"]] == \
         [(str(v1.object_id), 1), (str(v2.object_id), 2)]
+
+
+# --- lost-5, readers-3: экспорт идёт без ушедших файлов и называет их ---
+
+def test_an_export_goes_through_without_an_edition_that_is_gone_and_names_it(kb, store, docs, tmp_path):
+    import zipfile
+
+    from amemo import bundle, notes_md, records
+    from amemo.records import Item
+    v1 = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    (docs / MD).write_text("# Узел\n\n## Кронштейн\n\nВторая редакция.\n", encoding="utf-8")
+    v2 = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    payload = {"kind": "fact", "label": {"ru": "Узел"}, "sources": [
+        {"object": v2.ref, "object_version": 2, "digest": v2.digest}]}
+    ref = records.commit(kb, [Item("atom", payload)], agent=PERSON).revisions[0].record_id
+    full = bundle.export(kb, store=store, folder=tmp_path / "full", selection=bundle.Selection(), agent=PERSON,
+                         with_files=True)
+    assert any("узел.md v1" in w for w in full["warnings"])
+    kept = {p.name for p in (tmp_path / "full" / "objects" / "sha256").iterdir()}
+    assert kept == {v2.digest.split(":", 1)[1]} and v1.digest.split(":", 1)[1] not in kept
+    made = notes_md.export(kb, store=store, out=tmp_path / "notes.zip",
+                           selection=bundle.Selection(refs=(f"atm:{ref}",)), agent=PERSON)
+    assert made["counts"]["files"] == 1 and "узел.md v1" in made["warnings"][0]
+    with zipfile.ZipFile(tmp_path / "notes.zip") as z:
+        assert (docs / MD).read_bytes() in [z.read(n) for n in z.namelist()]
