@@ -45,7 +45,7 @@ def test_both_sides_merge_by_fields_and_only_the_same_field_is_to_look_at():
     assert card_sync.classify(base, own, card({**BIB, "volume": "12"})) == "same"
 
 
-pytest_plugins = ["test_service_write"]
+pytest_plugins = ["test_service_write", "test_team_service", "sync_support"]
 
 
 def _write(kb, store, docs, bib, crystal=None):
