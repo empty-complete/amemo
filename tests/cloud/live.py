@@ -616,7 +616,7 @@ class Wire:
                 stream["messages"]["received"].append(answer)
                 path = request.split(b" ", 2)[1].decode(errors="replace") if b" " in request else ""
                 with self._lock:
-                    lost = next((p for p in self._drops if path.startswith(p)), None)
+                    lost = next((p for p in self._drops if path.split("?", 1)[0] == p), None)
                     if lost is not None:
                         self._drops.remove(lost)
                         self.dropped.append(path)
@@ -637,7 +637,8 @@ class Wire:
                     pass
 
     def drop(self, path: str) -> None:
-        """The next answer to a request whose path starts with path reaches the server's side only: the proxy reads
+        """The next answer to a request for exactly this path (the query aside: /api/v1/join is not
+        /api/v1/join/preview) reaches the server's side only: the proxy reads
         it and closes the tunnel, as a connection that broke after the server accepted."""
         with self._lock:
             self._drops.append(path)
