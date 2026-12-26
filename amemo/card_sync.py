@@ -15,7 +15,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable
 
-from . import card_pairs, cards
+from . import card_pairs, cards, records
 
 BLOCKS = ("bib", "bib_en")
 
@@ -185,7 +185,7 @@ def rows(conn, crystal) -> list[dict]:
     from .versions import store
     crystal = uuid.UUID(str(crystal))
     found = conn.execute(
-        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status FROM version_pair p "
+        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n, o.status, c.status FROM version_pair p "
         "JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
         "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
@@ -203,10 +203,11 @@ def rows(conn, crystal) -> list[dict]:
                                          "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
         history.setdefault(atom_id, []).append(payload)
     out = []
-    for pair, mine, cloud, own, cloud_body, n, own_status in found:
+    for pair, mine, cloud, own, cloud_body, n, own_status, cloud_status in found:
         base = next((p for p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
-                    "base": base, "what": classify(base, own, cloud_body), "own_status": own_status})
+                    "base": base, "what": classify(base, own, cloud_body), "own_status": own_status,
+                    "cloud_status": cloud_status})
     return out
 
 
@@ -243,8 +244,10 @@ def _origins(old: dict, new: dict, by: dict) -> dict[str, str]:
     return out
 
 
-def _take_home(conn, store, row: dict, body: dict, *, agent: str) -> bool:
-    """Своя карточка получает поля облачной (объединение по полям): одна ревизия; поля вне bib и bib_en — свои."""
+def _take_home(conn, store, row: dict, body: dict, *, agent: str, cloud_verified: bool) -> bool:
+    """Своя карточка получает поля облачной (объединение по полям): одна ревизия; поля вне bib и bib_en — свои.
+    Проверенная своя карточка, получившая поля непроверенной облачной, — снова черновик (auto_verified): «Верно»
+    человека относится к его тексту, не к чужому полю (cards-programs-1)."""
     from . import check
     from .check import Proposal
     own = row["own"]
@@ -260,7 +263,11 @@ def _take_home(conn, store, row: dict, body: dict, *, agent: str) -> bool:
     result = check.submit(conn, store, None, [Proposal("atom", {k: v for k, v in new.items() if k != "bib_by"},
                                                        row["mine"], base_revision=revision_n)],
                           agent=agent, origins=_origins(own.get("bib") or {}, new["bib"], by))
-    return result.state == "approved"
+    if result.state != "approved":
+        return False
+    if row["own_status"] == "verified" and not cloud_verified:
+        records.set_status(conn, "atom", row["mine"], "auto_verified", agent=agent, reason="card_sync")
+    return True
 
 
 def update(conn, store, crystal, *, agent: str) -> dict:
@@ -271,7 +278,8 @@ def update(conn, store, crystal, *, agent: str) -> dict:
             continue
         try:
             with conn.transaction():
-                taken = _take_home(conn, store, row, merged(row["base"], row["own"], row["cloud_body"]), agent=agent)
+                taken = _take_home(conn, store, row, merged(row["base"], row["own"], row["cloud_body"]), agent=agent,
+                                   cloud_verified=row["cloud_status"] == "verified")
             if taken:
                 done += 1
             else:
@@ -319,6 +327,9 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         records_, by_wire = [], {}
         for row in part:
             body = merged(row["base"], row["own"], row["cloud_body"])
+            # «Проверено» and the signature belong to the text the person has: a merge by fields carries a field of
+            # the cloud card nobody checked here, so it leaves as a draft and unsigned (10.4 point 4; cards-programs-1)
+            whole = same(body, row["own"])
             wired = _wire(body)
             payload = {**row["cloud_body"], "bib": wired["bib"]}
             if wired.get("bib_en"):
@@ -344,8 +355,8 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
             record = {"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1, "base": row["cloud_n"],
                       "payload": ids.body_out(text),
                       # the person marked the own card as right: the server keeps «Проверено», as the push does
-                      **({"checked": True} if row["own_status"] == "verified" else {})}
-            if signs:
+                      **({"checked": True} if row["own_status"] == "verified" and whole else {})}
+            if signs and whole:
                 # signed as the push signs (export-lists-1): over the text that leaves, from the cloud head, with the
                 # role of the own current revision; the new revision is not stored here, so sign_revision cannot
                 envelope = _signature(conn, text_signatures, person_keys.HOME[0], state, ids, remote.crystal, row,
@@ -372,7 +383,7 @@ def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
         for row, body in by_wire.values():
             try:
                 with conn.transaction():
-                    _take_home(conn, store, row, body, agent=agent)
+                    _take_home(conn, store, row, body, agent=agent, cloud_verified=False)
             except Exception:                      # noqa: BLE001 — the cloud card is sent; the own one waits
                 pass
     if accepted:
