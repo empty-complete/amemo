@@ -81,7 +81,8 @@ def test_a_fuzzy_quote_of_a_program_keeps_no_text_of_a_document_closed_to_ai(kb,
     from test_documents_cards import pdf
     paper = pdf(tmp_path / "elsewhere" / "wind.pdf")
     v = objects.add_file(kb, store, paper, agent=PERSON).version
-    source = {"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest, "page": 1,
+    source = {"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest,
+              "selectors": [{"type": "page", "value": "1"}],
               "quote": "Ветровая нагрузка на фасад определяеться по своду правил"}
     result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@p", "kind": "project",
                                                               "label": {"ru": "Фасад"}, "sources": [source]})],
