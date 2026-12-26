@@ -22,24 +22,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: the new tests, at the head and at 81835d8a (before the repair)
-        if: always()
-        run: |
-          for side in HEAD 81835d8a; do
-            rm -rf /tmp/side && git worktree add -q /tmp/side $side
-            cp tests/test_sync_e2e.py tests/test_sync_page_projection.py /tmp/side/tests/
-            (cd /tmp/side && echo "=== $side $(git log --oneline -1)" && pip install -q -e ".[dev]" && \
-             pytest -q -p no:cacheprovider -rfE tests/test_sync_page_projection.py tests/test_sync_e2e.py 2>&1 | \
-             grep -E "^(FAILED|ERROR)|passed|failed|^E  " | cut -c1-400 | head -60) || true
-            git worktree remove --force /tmp/side
-          done
-      - name: plain first read of 20 000 records, base, before and now, on this runner
-        if: always()
-        run: |
-          for side in e7e2718d0a02e93a361e23dbe8248e77af76934d 81835d8a HEAD; do
-            rm -rf /tmp/side && git worktree add -q /tmp/side $side
-            cp tests/test_probe_first_exchange.py /tmp/side/tests/
-            (cd /tmp/side && echo "=== $(git log --oneline -1)" && pip install -q -e ".[dev]" && \
-             PROBE_PLAIN=1 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py -k test_probe_first_read 2>&1 | grep "== plain") || true
-            git worktree remove --force /tmp/side
-          done
+      - run: pip install -q -e ".[dev]"
+      - name: the proof test, the e2e tests, and the proof against a planted fault
+        run: pytest -q -p no:cacheprovider -rfE tests/test_sync_page_projection.py tests/test_sync_e2e.py tests/test_probe_planted.py
