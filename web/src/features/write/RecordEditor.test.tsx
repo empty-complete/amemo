@@ -583,7 +583,12 @@ test("a restored draft of a record links to its linked record even when the link
 
 test("«Уже есть» ищет в кристалле переключателя — туда, куда пишется запись", async () => {
   const LAB = "0193b7c2-0000-7000-8000-0000000000e1";
-  db.crystals.push({ id: LAB, name: "Лаборатория", main: false, created_at: "2026-12-14T09:00:00Z" } as never);
+  db.crystals.push({
+    id: LAB,
+    name: "Лаборатория",
+    main: false,
+    created_at: "2026-12-14T09:00:00Z",
+  } as never);
   const asked: (string | null)[] = [];
   server.use(
     http.get("*/api/v1/duplicates/candidates", ({ request }) => {

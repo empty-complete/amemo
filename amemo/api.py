@@ -3113,23 +3113,28 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
     if len(homes) > 1:
         raise BadRequest("a batch writes into one crystal: a team crystal cannot be written together with another")
     remote = remotes[team_homes[0]]
+    # links alone go to the server only when it knows both ends of every link; a link from a record not sent yet
+    # stays here and leaves with the next exchange
+    known = not proposals and isinstance(links, list) and bool(links)
     for i, link in enumerate(links if isinstance(links, list) else []):
         for end in ("dst", "src"):
             ref = link.get(end) if isinstance(link, dict) else None
             if not isinstance(ref, str) or not ref.startswith(("atm:", "ent:")):
+                known = False
                 continue
             try:
                 _, target = records.resolve(conn, ref, remote.crystal)
             except records.RecordError:
+                known = False
                 continue
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (target,)).fetchone()[0]
             if home != remote.crystal:
                 raise BadRequest(f"links[{i}].{end}: a record of a team crystal cannot link to a record of another "
                                  "crystal — publish that record into the team crystal first")
-            # links alone between records the server knows: the server writes them, like an edit of such a record
-            if not proposals and conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
-                forward = True
-    return remote, forward
+            if known and not conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
+                known = False
+    # links alone between records the server knows: the server writes them, like an edit of such a record
+    return remote, forward or known
 
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,

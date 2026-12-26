@@ -6,6 +6,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { useRemoteOf, writeGate } from "../team/state";
@@ -39,11 +40,14 @@ export function AnswerQuestion({ view }: { view: View }) {
   const allowed = useKindsOf(crystal);
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Picked>(null);
+  // the link is sent after the undo window: a refusal is said here, next to «Ответить», not lost
+  const [failure, setFailure] = useState("");
   const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
   const person = !!session.data?.can_write && !!session.data.agent.startsWith("person:");
   if (!mayAnswer({ person, live, create: gate, allowed })) return null;
   const save = () => {
     if (!picked) return;
+    setFailure("");
     submit(
       {
         proposals: [],
@@ -59,6 +63,7 @@ export function AnswerQuestion({ view }: { view: View }) {
           void qc.invalidateQueries({ queryKey: ["links"] });
           void qc.invalidateQueries({ queryKey: ["news"] });
         },
+        onIssues: (list, message) => setFailure(list[0] ? issueText(list[0]) : message),
       },
     );
     setPicking(false);
@@ -77,7 +82,8 @@ export function AnswerQuestion({ view }: { view: View }) {
               if (key === "new")
                 void navigate({
                   to: "/new",
-                  search: { kind: "decision", answers: view.ref, crystal: crystal ?? undefined } as never,
+                  // no crystal in the address: it would become the chosen crystal; the form takes the question's
+                  search: { kind: "decision", answers: view.ref } as never,
                 });
               if (key === "pick") setPicking(true);
             }}
@@ -91,6 +97,11 @@ export function AnswerQuestion({ view }: { view: View }) {
           </Dropdown.Menu>
         </Dropdown.Popover>
       </Dropdown>
+      {failure && (
+        <p role="alert" className="tw-form__error">
+          {failure}
+        </p>
+      )}
       <ModalOverlay
         isOpen={picking}
         onOpenChange={(open) => {

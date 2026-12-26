@@ -21,7 +21,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
-import { useAllowedKinds } from "../team-work/allowed";
+import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -257,7 +257,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
-  const allowed = useAllowedKinds();
+  // a decision for a question is written into the question's crystal: its kinds, not the switcher's
+  const chosenKinds = useAllowedKinds();
+  const writeKinds = useKindsOf(p.writeTo);
+  const allowed = p.writeTo ? writeKinds : chosenKinds;
   const tpl = templates.data?.find((x) => x.code === d.kind);
 
   const change = useCallback(
