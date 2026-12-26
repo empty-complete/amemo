@@ -112,3 +112,21 @@ def test_numbers_and_labels_reach_only_the_person_not_a_model(start, kb):
     model = start()
     hits = model.get(f"{V1}/search", params={"q": "Анна"}).json()["items"]
     assert all("num" not in ((h.get("credit") or {}).get("person") or {}) for h in hits)
+
+
+def test_the_similar_name_line_stands_at_the_one_who_took_the_name_too():
+    """people-repairs-2: Борис, известный здесь раньше, назвался «Анна» — строка «Похожее имя» стоит и на его
+    странице; имя «Анна (2)» похоже на «Анна»."""
+    from datetime import datetime, timezone
+
+    from amemo import people as P
+
+    def person(who, name, month):
+        return {"who": who, "name": name, "one": None, "apart": [], "num": None, "label": None,
+                "first_at": datetime(2026, month, 1, tzinfo=timezone.utc)}
+
+    boris, anna = person("b", "Анна", 3), person("a", "Анна", 5)
+    everyone = [boris, anna]
+    assert P._like(boris, everyone, {})["who"] == "a"
+    assert P._like(anna, everyone, {})["who"] == "b"
+    assert P.similar("Анна (2)", "Анна")

@@ -51,9 +51,13 @@ def _who(who) -> str:
         raise PeopleError("who: a person id of 43 characters or a uid", code="bad_request") from None
 
 
+_NUMBER = re.compile(r"\s*\(\s*\d+\s*\)\s*$")
+
+
 def similar(a: str | None, b: str | None) -> bool:
-    """Два имени похожи: равны после fold, или в каждом два слова и больше и все слова одного есть в другом."""
-    fa, fb = names.fold(a or ""), names.fold(b or "")
+    """Два имени похожи: равны после fold, или в каждом два слова и больше и все слова одного есть в другом. Номер
+    в конце («Анна (2)») не в счёт: так взятое имя не отличить от показанного имени второй Анны."""
+    fa, fb = names.fold(_NUMBER.sub("", a or "")), names.fold(_NUMBER.sub("", b or ""))
     if not fa or not fb:
         return False
     if fa == fb:
@@ -69,7 +73,10 @@ def refresh(conn: psycopg.Connection) -> None:
         conn.execute("LOCK TABLE people_note IN SHARE ROW EXCLUSIVE MODE")
         conn.execute(
             "INSERT INTO people_note (who, first_at) "
-            "SELECT p.uid::text, coalesce((SELECT min(cs.created_at) FROM changeset cs WHERE cs.person = p.uid), now()) "
+            # после первого заполнения время появления — сейчас: пакет с давней датой (сервер, подключённый позже)
+            # не встаёт раньше тех, кого здесь уже знают
+            "SELECT p.uid::text, CASE WHEN EXISTS (SELECT 1 FROM people_note) THEN now() ELSE "
+            "coalesce((SELECT min(cs.created_at) FROM changeset cs WHERE cs.person = p.uid), now()) END "
             "FROM person p WHERE nullif(btrim(p.name), '') IS NOT NULL "
             "AND NOT EXISTS (SELECT 1 FROM people_note n WHERE n.who = p.uid::text)")
         # визитка, чей id не назван ни одним человеком здесь, — своя строка по id (net-12)
@@ -157,10 +164,11 @@ def _shown(p: dict) -> dict:
 
 
 def _like(p: dict, everyone: list[dict], met: dict) -> dict | None:
-    """Ранний человек с похожим именем: строка стоит у позднего. Убирают её «Один человек» и «Разные люди»."""
+    """Другой человек с похожим именем, ранний первым: строка стоит у обоих (лишняя строка не вредит, пропущенная —
+    да). Убирают её «Один человек» и «Разные люди»."""
     for q in everyone:
         if q["who"] == p["who"]:
-            return None                      # дальше — те, кто появился позже
+            continue
         if (p["one"] is not None and q["one"] == p["one"]) or q["who"] in p["apart"] or p["who"] in q["apart"]:
             continue
         if similar(p["name"], q["name"]):
