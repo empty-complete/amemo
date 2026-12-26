@@ -3444,6 +3444,10 @@ const scenes = {
     await row.waitFor();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
+    // net-9: the lines of what stays sit behind the «i» of the one line; the scene opens it as a person does
+    const tip = page.getByRole("dialog").locator(".infotip");
+    await tip.locator(".infotip__btn").click();
+    await page.getByRole("dialog").locator(".infotip[data-open]").waitFor();
     await page.getByRole("dialog").getByText(t("team.off_anchors")).waitFor();
     await shot(page, "42-team-off-confirm");
     await page.getByRole("button", { name: t("teamwork.kinds.cancel") }).click();
