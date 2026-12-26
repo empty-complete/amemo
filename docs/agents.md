@@ -117,6 +117,8 @@ only makes the plugin file. The **Check** button or `amemo connect codex --check
 (shared Linux, WSL, remote desktop) can take that port. It then receives your memory requests and can slip in its own
 instructions. On a shared computer keep amemo running (autostart), or connect programs by command: Claude Code without
 the plugin (`amemo install claude-code`); Codex and Claude Desktop always connect that way.
+Another user of this computer who reaches the port can also read your base. They can copy, replace or erase a private
+key that is not yet saved under a password.
 
 ## The Claude plugin
 

@@ -204,7 +204,11 @@ def get_identity(request: Request) -> JSONResponse:
     человек в своей сессии приложения; на сервере команды выключено (access.HTTP)."""
     session.person_only(request, "showing the identity of the crystal")
     owner = request.app.state.settings.agent
-    return JSONResponse(_identity(request, lambda conn, identity: identity.show(conn, owner)))
+    from .http_identity import fields         # личный ключ (net-5): id, key, was — рядом с именем и uid
+
+    state = request.app.state.settings.state
+    return JSONResponse(_identity(request, lambda conn, identity: {**identity.show(conn, owner),
+                                                                   **fields(conn, owner, state)}))
 
 
 async def rename_identity(request: Request) -> JSONResponse:

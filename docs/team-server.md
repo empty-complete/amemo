@@ -189,8 +189,8 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   never used. The browser page keeps its person id with the code for the session, so pressing Join again there does
   the same. Later, or from another device, the code is used up: ask the administrator for a device invitation.
 - A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
-  is used: press «Это я на другой машине» (This is me on another machine) in Settings there with the member's id
-  first, then connect again with the same code.
+  is used: in Settings there, enter the key file of the first device first («Ввести ключ», Enter key: the file
+  carries the member's id), then connect again with the same code.
 
 ### When someone joined under another person's id
 
@@ -225,6 +225,15 @@ another member's agent gets `409 model_taken`.
 
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
+
+### The private key of a member
+
+A member makes their private key in their own amemo (Settings → Profile → «Личный ключ» → «Сделать»), saves it as a
+password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the server:
+the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is entered in
+your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the member enters
+the key file or the words (`«Ввести ключ»`); a lost key is replaced with «Новый ключ», and old records keep their id.
+A backup of the member's own amemo does not contain the key (`amemo backup create` says so): keep the file.
 
 ### What the roles do not protect against
 

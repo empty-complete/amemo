@@ -40,6 +40,7 @@ import { checkResponse } from "../mocks/contract";
 import { resetRuns } from "../mocks/crystals";
 import { db } from "../mocks/db";
 import { writeLog } from "../mocks/handlers-d";
+import { keyMock } from "../mocks/keys";
 import { server } from "../mocks/node";
 import { resetTeam } from "../mocks/team";
 import { teamWorkMock } from "../mocks/teamWork";
@@ -56,6 +57,7 @@ afterEach(async () => {
   const errors = (await Promise.all(offContract.splice(0))).flat();
   server.resetHandlers();
   db.reset();
+  keyMock.reset();
   resetRuns();
   teamWorkMock.reset();
   resetTeam();
