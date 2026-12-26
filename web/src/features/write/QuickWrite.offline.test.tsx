@@ -90,7 +90,7 @@ test("a failed device write keeps the text and offers Retry", async () => {
   const field = await startCapture();
   fireEvent.change(field, { target: { value: "Не потерять" } });
   const sheet = screen.getByRole("dialog");
-  const alert = await within(sheet).findByText(/Не удалось сохранить на устройстве/);
+  const alert = await within(sheet).findByText(/Не сохранено на устройстве/);
   expect(field).toHaveValue("Не потерять");
   fail = false;
   await userEvent.click(

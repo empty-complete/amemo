@@ -448,18 +448,6 @@ export function HomeMap({
               </PillSelect>
             </div>
           )}
-          <ul className="legend" aria-label={t("home.legend")}>
-            {FAM.map((f) => (
-              <li key={f} data-family={f}>
-                <i aria-hidden="true" />
-                {t(`home.f_${f}`)}
-              </li>
-            ))}
-            <li data-ring="pending">
-              <i aria-hidden="true" />
-              {t("home.l_pending")}
-            </li>
-          </ul>
         </section>
       </div>
       <div className="home__foot">

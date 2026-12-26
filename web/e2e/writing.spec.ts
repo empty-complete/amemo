@@ -123,22 +123,27 @@ test("живой предпросмотр: разметка скрыта вне 
   await expect(body).not.toContainText("## ");
 });
 
-test("история: сравнить прежнюю ревизию с текущей и вернуть её новой ревизией", async ({ page }) => {
+test("версии: значок открывает экран, точка показывает отличие от текущей", async ({ page, isMobile }) => {
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);
   await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
-  await page.getByRole("button", { name: "История" }).click();
-  await page.getByRole("button", { name: "Сравнить с текущей" }).first().click();
-  await expect(page.locator(".hist del, .hist ins").first()).toBeVisible();
-  await page.getByRole("button", { name: "Вернуть эту ревизию" }).first().click();
-  await page.waitForTimeout(WINDOW);
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Проверить крепление мачты после ветра" }),
-  ).toBeVisible();
-  await expect(page.getByText("ревизия 3")).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Версии/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/view=versions/);
+  const list = page.getByRole("listbox", { name: "Версии и ревизии" });
+  await expect(list.getByRole("option").first()).toBeVisible();
+  await list.getByRole("option").last().click();
+  await expect(page.locator(".vpane__h")).toBeVisible();
+  // on a phone the pane covers the list: back to the list first
+  if (isMobile) await page.getByRole("button", { name: "К списку" }).click();
+  // Esc in the list returns to the record
+  await list.getByRole("option").last().press("Escape");
+  await expect(page).not.toHaveURL(/view=versions/);
 });
 
 test("запись модели — «Поставить на проверку» из меню «Ещё»", async ({ page }) => {
@@ -153,7 +158,7 @@ test("правка записи модели: новая ревизия, ста�
   const status = page.locator(".note__bar").getByText("Ждёт проверки");
   await expect(status).toBeVisible();
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
-  await expect(page.getByText(/статус записи не изменится/)).toBeVisible();
+  await expect(page.getByText(/статус не изменится/)).toBeVisible();
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Погрешность влажности: ±2 %");
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);

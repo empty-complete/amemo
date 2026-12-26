@@ -11,18 +11,23 @@ test("лента по дням: сегодня сверху; каждая стр
   expect(within(today).getByText("Вы добавили связь «см. также»")).toBeInTheDocument();
   expect(within(today).getByText("Вы приняли правку")).toBeInTheDocument();
   const yesterday = screen.getByRole("region", { name: "Вчера" });
-  expect(within(yesterday).getByText("Записал: extractor (модель)")).toBeInTheDocument();
-  expect(
-    within(yesterday).getByText("Статус «Ждёт проверки» поставил: checker (модель)"),
-  ).toBeInTheDocument();
-  expect(within(yesterday).getByText("Связь снял: linker (модель)")).toBeInTheDocument();
+  // an agent's name carries the «AI» bubble; the words read out name the agent
+  const spoken = [...yesterday.querySelectorAll(".ev__what")].map((el) => {
+    const c = el.cloneNode(true) as HTMLElement;
+    for (const n of c.querySelectorAll('[aria-hidden="true"]')) n.remove();
+    return c.textContent;
+  });
+  expect(spoken.some((s) => s?.startsWith("Записал: "))).toBe(true);
+  expect(spoken).toContain("Статус «Ждёт проверки» поставил: Checker");
+  expect(spoken).toContain("Связь снял: Linker");
+  expect(within(yesterday).getAllByText("AI").length).toBeGreaterThan(0);
 });
 
 test("фильтр «Агенты» — только модели", async () => {
   await renderWithApp(<ChangesPage who="model" since="ever" />, "/changes");
   await screen.findByRole("region", { name: "Вчера" });
   expect(screen.queryByText("anna")).not.toBeInTheDocument();
-  expect(screen.getAllByText(/\(модель\)/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText("AI").length).toBeGreaterThan(0);
 });
 
 test("пакет модели отменяется целиком: вопрос, затем отмена и итог", async () => {
@@ -34,6 +39,6 @@ test("пакет модели отменяется целиком: вопрос,
   expect(screen.queryAllByRole("button", { name: "Отменить пакет" })).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Да, отменить" }));
   expect(
-    await screen.findByText("Пакет отменён: выведено 1, возвращено 0, отклонено 0, не тронуто 0"),
+    await screen.findByText("Отменено: выведено 1, возвращено 0, отклонено 0, без изменений 0"),
   ).toBeInTheDocument();
 });

@@ -3,13 +3,14 @@
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
-import { creditName, formatDate } from "../../ui/format";
+import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { StatusText } from "../../ui/StatusText";
 import { DistinctMark } from "../record/DistinctMarks";
 import { recordPath } from "../records/RecordList";
 import "./duplicate.css";
+import { CreditAuthor } from "../../ui/Author";
 
 type View = components["schemas"]["RecordView"];
 type Pair = components["schemas"]["DuplicatePair"];
@@ -31,7 +32,7 @@ function Side({ view, keep }: { view: View; keep: boolean }) {
       </h2>
       {!!p.aliases?.length && <p className="muted">{p.aliases.join(" · ")}</p>}
       <p className="muted dpair__meta">
-        <StatusText status={view.status} /> {creditName(view.credit, t)} ·{" "}
+        <StatusText status={view.status} /> <CreditAuthor credit={view.credit} /> ·{" "}
         {formatDate(view.recorded_at, i18n.language)}
       </p>
       {text ? <p className="dpair__text">{text}</p> : <p className="muted">{t("record.no_body")}</p>}

@@ -92,12 +92,13 @@ def rebuild(kb, mine, body: dict) -> tuple[uuid.UUID, uuid.UUID]:
 
 def drop_row(kb, record_id):
     """The local copy of a cloud row removed as sync.purge removes it when synchronisation is turned off: its derived
-    rows, revisions and the row itself, with the user triggers of the immutable tables off in this transaction; the
-    pair keeps its answers and loses its cloud row (ON DELETE SET NULL)."""
-    from amemo import sync
+    rows, revisions and the row itself. The user triggers of the immutable tables are passed over with
+    session_replication_role, not ALTER TABLE: no table lock, so no wait on another connection (a lock timeout as
+    well); the foreign keys are passed over too, so the pair loses its cloud row here as ON DELETE SET NULL does."""
     with kb.transaction():
-        for table in sync.PURGE_TABLES:
-            kb.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        kb.execute("SET LOCAL lock_timeout = '10s'")
+        kb.execute("SET LOCAL session_replication_role = replica")
+        kb.execute("UPDATE version_pair SET cloud = NULL WHERE cloud = %s", (record_id,))
         revs = [r[0] for r in kb.execute("SELECT id FROM atom_revision WHERE atom_id = %s", (record_id,))]
         for table, column in (("atom_about", "revision_id"), ("atom_derived", "revision_id"),
                               ("atom_property", "revision_id"), ("embedding", "revision_id"),
@@ -112,8 +113,6 @@ def drop_row(kb, record_id):
         kb.execute("DELETE FROM review_item WHERE record_id = %s", (record_id,))
         kb.execute("DELETE FROM atom_revision WHERE atom_id = %s", (record_id,))
         kb.execute("DELETE FROM atom WHERE id = %s", (record_id,))
-        for table in sync.PURGE_TABLES:
-            kb.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
 
 
 # --- actions-r5-1: merge reads the texts as its preview did ---

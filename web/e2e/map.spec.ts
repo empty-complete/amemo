@@ -14,12 +14,12 @@ test.describe("English memory map", () => {
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     const review = page.getByRole("button", { name: "Awaiting a decision" });
     const folder = page.getByRole("combobox", { name: "Folder" });
-    const legend = page.getByRole("list", { name: "Legend" });
-    for (const control of [review, folder, legend]) await expect(control).toBeHidden();
+    const switches = page.getByRole("toolbar", { name: "Highlight on the map" });
+    for (const control of [review, folder, switches]) await expect(control).toBeHidden();
     await expect(page.getByRole("button", { name: "Fit", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "3D", exact: true })).toBeVisible();
     await filters.press("Enter");
-    for (const control of [review, folder, legend]) await expect(control).toBeVisible();
+    for (const control of [review, folder, switches]) await expect(control).toBeVisible();
     await folder.press("Escape");
     await expect(filters).toBeFocused();
     await expect(filters).toHaveAttribute("aria-expanded", "false");
@@ -29,7 +29,7 @@ test.describe("English memory map", () => {
     await page.goto("./?view=map");
     await expect(page.getByText("Memory Map · 31 atoms · 35 links")).toBeVisible();
     await expect(page.getByRole("application")).toMatchAriaSnapshot(
-      '- application "Memory Map. 31 records, 35 links. Arrow keys follow links, Enter opens the record, Esc clears the selection"',
+      '- application "Memory Map. 31 records, 35 links. Arrows follow links, Enter opens, Esc clears"',
     );
     for (const [ref, card] of [
       [A3, "Selected record"],
@@ -207,7 +207,7 @@ test("карта памяти: атом открывает карточку, «�
   await page.goto("./?view=map");
   await expect(page.getByText("Карта памяти · 31 атом · 35 связей")).toBeVisible();
   await expect(page.getByRole("application")).toMatchAriaSnapshot(
-    '- application "Карта памяти. 31 запись, 35 связей. Стрелки — переход по связям, Enter — открыть запись, Esc — снять выбор"',
+    '- application "Карта памяти. 31 запись, 35 связей. Стрелки — связи, Enter — открыть, Esc — сброс"',
   );
   const p = await placedNode(page, A3);
   await page.mouse.click(p.x, p.y);

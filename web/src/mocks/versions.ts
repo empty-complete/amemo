@@ -227,7 +227,7 @@ function graph(ref: string): S["VersionGraph"] {
     other_device: false,
     head: R.lab3,
     state: m.state,
-    base: R.shared,
+    base: m.state === "unknown" ? null : R.shared,
     synced_at: "2026-12-23T09:00:00Z",
     connection: m.connection,
     answer: m.kept
@@ -335,24 +335,26 @@ const CHANGES: S["VersionChange"][] = [
 
 function mergePreview(): S["VersionMergePreview"] {
   const m = versionsMock;
+  // no shared past proven (state unknown): no base, every difference is a place
+  const unproven = m.state === "unknown";
   const places: S["VersionPlace"][] =
-    m.state === "apart_same"
+    m.state === "apart_same" || unproven
       ? Array.from({ length: m.places }, (_, i) => ({
           id: `p${i + 1}`,
           field: "text",
           slot: "ru",
           part: 3 + i,
-          base: "Толщина 4 мм.",
+          base: unproven ? null : "Толщина 4 мм.",
           mine: "Толщина 6 мм.",
           other: "Толщина 8 мм.",
           both_allowed: true,
         }))
       : [];
   return {
-    base: point(R.shared),
+    base: unproven ? null : point(R.shared),
     digest: "sha256:mock",
     heads: { mine: R.mine3, other: R.lab3 },
-    joined: 4,
+    joined: unproven ? 0 : 4,
     places,
     result: { payload: { kind: "note", text: { ru: "Толщина стекла 6 мм." } }, changes: CHANGES },
     status: "needs_review",
@@ -435,7 +437,10 @@ export const handlersVersions = [
     const fail = refused("local");
     if (fail) return fail;
     const choices = (body?.choices as unknown[] | undefined) ?? [];
-    if (versionsMock.state === "apart_same" && choices.length < versionsMock.places)
+    if (
+      (versionsMock.state === "apart_same" || versionsMock.state === "unknown") &&
+      choices.length < versionsMock.places
+    )
       return problem(400, "choice_missing");
     return HttpResponse.json(done(String(params.ref)));
   }),
@@ -486,6 +491,14 @@ export const handlersVersions = [
             media_type: "application/pdf",
             url: null,
             retrieved_at: null,
+          },
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a02",
+            name: "ГОСТ 30698",
+            kind: "page",
+            media_type: "text/html",
+            url: "https://example.org/gost-30698",
+            retrieved_at: "2026-12-20T10:00:00Z",
           },
         ],
         mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],

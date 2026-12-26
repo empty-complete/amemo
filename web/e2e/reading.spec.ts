@@ -55,7 +55,7 @@ test("изменения: дни и фильтр «Люди»", async ({ page })
   await expect(page.getByRole("region", { name: "Сегодня" })).toBeVisible();
   await page.getByRole("radio", { name: "Люди" }).click();
   await expect(page).toHaveURL(/who=person/);
-  await expect(page.getByText("(модель)")).toHaveCount(0);
+  await expect(page.getByText("(агент)")).toHaveCount(0);
 });
 
 test("⌘K: командная строка открывает команду", async ({ page, isMobile }) => {
