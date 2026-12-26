@@ -161,7 +161,9 @@ export class SharedText {
   held: Record<string, number | null> = {};
   left: { field: string; revision?: number | null; by?: string | null }[] = [];
   you: number | null = null;
-  saved: { revision: number; at: number } | null = null;
+  saved: { revision: number; at: number; by: string | null } | null = null;
+  /** «Два варианта: N» after the last merge into the room (a text that came back, a revision from outside). */
+  variants = 0;
   /** Why the shared text ended for this person (spec «Доступ кончился»); the text stays on this screen. */
   ended: Ended | null = null;
   private pending: Uint8Array[] = [];
@@ -278,7 +280,11 @@ export class SharedText {
     }
   }
 
+  /** The last refusal of the server, for the words of the bar. */
+  refusal: { status: number; code?: string } | null = null;
+
   private fail(a: RoomAnswer) {
+    this.refusal = { status: a.status, code: a.code };
     this.state = a.status === 0 || a.status >= 500 ? "offline" : "closed";
     if (this.state === "closed") this.ended = endOf(a);
     this.o.onChange?.();
@@ -324,11 +330,13 @@ export class SharedText {
       this.held = (data.held as Record<string, number | null> | undefined) ?? {};
       this.left = (data.left as SharedText["left"] | undefined) ?? [];
       this.you = typeof data.you === "number" ? data.you : null;
+      this.variants = Number(data.variants ?? 0) || 0;
       this.schedule(0); // what was typed during the break goes again
     } else if (event === "room.change" || event === "room.revision") {
       if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
       this.version = Number(data.version ?? this.version);
       if (event === "room.revision") {
+        this.variants = Number(data.variants ?? 0) || 0;
         this.left = ((data.left as string[] | undefined) ?? []).map((field) => ({
           field,
           revision: data.revision as number,
@@ -348,7 +356,11 @@ export class SharedText {
       this.people = (data.people as RoomPerson[] | undefined) ?? this.people;
       this.held = (data.held as Record<string, number | null> | undefined) ?? this.held;
     } else if (event === "room.saved") {
-      this.saved = { revision: Number(data.revision), at: Date.now() };
+      this.saved = {
+        revision: Number(data.revision),
+        at: Date.now(),
+        by: typeof data.by === "string" ? data.by : null,
+      };
       this.moveBase(Number(data.revision), data.base_id);
       this.left = [];
     } else return;

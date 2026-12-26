@@ -405,7 +405,7 @@ class Hub:
         room.merge_in(payload, base["ancestor"], person.n if mark is None else mark)
         room.version = 0
         self.rooms[record] = room
-        self._put(stream, "room.open", room.state(stream.id))
+        self._put(stream, "room.open", {**room.state(stream.id), "variants": room.variants})
         return room
 
     def _back_in(self, stream: Stream, room: live_room.Room, share, base: dict | None) -> None:
@@ -415,7 +415,7 @@ class Hub:
         left = []
         if isinstance(share.get("payload"), dict) and base and base.get("ancestor") is not None:
             _update, left = room.merge_in(share["payload"], base["ancestor"], live_room.UNKNOWN)
-        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left})
+        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left, "variants": room.variants})
 
     def join(self, stream: Stream, body) -> None:
         room = next((r for r in self.rooms.values() if r.id == body.get("room")), None)
@@ -451,7 +451,7 @@ class Hub:
         update, left = room.merge_in(payload, base["ancestor"], live_room.UNKNOWN)
         self._to_room(room, "room.change", {"room": room.id, "update": live_room.b64(update),
                                             "version": room.version, "from": 0}, but=stream.id)
-        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left})
+        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left, "variants": room.variants})
         self._people_of(room)
         return {"room": room.id, "left": left}
 
@@ -521,7 +521,8 @@ class Hub:
 
     def saved(self, room: live_room.Room, revision: dict, snap: live_room.Snapshot | None = None) -> None:
         room.saved(revision, snap)
-        self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"],
+        who = next((p.name for p in room.people.values() if snap is not None and p.uid == snap.by), None)
+        self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"], "by": who,
                                            "base_id": live_room.id_of(revision), "version": room.version})
 
     def bases(self) -> dict[str, str]:
@@ -548,6 +549,7 @@ class Hub:
         # over it (read-6 live-moved-5)
         room.snapshots.clear()
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
+                                              "variants": room.variants,
                                               "revision": current.get("n"), "base_id": live_room.id_of(current),
                                               "version": room.version,
                                               "fields": room.fields})

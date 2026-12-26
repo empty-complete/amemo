@@ -17,6 +17,14 @@ import "./i18n/load";
 export const SHOWN = true;
 const RETRY = 5000; // ms: offline, the room is asked again this often
 const KEEP = 1000;
+const SAVED_FOR = 5000; // ms: «Записано: Борис, 14:32» stands this long
+/** The words of a «Вместе» that did not open. */
+const FAILED: Record<string, string> = {
+  full: "live.full",
+  offline: "live.offline",
+  other_tab: "live.other_tab",
+  failed: "live.not_together",
+};
 const REBUILD = 1000; // ms between building the editor again and joining the room made again // ms: the draft of this computer follows the text this often
 
 /** The draft of a shared text on this computer (GET/PUT/DELETE /api/v1/live/drafts/{ref}). */
@@ -60,6 +68,12 @@ export interface Together {
   tick: number;
   question: Question | null;
   waiting: boolean;
+  /** Who was asked, for «Ждём ответа: Анна». */
+  asked: string | null;
+  /** «Анна: да»: the yes came, the shared text is opening or waits for the merge. */
+  agreed: string | null;
+  /** Why «Вместе» did not open: full, offline, other_tab or failed. */
+  failed: string | null;
   apart: string | null;
   ask: (() => void) | null;
   answer: (yes: boolean) => void;
@@ -77,6 +91,14 @@ export interface Together {
 
 const id = (record: string) => record.replace(/^(atm|ent):/, "");
 
+/** Why «Вместе» did not open, in the words of the bar (spec «Сейчас», «Слова»). */
+export function failure(a: { status: number; code?: string }): string {
+  if (a.code === "open_elsewhere") return "other_tab";
+  if (a.code === "live_full" || a.code === "room_full") return "full";
+  if (a.status === 0 || a.status >= 500) return "offline";
+  return "failed";
+}
+
 export function useTogether(i: TogetherInput): Together {
   const { t } = useTranslation();
   const [shared, setShared] = useState<SharedText | null>(null);
@@ -85,6 +107,9 @@ export function useTogether(i: TogetherInput): Together {
   const [waiting, setWaiting] = useState(false);
   const [apart, setApart] = useState<string | null>(null);
   const [refused, setRefused] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const [unsaved, setUnsaved] = useState<SharedDraft | null>(null);
   const key = useRef<{ room: string; key: string } | null>(null);
   const input = useRef(i);
@@ -92,7 +117,8 @@ export function useTogether(i: TogetherInput): Together {
   const current = useRef<SharedText | null>(null);
   current.current = shared;
   const version = useSyncExternalStore(liveStream.subscribe, liveStream.getVersion);
-  const you = useLive(i.crystal)?.you?.name ?? null;
+  const liveNow = useLive(i.crystal);
+  const you = liveNow?.you?.name ?? null;
   const youRef = useRef(you);
   youRef.current = you;
   const crystal = i.crystal;
@@ -144,9 +170,20 @@ export function useTogether(i: TogetherInput): Together {
   const later = useRef<{ room: string; key: string } | null>(null);
   const enterRoom = useCallback(
     (room: string, roomKey: string) =>
-      void make(room, roomKey).then((inst) => {
+      void make(room, roomKey).then(async (inst) => {
         setShared(inst);
-        void inst.enter("resume");
+        await inst.enter("resume");
+        setAgreed(null);
+        // refused at the door (another tab, no place, any other refusal but the end of access, which has its own
+        // line): the bar says why in a few words, the editor stays as it was
+        const why = inst.refusal ? failure(inst.refusal) : null;
+        const door =
+          why === "full" || why === "other_tab" || (inst.state === "closed" && inst.ended === "closed");
+        if (!inst.opened && why && door) {
+          setFailed(why);
+          inst.leave();
+          setShared(null);
+        }
       }),
     [make],
   );
@@ -163,6 +200,7 @@ export function useTogether(i: TogetherInput): Together {
         setWaiting(false);
         const from = data.from as { name?: string | null } | undefined;
         if (data.yes === true && typeof data.room === "string" && typeof data.key === "string") {
+          setAgreed(from?.name ?? t("live.someone"));
           // a text begun on an older revision than its base would take every newer line as deleted: it waits
           if (input.current.fresh === false) later.current = { room: data.room, key: data.key };
           else enterRoom(data.room, data.key);
@@ -266,9 +304,14 @@ export function useTogether(i: TogetherInput): Together {
     can && fresh && !shared && !waiting
       ? () => {
           setApart(null);
+          setFailed(null);
           setWaiting(true);
+          const first = (liveNow?.editing?.[record] ?? []).find((p) => p.uid !== liveNow?.you?.uid);
+          setAsked(first?.name?.trim() || null);
           void liveStream.room(crystal ?? "", { type: "ask", record }).then((a) => {
-            if (!a.ok) setWaiting(false);
+            if (a.ok) return;
+            setWaiting(false);
+            setFailed(failure(a));
           });
         }
       : null;
@@ -310,6 +353,7 @@ export function useTogether(i: TogetherInput): Together {
       } else {
         inst.leave();
         setShared(null);
+        setFailed(failure(a));
       }
     });
   };
@@ -406,6 +450,9 @@ export function useTogether(i: TogetherInput): Together {
     tick,
     question: shown,
     waiting,
+    asked,
+    agreed,
+    failed,
     apart,
     ask,
     answer,
@@ -420,9 +467,17 @@ export function useTogether(i: TogetherInput): Together {
 
 /** The line of «Вместе» above the editor: the question, the waiting, the people, the state of the connection. */
 export function TogetherBar({ together }: { together: Together }) {
-  const { t } = useTranslation();
-  const { shared, question, waiting, apart, ask, answer, refused, unsaved } = together;
+  const { t, i18n } = useTranslation();
+  const { shared, question, waiting, apart, ask, answer, refused, unsaved, asked, agreed, failed } = together;
   const [asking, setAsking] = useState(false);
+  // «Записано: Борис, 14:32» stands a few seconds
+  const savedAt = shared?.saved?.at ?? 0;
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    if (!savedAt) return;
+    const timer = setTimeout(() => setNow(Date.now()), SAVED_FOR);
+    return () => clearTimeout(timer);
+  }, [savedAt]);
   if (unsaved && !shared)
     return (
       <div className="recsync together" role="alert">
@@ -469,13 +524,30 @@ export function TogetherBar({ together }: { together: Together }) {
         ? t("live.offline")
         : shared.state === "closed"
           ? t("live.alone")
-          : others.map((p) => p.name || t("live.someone")).join(", ");
+          : shared.state === "joining" && agreed
+            ? t("live.agreed", { name: agreed })
+            : others.map((p) => p.name || t("live.someone")).join(", ");
+    const saved = shared.saved && Date.now() - shared.saved.at < SAVED_FOR ? shared.saved : null;
     return (
       <div className="recsync together" aria-live="polite">
         <span>{line}</span>
         {refused === "private" && <span className="muted">{t("live.private")}</span>}
         {refused === "too_large" && <span className="muted">{t("live.too_long")}</span>}
         {refused === "id" && <span className="muted">{t("live.link_by_name")}</span>}
+        {saved && (
+          <span className="muted">
+            {t("live.saved", {
+              name: saved.by || t("live.someone"),
+              time: new Date(saved.at).toLocaleTimeString(i18n.language, {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            })}
+          </span>
+        )}
+        {shared.variants > 0 && (
+          <span className="muted">{t("live.variants", { count: shared.variants })}</span>
+        )}
         {shared.left.length > 0 && <Left left={shared.left} />}
       </div>
     );
@@ -483,7 +555,19 @@ export function TogetherBar({ together }: { together: Together }) {
   if (waiting)
     return (
       <div className="recsync together" aria-live="polite">
-        <span>{t("live.waiting_any")}</span>
+        <span>{asked ? t("live.waiting", { name: asked }) : t("live.waiting_any")}</span>
+      </div>
+    );
+  if (agreed)
+    return (
+      <div className="recsync together" aria-live="polite">
+        <span>{t("live.agreed", { name: agreed })}</span>
+      </div>
+    );
+  if (failed)
+    return (
+      <div className="recsync together" aria-live="polite">
+        <span>{t(FAILED[failed] ?? "live.not_together")}</span>
       </div>
     );
   if (apart)
