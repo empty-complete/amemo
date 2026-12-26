@@ -78,7 +78,7 @@ test("правка своей записи: заголовок → новая р
   await page.getByRole("main").getByRole("button", { name: "Записать" }).click();
   await page.waitForTimeout(WINDOW);
   await expect(page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" })).toBeVisible();
-  await expect(page.getByText("ревизия 2")).toBeVisible();
+  await expect(page.getByText("версия 2")).toBeVisible();
 });
 
 test("правка: «Суть» — строка свойств; правая кнопка на выделении — меню оформления", async ({ page }) => {
@@ -135,7 +135,7 @@ test("версии: значок открывает экран, точка по�
     .first()
     .click();
   await expect(page).toHaveURL(/view=versions/);
-  const list = page.getByRole("listbox", { name: "Список версий" });
+  const list = page.getByRole("listbox", { name: "Версии" });
   await expect(list.getByRole("option").first()).toBeVisible();
   await list.getByRole("option").last().click();
   await expect(page.locator(".vpane__h")).toBeVisible();

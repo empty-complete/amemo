@@ -7,8 +7,8 @@ on several services, <out>/requests-by-service.json names the service of each pa
 at a service that recorded it: only that base has its ids. Exit 1 when a median is above --limit milliseconds (2000 by
 default), when a request gets no answer or a 5xx, when an address of the fixed list does not answer 200, or when a
 recorded address answers 404, unless the scenes mock it: it holds an id written in web/tools/ui-review.mjs or
-web/src/mocks, or a hand-made one (…-0000-7000-8000-…, as teamId() makes them), or asks /api/v1/team/ (only a team
-server has it). The file is written in every case.
+web/src/mocks, or a hand-made one (…-0000-7000-8000-…, as teamId() makes them), or asks /api/v1/team/ or
+/api/v1/about (only a team server has them). The file is written in every case.
 
     python tools/time_requests.py http://127.0.0.1:8770 ui-review-out [--limit 2000]
 """
@@ -50,7 +50,8 @@ HANDMADE = re.compile(r"^[0-9a-f]{8}-0000-7000-8000-", re.I)
 
 def mocked(path: str, ids: set[str]) -> bool:
     """A 404 that is not a fault: the scenes answer these addresses themselves (route.fulfill)."""
-    return path.startswith("/api/v1/team/") or any(i.lower() in ids or HANDMADE.search(i) for i in UUID.findall(path))
+    return (path.startswith(("/api/v1/team/", "/api/v1/about"))
+            or any(i.lower() in ids or HANDMADE.search(i) for i in UUID.findall(path)))
 
 
 def pattern(url: str) -> str:

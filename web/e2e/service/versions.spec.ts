@@ -32,7 +32,7 @@ test("saving, comparing and restoring a thought keeps every version", async ({ p
   expect(await version()).toMatchObject({ revision: 2, payload: { body: { ru: next } } });
   // the screen «Версии»: one line of own revisions
   await page.getByRole("button", { name: "Версии", exact: true }).click();
-  const list = page.getByRole("listbox", { name: "Список версий" });
+  const list = page.getByRole("listbox", { name: "Версии" });
   await list.getByRole("option", { name: /^Моя 1\./ }).click();
   const pane = page.locator(".vpane");
   await expect(pane.locator("del").first()).toContainText("синий");

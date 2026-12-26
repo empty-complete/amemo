@@ -16,7 +16,7 @@ test("each number is a link with a glossary word and a hover sentence; the dead 
       stats={{ atoms: 1155, entities: 0, objects: 279, links: 749, review_open: 12, pending_proposals: 7 }}
     />,
   );
-  await screen.findByText("Atoms");
+  await screen.findByText("Records");
   expect(screen.queryByText(/Entities/)).toBeNull();
   const review = screen.getByText("Wait for review").closest("div") as HTMLElement;
   expect(review).toHaveAttribute("title", "Records and edits that a person must check.");

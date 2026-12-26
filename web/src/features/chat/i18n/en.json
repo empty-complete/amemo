@@ -45,7 +45,7 @@
       "open": "Show on map"
     },
     "counts": {
-      "atoms": "Atoms",
+      "atoms": "Records",
       "atoms_hint": "One thought, fact or decision with its source.",
       "objects": "Files",
       "objects_hint": "Files are the documents that records come from.",
