@@ -196,12 +196,19 @@ for (const theme of ["light", "dark"]) {
   // On a fresh service the connection wizard opens by itself: a modal, and the page under it is inert (the click
   // on «Хранилище» waited for it in vain). README pictures show the program after it: mark it seen without steps,
   // as its gate does when there is nothing to offer (ui-review.mjs presses through it instead, scene 00 shoots it).
+  // the call goes from the page, as the app makes it: GET /api/v1/session from its own page grants the person's cookie
   await page.goto(`${base}/ui/`);
-  const seen = await page.request.post(`${base}/api/v1/connections/wizard`, {
-    data: { steps: {} },
-    headers: { Origin: base },
+  const seen = await page.evaluate(async () => {
+    await fetch("/api/v1/session", { credentials: "same-origin" });
+    const r = await fetch("/api/v1/connections/wizard", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ steps: {} }),
+    });
+    return { ok: r.ok, status: r.status, text: r.ok ? "" : await r.text() };
   });
-  if (!seen.ok()) throw new Error(`connection wizard: ${seen.status()} ${await seen.text()}`);
+  if (!seen.ok) throw new Error(`connection wizard: ${seen.status} ${seen.text}`);
   for (const [name, path, settle, open] of screens) {
     await page.goto(base + path);
     await page.waitForLoadState("networkidle");
