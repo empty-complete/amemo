@@ -327,6 +327,41 @@ def test_cards_zotero_1_a_refresh_after_send_knows_the_items_amemo_made(kb, stor
                       "AND c.payload->'bib'->>'title' = %s", ("A report amemo sent to Zotero",)).fetchone()[0] == 1
 
 
+def test_cards_programs_0_a_sent_cloud_card_does_not_stop_later_readings(kb, store, docs, zotero):
+    """A colleague's cloud card without an own pair went to Zotero; «Обновить» took that cloud card as the item's card,
+    and after a change in Zotero the write was refused by the sync guard: every later reading failed at that item."""
+    from amemo.ids import uuid7
+    from versions_support import SERVER, cloud_crystal, write
+    ready(kb, store, docs, zotero)
+    lab = cloud_crystal(kb)
+    cloud = write(kb, {"ref": "@c", "kind": "document", "label": {"en": "A colleague's report"},
+                       "bib": {"type": "report", "title": "A colleague's report"}}, crystal=lab, agent=SERVER)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, 'lab', 'https://team.example', "
+               "'amt_x', %s, 'member')", (uuid7(), lab))
+    zotero.window = "allow"
+    with zotero.sending():
+        assert send.send(kb, store, files="none", base=zotero.base)["created"] >= 1
+    key = kb.execute("SELECT item_key FROM zotero_sent WHERE atom_id = %s", (cloud,)).fetchone()[0]
+
+    def reading() -> dict:
+        got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+        assert kb.execute("SELECT state FROM doc_job WHERE kind = 'zotero' ORDER BY started_at DESC LIMIT 1"
+                          ).fetchone()[0] == "done"
+        return got
+    reading()
+    own = kb.execute("SELECT atom_id FROM zotero_item WHERE item_key = %s AND attachment_key = ''", (key,)).fetchone()[0]
+    assert own != cloud                                     # the item became an own card, as before the sent rows
+    zotero.change(key, abstractNote="Filled in Zotero.")
+    reading()
+    assert kb.execute("SELECT payload->'bib'->>'abstract' FROM atom_current WHERE atom_id = %s",
+                      (own,)).fetchone()[0] == "Filled in Zotero."
+    # a row an older version left on the cloud card: the refused write is counted and the reading goes on
+    kb.execute("UPDATE zotero_item SET atom_id = %s WHERE item_key = %s", (cloud, key))
+    zotero.change(key, abstractNote="Changed again.")
+    assert reading()["failed"] == 1
+    assert reading()["failed"] == 0                         # the link version moved on
+
+
 def test_cards_zotero_2_the_published_copy_of_a_card_does_not_go_as_a_second_item(kb, store, docs, zotero):
     """Publishing makes a second card in the cloud crystal; both went to Zotero, each with the file."""
     import uuid
