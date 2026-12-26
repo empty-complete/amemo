@@ -75,7 +75,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
       data(await api.POST("/documents/lookup/apply", { body: { job: job ?? "", picks: chosen } })),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["documents"] });
-      void client.invalidateQueries({ queryKey: ["card"] });
+      void client.invalidateQueries({ queryKey: ["document-card"] });
       onClose();
     },
   });
