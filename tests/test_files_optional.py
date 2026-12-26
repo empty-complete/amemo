@@ -280,3 +280,33 @@ def test_the_files_of_a_unit_are_read_one_at_a_time_just_before_each_sending(two
     puts = [i for i, e in enumerate(events) if e[0] == "PUT"]
     assert len(puts) == 2
     assert len({e[1] for e in events[:puts[0]]}) == 1                  # one file read before the first sending
+
+
+@pytest.mark.parametrize("order", ["ticked_then_not", "sent_before_the_update", "not_then_ticked", "taken_back"])
+def test_read8_copies_files_1_one_file_under_two_objects_leaves_the_server_snapshot_possible(two, tmp_path, order):
+    """Two members cite one file under two objects; only one object holds the bytes on the server. The full snapshot
+    keeps the other version outside: its bytes are in the snapshot under the first object (reading copies-files-1)."""
+    from amemo import backup
+    from amemo.ocfl_store import ObjectStore
+    a, b, server = two["a"], two["b"], two["server"]
+    record, version = cite(a)
+    publish(a, record, files={version.digest: False} if order == "not_then_ticked" else None)
+    a.exchange()
+    if order == "sent_before_the_update":
+        server.execute("DELETE FROM sync_file WHERE digest = %s", (version.digest,))
+    mine, same = cite(b, "мой протокол.md")
+    assert same.digest == version.digest and same.object_id != version.object_id
+    publish(b, mine, files={same.digest: False} if order in ("ticked_then_not", "sent_before_the_update") else None)
+    b.exchange()
+    if order == "taken_back":
+        sync.take_back(a.conn, a.name, version.digest, store=a.store)
+    root = tmp_path / "objects"
+    store = ObjectStore(root)
+    versions = [v for v in backup._file_versions(server) if v["digest"] == version.digest]
+    assert len(versions) == 2
+    kept, outside, missing = backup._split_versions(server, store, backup._file_versions(server), store)
+    kept, outside = backup._required(server, store, kept, outside)
+    backup._check_store(root, kept, "snapshot")                  # no «no version 1 of the object»
+    assert len([v for v in kept if v["digest"] == version.digest]) == 1
+    assert len([v for v in outside if v["digest"] == version.digest]) == 1
+    assert version.digest not in {v["digest"] for v in missing}
