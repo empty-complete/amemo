@@ -121,7 +121,8 @@ def entry_fields(bib: dict, paths: list[str] | None = None) -> tuple[str, list[t
         if text:
             fields.append((name, text))
     put("author", _people(bib, "author"), raw=True)
-    if entry in ("incollection", "inproceedings"):
+    # a collection or handbook has editors and no author: classic styles take either of the two for @book
+    if entry in ("incollection", "inproceedings") or (entry == "book" and not bib.get("author")):
         put("editor", _people(bib, "editor"), raw=True)
     title = _text(bib.get("title"))
     number = _text(bib.get("number"))
