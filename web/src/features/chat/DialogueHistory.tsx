@@ -15,6 +15,7 @@ import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, previewEntries, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
+import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { ResearchOffer } from "./ResearchOffer";
 import { ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
@@ -290,10 +291,17 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
     job.steps.find(
       (s) =>
         s.state === "completed" &&
-        (s.role === "dialectician" || s.step === "specialist" || s.step === "answer"),
+        (s.role === "dialectician" ||
+          s.step === "specialist" ||
+          s.step === "answer" ||
+          s.step === "ontologist"),
     );
   // one model answered by itself (a single step or one specialist): its own checked quotes, no saving
   const single = !reviewed && (last?.step === "answer" || last?.step === "specialist");
+  // /ontology in plain words: the ontologist's proposal in the wizard's preview
+  const proposal = job.steps.find((s) => s.step === "ontologist" && s.state === "completed")?.result as
+    | OntologyAnswer
+    | undefined;
   const result = last?.result as
     | {
         findings?: Finding[];
@@ -353,6 +361,7 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
               items={(s.result as { bibliography?: Citation[] })?.bibliography ?? []}
             />
           ))}
+      {proposal && <OntologyProposal answer={proposal} />}
       {result?.sources && <Sources items={result.sources} />}
       {/* each file read in part, cut inside a page or without text: its name and how much the model got */}
       {result?.read?.map(

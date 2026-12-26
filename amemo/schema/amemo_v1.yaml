@@ -227,6 +227,8 @@ enums:
         annotations: {label_ru: "запись снята", label_en: "retired record", definition_ru: "Правка записи со статусом deprecated или superseded."}
       record_error:
         annotations: {label_ru: "отказ записи", label_en: "record error", definition_ru: "Поздний отказ записи пакета."}
+      personal_file:
+        annotations: {label_ru: "личный файл", label_en: "personal file", definition_ru: "Запись облачного кристалла ссылается на файл, которого в этом кристалле нет: свой файл сам на сервер не уходит."}
       revision_stale:
         annotations: {label_ru: "запись изменилась", label_en: "revision stale", definition_ru: "Правка начата от ревизии, которая уже не текущая: запись за это время изменили."}
       base_revision_required:

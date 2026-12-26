@@ -3,13 +3,12 @@
 // чего не хватает. «Было» текстом — запись вида «заметка» в том же пакете, которую отклонение заменяет (план,
 // отступление 2). Название — из первой фразы «Решили», его можно исправить.
 import { Button } from "@heroui/react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { issueText } from "../../api/issues";
 import { q } from "../../api/queries";
-import { IconButton } from "../../ui/IconButton";
 import { type LangString, pickText, typedString } from "../../ui/lang";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../records/RecordList";
@@ -19,10 +18,9 @@ import { useAutoGrow } from "../write/useAutoGrow";
 import { useSubmit } from "../write/useSubmit";
 import { useAllowedKinds } from "./allowed";
 import { takeOver } from "./handoff";
+import { type Picked, RecordPick } from "./RecordPick";
 import "./parts.css";
 import "./team-work.css";
-
-type Picked = { ref: string; label: string } | null;
 
 const SELF = "@x";
 const WAS = "@was";
@@ -55,15 +53,21 @@ export function missing(v: DeviationInput): "was" | "failed" | "decided" | "abou
   return null;
 }
 
-/** Пакет отклонения: запись вида deviation, связь supersedes к «было» (или к новой заметке с текстом «было»). */
+/** Пакет отклонения: запись вида deviation, связь supersedes к «было» (к новой заметке с текстом «было» или к записи «документ» файла). */
 export function deviationBatch(
   v: DeviationInput,
   lang: string,
   /** Кристалл записи «было»: отклонение пишется туда же, иначе сервер откажет (cross_crystal). */
   crystal?: string | null,
+  /** «Было» — файл (документ, чертёж): его версия. Связь идёт только между записями, поэтому файл стоит за записью
+   * вида «документ» с одним названием, а supersedes указывает на неё. */
+  file?: { version: number; digest?: string | null } | null,
+  /** Живая запись «документ» этого файла в кристалле пакета: один файл — одна запись, новая не пишется. */
+  existing?: string | null,
 ): { proposals: Proposal[]; links: LinkProposal[]; crystal?: string } {
   const text = (s: string): LangString => typedString(s.trim(), lang);
-  const wasRef = v.was?.ref ?? WAS;
+  const fromFile = !!v.was?.ref.startsWith("obj:");
+  const wasRef = v.was && !fromFile ? v.was.ref : fromFile && existing ? existing : WAS;
   const about = v.about?.ref ?? wasRef;
   const title = v.label.trim() || firstSentence(v.decided);
   const deviation: Proposal = {
@@ -81,16 +85,36 @@ export function deviationBatch(
     },
   };
   const proposals: Proposal[] = [deviation];
-  if (!v.was) {
+  if (fromFile && v.was && !existing) {
+    // a document is an object kind: a label and the file as its source, no page or quote asked; it is never
+    // superseded, so «Было» stays the file's record
+    proposals.unshift({
+      target: "atom",
+      record_id: null,
+      payload: {
+        ref: WAS,
+        kind: "document",
+        label: text(firstSentence(v.was.label)),
+        sources: [
+          {
+            object: v.was.ref,
+            ...(file ? { object_version: file.version } : {}),
+            ...(file?.digest ? { digest: file.digest } : {}),
+          },
+        ],
+      },
+    });
+  } else if (!v.was) {
+    const said = v.wasText.trim();
     proposals.unshift({
       target: "atom",
       record_id: null,
       payload: {
         ref: WAS,
         kind: "note",
-        label: text(firstSentence(v.wasText)),
-        summary_plain: text(firstSentence(v.wasText, 200)),
-        body: text(v.wasText),
+        label: text(firstSentence(said)),
+        summary_plain: text(firstSentence(said, 200)),
+        body: text(said),
         basis: "author",
       },
     });
@@ -98,107 +122,8 @@ export function deviationBatch(
   return {
     proposals,
     links: [{ rel: "supersedes", src: SELF, dst: wasRef }],
-    ...(v.was && crystal ? { crystal } : {}),
+    ...(v.was && !fromFile && crystal ? { crystal } : {}),
   };
-}
-
-/** Выбор записи: поле поиска с выпадающим списком (combobox: стрелки, Enter, Esc). Выбранная запись — output с тем
- * же id: подпись поля остаётся на ней. */
-function RecordPick({
-  id,
-  value,
-  onChange,
-  search,
-  invalid,
-  describedBy,
-}: {
-  id: string;
-  value: Picked;
-  onChange: (p: Picked) => void;
-  search: string;
-  invalid?: boolean;
-  describedBy?: string;
-}) {
-  const { t } = useTranslation();
-  const [text, setText] = useState("");
-  const [active, setActive] = useState(0);
-  const found = useQuery({ ...q.pick("atom", text.trim()), enabled: text.trim().length > 1 });
-  if (value)
-    return (
-      <div className="tw-form__picked">
-        <output className="tw-form__chip" id={id} aria-describedby={describedBy}>
-          {value.label || value.ref}
-          <IconButton icon="cross" label={t("teamwork.deviation.clear")} onPress={() => onChange(null)} />
-        </output>
-      </div>
-    );
-  const items = found.data?.items ?? [];
-  const open = text.trim().length > 1 && found.isSuccess;
-  const list = `${id}-list`;
-  const pick = (x: { ref: string; label: string }) => {
-    onChange({ ref: x.ref, label: x.label });
-    setText("");
-  };
-  return (
-    <div className="tw-form__field">
-      <input
-        id={id}
-        className="fld"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={open && items.length > 0}
-        aria-controls={list}
-        aria-activedescendant={open && items[active] ? `${list}-${active}` : undefined}
-        aria-describedby={describedBy}
-        placeholder={search}
-        aria-invalid={invalid || undefined}
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setActive(0);
-        }}
-        onKeyDown={(e) => {
-          if (!open || !items.length) return;
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            const step = e.key === "ArrowDown" ? 1 : -1;
-            setActive((n) => (n + step + items.length) % items.length);
-          } else if (e.key === "Enter" && items[active]) {
-            e.preventDefault();
-            pick(items[active]);
-          } else if (e.key === "Escape") {
-            e.stopPropagation();
-            setText("");
-          }
-        }}
-      />
-      {open && (
-        <div className="tw-form__options" id={list} role="listbox" aria-label={search}>
-          {items.length ? (
-            items.map((x, n) => (
-              <div
-                key={x.ref}
-                id={`${list}-${n}`}
-                role="option"
-                tabIndex={-1}
-                aria-selected={n === active}
-                data-active={n === active || undefined}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => pick(x)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") pick(x);
-                }}
-              >
-                {x.label}
-              </div>
-            ))
-          ) : (
-            <p className="tw-form__help">{t("teamwork.deviation.nothing_found")}</p>
-          )}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function Area({
@@ -247,7 +172,10 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   const navigate = useNavigate();
   const submit = useSubmit();
   const base = useId();
-  const source = useQuery({ ...q.record(wasRef ?? ""), enabled: !!wasRef });
+  // «было» — запись или файл (документ, чертёж): файл открывается по obj:
+  const isFile = (ref?: string | null) => !!ref?.startsWith("obj:");
+  const source = useQuery({ ...q.record(wasRef ?? ""), enabled: !!wasRef && !isFile(wasRef) });
+  const sourceFile = useQuery({ ...q.object((wasRef ?? "").slice(4)), enabled: isFile(wasRef) });
   const [back0] = useState(() => (rejected && rejected.was === wasRef ? rejected : null));
   useEffect(() => {
     if (rejected && rejected === back0) rejected = null;
@@ -288,28 +216,60 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
       about: x.about ?? (about ? { ref: about.ref, label: about.label } : { ref: rec.ref, label }),
     }));
   }, [source.data, lang]);
+  useEffect(() => {
+    const file = sourceFile.data;
+    if (!file || !wasRef) return;
+    setV((x) => ({ ...x, was: x.was ?? { ref: wasRef, label: file.original_name ?? file.url ?? wasRef } }));
+  }, [sourceFile.data, wasRef]);
   const set = (patch: Partial<DeviationInput>) => setV((x) => ({ ...x, ...patch }));
   // «было» текстом пишется заметкой: без разрешённой заметки — только выбор записи
   const allowedKinds = useAllowedKinds();
   const noteAllowed = !allowedKinds || allowedKinds.includes("note");
   // кристалл «было»: отклонение пишется в него, а не в выбранный переключателем
-  const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was });
+  const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was && !isFile(v.was.ref) });
   const wasCrystal = wasRecord.data?.crystal?.id ?? null;
-  const waiting = !!v.was && !wasRecord.data;
+  // «было» — файл: его последняя версия — источник записи «документ»
+  // read afresh on open: a deviation from this file a minute ago may have made its «документ» record
+  const wasFile = useQuery({
+    ...q.object((v.was?.ref ?? "").slice(4)),
+    enabled: isFile(v.was?.ref),
+    staleTime: 0,
+  });
+  // the crystal the batch of a file goes to (useSubmit: the switcher's, else «Входящие»): a live «документ» of this
+  // file there is reused, so one file stays one record
+  const { id: here, writeId, inbox, main } = useCrystal();
+  const target = writeId ?? inbox?.id ?? main?.id ?? null;
+  const fileDocs = [
+    ...new Set(
+      (wasFile.data?.cited_by ?? []).filter((c) => c.record.kind === "document").map((c) => c.record.ref),
+    ),
+  ].slice(0, 8);
+  const docViews = useQueries({ queries: fileDocs.map((ref) => q.record(ref)) });
+  const existing =
+    docViews
+      .map((d) => d.data)
+      .find(
+        (d) => d && d.crystal?.id === target && !["deprecated", "superseded", "rejected"].includes(d.status),
+      )?.ref ?? null;
+  const waiting =
+    !!v.was &&
+    (isFile(v.was.ref)
+      ? !wasFile.data || wasFile.isFetching || docViews.some((d) => d.isPending)
+      : !wasRecord.data);
   const title = labelEdited ? v.label : firstSentence(v.decided);
   // «было» не загрузилось (запись удалена, нет связи): сказать и дать выбрать заново, а не молчать на «Запомнить»
-  const wasFailed = wasRecord.isError || (source.isError && !v.was && !v.wasText.trim());
+  const wasFailed =
+    wasRecord.isError || ((source.isError || sourceFile.isError) && !v.was && !v.wasText.trim());
   // «было» из кристалла, куда писать нельзя (читатель, отозванная связь): отклонение туда не запишется
   const wasGate = writeGate(useRemoteOf(wasCrystal).remote).create;
   // «было» текстом пишется с отклонением в кристалл переключателя: туда тоже должно быть можно писать, иначе отказ
   // пришёл бы только после окна отмены, когда человек уже ушёл со страницы
-  const { id: here } = useCrystal();
   const hereGate = writeGate(useRemoteOf(here).remote).create;
   const lack = wasFailed
     ? "was_failed"
     : v.was && wasRecord.data && wasGate
       ? "was_readonly"
-      : !v.was && textMode && hereGate
+      : (isFile(v.was?.ref) || (!v.was && textMode)) && hereGate
         ? "here_readonly"
         : missing({ ...v, label: title });
   const back = () => void navigate(wasRef ? recordPath(wasRef) : { to: "/" });
@@ -318,7 +278,14 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
     if (lack || waiting || sending.current) return;
     // два быстрых Enter до смены страницы не ставят в очередь два пакета
     sending.current = true;
-    const batch = deviationBatch({ ...v, label: title }, lang, wasCrystal);
+    const last = wasFile.data?.versions.at(-1);
+    const batch = deviationBatch(
+      { ...v, label: title },
+      lang,
+      wasCrystal,
+      last ? { version: last.n, digest: last.digest } : null,
+      existing,
+    );
     setIssues([]);
     submit(batch, {
       label: title,
@@ -385,8 +352,9 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
             <RecordPick
               id={id("was")}
               value={v.was}
-              onChange={(p) => set({ was: p, ...(p && !v.about ? { about: p } : {}) })}
+              onChange={(p) => set({ was: p, ...(p && !v.about && !isFile(p.ref) ? { about: p } : {}) })}
               search={t("teamwork.deviation.was_search")}
+              documents
               invalid={bad("was")}
               describedBy={`${id("was")}-help`}
             />

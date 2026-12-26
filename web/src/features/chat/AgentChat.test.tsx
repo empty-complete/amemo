@@ -76,6 +76,59 @@ test("the ontology command only previews the explicit crystal and discards a sta
   expect(screen.queryByText(/kind.hypothesis/)).toBeNull();
 });
 
+test("/ontology in plain words starts one ontologist run for the crystal, with no preview of its own", async () => {
+  const crystal = "01a292a2-77b1-7888-8989-000000000001";
+  const key = draftKey("ontologist-fixture", null);
+  const user = userEvent.setup();
+  updateDraft(key, {
+    text: "/ontology &Lab samples for glue tests",
+    entries: [{ kind: "mention", type: "crystal", id: crystal, label: "Lab" }],
+    scoped: true,
+  });
+  const started: unknown[] = [];
+  const previewed = vi.fn();
+  server.use(
+    http.post("/api/v1/catalyst/dialogue/preview", () => {
+      previewed();
+      return HttpResponse.json({}, { status: 500 });
+    }),
+    http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
+      started.push(await request.json());
+      return HttpResponse.json({
+        thread: "01a292a2-77b1-7888-8989-000000000003",
+        id: "01a292a2-77b1-7888-8989-000000000004",
+        state: "queued",
+        version: 1,
+      });
+    }),
+  );
+  const onThread = vi.fn();
+  await renderWithApp(
+    <DialogueComposer
+      owner="ontologist-fixture"
+      thread={null}
+      onThread={onThread}
+      threadsKey={[]}
+      legacyReady={false}
+    />,
+  );
+  await user.click(await screen.findByRole("textbox", { name: "Ask about your records" }));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(onThread).toHaveBeenCalled());
+  expect(previewed).not.toHaveBeenCalled();
+  expect(started).toEqual([
+    expect.objectContaining({
+      intent: "ontology",
+      context: {
+        scope: { crystals: [crystal], atoms: null },
+        message: "samples for glue tests",
+        sources: [],
+        ui_language: "en",
+      },
+    }),
+  ]);
+});
+
 test("one keeper chosen in settings serves the panel and the status bar", async () => {
   const user = userEvent.setup();
   await renderWithApp(

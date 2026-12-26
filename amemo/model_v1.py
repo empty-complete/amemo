@@ -196,6 +196,7 @@ class CheckCode(str, Enum):
     machine_link_requires_review = "machine_link_requires_review"
     retired_record = "retired_record"
     record_error = "record_error"
+    personal_file = "personal_file"
     revision_stale = "revision_stale"
     base_revision_required = "base_revision_required"
     base_unknown = "base_unknown"

@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 from .. import packs
 from ..model_v1 import Concept, Template
-from .lock import ARTIFACT_LIMIT, REPOSITORY, check_path, decode, digest, encode, make_lock, parse_lock
+from .lock import ARTIFACT_LIMIT, LOCK_LIMIT, REPOSITORY, check_path, decode, digest, encode, make_lock, parse_lock
 
 
 @functools.lru_cache(maxsize=1)
@@ -23,26 +23,57 @@ def core():
     return packs.load_pack(packs.CORE_PACK)
 
 
+BUILTIN_KINDS = {
+    "research": ("hypothesis", "experiment", "tests_hypothesis"),
+    "project": ("milestone", "deliverable", "contributes_to"),
+}
+BUILTIN_WORDS = {
+    "hypothesis": {
+        "label": {"ru": "Гипотеза", "en": "Hypothesis"},
+        "definition": {"ru": "Предположение, которое проверяют опытом.", "en": "A claim to be tested."},
+    },
+    "experiment": {
+        "label": {"ru": "Опыт", "en": "Experiment"},
+        "definition": {"ru": "Проверка гипотезы и её итог.", "en": "A test of a hypothesis and its result."},
+    },
+    "tests_hypothesis": {
+        "label": {"ru": "проверяет", "en": "tests"},
+        "inverse_label": {"ru": "проверена в", "en": "tested by"},
+        "definition": {"ru": "Опыт проверяет гипотезу.", "en": "An experiment tests a hypothesis."},
+    },
+    "milestone": {
+        "label": {"ru": "Веха", "en": "Milestone"},
+        "definition": {"ru": "Точка проекта с датой и целью.", "en": "A dated goal of a project."},
+    },
+    "deliverable": {
+        "label": {"ru": "Результат", "en": "Deliverable"},
+        "definition": {"ru": "То, что проект выдаёт.", "en": "Something a project delivers."},
+    },
+    "contributes_to": {
+        "label": {"ru": "ведёт к", "en": "contributes to"},
+        "inverse_label": {"ru": "получает от", "en": "fed by"},
+        "definition": {"ru": "Результат ведёт к вехе.", "en": "A deliverable leads to a milestone."},
+    },
+}
+
+
 def builtin(name):
     if name not in ("core", "research", "project"):
         raise ValueError("unknown builtin ontology")
     concepts, templates = [], []
     if name != "core":
-        examples = {
-            "research": ("hypothesis", "experiment", "tests_hypothesis"),
-            "project": ("milestone", "deliverable", "contributes_to"),
-        }
-        target, source, rel = examples[name]
+        target, source, rel = BUILTIN_KINDS[name]
         for kind in (source, target):
-            concepts.append({"scheme": "kind", "code": kind, "family": "work", "label": {"en": kind}})
-        concepts.append({"scheme": "rel", "code": rel, "pairs": ["atom>atom"], "label": {"en": rel.replace("_", " ")}})
+            concepts.append({"scheme": "kind", "code": kind, "family": "work", **BUILTIN_WORDS[kind]})
+        concepts.append({"scheme": "rel", "code": rel, "pairs": ["atom>atom"], **BUILTIN_WORDS[rel]})
+        # The link is recommended, not the only one: the record keeps «О чём», [[links]] and see_also
         templates.append(
             {
                 "code": source,
                 "target": "atom",
                 "version": "1.0.0",
                 "applies_to": source,
-                "links": {"allowed": [rel], "required": [{"rel": rel, "to_kinds": [target], "severity": "warning"}]},
+                "links": {"required": [{"rel": rel, "to_kinds": [target], "severity": "warning"}]},
             }
         )
     doc = {
@@ -166,6 +197,37 @@ def git_blob(source):
     raise ValueError("missing Git blob")
 
 
+def older_core(version):
+    """The schema was written for an earlier core: a later core keeps all of it (as bundle._older_core), so a crystal
+    of an earlier release opens, goes back and moves between devices. A schema of a later core stops here."""
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return isinstance(version, str) and Version(version) < Version(core().version)
+    except InvalidVersion:
+        return False
+
+
+def ours(lock, raw):
+    """The bytes are the built-in schema of this release that the lock names."""
+    pin = parse_lock(encode(lock) if isinstance(lock, dict) else lock)
+    if pin["source"]["kind"] != "builtin":
+        return False
+    try:
+        return builtin(pin["id"])[1] == raw
+    except ValueError:
+        return False
+
+
+def foreign(lock, raw):
+    """A schema that calls itself built-in with other bytes than ours (another release, a hand edit) is an ordinary
+    foreign schema with the usual preview: its lock names a local file and never our built-in source."""
+    pin = parse_lock(encode(lock) if isinstance(lock, dict) else lock)
+    if pin["source"]["kind"] != "builtin" or ours(lock, raw):
+        return decode(encode(lock), LOCK_LIMIT) if isinstance(lock, dict) else decode(lock, LOCK_LIMIT)
+    return make_lock(decode(raw, ARTIFACT_LIMIT), raw, {"kind": "local", "path": "ontology.json"})
+
+
 def verify(lock, raw):
     pin = parse_lock(lock)
     if not isinstance(raw, bytes) or len(raw) > ARTIFACT_LIMIT or digest(raw) != pin["sha256"]:
@@ -176,11 +238,10 @@ def verify(lock, raw):
         or set(doc) != {"format", "id", "version", "core", "concepts", "templates"}
         or doc["format"] != "amemo.ontology/1"
         or any(doc[k] != pin[k] for k in ("id", "version", "core"))
-        or doc["core"] != core().version
+        or (doc["core"] != core().version and not older_core(doc["core"]))
     ):
         raise ValueError("incompatible ontology")
-    if pin["source"]["kind"] == "builtin" and builtin(pin["id"])[1] != raw:
-        raise ValueError("unknown builtin version")
+    # built-in bytes of another release are checked below like any foreign schema (foreign() renames their source)
     if not all(isinstance(doc[k], list) and len(doc[k]) <= 4096 for k in ("concepts", "templates")):
         raise ValueError("invalid definitions")
     concepts = [Concept.model_validate_json(encode(c), strict=True) for c in doc["concepts"]]

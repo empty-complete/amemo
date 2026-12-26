@@ -14,6 +14,7 @@ import { useDebounced, useSuggest } from "../write/Suggest";
 import { knownSpelling, knownTag, useTagPool } from "../write/tagPool";
 import { kindChoice, kindCode } from "./kindChoice";
 import "../palette/palette.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type Status = components["schemas"]["Status"];
 const STATUSES: Status[] = [
@@ -203,7 +204,7 @@ export function RecordFilters({
   lead?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab(value.crystal ?? null);
   const set = (patch: Partial<RecordFilter>) => onChange({ ...value, ...patch });
   const kind = kindCode(kinds.data, value.kind?.[0] ?? "");
   const status = value.status?.[0] ?? "";

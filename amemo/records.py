@@ -73,6 +73,10 @@ class RecordError(ValueError):
     pass
 
 
+class PersonalFile(RecordError):
+    """A record of a cloud crystal cites a file this crystal does not have: an own file never leaves by itself."""
+
+
 class RecordNotFound(RecordError, LookupError):
     """Ссылка верная, но такой записи нет. LookupError — как у «не нашлось» в Python; profile.card прежде
     бросал его на неизвестную сущность, и такие обработчики продолжают работать."""
@@ -546,8 +550,8 @@ def _check_closed(conn, body: dict, crystal: uuid.UUID | None, label: str) -> No
                 owned = conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s",
                                      (rest, scope[1])).fetchone()
                 if owned is None:
-                    raise RecordError(f"{label}: {ref} is a personal file: cite the file by its path so that the team "
-                                      "crystal gets its own copy")
+                    raise PersonalFile(f"{label}: {ref} is a personal file: cite the file by its path so that the team "
+                                       "crystal gets its own copy")
             elif conn.execute(
                     "SELECT 1 FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a "
                     "ON a.id = r.atom_id WHERE s.object_id = %s AND a.crystal <> %s LIMIT 1", (rest, home)).fetchone():

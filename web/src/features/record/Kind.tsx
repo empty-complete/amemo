@@ -13,6 +13,7 @@ import { kindLabel } from "../records/RecordList";
 import "./kind.css";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type S = components["schemas"];
 type KindState = S["KindState"];
@@ -51,7 +52,7 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
   const lang = i18n.language;
   const qc = useQueryClient();
   const state = useQuery(kindQuery(recordRef));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(useQuery(q.record(recordRef)).data?.crystal?.id);
   const owner = !!state.data?.can_change;
   const suggestions = useQuery(proposalsQuery(recordRef, owner));
   const [open, setOpen] = useState(false);

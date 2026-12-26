@@ -1,6 +1,6 @@
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
@@ -163,6 +163,7 @@ function ObjectView_({ o }: { o: Obj }) {
           {fileType(o, lang)}
         </span>
         <span className="crumbs">{t("source.panel")}</span>
+        <DeviateFromFile objectId={o.id} />
       </div>
       <h1 id="obj-title" className="title">
         {name.replace(/_/g, " ").replace(/\.[a-z0-9]+$/i, "")}
@@ -334,6 +335,25 @@ function ObjectView_({ o }: { o: Obj }) {
 }
 
 /** Страница источника (разд. 5.12): свойства и путь, превью с цитатами, кто ссылается, версии, что не разобрано. */
+/** «Записать отклонение» от файла: документ или чертёж становится тем, что «было». */
+function DeviateFromFile({ objectId }: { objectId: string }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const session = useQuery(q.session());
+  if (!session.data?.can_write || !session.data.agent.startsWith("person:")) return null;
+  const was = objectId.startsWith("obj:") ? objectId : `obj:${objectId}`;
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="objpage__deviate"
+      onPress={() => void navigate({ to: "/new", search: { kind: "deviation", was } as never })}
+    >
+      {t("teamwork.deviation.menu")}
+    </Button>
+  );
+}
+
 export function ObjectPage({ objectId }: { objectId: string }) {
   const { t } = useTranslation();
   const o = useQuery(q.object(objectId));

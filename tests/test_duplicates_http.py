@@ -24,6 +24,20 @@ def test_candidates_hint_under_the_capture_field(start, kb):
     assert note.json() == {"items": []}
 
 
+def test_candidates_without_a_crystal_look_in_every_crystal(start, kb):
+    """«Все кристаллы»: the namesake in a second crystal is found; a named crystal keeps the search to it."""
+    lab = crystals.create(kb, "Лаборатория", agent=OWNER)["id"]
+    body = {"kind": "person", "label": {"ru": "Иванов Пётр"}, "summary_plain": {"ru": "Иванов Пётр"},
+            "basis": "author"}
+    made = records.commit(kb, [records.Item("atom", body)], agent=OWNER, crystal=uuid.UUID(lab)).revisions[0]
+    client = start(person=True)
+    params = {"kind": "person", "label": "Иванов Пётр"}
+    every = client.get(f"{V1}/duplicates/candidates", params=params).json()["items"]
+    assert f"atm:{made.record_id}" in [i["ref"] for i in every]
+    main = client.get(f"{V1}/duplicates/candidates", params={**params, "crystal": str(crystals.main_id(kb))})
+    assert f"atm:{made.record_id}" not in [i["ref"] for i in main.json()["items"]]
+
+
 def test_person_merges_previews_undoes_and_marks_different(start, kb):
     a, b = owner_pair(kb)
     client = start(person=True)

@@ -32,7 +32,7 @@ export function KindsDialog({
   const lang = i18n.language;
   const qc = useQueryClient();
   const kinds = useQuery(tw.kinds(crystal.id, true));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useQuery(q.vocab("kind", crystal.id));
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const [asking, setAsking] = useState<string | null>(null);

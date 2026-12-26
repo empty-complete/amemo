@@ -9,6 +9,9 @@
   "refresh": "Refresh context",
   "more": "Show more",
   "ontology_preview": "The crystal is unchanged. Apply the schema in the crystal settings.",
+  "ontology_apply": "Apply",
+  "ontology_applied": "The schema is applied.",
+  "ontology_invalid": "The answer is not a schema.",
   "source": "Source",
   "insufficient": "Insufficient evidence. Some citations could not be verified.",
   "actions": "Finding actions",
@@ -18,7 +21,7 @@
   "confirm": "Confirm write",
   "saved": "Open saved atom",
   "crystal_only": "Keep one &crystal and /ontology.",
-  "ontology_request": "After /ontology write core, research or project.",
+  "ontology_request": "Describe the schema in words, or write core, research or project.",
   "states": {
     "queued": "Queued",
     "running": "In progress",
@@ -285,7 +288,7 @@
     "research": "look for sources on the web and propose new records",
     "literature_review": "a review of the literature on a topic, with sources",
     "team": "set up your Catalyst team: roles, models and style",
-    "ontology": "schema for a &crystal: core, research, project"
+    "ontology": "schema for a &crystal: describe it in words, or core, research, project"
   },
   "finding_kind": {
     "contradiction": "Contradiction",

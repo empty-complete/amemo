@@ -16,6 +16,7 @@ import { pickText } from "./lang";
 import { RelativeTime } from "./RelativeTime";
 import "./ui.css";
 import "./RecordCard.css";
+import { useKindVocab } from "../features/crystals/kindVocab";
 
 /** event — only on a card of a news answer: what happened, who did it and when, one muted line. */
 export type RecordSummary = { label?: string | null; snippet?: string | null; event?: string | null };
@@ -34,7 +35,7 @@ export function RecordCard({ refId, summary }: { refId: string; summary?: Record
   const { t, i18n } = useTranslation();
   const ref = atomRef(refId);
   const view = useQuery({ ...q.record(ref), retry: false });
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab((view.data as { crystal?: { id?: string } } | undefined)?.crystal?.id);
   const crystals = useQuery(q.crystals());
   const reason = unavailable(view.error);
   const payload = (view.data?.payload ?? {}) as Payload;

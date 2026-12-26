@@ -4864,6 +4864,45 @@ const scenes = {
     await page.waitForTimeout(800);
     await shot(page, "78-ontology-wizard");
   },
+  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой «Применить»; ответ, который
+  // не похож на схему, — одна короткая строка.
+  async "79b-ontologist-proposal"(page) {
+    const crystal = "0193b7c2-0000-7000-8000-00000000c001";
+    const step = (n, result) => ({
+      ...dialogueStep(n, "ontologist", "completed", null),
+      result,
+    });
+    const preview = {
+      preview: "0193b7c2-0000-7000-8000-00000000c002",
+      generation: 2,
+      digest: "a".repeat(64),
+      records: 14,
+      links: 6,
+      move: 0,
+      source: {},
+      definitions: {},
+      diff: { added: ["concept.kind.sample", "concept.rel.made_of"], removed: [], changed: [] },
+      conflicts: [],
+    };
+    const proposal = {
+      message: "/ontology Образцы для опытов с клеем",
+      job: { ...dialogueJob(5, "completed", [step(1, { crystal, preview })], null).job },
+    };
+    const invalid = {
+      message: "/ontology Что-нибудь про клей",
+      job: { ...dialogueJob(6, "completed", [step(2, { crystal, invalid: true })], null).job },
+    };
+    const panel = await catalystChat(page, { items: [proposal, invalid] });
+    const card = panel.locator(".cat-ontology");
+    await card.waitFor();
+    await card.scrollIntoViewIfNeeded();
+    const line = panel.getByText(t("dialogue.ontology_invalid"));
+    await line.waitFor();
+    await shot(page, "79b-ontologist-proposal", {
+      card: await box(card),
+      apply: await card.getByRole("button", { name: t("dialogue.ontology_apply") }).count(),
+    });
+  },
   // 79. Один вопрос на задачу «ключ API или подождать»: по каждой причине, ожидание подписки со временем следующей
   // попытки, тихая строка повторённой попытки в истории и причина, по которой ревизия остановилась.
   async "79-catalyst-question"(page) {
@@ -5170,6 +5209,19 @@ const scenes = {
       .fill("Поставили мачту на 1,5 м на бетонном основании. Датчик ветра перенесли на крышу павильона.");
     await shot(page, "65-deviation-filled");
   },
+  // a deviation from a file: the button on the file page, «Было» is the document
+  async "65-deviation-from-file"(page) {
+    await open(page, "/ui/");
+    const id = await page.evaluate(async () => {
+      const r = await fetch("/api/v1/objects?limit=1");
+      const j = await r.json();
+      return String(j.items[0].id).replace(/^obj:/, "");
+    });
+    await open(page, `/ui/object/${id}`);
+    await page.getByRole("button", { name: t("teamwork.deviation.menu") }).click();
+    await page.locator(".tw-form__chip").first().waitFor();
+    await shot(page, "65-deviation-from-file");
+  },
   async "66-deviation-page"(page) {
     await open(page, "/ui/");
     const made = await teamWorkRecords(page);
@@ -5203,6 +5255,31 @@ const scenes = {
     await shot(page, "68-decision-page", {
       parts: await page.locator(".tw-part__name").allTextContents(),
     });
+  },
+  // an open question: «Ответить» with its two ways, and the picker of a decision
+  async "68-question-open"(page) {
+    await open(page, "/ui/");
+    const question = await openQuestion(page);
+    await open(page, `/ui/atom/${encodeURIComponent(question)}`);
+    await page.locator(".tw-state[data-state=open]").waitFor();
+    await shot(page, "68-question-open");
+    await page.getByRole("button", { name: t("teamwork.answer.menu") }).click();
+    await page.getByRole("menuitem", { name: t("teamwork.answer.new") }).waitFor();
+    await shot(page, "68-question-answer-menu");
+    await page.getByRole("menuitem", { name: t("teamwork.answer.pick") }).click();
+    const dialog = page.getByRole("dialog", { name: t("teamwork.answer.pick") });
+    await dialog.waitFor();
+    await dialog.getByRole("combobox").fill("Мачту");
+    await dialog.getByRole("option").first().waitFor();
+    await shot(page, "68-question-answer-pick");
+  },
+  // «Новое решение»: the form of a decision with the link «отвечает на» already set
+  async "68-decision-for-question"(page) {
+    await open(page, "/ui/");
+    const question = await openQuestion(page);
+    await open(page, `/ui/new?kind=decision&answers=${encodeURIComponent(question)}`);
+    await page.locator(".prop .pill").first().waitFor();
+    await shot(page, "68-decision-for-question");
   },
   async "69-kinds-admin"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
@@ -5524,6 +5601,36 @@ const scenes = {
       },
     ]),
   ),
+  // last: a crystal with the built-in «Исследование» (its own kinds, in Russian, and the picker of its link)
+  async "99-lab-kinds"(page) {
+    await open(page, "/ui/");
+    await labCrystal(page);
+    await openKinds(page, LAB);
+    await shot(page, "99-lab-kinds");
+  },
+  async "99-lab-experiment-form"(page) {
+    await open(page, "/ui/");
+    const lab = await labCrystal(page);
+    await open(page, `/ui/new?kind=experiment&crystal=${lab}`);
+    await page.locator(".prop").filter({ hasText: "проверяет" }).waitFor();
+    await shot(page, "99-lab-experiment-form");
+  },
+  // «Проект» joins the crystal's kinds: the preview adds, it removes nothing
+  async "99-lab-wizard-join"(page) {
+    await open(page, "/ui/");
+    await labCrystal(page);
+    await openStorage(page);
+    const row = page.locator(".cryrow__item").filter({ hasText: LAB });
+    await row.getByRole("button", { name: t("ontology.title") }).click();
+    const wizard = page.getByRole("region", { name: t("ontology.title") });
+    await wizard.waitFor();
+    await wizard.getByRole("button", { name: new RegExp(`${t("ontology.source")}$`) }).click();
+    await page.locator('.crymenu [role="option"]:has([data-value="project"])').click();
+    await wizard.getByRole("button", { name: t("ontology.preview") }).click();
+    await wizard.getByRole("button", { name: t("ontology.apply") }).waitFor();
+    await wizard.scrollIntoViewIfNeeded();
+    await shot(page, "99-lab-wizard-join");
+  },
 };
 
 const problemJson = (status, code) => ({
@@ -6037,6 +6144,15 @@ async function teamWorkRecords(page) {
 }
 
 async function kindsMock(page, crystal, allowed) {
+  // the made-up cloud crystal has no ontology on this service: its kinds are those of the main crystal
+  await page.route(
+    (u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === crystal,
+    async (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.delete("crystal");
+      await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
+    },
+  );
   await page.route(
     (u) => u.pathname === `/api/v1/crystals/${crystal}/kinds`,
     (route) =>
@@ -6056,6 +6172,80 @@ async function kindsMock(page, crystal, allowed) {
 }
 
 /** Настройки → «Кристаллы» → значок «Виды записей» у кристалла name (null — у первого). */
+/** One open question of its own (no answer yet), made once per run. */
+let questionMade = null;
+async function openQuestion(page) {
+  if (questionMade) return questionMade;
+  questionMade = await page.evaluate(async () => {
+    const r = await fetch("/api/v1/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        proposals: [
+          {
+            target: "atom",
+            record_id: null,
+            payload: {
+              ref: "@q",
+              basis: "author",
+              kind: "question",
+              label: { ru: "Нужен ли навес над датчиком осадков?" },
+              summary_plain: { ru: "Снег забивает воронку датчика." },
+            },
+          },
+        ],
+        links: [],
+      }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(JSON.stringify(j).slice(0, 400));
+    return j.records[0].ref;
+  });
+  return questionMade;
+}
+
+/** The crystal «Лаборатория» with the built-in «Исследование», made once per run. */
+const LAB = "Лаборатория";
+let labMade = null;
+async function labCrystal(page) {
+  if (labMade) return labMade;
+  labMade = await page.evaluate(async () => {
+    const call = async (path, body) => {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(`${path}: ${JSON.stringify(j).slice(0, 300)}`);
+      return j;
+    };
+    const { id } = await call("/api/v1/crystals", { name: "Лаборатория" });
+    const root = `/api/v1/crystals/${id}/ontology`;
+    const { preview } = await call(`${root}/preview`, { builtin: "research" });
+    await call(`${root}/apply`, { preview });
+    await call("/api/v1/submit", {
+      proposals: [
+        {
+          target: "atom",
+          record_id: null,
+          payload: {
+            ref: "@h",
+            basis: "author",
+            kind: "hypothesis",
+            label: { ru: "Навес снижает ошибку датчика зимой" },
+            summary_plain: { ru: "Навес снижает ошибку датчика зимой." },
+          },
+        },
+      ],
+      links: [],
+      crystal: id,
+    });
+    return id;
+  });
+  return labMade;
+}
+
 async function openKinds(page, name) {
   await open(page, "/ui/");
   await openSettings(page);

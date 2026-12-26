@@ -13,6 +13,7 @@ import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
 import { Body, type WikiTarget } from "../record/Body";
 import { recordPath } from "../records/RecordList";
+import { AnswerQuestion } from "./AnswerQuestion";
 import "./parts.css";
 import { AUTHOR_SLOT, Author, WithAuthor } from "../../ui/Author";
 
@@ -155,6 +156,7 @@ export function RecordParts({
             t("teamwork.parts.open")
           )}
         </span>
+        {!answer && <AnswerQuestion view={view} />}
       </p>
     );
   }

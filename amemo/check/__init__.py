@@ -209,6 +209,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
         report.add(1, "violation", "retired_record", e.item.label,
                    f"The record was retired (status {e.status}) during the check: restore its status first",
                    status=e.status)
+    except records.PersonalFile as e:
+        # one short line for a person; the agent's way out (cite by path) stays in the details
+        report.add(1, "violation", "personal_file", _where(str(e), batch), "The file is not in this crystal.",
+                   error=str(e))
     except records.RecordError as e:
         report.add(1, "violation", "record_error", _where(str(e), batch), f"The batch is not written: {e}",
                    error=str(e))

@@ -45,3 +45,20 @@ test("вид без naming в словаре — по семье", () => {
   expect(namesThing({ naming: "none", family: "object" })).toBe(false);
   expect(namesThing(undefined)).toBe(false);
 });
+
+test("в другом кристалле «Уже есть» ищет там, куда пишется запись", async () => {
+  const LAB = "019a0000-0000-7000-8000-0000000000aa";
+  const crystals: (string | null)[] = [];
+  server.use(
+    http.get("*/api/v1/vocab/kind", () => HttpResponse.json(KINDS)),
+    http.get("*/api/v1/duplicates/candidates", ({ request }) => {
+      crystals.push(new URL(request.url).searchParams.get("crystal"));
+      return HttpResponse.json({
+        items: [{ ref: REF, label: "Пальчиковский В.В.", kind: "person", rule: "same_name" }],
+      });
+    }),
+  );
+  await renderWithApp(<SameNameHint kind="person" label="В.В. Пальчиковский" crystal={LAB} />);
+  expect(await screen.findByText("Уже есть:")).toBeInTheDocument();
+  expect(crystals).toEqual([LAB]);
+});

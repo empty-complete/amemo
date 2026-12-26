@@ -20,6 +20,8 @@ export const Route = createFileRoute("/new")({
     folder: z.string().optional().catch(undefined),
     // отклонение: что было (запись, с которой начали)
     was: z.string().optional().catch(undefined),
+    // решение отвечает на вопрос (страница вопроса, «Ответить»): связь answers уже задана
+    answers: z.string().optional().catch(undefined),
   }),
   component: function NewRoute() {
     const s = Route.useSearch();
@@ -31,6 +33,7 @@ export const Route = createFileRoute("/new")({
         issue={s.issue}
         folder={s.folder}
         was={s.was}
+        answers={s.answers}
       />
     );
   },

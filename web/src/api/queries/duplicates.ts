@@ -23,14 +23,21 @@ export const dup = {
       queryFn: async () => data(await api.GET("/duplicates/clear")),
     }),
   /** Действующие записи того же вида с тем же названием — подсказка под полем записи. */
-  candidates: (kind: string, label: string, exclude?: string | null) =>
+  candidates: (kind: string, label: string, exclude?: string | null, crystal?: string | null) =>
     queryOptions({
-      queryKey: ["duplicates", kind, label, exclude ?? null],
+      queryKey: ["duplicates", kind, label, exclude ?? null, crystal ?? null],
       enabled: !!kind && label.trim().length > 1,
       queryFn: async ({ signal }) =>
         data(
           await api.GET("/duplicates/candidates", {
-            params: { query: { kind, label: label.trim(), ...(exclude ? { exclude } : {}) } },
+            params: {
+              query: {
+                kind,
+                label: label.trim(),
+                ...(exclude ? { exclude } : {}),
+                ...(crystal ? { crystal } : {}),
+              },
+            },
             signal,
           }),
         ),

@@ -27,6 +27,9 @@ export const settingsWindow = {
 /** The page «Мои виды» inside «Виды атомов»: settingsWindow.open(MY_KINDS). */
 export const MY_KINDS = "kinds/mine";
 
+/** «Хранилище» with the ontology wizard of the main crystal open on «Мои виды»: own kinds go into a crystal there. */
+export const ONTOLOGY_LIBRARY = "storage/library";
+
 /** «Подключения» scrolled to the block «Облачные чаты» (the status-bar cloud icon). */
 export const CLOUD_CHATS = "connections/cloud";
 

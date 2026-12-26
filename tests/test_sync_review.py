@@ -157,8 +157,11 @@ def test_a_team_record_cannot_cite_a_personal_object_directly(two):
     payload = {"kind": "fact", "label": {"ru": "Ссылка на личный"}, "summary_plain": {"ru": "Ссылка."},
                "sources": [{"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
                             "selectors": [{"type": "heading", "value": "Пункт"}], "quote": "Личный текст."}]}
-    with pytest.raises(api.CheckRejected):
+    with pytest.raises(api.CheckRejected) as refused:
         a.write(payload)
+    # one short line of its own code, without the file's id
+    issue, = refused.value.issues
+    assert issue["code"] == "personal_file" and issue["message"] == "The file is not in this crystal."
 
 
 def test_old_staged_uploads_are_swept(tmp_path):
@@ -684,8 +687,26 @@ def test_l4_a_huge_revision_number_is_refused(two):
     assert got["state"] == "rejected" and got["report"]["issues"][0]["code"] == "revision_too_high"
 
 
-def test_l6_a_batch_of_links_only_is_refused_for_every_crystal(two):
+def test_l6_an_empty_batch_is_refused_and_links_alone_to_unknown_records_are_not_written(two):
     a = two["a"]
     with pytest.raises(api.BadRequest, match="proposals"):
+        api.submit(a.conn, a.store, None, agent=a.agent, proposals=[], links=[])
+    # links alone are a batch since «Выбрать решение»; ends that do not exist are still refused
+    with pytest.raises((api.BadRequest, api.CheckRejected)):
         api.submit(a.conn, a.store, None, agent=a.agent, proposals=[],
                    links=[{"rel": "see_also", "src": f"atm:{uuid7()}", "dst": f"atm:{uuid7()}"}])
+
+
+def test_links_alone_from_a_record_not_sent_yet_stay_here_until_the_exchange(two):
+    """A link whose one end the server does not know yet is written here and leaves with the next exchange: sent
+    at once, the server would refuse it, and the person would not see why."""
+    a = two["a"]
+    known = a.write(doc("Известная"))["records"][0]["ref"]
+    a.exchange()
+    fresh = a.write(doc("Ещё не ушла"))["records"][0]["ref"]
+    before = len(a.transport.sent)
+    a.write(links=[{"rel": "see_also", "src": fresh, "dst": known}])
+    assert len(a.transport.sent) == before
+    ends = sorted([fresh.removeprefix("atm:"), known.removeprefix("atm:")])
+    assert a.conn.execute("SELECT count(*) FROM link WHERE least(src_atom, dst_atom)::text = %s "
+                          "AND greatest(src_atom, dst_atom)::text = %s AND retired_at IS NULL", ends).fetchone()[0] == 1

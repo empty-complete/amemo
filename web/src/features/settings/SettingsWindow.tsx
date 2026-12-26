@@ -24,7 +24,7 @@ export default function SettingsWindow() {
             </Heading>
             <IconButton icon="cross" label={t("window.close")} onPress={() => settingsWindow.close()} />
           </div>
-          {section != null && <SettingsView initial={section} />}
+          {section != null && <SettingsView key={section} initial={section} />}
         </Dialog>
       </Modal>
     </ModalOverlay>

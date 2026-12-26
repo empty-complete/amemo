@@ -14,6 +14,7 @@ from . import artifact, registry
 from .lock import ARTIFACT_LIMIT, check_path, decode, digest, encode, make_lock, parse_lock
 
 ABSENT = object()
+JOINING = ("research", "project")  # built-in packs that join; "core" alone resets to the plain core
 
 
 def combine(base, current, incoming):
@@ -54,7 +55,9 @@ def _past(conn, crystal, checksum):
     ).fetchone()
     if not row:
         raise ValueError("unknown branch revision")
-    return row[0], bytes(row[1])
+    # a snapshot is trusted by its digest; built-in bytes of an earlier release come back as a foreign schema
+    raw = bytes(row[1])
+    return artifact.foreign(row[0], raw), raw
 
 
 def _candidate(conn, crystal, request, *, network):
@@ -100,7 +103,7 @@ def _candidate(conn, crystal, request, *, network):
     _, raw = artifact.load(
         lock, upload=upload.encode() if upload is not None else None, cached=cached, fetch_git=network
     )
-    return {"format": "amemo.crystal-lock/1", "ontology": pin}, raw
+    return artifact.foreign({"format": "amemo.crystal-lock/1", "ontology": pin}, raw), raw
 
 
 def _from_git(spec, *, network):
@@ -264,9 +267,28 @@ def preview(conn, crystal, request, *, owner, network=True):
         old = registry.document(conn, current["digest"])
         doc = artifact.verify(encode(pin), raw)
         conflicts = []
+        base = None
         if "ancestor" in request:
             base_pin, base_raw = _past(conn, crystal, request["ancestor"])
             base = artifact.verify(encode(base_pin), base_raw)
+        elif request.get("builtin") in JOINING:
+            # a built-in pack of kinds joins the crystal's own definitions. Its own codes found in the crystal are
+            # the ancestor, so the same pack of a later release replaces its earlier words instead of conflicting
+            target, source, rel = artifact.BUILTIN_KINDS[request["builtin"]]
+            mine = {("kind", target), ("kind", source), ("rel", rel)}
+            base = {
+                "concepts": [c for c in old["concepts"] if (c["scheme"], c["code"]) in mine],
+                "templates": [t for t in old["templates"] if t["code"] == source],
+            }
+        elif "library" in request:
+            # «Добавить в кристалл» adds: the library's keys the crystal already has are the ancestor, so its newer
+            # words replace theirs, new keys are added and what only the crystal has stays; it cannot conflict
+            keys = index(doc).keys()
+            base = {
+                "concepts": [c for c in old["concepts"] if ("concept", c["scheme"], c["code"]) in keys],
+                "templates": [t for t in old["templates"] if ("template", t["target"], t["code"]) in keys],
+            }
+        if base is not None:
             merged, conflicts = merge(base, old, doc)
             if not conflicts and index(merged) != index(doc):
                 doc, raw = merged, encode(merged)
