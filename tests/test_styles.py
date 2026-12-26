@@ -75,3 +75,18 @@ def test_p8_25_a_dependent_style_prints_by_its_parent_needs_it_and_works_after_i
     styles.remove(kb, "elsevier-with-titles")
     assert styles.render(card, "nature-biotechnology", conn=kb)["lines"][0]["text"]
     assert styles.render(card, "acta-materialia", conn=kb)["lines"][0]["text"] == by_child
+
+
+def test_styles_0_a_style_with_a_date_postgres_cannot_give_back_leaves_the_table_readable(kb, monkeypatch):
+    # the insert and its first reading are one transaction: a row the table cannot read is never committed
+    import dataclasses
+
+    from amemo.cite import style_file, styles
+    from test_style_file import style
+    real = style_file.read
+    monkeypatch.setattr(style_file, "read", lambda data: dataclasses.replace(real(data), updated="infinity"))
+    try:
+        styles.add(kb, style(), timeout=10)
+    except Exception:            # noqa: BLE001 — psycopg cannot read the date back
+        pass
+    assert all(c["id"] != "t" for c in styles.choices(kb))

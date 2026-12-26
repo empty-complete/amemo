@@ -24,7 +24,7 @@ test("документ → запись: заголовок, первый абз
   expect(r.quote).toBe("Погрешность ±2 % в диапазоне от 10 до 90 %");
   expect(r.about).toEqual(["Датчик влажности В-2"]);
   expect(r.page).toBe("12");
-  expect(r.tags).toEqual(["метрология", "зима"]);
+  expect(r.tags).toEqual(["метео", "метрология", "зима"]);
   expect(r.qualifiers).toEqual({ maturity: "🌱 росток" });
   expect(r.body.startsWith("## Суть источника")).toBe(true);
   expect(r.links).toContainEqual({ rel: "see_also", label: "Нужен ли обогрев В-2 зимой?" });

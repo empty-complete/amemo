@@ -233,25 +233,31 @@ def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None
     return _view(row)
 
 
+def _check(conn, aid, url, code, created, now) -> str:
+    """One question to the server: POST /asks/look; 404 — closed; no answer — still waiting."""
+    from . import remote
+    state, role = "waiting", None
+    try:
+        got = remote.outside("POST", f"{url}/api/v1/asks/look", {"code_hash": team.digest(code)})
+        state, role = (got.get("state"), got.get("role")) if isinstance(got, dict) else ("waiting", None)
+    except remote.RemoteError as e:
+        if e.status == 404:
+            state = "closed"
+    if state not in ("waiting", "yes", "no", "closed"):
+        state = "waiting"
+    conn.execute("UPDATE asked SET state = %s, role = %s, checked_at = now(), next_at = %s WHERE id = %s",
+                 (state, role, due(state, created, now, now), aid))
+    return state
+
+
 def mine(conn: psycopg.Connection, *, check: bool = True) -> list[dict]:
     """The own requests; the waiting ones whose time came are asked once (POST /asks/look)."""
-    from . import remote
     if check:
         now = datetime.now(timezone.utc)
-        for aid, url, code, created, checked in conn.execute(
-                "SELECT id, url, code, created_at, checked_at FROM asked WHERE state = 'waiting' AND next_at <= now() "
+        for aid, url, code, created in conn.execute(
+                "SELECT id, url, code, created_at FROM asked WHERE state = 'waiting' AND next_at <= now() "
                 "ORDER BY next_at LIMIT 20").fetchall():
-            state, role = "waiting", None
-            try:
-                got = remote.outside("POST", f"{url}/api/v1/asks/look", {"code_hash": team.digest(code)})
-                state, role = (got.get("state"), got.get("role")) if isinstance(got, dict) else ("waiting", None)
-            except remote.RemoteError as e:
-                if e.status == 404:
-                    state = "closed"
-            if state not in ("waiting", "yes", "no", "closed"):
-                state = "waiting"
-            conn.execute("UPDATE asked SET state = %s, role = %s, checked_at = now(), next_at = %s WHERE id = %s",
-                         (state, role, due(state, created, now, now), aid))
+            _check(conn, aid, url, code, created, now)
     return [_view(r) for r in conn.execute(f"SELECT {COLUMNS} FROM asked ORDER BY created_at DESC, id")]
 
 
@@ -281,6 +287,9 @@ def mine_drop(conn: psycopg.Connection, ask_id) -> None:
 def mine_connect(conn: psycopg.Connection, ask_id, *, agent: str, connect) -> dict:
     """«Подключить» after «вас приняли»: the ordinary join with the code kept here; the row goes."""
     aid, url, code, state = _mine_row(conn, ask_id)
+    if state == "waiting":                           # a click may ask at once, without waiting for the next look
+        created = conn.execute("SELECT created_at FROM asked WHERE id = %s", (aid,)).fetchone()[0]
+        state = _check(conn, aid, url, code, created, datetime.now(timezone.utc))
     if state != "yes":
         raise AskError("the request is not accepted", code="not_accepted", status=409)
     made = connect(url, code)

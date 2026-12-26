@@ -51,6 +51,12 @@ def _who(who) -> str:
         raise PeopleError("who: a person id of 43 characters or a uid", code="bad_request") from None
 
 
+# whose id it is (signatures-2): the own row first, then the row presented first; a bundle's word last. Others can
+# learn an id only after it was presented, so the earliest row is the holder. person_key rows only, column names bare.
+HOLDER_ORDER = "(state = 'own') DESC, (by = 'import'), seen, since"
+HOLDER_ORDER_K = "(k.state = 'own') DESC, (k.by = 'import'), k.seen, k.since"      # the same, for the alias k
+
+
 _NUMBER = re.compile(r"\s*\(\s*\d+\s*\)\s*$")
 
 
@@ -135,7 +141,7 @@ def _cards(conn) -> dict[str, dict]:
         "SELECT coalesce(k.person::text, c.id), k.state, k.seen, kc.name, c.name, c.about, c.at, c.gone, "
         "coalesce(r.crystal_name, r.name), c.n FROM people_card c LEFT JOIN LATERAL (SELECT person, state, seen, "
         "crystal FROM person_key k WHERE k.id = c.id AND k.state IN ('own', 'bound', 'replaced') "
-        "ORDER BY (k.state = 'own') DESC, k.since LIMIT 1) k ON true LEFT JOIN crystal kc ON kc.id = k.crystal "
+        f"ORDER BY {HOLDER_ORDER_K} LIMIT 1) k ON true LEFT JOIN crystal kc ON kc.id = k.crystal "
         "LEFT JOIN remote r ON r.id = c.source WHERE c.signed IS NOT NULL AND c.now_id IS NULL "
         "ORDER BY c.at, c.n").fetchall()
     rank = {"own": 0, "bound": 1, None: 1, "replaced": 2}
@@ -284,7 +290,7 @@ def _uid_of(conn, who: str) -> str:
     """uid по id (person_key) или сам uid."""
     if ID.match(who):
         row = conn.execute("SELECT person::text FROM person_key WHERE id = %s AND state <> 'accepted' "
-                           "ORDER BY (state = 'own') DESC, since LIMIT 1",
+                           f"ORDER BY {HOLDER_ORDER} LIMIT 1",
                            (who,)).fetchone() if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] else None
         if row is not None:
             return row[0]
@@ -319,7 +325,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
 def _owner_of(conn, kid: str, everyone: list[dict]) -> dict | None:
     """Строка «Людей», которой принадлежит id: uid через person_key или строка визитки по id."""
     row = conn.execute("SELECT person::text FROM person_key WHERE id = %s AND state IN ('own', 'bound', "
-                       "'accepted', 'replaced') ORDER BY since DESC LIMIT 1", (kid,)).fetchone()
+                       f"'accepted', 'replaced') ORDER BY {HOLDER_ORDER} LIMIT 1", (kid,)).fetchone()
     who = row[0] if row else kid
     return next((x for x in everyone if x["who"] == who), None)
 
