@@ -49,3 +49,24 @@ test("an administrator creates a link: it is shown once with «Скопиров�
   expect(await screen.findByText("https://team.example/about#abc")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: A.copy })).toBeInTheDocument();
 });
+
+test("«Закрыть» takes the link off the screen: the answer 204 has no body", async () => {
+  let open = true;
+  server.use(
+    http.get(`/api/v1/crystals/${ID}/about`, () => HttpResponse.json(page("admin"))),
+    http.get(`/api/v1/crystals/${ID}/about/links`, () =>
+      HttpResponse.json(
+        open ? [{ id: ID, label: "Вера", created_at: "2026-12-21T10:00:00Z", closed_at: null }] : [],
+      ),
+    ),
+    http.delete(`/api/v1/crystals/${ID}/about/links/${ID}`, () => {
+      open = false;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await renderWithApp(<About crystal={ID} />);
+  expect(await screen.findByText("Вера")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: A.close }));
+  await waitFor(() => expect(screen.queryByText("Вера")).toBeNull());
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -1,0 +1,82 @@
+"""«В сети» в базе (литература, lit-28): П2.3 (без нажатия запросов нет), П5.3 (поле человека сеть не меняет),
+П5.27 (записанные запросы набора совпадают со строками). Сети нет: work.GET — записанные ответы."""
+from pathlib import Path
+
+import pytest
+
+from amemo import card_proposals, check, doc_jobs
+from amemo.check import Proposal
+from amemo.cite import lookup
+from amemo.cite.lookup import work
+from test_service_write import PERSON
+
+pytest_plugins = ["test_service_write"]
+FIX = Path(__file__).parent / "fixtures" / "lookup"
+
+
+def cards_(kb, store, docs, *bibs) -> list[str]:
+    made = check.submit(kb, store, docs, [Proposal("atom", {"ref": f"@c{i}", "kind": "document",
+                                                            "label": {"ru": "x"}, "bib": bib})
+                                          for i, bib in enumerate(bibs)], agent=PERSON)
+    assert made.state == "approved", made.report["issues"]
+    return [str(r["record_id"]) for r in made.records]
+
+
+@pytest.fixture
+def net(monkeypatch):
+    calls = []
+
+    def get(url, headers):
+        calls.append(url)
+        if url.startswith("https://doi.org/"):
+            return 200, (FIX / "doi_200.json").read_bytes()
+        if url.startswith("https://openlibrary.org/"):
+            return 200, (FIX / "openlibrary_200.json").read_bytes()
+        return 200, (FIX / "crossref_search.json").read_bytes()
+    monkeypatch.setattr(work, "GET", get)
+    monkeypatch.setattr(lookup, "PACER", _Still())
+    return calls
+
+
+class _Still:
+    def wait(self, to):
+        pass
+
+
+def test_p2_3_no_request_without_the_press(kb, store, docs, net):
+    ids = cards_(kb, store, docs, {"type": "article-journal", "DOI": "10.1038/nature14539"},
+                 {"type": "book", "ISBN": "9780262035613"})
+    assert work.plan(kb, ids)["recipients"] == [{"to": "doi", "count": 1}, {"to": "isbn", "count": 1}]
+    job = work.start(kb, ids, by=PERSON)["job"]
+    assert net == [] and job["state"] == "running"
+    doc_jobs.stop(kb, job["id"])
+
+
+def test_p5_3_an_answer_of_the_net_does_not_change_a_field_of_a_person(kb, store, docs, net):
+    [atom_id] = cards_(kb, store, docs, {"type": "article-journal", "title": "Глубокое обучение (рус. пер.)",
+                                         "DOI": "10.1038/nature14539", "language": "en"})
+    got = work.one(kb, atom_id, by=PERSON)
+    applied = work.apply(kb, store, got["job"]["id"], [{"card": atom_id, "candidate": 0}], agent=PERSON)
+    body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()[0]
+    assert body["bib"]["title"] == "Глубокое обучение (рус. пер.)" and body["bib_by"]["title"] == PERSON
+    assert body["bib"]["container-title"] == "Nature" and body["bib_by"]["container-title"] == "service"
+    assert applied["written"] == 1 and applied["proposals"] == 1
+    [offer] = card_proposals.open_(kb, atom_id)["items"]
+    assert offer["origin"] == "service" and [f["name"] for f in offer["fields"]] == ["title"]
+
+
+def test_p5_27_the_requests_of_a_set_match_the_lines(kb, store, docs, net):
+    bibs = [{"type": "article-journal", "DOI": f"10.1038/nature{i}"} for i in range(40)] + \
+        [{"type": "book", "ISBN": "9780262035613"}] * 2 + [{"type": "document", "title": "Deep learning"}]
+    ids = cards_(kb, store, docs, *bibs)
+    lines = work.plan(kb, ids)["recipients"]
+    job = work.start(kb, ids, by=PERSON)["job"]
+    params = kb.execute("SELECT params FROM doc_job WHERE id = %s", (job["id"],)).fetchone()[0]
+    cursor = None
+    while True:
+        cursor, ok = work.step(kb, None, params, cursor)
+        if ok is None:
+            break
+    hosts = {"doi": "https://doi.org/", "isbn": "https://openlibrary.org/", "title": "https://api.crossref.org/"}
+    assert lines == [{"to": "doi", "count": 40}, {"to": "isbn", "count": 2}, {"to": "title", "count": 1}]
+    assert [sum(u.startswith(hosts[line["to"]]) for u in net) for line in lines] == [40, 2, 1] and len(net) == 43

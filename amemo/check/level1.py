@@ -96,6 +96,7 @@ class Prepared:
     restore_revision: int | None = None
     base_revision: int | None = None   # правка начата от этой ревизии (check.Proposal.base_revision)
     propose: dict | None = None        # предложение версии (check.Proposal.propose): ждёт решения при любой базе
+    together: dict | None = None       # общий текст (check.Proposal.together): уходит в atom_revision.together
     # «это другая вещь» (check.Proposal.distinct_from): [{ref, reason}] — уровень 4 не считает эти записи дубликатами,
     # запись пачки сохраняет пары в distinct_pair (спецификация дубликатов)
     distinct_from: list[dict] = field(default_factory=list)
@@ -256,6 +257,7 @@ class _Level1:
             item.restore_revision = getattr(proposal, "restore_revision", None)
             item.base_revision = getattr(proposal, "base_revision", None)
             item.propose = getattr(proposal, "propose", None)
+            item.together = getattr(proposal, "together", None)
         self.select(item.crystal)
         self.distinct(item, getattr(proposal, "distinct_from", None))
         item.ok = self.parse(MODELS[target], payload, label)

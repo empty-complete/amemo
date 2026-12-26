@@ -25,6 +25,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import shutil
@@ -405,7 +406,7 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
 
 def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, entity_class=None, target=None,
            limit=None, provider=None, activity: uuid.UUID | None = None, about=None, author=None,
-           owner: str | None = None, crystal=None) -> dict:
+           owner: str | None = None, crystal=None, quiet: bool = False) -> dict:
     """SearchResult рецепта exact_fact; выдача пишется в retrieval от имени agent (activity — задача сессии MCP:
     находки этой выдачи сессия потом отмечает helpful). Если provider не может посчитать вектор запроса, смысловой
     канал пропускается (semantic: unavailable, причина в channels.reasons.vector), а не валит поиск: марки
@@ -423,7 +424,7 @@ def search(conn: psycopg.Connection, q, *, agent: str, kind=None, status=None, e
         limit=_int(limit, "limit", low=1, high=100, default=10),
         kind=_record_kinds(conn, target, kind, entity_class), statuses=_statuses(status), provider=provider,
         on_semantic_error="skip", lang=lang.current(), about=_object(conn, about), author=scope, owner=owner,
-        crystal=crystal)
+        crystal=crystal, log=not quiet)       # quiet (net-9): a search of a crystal in brief writes no retrieval
     return _derived_groups(conn, _search_result(conn, result, owner))
 
 
@@ -738,6 +739,7 @@ def record(conn: psycopg.Connection, ref, *, revision=None, agent: str | None = 
         "review_state": shown["review_state"], "recorded_at": shown["recorded_at"], "agent": shown["agent"],
         "person": identity.of_changesets(conn, [changeset]).get(str(changeset)),
         "credit": credits.revisions(conn, [shown["id"]])[str(shown["id"])],
+        **_signature_check(conn, shown["id"]),
         "crystal": crystals.of_records(conn, [canonical]).get(canonical),
         "folder": shown["folder"], "about": [labels[r] for r in about], "ancestors": [labels[r] for r in chain],
         "sources": _sources(conn, target, shown["id"]),
@@ -906,9 +908,15 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
         events.append(event)
     labels = _labels(conn, [event["ref"] for event in events if "ref" in event])
     signatures = credits.revisions(conn, [e["id"] for e in events if e["type"] == "revision"])
+    # a revision of a shared text: «Борис, вместе: Анна» (atom_revision.together, 0065); names as the server set them
+    together = dict(conn.execute(
+        "SELECT id::text, together FROM atom_revision WHERE together IS NOT NULL AND id = ANY(%s::uuid[])",
+        ([e["id"] for e in events if e["type"] == "revision"],)).fetchall()) if events else {}
     for event in events:
         if event["type"] == "revision":
             event["credit"] = signatures[event["id"]]
+            if str(event["id"]) in together:
+                event["together"] = together[str(event["id"])]
         if event.get("ref") in labels:
             event["label"] = labels[event["ref"]]["label"]
     return {"ref": result["ref"], "since": result["since"], "until": result["until"], "events": events}
@@ -1221,6 +1229,11 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
         extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+        last = versions[-1]["n"] if versions else None
+        if last is not None and conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is not None:
+            from .zotero import files as zotero_files
+            if (where := zotero_files.where(conn, objects.object_uuid(view["id"]), last)) is not None:
+                extra["zotero"] = where                     # «В Zotero» и «В корзине Zotero.» (lit-35)
     return {**view, **extra, "media_type": view.get("media_type"), "url": view.get("url"),
             "logical_paths": view.get("logical_paths", []), "versions": versions, "cited_by": citations}
 
@@ -1956,7 +1969,10 @@ def crystal_sync(conn: psycopg.Connection, crystal_id, *, agent: str, action, co
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     if action == "enable":
-        return sync.enable(conn, remote.name, store=store)
+        from . import far
+        done = sync.enable(conn, remote.name, store=store)
+        far.forget(conn, remote.crystal)                 # read in full: the opened pages of «кратко» are not needed
+        return done
     if action == "disable":
         if not isinstance(confirm, bool) or not isinstance(home, bool):
             raise BadRequest("confirm, home: true or false")
@@ -1994,17 +2010,22 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
 
 
 def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
-                   rebuilt=None, name=None, everywhere=False) -> dict:
+                   rebuilt=None, name=None, everywhere=False, keep="full") -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром.
 
     name — поле «Имя» окна: с ним входят, и оно становится именем Профиля; everywhere — под полем была строка «Имя
     изменится везде.», новое имя уходит и на другие серверы. Сервер ответил другим именем (приглашение устройства
-    имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»)."""
+    имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»).
+
+    keep — «Хранить: целиком · кратко» (net-9): brief keeps no copy (remote.sync = false, no first exchange); the
+    page of the crystal is read once, as part of this click."""
     from . import crystals, identity, remote, sync
 
     _person_crystals(agent, "connects a team crystal")
+    if keep not in ("full", "brief"):
+        raise BadRequest("keep: full or brief")
     url, code = _address_code(url, code)
     if not isinstance(moved, bool):
         raise BadRequest("moved: true or false")
@@ -2041,7 +2062,15 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
         sync.attach(conn, made["name"])
     except Exception as e:                                   # noqa: BLE001 — любая: подключение остаётся видимым
         _unfinished(conn, made["name"], e)
-    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"]}
+    if keep == "brief":
+        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
+        try:
+            crystal_about_fresh(conn, made["crystal"], agent=agent)
+        except Exception as e:                               # noqa: BLE001 — the page is read again by «Обновить»
+            logging.getLogger("amemo.far").info("the page of %s is not read: %s: %s", made["name"],
+                                                type(e).__name__, e)
+    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": label}, "role": made["role"],
+            "keep": keep}
 
 
 def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
@@ -2089,8 +2118,12 @@ def remote_disconnect(conn: psycopg.Connection, crystal_id, *, agent: str) -> di
     остаётся и читается (detached) — ничего не удаляется. Только человек."""
     from . import remote
 
+    from . import far
     _person_crystals(agent, "disconnects a team crystal")
-    return remote.remove(conn, _remote_of(conn, crystal_id).name)
+    gone = _remote_of(conn, crystal_id)
+    out = remote.remove(conn, gone.name)
+    far.forget(conn, gone.crystal)                       # «Открытые страницы удалятся.»
+    return out
 
 
 def crystal_sync_plan(conn: psycopg.Connection, crystal_id, *, action) -> dict:
@@ -2216,7 +2249,7 @@ def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> 
             return {**about.kept(conn, remote.crystal), "closed": True}
         return {**about.kept(conn, remote.crystal), "no_connection": True}
     kept = about.store(conn, remote.crystal, page)
-    return {**kept, "role": remote.role, "url": remote.url, "kept": False}
+    return {**kept, "role": remote.role, "url": remote.url, "kept": False, "brief": not remote.sync}
 
 
 def _about_link(link) -> tuple[str, str]:
@@ -2439,7 +2472,8 @@ def crystal_kinds_set(conn: psycopg.Connection, crystal_id, *, allowed, personal
         if versioned and not changed_at and team_kinds.view(conn, crystal)["changed_at"] is None:
             # копия ещё не знает версии сервера (после обновления не было обмена) или у сервера списка нет: версию —
             # с сервера, если человек видел тот же список (ревью PR 204, P3-a)
-            state = sync.forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent)
+            state = sync.forward(conn, remote, "GET", "/api/v1/sync/state", None, agent=agent,
+                                 params={"features": ",".join(sync.CLIENT_FEATURES)})
             changed_at = team_kinds.adopt_version(conn, crystal, state.get("kinds") if isinstance(state, dict)
                                                   else None)
         body = {"allowed": allowed, **({"personal": personal} if personal is not None else {}),
@@ -3532,7 +3566,8 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
-           quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None) -> dict:
+           quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
+           together: dict | None = None) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -3588,11 +3623,17 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
+            # a shared text (spec «Сейчас», «Запись общего текста»): together {room, version} goes to the server as
+            # it is (the base is the room's, not renumbered); the field room — a text written together, now saved
+            # alone — never leaves this computer. Either one means: no signature of the person
+            shared_text = any(isinstance(p, dict) and ("room" in p or "together" in p) for p in proposals)
+            proposals = [{k: v for k, v in p.items() if k != "room"} if isinstance(p, dict) else p for p in proposals]
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
-            sign_as = "author" if typed else "agent" if agent.startswith("model:") else "sender"
+            sign_as = None if shared_text else \
+                "author" if typed else "agent" if agent.startswith("model:") else "sender"
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
-            if isinstance(result, dict) and result.get("changeset_id"):
+            if isinstance(result, dict) and result.get("changeset_id") and not shared_text:
                 from . import text_signatures
                 text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
             _catch_up(conn, remote, store)
@@ -3604,7 +3645,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if client_key is None:
         result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                          activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                         quotes=quotes)
+                         quotes=quotes, together=together)
         _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         return result
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
@@ -3625,7 +3666,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes)
+                             quotes=quotes, together=together)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
@@ -3635,6 +3676,13 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if rejected is not None:
         raise rejected
     return result
+
+
+def _signature_check(conn, revision) -> dict:
+    """net-11: {"check": {mark, why, date}} у автора показанной ревизии, когда пометка есть; иначе ничего."""
+    from . import text_signatures
+    got = text_signatures.check(conn, revision)
+    return {"check": got} if got is not None else {}
 
 
 def _take_signatures(proposals):
@@ -3689,7 +3737,8 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
-            crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict") -> dict:
+            crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict",
+            together: dict | None = None) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -3739,7 +3788,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             distinct = _scrub(distinct, f"{where}.distinct_from", removed, strip=True, secrets=[])
             warnings += _private_removed(label, removed)
         items.append(check.Proposal(target=target, payload=payload, record_id=record_id, base_revision=base,
-                                    distinct_from=distinct, restore_revision=restore))
+                                    distinct_from=distinct, restore_revision=restore,
+                                    together=(together or {}).get(len(items))))
     bodies = []
     for i, link in enumerate(links):
         removed, found = [], []
@@ -3753,7 +3803,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             warnings += _secret_like("", [("reason", kinds)])
         reason = cleaned or None
     # сервер команды: правка от устаревшей ревизии — расхождение, а не отказ (спецификация синхронизации)
-    on_stale = "diverge" if team.initialised(conn) else "reject"
+    # a shared text is written from its room's base only: stale is a refusal (room_moved), not a divergence
+    on_stale = "diverge" if team.initialised(conn) and together is None else "reject"
     # агент-модель не создаёт вторую запись той же вещи (спецификация дубликатов): отказ same_thing; человек — подсказка
     same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,

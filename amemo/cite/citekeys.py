@@ -1,0 +1,161 @@
+"""Метка ссылки (литература, 8.3): ключ для \\cite и для источников bib:метка.
+
+- Ставится один раз, в ASCII, единственная в базе: фамилия первого автора и год («kolmogorov1941»), при занятом
+  имени — хвост a, b, …. Машина её больше не меняет: правка года, названия или объединение метку не трогают.
+- Главная метка — bib["citation-key"] (её ставит служба там, где начинается ревизия: check._card_body). Каждое имя,
+  которое было у карточки, — строка cite_key; main — текущее. У полученного тела, где метки нет, главная строка
+  cite_key ставится без правки тела: тело чужое.
+- bib:метка разрешается, только когда имя есть ровно у одной действующей карточки (resolve).
+"""
+from __future__ import annotations
+
+import re
+import uuid
+
+from . import translit
+
+RETIRED = ("rejected", "deprecated", "superseded")
+MAX = 64
+
+
+def _base(bib: dict) -> str:
+    who = ""
+    for person in bib.get("author") or bib.get("editor") or []:
+        if isinstance(person, dict):
+            who = str(person.get("family") or person.get("literal") or "").strip()
+            if who:
+                break
+    if not who:
+        who = str(bib.get("number") or "").strip() if bib.get("type") in ("standard", "legislation", "patent") else ""
+    if not who:
+        words = [w for w in re.split(r"\W+", str(bib.get("title") or "")) if len(w) > 2]
+        who = words[0] if words else ""
+    stem = re.sub(r"[^a-z0-9]", "", translit.ascii(who).lower())[:24] or "card"
+    if stem[0].isdigit():
+        stem = "n" + stem
+    issued = bib.get("issued")
+    year = ""
+    if isinstance(issued, dict):
+        parts = issued.get("date-parts") or []
+        year = str(parts[0][0]) if parts and parts[0] else str(issued.get("raw") or "")[:4]
+    elif issued:
+        year = str(issued)[:4]
+    return stem + (year if re.fullmatch(r"\d{4}", year) else "")
+
+
+def _tail(n: int) -> str:
+    """0 → «», 1 → «a», 26 → «z», 27 → «aa»."""
+    out = ""
+    while n > 0:
+        n -= 1
+        out = chr(ord("a") + n % 26) + out
+        n //= 26
+    return out
+
+
+def make(bib: dict, taken) -> str:
+    """Новая метка карточки, которой нет среди taken (множество или функция «имя занято»)."""
+    busy = taken if callable(taken) else (lambda k: k in taken)
+    base = _base(bib)
+    n = 0
+    while busy(base + _tail(n)):
+        n += 1
+    return base + _tail(n)
+
+
+def valid(key) -> bool:
+    return isinstance(key, str) and 0 < len(key) <= MAX and re.fullmatch(r"[^\s{}%#\\,~]+", key) is not None
+
+
+def _taken(conn, reserved=()):
+    return lambda k: k in reserved or conn.execute("SELECT 1 FROM cite_key WHERE key = %s LIMIT 1",
+                                                   (k,)).fetchone() is not None
+
+
+def main(conn, atom_id: uuid.UUID) -> str | None:
+    row = conn.execute("SELECT key FROM cite_key WHERE atom_id = %s AND main", (atom_id,)).fetchone()
+    return row[0] if row else None
+
+
+def fill(conn, bib: dict, old_bib: dict | None, atom_id: uuid.UUID | None, reserved=()) -> dict:
+    """bib новой ревизии с меткой: прежняя метка остаётся, если человек её не сменил; у карточки без метки —
+    главная строка cite_key (метка до этой части или полученная), иначе новая."""
+    if valid(bib.get("citation-key")):
+        return bib
+    keep = (old_bib or {}).get("citation-key")
+    if not valid(keep) and atom_id is not None:
+        keep = main(conn, atom_id)
+    return {**bib, "citation-key": keep if valid(keep) else make(bib, _taken(conn, reserved or ()))}
+
+
+def _origin(by: str | None) -> str:
+    if isinstance(by, str) and by.startswith("person:"):
+        return "person"
+    return "import" if by in ("import", "zotero") else "made"
+
+
+def sync(conn, atom_id: uuid.UUID, payload: dict | None) -> None:
+    """Строки cite_key записи по её текущей ревизии. Ничего не стирается: прежние имена остаются не главными."""
+    bib = payload.get("bib") if isinstance(payload, dict) else None
+    if not isinstance(bib, dict):
+        return
+    key = bib.get("citation-key")
+    if not valid(key):
+        if main(conn, atom_id) is None:
+            conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, true, 'made')",
+                         (make(bib, _taken(conn)), atom_id))
+        return
+    if main(conn, atom_id) == key:
+        return
+    conn.execute("UPDATE cite_key SET main = false WHERE atom_id = %s AND main", (atom_id,))
+    free = conn.execute("SELECT 1 FROM cite_key WHERE key = %s AND main", (key,)).fetchone() is None
+    conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, %s, %s) "
+                 "ON CONFLICT (key, atom_id) DO UPDATE SET main = EXCLUDED.main",
+                 (key, atom_id, free, _origin((payload.get("bib_by") or {}).get("citation-key"))))
+
+
+def carry(conn, survivor: uuid.UUID, retired: uuid.UUID) -> None:
+    """Объединение: все имена второй карточки остаются именами первой (origin merge, не главные)."""
+    conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) SELECT key, %s, false, 'merge' FROM cite_key "
+                 "WHERE atom_id = %s ON CONFLICT (key, atom_id) DO NOTHING", (survivor, retired))
+
+
+def uncarry(conn, survivor: uuid.UUID, retired: uuid.UUID) -> None:
+    """Отмена объединения: имена, которые пришли от второй карточки, уходят у первой."""
+    conn.execute("DELETE FROM cite_key WHERE atom_id = %s AND origin = 'merge' AND key IN "
+                 "(SELECT key FROM cite_key WHERE atom_id = %s)", (survivor, retired))
+
+
+def resolve(conn, key: str) -> uuid.UUID | None:
+    """Карточка с этим именем, если она одна среди действующих; иначе None — источник остаётся внешним."""
+    rows = conn.execute(
+        "SELECT DISTINCT k.atom_id FROM cite_key k JOIN atom a ON a.id = k.atom_id "
+        "WHERE k.key = %s AND a.status <> ALL(%s) LIMIT 2", (key, list(RETIRED))).fetchall()
+    return rows[0][0] if len(rows) == 1 else None
+
+
+# --- «Из текста» (литература, 8.3): метки из текста статьи ---
+
+_PANDOC = re.compile(r"\[([^\[\]]*@[^\[\]]*)\]")
+_PANDOC_KEY = re.compile(r"(?:^|[\s;,\-])-?@([A-Za-z0-9_][\w:.#$%&+?<>~/\-]*)")
+_LATEX = re.compile(r"\\[A-Za-z]*cite[A-Za-z]*\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^{}]*)\}")
+
+
+def scan(text: str) -> list[str]:
+    """Метки статьи по порядку первого появления: [@метка], [см. @a, с. 3; @b] и семейство \\cite{a,b}. Голое
+    @имя — знак человека в amemo, меткой оно не считается."""
+    found: list[tuple[int, str]] = []
+    for m in _PANDOC.finditer(text):
+        for k in _PANDOC_KEY.finditer(m.group(1)):
+            found.append((m.start(1) + k.start(1), k.group(1).rstrip(".:")))
+    for m in _LATEX.finditer(text):
+        offset = m.start(1)
+        for part in m.group(1).split(","):
+            key = part.strip()
+            if key:
+                found.append((offset + m.group(1).find(part), key))
+    out: list[str] = []
+    for _, key in sorted(found):
+        if key not in out:
+            out.append(key)
+    return out

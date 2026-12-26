@@ -11,6 +11,7 @@ import { aboutApi, teamQ } from "../../../api/queries/team";
 import type { components } from "../../../api/schema";
 import { Check } from "../../../ui/Check";
 import { RegionState } from "../../../ui/RegionState";
+import { FarRecent, FarTopic } from "../far/FarTopic";
 import "./i18n/load";
 import "./about.css";
 
@@ -23,6 +24,7 @@ export function About({ crystal }: { crystal: string }) {
   const kept = useQuery(teamQ.about(crystal));
   const [fresh, setFresh] = useState<Page | null>(null);
   const [busy, setBusy] = useState(false);
+  const [opened, setOpened] = useState<string | null>(null);
   const page = fresh ?? kept.data;
   if (!page)
     return kept.isError ? (
@@ -75,17 +77,37 @@ export function About({ crystal }: { crystal: string }) {
           <ul className="about__topics">
             {page.topics.map((topic) => (
               <li key={`${topic.tag ?? ""}/${topic.folder ?? ""}`}>
-                <Link
-                  to="/records"
-                  search={topic.folder ? { folder: topic.folder } : { tag: [topic.tag ?? topic.name] }}
-                >
-                  {topic.name} · {topic.n}
-                </Link>
+                {page.brief ? (
+                  // «кратко» (net-9): the list of the topic comes from the server when the person opens it
+                  <Button
+                    size="sm"
+                    variant={opened === topic.name ? "secondary" : "ghost"}
+                    aria-expanded={opened === topic.name}
+                    onPress={() => setOpened(opened === topic.name ? null : topic.name)}
+                  >
+                    {topic.name} · {topic.n}
+                  </Button>
+                ) : (
+                  <Link
+                    to="/records"
+                    search={topic.folder ? { folder: topic.folder } : { tag: [topic.tag ?? topic.name] }}
+                  >
+                    {topic.name} · {topic.n}
+                  </Link>
+                )}
+                {page.brief && opened === topic.name && (
+                  <FarTopic
+                    crystal={crystal}
+                    tag={topic.folder ? null : (topic.tag ?? topic.name)}
+                    folder={topic.folder}
+                  />
+                )}
               </li>
             ))}
           </ul>
         </div>
       )}
+      {page.brief && <FarRecent crystal={crystal} />}
       {admin && <Edit crystal={crystal} page={page} onDone={setFresh} />}
       <Neighbours crystal={crystal} page={page} admin={admin} onChange={() => void refresh()} />
       {admin && page.url && <Links crystal={crystal} base={page.url} />}
@@ -212,8 +234,12 @@ function Neighbours({
                   size="sm"
                   variant="ghost"
                   onPress={async () => {
-                    await aboutApi.removeNeighbour(crystal, n.id);
-                    onChange();
+                    try {
+                      await aboutApi.removeNeighbour(crystal, n.id);
+                      onChange();
+                    } catch (err) {
+                      setSeen((s) => ({ ...s, [n.id]: errorText(err, t("about.no_link")) }));
+                    }
                   }}
                 >
                   {t("about.remove")}
@@ -333,8 +359,13 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
                 size="sm"
                 variant="ghost"
                 onPress={async () => {
-                  await aboutApi.closeLink(crystal, l.id);
-                  await qc.invalidateQueries({ queryKey: ["crystal-about-links", crystal] });
+                  setFailure("");
+                  try {
+                    await aboutApi.closeLink(crystal, l.id);
+                    await qc.invalidateQueries({ queryKey: ["crystal-about-links", crystal] });
+                  } catch (err) {
+                    setFailure(errorText(err, t("about.no_link")));
+                  }
                 }}
               >
                 {t("about.close")}

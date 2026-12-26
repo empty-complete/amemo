@@ -813,3 +813,10 @@ input[type="number"]::-webkit-outer-spin-button {
 .author__person:hover {
   text-decoration: underline;
 }
+
+/* net-11: the one mark at the name of the author («Автор не подтверждён», «Новый id · дата») */
+.author__check {
+  color: var(--warning, var(--danger));
+  font-size: 0.85em;
+  white-space: nowrap;
+}

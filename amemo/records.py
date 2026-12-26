@@ -56,6 +56,7 @@ from psycopg.types.range import Range
 
 from .catalyst import credits
 from . import attachments, authorship, canon, cards, identity, numbering, search, verbatim
+from .cite import citekeys
 from .ids import uuid7
 
 Target = Literal["atom"]
@@ -99,6 +100,7 @@ class Item:
     # an equal waiting proposal of another person is not this person's version
     proposal: bool = False
     parents: list[uuid.UUID] | None = None      # atom_revision.parents (0059): wire ids of the revisions it comes from
+    together: dict | None = None                # atom_revision.together (0065): a revision of a shared text
 
     def __post_init__(self):
         if self.target == "entity":                # устаревший target: объект — атом вида семьи object
@@ -639,6 +641,7 @@ def rebuild_projections(conn: psycopg.Connection) -> int:
                 "SELECT c.atom_id, a.kind, c.payload FROM atom_current c JOIN atom a ON a.id = c.atom_id "
                 "WHERE a.kind = 'document' AND c.payload ? 'bib'").fetchall():
             cards.refresh_keys(conn, atom_id, kind, body)
+            citekeys.sync(conn, atom_id, body)
         return len(rows)
 
 
@@ -674,14 +677,20 @@ def _write_revision(conn, plan: _Planned, cs: uuid.UUID, agent: str, reason: str
         raise RecordError(f"revision_limit: {plan.label}: the record reached its last revision number "
                           f"({numbering.N_MAX}) and is not edited further — copy its text into a new record")
     # parents (versions of one record, 0059): only when given, so a write without them reads as before
-    extra, values = ("", ()) if not item.parents else (", parents", (list(item.parents),))
+    # together (a shared text, 0065): the same, only for a revision written from a room
+    extra_cols, extra_vals = [], []
+    if item.parents:
+        extra_cols.append("parents")
+        extra_vals.append(list(item.parents))
+    if item.together and target == "atom":
+        extra_cols.append("together")
+        extra_vals.append(Jsonb(item.together))
     conn.execute(
         f"INSERT INTO {target}_revision (id, {target}_id, n, schema_version, payload, content_hash, changeset_id, "
-        "valid_from, valid_to, recorded_at, review_state" + (", parents" if item.parents else "") +
-        ") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s" + (", %s" if item.parents else "") + ")",
+        "valid_from, valid_to, recorded_at, review_state" + "".join(f", {c}" for c in extra_cols) +
+        ") VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s" + ", %s" * len(extra_cols) + ")",
         (revision_id, record_id, n, SCHEMA_VERSION[target], Jsonb(body), content_hash, cs,
-         body.get("valid_from"), body.get("valid_to"), at, item.review_state,
-         *([list(item.parents)] if item.parents else [])))
+         body.get("valid_from"), body.get("valid_to"), at, item.review_state, *extra_vals))
     if item.restore_revision is not None:
         source = conn.execute("SELECT id, content_hash FROM atom_revision WHERE atom_id = %s AND n = %s",
                               (record_id, item.restore_revision)).fetchone()
@@ -740,6 +749,8 @@ def _refresh_many(conn, target: Target, record_ids) -> None:
             continue
         kind = body.get("kind") or body.get("entity_class")      # текущая ревизия до служебной — amem.entity/1
         cards.refresh_keys(conn, record_id, kind, body)           # ключи карточки строятся с ревизией (4.6)
+        if cards.is_card(kind, body):
+            citekeys.sync(conn, record_id, body)                  # имена карточки только добавляются (8.3)
         try:
             conn.execute("UPDATE atom SET key = %s, kind = %s WHERE id = %s", (body.get("key"), kind, record_id))
             if body.get("edition_of"):

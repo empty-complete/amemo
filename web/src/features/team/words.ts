@@ -47,7 +47,7 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
     case "ontology_changed":
       return [tt("team.do.ontology_changed")];
     case "off":
-      return [tt("team.do.off")];
+      return [tt("team.keep_brief")];
     default:
       return [];
   }

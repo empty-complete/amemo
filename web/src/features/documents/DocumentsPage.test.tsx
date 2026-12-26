@@ -95,3 +95,41 @@ test("приложение без команды выбора: «Обновит�
   expect(screen.queryByLabelText("Путь")).toBeNull();
   expect(asked).toEqual([]);
 });
+
+test("список: документы любого рода, фильтр, поиск и «Создать» для старых файлов (lit-17a)", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  for (const name of ["Метеостанции", "СП 20.13330.2016 Нагрузки и воздействия", "Письмо о сроках поставки"])
+    expect(await screen.findByText(name)).toBeInTheDocument();
+  expect(screen.getByText("Без файла")).toBeInTheDocument();
+  expect(screen.getByText("Записи: 14")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Не найдены" }));
+  expect(await screen.findByText("Отчёт об испытаниях кронштейнов")).toBeInTheDocument();
+  await waitFor(() => expect(screen.queryByText("Метеостанции")).toBeNull());
+  expect(screen.getByRole("button", { name: "Не найдены" })).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: "Все" }));
+  await user.type(screen.getByRole("searchbox", { name: "Поиск" }), "метео");
+  await waitFor(() => expect(screen.queryByText("Письмо о сроках поставки")).toBeNull());
+  expect(await screen.findByText("Метеостанции")).toBeInTheDocument();
+  await user.clear(screen.getByRole("searchbox", { name: "Поиск" }));
+  expect(await screen.findByText("Без карточки: 1")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Создать" }));
+  await waitFor(() => expect(screen.queryByText(/Без карточки/)).toBeNull());
+});
+
+test("в поле «Путь» DOI заводит карточку без файла, без пути (lit-17a)", async () => {
+  const asked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/documents/add", async ({ request }) => {
+      asked.push(await request.json());
+      return HttpResponse.json({ added: [], refused: [], cards: [CARD] });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await user.clear(await screen.findByLabelText("Путь"));
+  await user.type(screen.getByLabelText("Путь"), "10.1234/wind.2020.1");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(await screen.findByText("Добавлено: 1")).toBeInTheDocument();
+  expect(asked).toEqual([{ identifier: "10.1234/wind.2020.1" }]);
+});

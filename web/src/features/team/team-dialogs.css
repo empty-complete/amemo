@@ -476,3 +476,7 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.teamdlg__lines {
+  display: grid;
+  gap: 4px;
+}

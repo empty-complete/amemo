@@ -186,6 +186,10 @@ def _notices(work: Path, packages: list[dict], runtime_dlls: list[str]) -> str:
     gate = work / "python" / "Lib" / "site-packages" / "amemo_gate" / "THIRD_PARTY_NOTICES.txt"
     if gate.is_file():          # the public address helper: notices of the Go modules inside its binary
         parts += ["===== amemo-gate (public address helper, Go) =====", gate.read_text(encoding="utf-8"), ""]
+    csl = work / "python" / "Lib" / "site-packages" / "amemo" / "packs" / "csl" / "styles"
+    if (csl / "LICENSE").is_file():   # стили CSL из коробки (литература 8.7): лицензия просит назвать проект и текст
+        parts += ["===== Citation styles of the Citation Style Language project (https://citationstyles.org/), "
+                  "amemo/packs/csl/styles, CC BY-SA 3.0 =====", (csl / "LICENSE").read_text(encoding="utf-8"), ""]
     parts += ["===== Python packages (name, version, license as declared by the package) ====="]
     parts += [f"{p['name']} {p['version']}: {(p['license'] or 'see package metadata').splitlines()[0][:200]}"
               for p in packages]

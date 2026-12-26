@@ -80,7 +80,7 @@ test("no Russian in English bundles, no English sentence in Russian ones", () =>
   const hits = files.flatMap((file) =>
     flat((bundles[file] as Bundle).default)
       .filter(([key, text]) => {
-        if (lang(file) === "en") return /[А-Яа-яЁё]/.test(text) && !key.startsWith("lang.");
+        if (lang(file) === "en") return /[А-Яа-яЁё]/.test(text) && !/^(lang|refs\.languages)\./.test(key);
         if (RU_LATIN_KEYS.has(key)) return false;
         // placeholders, commands of the terminal, paths and file names are not words of a sentence
         const words = text

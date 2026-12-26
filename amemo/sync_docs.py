@@ -28,11 +28,14 @@ FORMAT = "amem.sync/1"
 # merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
+# live — канал «сейчас» GET/POST /api/v1/live и GET /api/v1/live/editing («Сейчас», «Канал»); поле together у ревизии
+# together — один текст двоих: room.* в POST /api/v1/live и together {room, version} у предложения POST /submit
+# («Общий текст», «Запись общего текста»); объявлена последней, когда запись общего текста работает целиком
 # cards — тела карточек документов (bib, bib_en, bib_by) и поле checked у карточки в push (литература 10.5);
 # keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
-            "same", "about", "neighbours", "cards", "signatures", "people")
+            "same", "about", "neighbours", "cards", "signatures", "live", "together", "people")
 # signatures — подпись текста у записи push и у предложения /submit, signatures документа ревизии (net-11)
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
 # отвечают этим форматом — клиент 0.1.0a18 говорит «обновите amemo» и ждёт; клиенту a19 — всегда FORMAT
@@ -454,6 +457,10 @@ def _branches(conn, ids: list) -> dict:
             "SELECT id, parents FROM atom_revision WHERE id = ANY(%s) AND parents IS NOT NULL "
             "AND cardinality(parents) > 0", (ids,)).fetchall():
         out[revision] = {"parents": [str(p) for p in parents]}
+    # together (0065, «Сейчас», «Данные»): who saved a shared text with whom; only a revision that has it carries it
+    for revision, together in conn.execute(
+            "SELECT id, together FROM atom_revision WHERE id = ANY(%s) AND together IS NOT NULL", (ids,)).fetchall():
+        out.setdefault(revision, {})["together"] = together
     for revision, details in conn.execute(
             "SELECT DISTINCT ON (atom_revision_id) atom_revision_id, details FROM review_item "
             "WHERE atom_revision_id = ANY(%s) AND reason = 'divergence' AND details->>'proposal' = 'true' "

@@ -17,6 +17,7 @@
       "!python/amemo_web/dist/assets/float-tooltip-*.js",
       "!python/amemo_web/dist/assets/codemirror-*.js",
       "!python/amemo_web/dist/assets/BodyEditor-*.js",
+      "!python/amemo_web/dist/assets/collab-*.js",
       "!python/amemo_web/dist/assets/KindDrawer-*.js",
       "!python/amemo_web/dist/assets/docx-*.js",
       "!python/amemo_web/dist/assets/DocxView-*.js",
@@ -28,6 +29,7 @@
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
+      "!python/amemo_web/dist/assets/ReferenceWindow-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
       "!python/amemo_web/dist/assets/lab.crystal-*.js",
       "!python/amemo_web/dist/assets/TeamDialogs-*.js",
@@ -50,7 +52,8 @@
       "!python/amemo_web/dist/assets/KindsDialog-*.js",
       "!python/amemo_web/dist/assets/ConnectionWizard-*.js",
       "!python/amemo_web/dist/assets/CatalystTexts-*.js",
-      "!python/amemo_web/dist/assets/Versions-*.js"
+      "!python/amemo_web/dist/assets/Versions-*.js",
+      "!python/amemo_web/dist/assets/ZoteroSection-*.js"
     ],
     "limit": "660 kB",
     "gzip": true
@@ -167,6 +170,12 @@
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
     "limit": "44 kB",
+    "gzip": true
+  },
+  {
+    "name": "Лениво: раздел Zotero в настройках и его тексты на двух языках",
+    "path": "python/amemo_web/dist/assets/ZoteroSection-*.js",
+    "limit": "4 kB",
     "gzip": true
   },
   {

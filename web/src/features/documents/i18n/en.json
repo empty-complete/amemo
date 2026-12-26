@@ -8,6 +8,8 @@
     "do": {
       "add": "Add",
       "folder": "Folder",
+      "create": "Create",
+      "more": "More",
       "choose": "Choose"
     },
     "empty": "No documents.",
@@ -21,7 +23,8 @@
         "more": "More",
         "open": "Open",
         "reveal": "In folder",
-        "ai": "For AI"
+        "ai": "For AI",
+        "forget": "Forget text"
       },
       "fingerprint": "Fingerprint"
     },
@@ -32,6 +35,17 @@
         "continue": "Continue"
       }
     },
+    "filter": {
+      "all": "All",
+      "drafts": "Drafts",
+      "not_found": "Not found",
+      "copy": "With copy",
+      "proposals": "With proposals",
+      "no_place": "No place"
+    },
+    "search": "Search",
+    "no_card": "Without a card: {{count}}",
+    "none": "Nothing found.",
     "drop": "Drop files here",
     "held": {
       "question": "Where are the files?",
@@ -52,6 +66,153 @@
     "records": "Records: {{count}}",
     "role": {
       "source": "Source"
+    },
+    "lookup": {
+      "do": {
+        "look": "Look up",
+        "search": "Search",
+        "right": "Correct",
+        "wrong": "Not this",
+        "accept": "Accept"
+      },
+      "doi": "The DOI goes to doi.org and its registry.",
+      "arxiv": "The id goes to arXiv.",
+      "isbn": "The ISBN goes to OpenLibrary.",
+      "title": "The title goes to Crossref.",
+      "many_doi_one": "{{count}} DOI goes to doi.org and its registry.",
+      "many_doi_few": "{{count}} DOIs go to doi.org and its registry.",
+      "many_doi_many": "{{count}} DOIs go to doi.org and its registry.",
+      "many_doi_other": "{{count}} DOIs go to doi.org and its registry.",
+      "many_arxiv_one": "{{count}} id goes to arXiv.",
+      "many_arxiv_few": "{{count}} ids go to arXiv.",
+      "many_arxiv_many": "{{count}} ids go to arXiv.",
+      "many_arxiv_other": "{{count}} ids go to arXiv.",
+      "many_isbn_one": "{{count}} ISBN goes to OpenLibrary.",
+      "many_isbn_few": "{{count}} ISBNs go to OpenLibrary.",
+      "many_isbn_many": "{{count}} ISBNs go to OpenLibrary.",
+      "many_isbn_other": "{{count}} ISBNs go to OpenLibrary.",
+      "many_title_one": "{{count}} title goes to Crossref.",
+      "many_title_few": "{{count}} titles go to Crossref.",
+      "many_title_many": "{{count}} titles go to Crossref.",
+      "many_title_other": "{{count}} titles go to Crossref.",
+      "nothing": "Nothing found.",
+      "busy": "The service is busy.",
+      "offline": "No connection."
+    },
+    "text": {
+      "stay": "Quotes will stay.",
+      "do": {
+        "forget": "Forget",
+        "unused": "Forget unused"
+      },
+      "size": "Text: {{size}}"
+    },
+    "card": {
+      "draft": "Draft",
+      "checked": "Checked",
+      "incomplete": "Incomplete: no year",
+      "do": {
+        "correct": "Correct",
+        "edit": "Edit",
+        "fields": "More fields",
+        "save": "Save",
+        "cancel": "Cancel",
+        "add_name": "Add",
+        "drop_name": "Remove"
+      },
+      "reference": "Reference",
+      "type": "Type",
+      "label": "Cite label",
+      "name_only": "Only the file name is known.",
+      "file_away": "File is not here",
+      "retracted": "Retracted"
+    },
+    "retract": {
+      "do": {
+        "open": "Retracted",
+        "check": "Check"
+      },
+      "list": "The list comes from GitLab.",
+      "found": "Retracted: {{count}}",
+      "source": "Source: {{source}}"
+    },
+    "proposal": {
+      "title": "Proposal",
+      "do": {
+        "accept": "Accept",
+        "no": "No",
+        "all": "Accept all"
+      },
+      "origin": {
+        "zotero": "Zotero",
+        "import": "Import",
+        "service": "Network",
+        "agent": "AI",
+        "pattern": "Pattern",
+        "file": "File"
+      }
+    },
+    "types": {
+      "article": "Article",
+      "book": "Book",
+      "chapter": "Chapter",
+      "paper": "Paper",
+      "standard": "Standard",
+      "law": "Law",
+      "thesis": "Thesis",
+      "thesis_abstract": "Thesis abstract",
+      "report": "Report",
+      "patent": "Patent",
+      "catalogue": "Catalogue",
+      "drawing": "Drawing",
+      "letter": "Letter",
+      "slides": "Slides",
+      "spreadsheet": "Spreadsheet",
+      "webpage": "Web page",
+      "document": "Document"
+    },
+    "field": {
+      "author": "Authors",
+      "editor": "Editors",
+      "translator": "Translators",
+      "title": "Title",
+      "title-short": "Short title",
+      "container-title": "Published in",
+      "journal": "Journal",
+      "site": "Website",
+      "collection-title": "Series",
+      "volume": "Volume",
+      "issue": "Issue",
+      "page": "Pages",
+      "number-of-pages": "Page count",
+      "number-of-volumes": "Volumes",
+      "edition": "Edition",
+      "issued": "Year",
+      "date": "Date",
+      "submitted": "Filed",
+      "accessed": "Accessed",
+      "publisher": "Publisher",
+      "organisation": "Organisation",
+      "applicant": "Applicant",
+      "publisher-place": "Place",
+      "number": "Number",
+      "designation": "Designation",
+      "authority": "Country",
+      "genre": "Kind",
+      "degree": "Degree",
+      "status": "Status",
+      "event-title": "Event",
+      "event-place": "Event place",
+      "DOI": "DOI",
+      "ISBN": "ISBN",
+      "ISSN": "ISSN",
+      "URL": "Address",
+      "language": "Language",
+      "abstract": "Abstract",
+      "note": "Note",
+      "keyword": "Keywords",
+      "family": "Family name",
+      "given": "Given name"
     }
   }
 }

@@ -2366,6 +2366,7 @@ const scenes = {
       [t("catalogue.title")]: "kinds",
       [t("tags.title")]: "tags",
       [t("settings.s_storage")]: "storage",
+      Zotero: "zotero",
       [t("connections.title")]: "connections",
       [t("keeper.title")]: "keeper",
       [t("settings.s_hotkeys")]: "hotkeys",
@@ -3542,6 +3543,49 @@ const scenes = {
     await page.locator("h1").first().waitFor();
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
+  },
+  // 112. who edits (net-7): «Анна правит» on a cloud record, from the stream of the tab; the pencil and «Своя версия»
+  async "112-live-strip"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
+    await fakeVersions(page, ref, {
+      record: () => ({
+        total: 1,
+        other: null,
+        dot: false,
+        can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
+      }),
+    });
+    const record = ref.replace(/^atm:/, "");
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/live"),
+      (route) => {
+        if (route.request().method() !== "GET") return route.fulfill({ status: 204 });
+        const crystals = new URL(route.request().url()).searchParams.getAll("crystal");
+        const since = new Date(Date.now() - 4 * 60_000).toISOString();
+        const people = [{ uid: "u-anna", name: "Анна Смирнова", since }];
+        const events = [
+          ["tab", { tab: "t1" }],
+          ...crystals.map((crystal) => [
+            "hello",
+            {
+              crystal,
+              live: true,
+              open: true,
+              you: { uid: "u-me", name: "Я" },
+              editing: [{ record, people }],
+            },
+          ]),
+        ];
+        const body = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+        return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body });
+      },
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    const strip = page.locator(".livestrip").first();
+    await strip.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "112-live-strip", { strip: await box(strip) });
   },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
   // before the first exchange, and a refused move that says why instead of vanishing

@@ -12,6 +12,8 @@
   interrupted(conn) — при запуске службы: незаконченная работа становится stopped, человек продолжает её сам.
   tick(conn, ctx, budget=…) — исполнитель службы: шаги идущих работ, пока не кончится время budget; шаг короткий,
     блокировка объектов — на один файл (её берёт сам шаг), служба отвечает во время работы.
+  Шаг, который ждёт свой процесс (список, amemo/cite/worker.py), отвечает (курсор, WAIT): счёт он ведёт сам, а
+    исполнитель переходит к следующей работе.
 
 Работы без сети: шаг читает только файлы этого компьютера (П2.3)."""
 from __future__ import annotations
@@ -29,9 +31,11 @@ from psycopg.types.json import Jsonb
 from . import objects, places
 from .ids import uuid7
 
-Step = Callable[[psycopg.Connection, object, dict, object], tuple[object, bool | None]]
+Step = Callable[[psycopg.Connection, object, dict, object], tuple[object, bool | str | None]]
+WAIT = "wait"
 STEPS: dict[str, Step] = {}
 STATES = ("running", "stopped", "done", "failed")
+JOBS_LOCK = 0x616D656D0000000A         # ключ pg_advisory_lock исполнителя: «amemo» + 10, один на базу
 
 
 class JobError(ValueError):
@@ -119,12 +123,23 @@ def interrupted(conn: psycopg.Connection) -> int:
 
 
 def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
-    """Шаги идущих работ (сначала старшая), пока не кончится budget секунд. True — шаг был."""
-    deadline = time.monotonic() + budget
+    """Шаги идущих работ (сначала старшая), пока не кончится budget секунд. True — шаг был. Исполнитель один на базу:
+    две службы на одной базе иначе брали бы один файл дважды, и счёт рос бы выше числа файлов."""
+    if not conn.execute("SELECT pg_try_advisory_lock(%s)", (JOBS_LOCK,)).fetchone()[0]:
+        return False
+    try:
+        return _steps(conn, ctx, time.monotonic() + budget)
+    finally:
+        if not conn.closed:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (JOBS_LOCK,))
+
+
+def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     worked = False
+    waiting: list = []                  # работы, чей шаг ждёт свой процесс: в этот раз их больше не зовут
     while time.monotonic() < deadline:
         row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' "
-                           "ORDER BY started_at LIMIT 1").fetchone()
+                           "AND NOT (id = ANY(%s::uuid[])) ORDER BY started_at LIMIT 1", (waiting,)).fetchone()
         if row is None:
             return worked
         job_id, kind, cursor, params = row
@@ -136,6 +151,10 @@ def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
             cursor, ok = step(conn, ctx, params or {}, cursor)
         except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
             cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
+        if ok == WAIT:
+            conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
+            waiting.append(job_id)
+            continue
         worked = True
         if ok is None:
             conn.execute("UPDATE doc_job SET state = 'done', finished_at = %s WHERE id = %s AND state = 'running'",

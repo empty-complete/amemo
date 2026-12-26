@@ -567,6 +567,67 @@ One record that two servers hold (one bundle on both, or a record published into
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
 rows until the person says «Одна запись» or «Разные записи».
 
+## Keeping a crystal in brief
+
+A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
+stay, but no copy of the records is made on the member's computer. The choice is in the connect window («Хранить:
+целиком · кратко», in full by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+
+- A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
+  других» are each one click, and only that click reaches the server.
+- The server sees what such a member opens and searches, and when. A search asks with `quiet=1`, so this server writes
+  no retrieval row and no line of the query journal for it; an older or a changed server may still record it.
+- An opened record is kept on the member's computer as a page (at most 200 a crystal, 1.5 MiB each, the oldest goes).
+  A page is not a record: it is in no search, map, hint, chat or backup, and it is removed when the crystal is kept in
+  full again or disconnected.
+- «Своя версия» takes the text of a page into a personal crystal. Links to records that are not on the computer and
+  sources whose files are not there are named before anything is written.
+- When the server cannot be reached, the kept pages and «Недавние» are still read; everything else says «Нет связи».
+### Who edits
+
+When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
+record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
+record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
+anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить».
+
+The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
+`POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
+people only: a model, `X-Amemo-Agent` and a token for AI get 403. Everything of it lives in the memory of the server
+process: nothing is written to the database, the log or a backup. Limits: 100 streams per server, 6 per person,
+4 records a person edits at once, 10 messages a second. A revoked token or a removed member loses the stream within
+5 s. Each own amemo holds one stream per server, however many tabs are open, and closes it 30 s after the last tab;
+a crystal kept in brief or disconnected is never asked. After any change on the server the stream says `look`, and
+the own amemo exchanges with that server at once instead of waiting for its 30-second turn; each server has its own
+exchange and its own pause, so a silent server holds back no other. Caddy passes the stream as it is
+(`Cache-Control: no-transform`); the Caddyfile needs no change.
+
+### One text for two people
+
+Two members may write one record together (feature `together`). One asks («Вместе?»), the one who edits answers, and
+the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
+fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
+`POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive
+them; a reader never enters one. The writer freezes a version (`room.freeze`) and sends it with
+`together {room, version}` in `POST /api/v1/submit`: the revision is the writer's, and `atom_revision.together` names
+who typed with them (`with`) and whether letters of unknown people are in it (`more`, after a break). Someone who
+typed and erased is not named. A model or a token for AI gets 403 `person_required`.
+
+A room lives only in the memory of the server process: nothing of it is written to the database, the log or a
+backup. It closes 15 minutes after its last person left, and with every restart of the server; the own amemo then
+makes it again from the text on the screen, merged, never put in place of the room's. A revision written from
+outside while a room is open is merged into it; a single field in dispute keeps the room's value and every editor
+sees «Не вошло». Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per stream.
+A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
+
+In the app, «Вместе» appears in the open editor of a record of a cloud crystal whose server announced `together`,
+while another person edits the same record. Nothing of the text leaves the computer before both said «Вместе». The
+editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own typing. The own amemo keeps the
+shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second;
+after a closed tab, a restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить». The
+draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a closed
+record), the text stays on the screen with «Скопировать» and «Скачать».
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.

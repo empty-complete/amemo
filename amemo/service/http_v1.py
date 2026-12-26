@@ -263,14 +263,16 @@ def _journal(request: Request, result: dict, query: str, started: float) -> None
 
 def search(request: Request) -> JSONResponse:
     started, q = time.monotonic(), _q(request, "q")
+    quiet = request.query_params.get("quiet") == "1"
     with connection(request) as conn:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
-                            crystal=_q(request, "crystal"))
+                            crystal=_q(request, "crystal"), quiet=quiet)
         _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
-    _journal(request, result, q, started)
+    if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
+        _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
 
 
@@ -905,9 +907,22 @@ async def submit(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
     team = getattr(request.state, "team", None)
+    room = None
+    if state.team and await run_in_threadpool(_replayed, request, body.get("client_key")):
+        if isinstance(body.get("proposals"), list):    # the receipt answers; the room is not asked again
+            body["proposals"] = [{k: v for k, v in p.items() if k not in ("together", "room")}
+                                 if isinstance(p, dict) else p for p in body["proposals"]]
+    elif state.team:
+        from .http_live import save
+        room = save(request, body)                 # a shared text: the room's checks, the proposal rewritten
+        if room is not None and room[3]:
+            rid = body["proposals"][0]["record_id"]
+            return JSONResponse({"records": [{"ref": f"atm:{rid}", "record_id": rid, "same": "main"}],
+                                 "same": "main"})
+    together = {0: room[2]} if room is not None and room[2] else None
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
-        links=body.get("links"), reason=body.get("reason"), provider=provider(request),
+        links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         crystal=destinations.for_submit(
@@ -915,7 +930,22 @@ async def submit(request: Request) -> JSONResponse:
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))
     if request.state.agent.startswith("person:") and any(r.get("ref", "").startswith("atm:") for r in result["records"]):
         state.capture_work.wake.set()
+    if room is not None and not result.get("replayed"):
+        from .http_live import saved
+        await run_in_threadpool(saved, request, room, result)
+    if state.team:                                  # look goes out to the streams of the channel at once («Сейчас»)
+        from .http_live import poke
+        poke(request.app)
     return JSONResponse(result)
+
+
+def _replayed(request: Request, client_key) -> bool:
+    """A repeat of a batch already written under this client_key: api.submit answers it from the receipt, the room
+    is not asked again (it may have moved on since)."""
+    if not isinstance(client_key, str) or not api.CLIENT_KEY.fullmatch(client_key):
+        return False
+    with request.app.state.pool.connection() as conn:
+        return conn.execute("SELECT 1 FROM submit_receipt WHERE client_key = %s", (client_key,)).fetchone() is not None
 
 
 # --- drafts on the device (plan 2026-12-04-amemo-offline-capture; format in amemo/drafts.py) ---

@@ -1,0 +1,143 @@
+{
+ "about": "Expected lines of apa.csl for tests/fixtures/cite/cards.json in the order of the style (language words: English; Russian too for the styles without their own language). Checked by hand against the description of the style.",
+ "en": [
+  [
+   "sparse",
+   "Записка о кристаллах. (n.d.)."
+  ],
+  [
+   "standard",
+   "Нагрузки и воздействия (свод правил СП 20.13330.2016). (2018). Стандартинформ."
+  ],
+  [
+   "webpage",
+   "Научная электронная библиотека eLIBRARY.RU. (n.d.). Retrieved December 24, 2026, from https://elibrary.ru/"
+  ],
+  [
+   "patent",
+   "Bell, A. G. (1876). Improvement in telegraphy (US Patent No. 174465)."
+  ],
+  [
+   "paper",
+   "Brin, S., & Page, L. (1998). The anatomy of a large-scale hypertextual Web search engine. Seventh International World Wide Web Conference, 107–117."
+  ],
+  [
+   "report",
+   "Bush, V. (1945). Science, the endless frontier: a report to the President. United States Government Printing Office."
+  ],
+  [
+   "book_4",
+   "Cormen, T. H., Leiserson, C. E., Rivest, R. L., & Stein, C. (2009). Introduction to algorithms (3rd ed.). MIT Press."
+  ],
+  [
+   "book_5",
+   "Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013). Bayesian data analysis (3rd ed.). CRC Press."
+  ],
+  [
+   "book_3",
+   "Goodfellow, I., Bengio, Y., & Courville, A. (2016). Deep learning. MIT Press."
+  ],
+  [
+   "chapter",
+   "Hoare, C. A. R. (1972). Notes on data structuring. In Structured programming (pp. 83–174). Academic Press."
+  ],
+  [
+   "thesis",
+   "Shannon, C. E. (1940). A symbolic analysis of relay and switching circuits (Publication) [Master's thesis]. Massachusetts Institute of Technology."
+  ],
+  [
+   "article_en",
+   "Watson, J. D., & Crick, F. H. C. (1953). Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid. Nature, 171(4356), 737–738. https://doi.org/10.1038/171737a0"
+  ],
+  [
+   "deposited",
+   "Иванова, М. П. (2001). Расчёт стеклянных рёбер на устойчивость (612-В2001). Московский государственный строительный университет. ВИНИТИ."
+  ],
+  [
+   "article_ru",
+   "Колмогоров, А. Н. (1941). Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса. Доклады Академии наук СССР, 30(4), 299–303."
+  ],
+  [
+   "law",
+   "О персональных данных, Федеральный закон No. 152-ФЗ, Собрание законодательства Российской Федерации (2006)."
+  ],
+  [
+   "thesis_abstract",
+   "Перельман, Г. Я. (1990). Седловые поверхности в евклидовых пространствах (Publication) [Автореферат диссертации на соискание ученой степени кандидата физико-математических наук]."
+  ],
+  [
+   "book_1",
+   "Фихтенгольц, Г. М. (2003). Курс дифференциального и интегрального исчисления (8th ed., Vol. 1). Физматлит."
+  ]
+ ],
+ "ru": [
+  [
+   "sparse",
+   "Записка о кристаллах. (б. д.)."
+  ],
+  [
+   "standard",
+   "Нагрузки и воздействия (свод правил СП 20.13330.2016). (2018). Стандартинформ."
+  ],
+  [
+   "webpage",
+   "Научная электронная библиотека eLIBRARY.RU. (б. д.). Извлечено 24 декабря 2026 г., от https://elibrary.ru/"
+  ],
+  [
+   "patent",
+   "Bell, A. G. (1876). Improvement in telegraphy (US Patent No. 174465)."
+  ],
+  [
+   "paper",
+   "Brin, S., & Page, L. (1998). The anatomy of a large-scale hypertextual Web search engine. Seventh International World Wide Web Conference, 107–117."
+  ],
+  [
+   "report",
+   "Bush, V. (1945). Science, the endless frontier: a report to the President. United States Government Printing Office."
+  ],
+  [
+   "book_4",
+   "Cormen, T. H., Leiserson, C. E., Rivest, R. L., & Stein, C. (2009). Introduction to algorithms (3-е изд.). MIT Press."
+  ],
+  [
+   "book_5",
+   "Gelman, A., Carlin, J. B., Stern, H. S., Dunson, D. B., Vehtari, A., & Rubin, D. B. (2013). Bayesian data analysis (3-е изд.). CRC Press."
+  ],
+  [
+   "book_3",
+   "Goodfellow, I., Bengio, Y., & Courville, A. (2016). Deep learning. MIT Press."
+  ],
+  [
+   "chapter",
+   "Hoare, C. A. R. (1972). Notes on data structuring. В Structured programming (сс. 83–174). Academic Press."
+  ],
+  [
+   "thesis",
+   "Shannon, C. E. (1940). A symbolic analysis of relay and switching circuits (Publication) [Master's thesis]. Massachusetts Institute of Technology."
+  ],
+  [
+   "article_en",
+   "Watson, J. D., & Crick, F. H. C. (1953). Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid. Nature, 171(4356), 737–738. https://doi.org/10.1038/171737a0"
+  ],
+  [
+   "deposited",
+   "Иванова, М. П. (2001). Расчёт стеклянных рёбер на устойчивость (612-В2001). Московский государственный строительный университет. ВИНИТИ."
+  ],
+  [
+   "article_ru",
+   "Колмогоров, А. Н. (1941). Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса. Доклады Академии наук СССР, 30(4), 299–303."
+  ],
+  [
+   "law",
+   "О персональных данных, Федеральный закон No. 152-ФЗ, Собрание законодательства Российской Федерации (2006)."
+  ],
+  [
+   "thesis_abstract",
+   "Перельман, Г. Я. (1990). Седловые поверхности в евклидовых пространствах (Publication) [Автореферат диссертации на соискание ученой степени кандидата физико-математических наук]."
+  ],
+  [
+   "book_1",
+   "Фихтенгольц, Г. М. (2003). Курс дифференциального и интегрального исчисления (8-е изд., Т. 1). Физматлит."
+  ]
+ ]
+}

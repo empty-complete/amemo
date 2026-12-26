@@ -1,0 +1,143 @@
+{
+ "about": "Expected lines of chicago-author-date.csl for tests/fixtures/cite/cards.json in the order of the style (language words: English; Russian too for the styles without their own language). Checked by hand against the description of the style.",
+ "en": [
+  [
+   "standard",
+   "Нагрузки и воздействия. 2018. свод правил СП 20.13330.2016. Стандартинформ."
+  ],
+  [
+   "patent",
+   "Bell, A. G. 1876. Improvement in telegraphy. US Patent 174465, issued March 7, 1876."
+  ],
+  [
+   "paper",
+   "Brin, S., and L. Page. 1998. “The Anatomy of a Large-scale Hypertextual Web Search Engine.” Seventh International World Wide Web Conference (Brisbane), 107–17."
+  ],
+  [
+   "report",
+   "Bush, V. 1945. Science, the Endless Frontier: A Report to the President. United States Government Printing Office."
+  ],
+  [
+   "book_4",
+   "Cormen, T. H., C. E. Leiserson, R. L. Rivest, and C. Stein. 2009. Introduction to Algorithms. 3rd ed. MIT Press."
+  ],
+  [
+   "book_5",
+   "Gelman, A., J. B. Carlin, H. S. Stern, D. B. Dunson, A. Vehtari, and D. B. Rubin. 2013. Bayesian Data Analysis. 3rd ed. CRC Press."
+  ],
+  [
+   "book_3",
+   "Goodfellow, I., Y. Bengio, and A. Courville. 2016. Deep Learning. MIT Press."
+  ],
+  [
+   "chapter",
+   "Hoare, C. A. R. 1972. “Notes on Data Structuring.” In Structured Programming. Academic Press."
+  ],
+  [
+   "thesis",
+   "Shannon, C. E. 1940. “A Symbolic Analysis of Relay and Switching Circuits.” Master's thesis, Massachusetts Institute of Technology."
+  ],
+  [
+   "article_en",
+   "Watson, J. D., and F. H. C. Crick. 1953. “Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid.” Nature 171 (4356): 737–38. https://doi.org/10.1038/171737a0."
+  ],
+  [
+   "deposited",
+   "Иванова, М. П. 2001. “Расчёт стеклянных рёбер на устойчивость.” 612-В2001. Московский государственный строительный университет, March 12. ВИНИТИ (612-В2001)."
+  ],
+  [
+   "article_ru",
+   "Колмогоров, А. Н. 1941. “Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса.” Доклады Академии наук СССР 30 (4): 299–303."
+  ],
+  [
+   "law",
+   "О персональных данных, Федеральный закон No. 152-ФЗ, Собрание законодательства Российской Федерации (2006)."
+  ],
+  [
+   "thesis_abstract",
+   "Перельман, Г. Я. 1990. “Седловые поверхности в евклидовых пространствах.” Автореферат диссертации на соискание ученой степени кандидата физико-математических наук, Ленинград."
+  ],
+  [
+   "book_1",
+   "Фихтенгольц, Г. М. 2003. Курс дифференциального и интегрального исчисления. 8th ed. Vol. 1. Физматлит."
+  ],
+  [
+   "sparse",
+   "“Записка о кристаллах.” n.d."
+  ],
+  [
+   "webpage",
+   "“Научная электронная библиотека eLIBRARY.RU.” n.d. Accessed December 24, 2026. https://elibrary.ru/."
+  ]
+ ],
+ "ru": [
+  [
+   "standard",
+   "Нагрузки и воздействия. 2018. свод правил СП 20.13330.2016. Стандартинформ."
+  ],
+  [
+   "patent",
+   "Bell, A. G. 1876. Improvement in telegraphy. US Patent 174465, issued 7 марта 1876 г."
+  ],
+  [
+   "paper",
+   "Brin, S., и L. Page. 1998. «The Anatomy of a Large-scale Hypertextual Web Search Engine». Seventh International World Wide Web Conference (Brisbane), 107–17."
+  ],
+  [
+   "report",
+   "Bush, V. 1945. Science, the Endless Frontier: A Report to the President. United States Government Printing Office."
+  ],
+  [
+   "book_4",
+   "Cormen, T. H., C. E. Leiserson, R. L. Rivest, и C. Stein. 2009. Introduction to Algorithms. 3-е изд. MIT Press."
+  ],
+  [
+   "book_5",
+   "Gelman, A., J. B. Carlin, H. S. Stern, D. B. Dunson, A. Vehtari, и D. B. Rubin. 2013. Bayesian Data Analysis. 3-е изд. CRC Press."
+  ],
+  [
+   "book_3",
+   "Goodfellow, I., Y. Bengio, и A. Courville. 2016. Deep Learning. MIT Press."
+  ],
+  [
+   "chapter",
+   "Hoare, C. A. R. 1972. «Notes on Data Structuring». В Structured Programming. Academic Press."
+  ],
+  [
+   "thesis",
+   "Shannon, C. E. 1940. «A Symbolic Analysis of Relay and Switching Circuits». Master's thesis, Massachusetts Institute of Technology."
+  ],
+  [
+   "article_en",
+   "Watson, J. D., и F. H. C. Crick. 1953. «Molecular Structure of Nucleic Acids: A Structure for Deoxyribose Nucleic Acid». Nature 171 (4356): 737–38. https://doi.org/10.1038/171737a0."
+  ],
+  [
+   "sparse",
+   "«Записка о кристаллах». б. д."
+  ],
+  [
+   "webpage",
+   "«Научная электронная библиотека eLIBRARY.RU». б. д. Просмотрено 24 декабря 2026 г. https://elibrary.ru/."
+  ],
+  [
+   "deposited",
+   "Иванова, М. П. 2001. «Расчёт стеклянных рёбер на устойчивость». 612-В2001. Московский государственный строительный университет, март 12. ВИНИТИ (612-В2001)."
+  ],
+  [
+   "article_ru",
+   "Колмогоров, А. Н. 1941. «Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса». Доклады Академии наук СССР 30 (4): 299–303."
+  ],
+  [
+   "law",
+   "О персональных данных, Федеральный закон No. 152-ФЗ, Собрание законодательства Российской Федерации (2006)."
+  ],
+  [
+   "thesis_abstract",
+   "Перельман, Г. Я. 1990. «Седловые поверхности в евклидовых пространствах». Автореферат диссертации на соискание ученой степени кандидата физико-математических наук, Ленинград."
+  ],
+  [
+   "book_1",
+   "Фихтенгольц, Г. М. 2003. Курс дифференциального и интегрального исчисления. 8-е изд. Т. 1. Физматлит."
+  ]
+ ]
+}

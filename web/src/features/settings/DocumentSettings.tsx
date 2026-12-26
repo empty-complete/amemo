@@ -9,6 +9,7 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
+import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { useFolderPicker } from "../../ui/pickFolder";
@@ -17,6 +18,7 @@ import { Select } from "../../ui/Select";
 import { Row, Switch } from "./Row";
 import "./settings.css";
 import "./i18n/load";
+import "../documents/i18n/load";
 
 type View = components["schemas"]["DocumentSettings"];
 type Change = {
@@ -267,6 +269,7 @@ export function DocumentSettings() {
           ))}
         </fieldset>
       )}
+      <PageText />
       {save.isPending && (
         <p className="muted" role="status">
           {fetching.length
@@ -280,5 +283,33 @@ export function DocumentSettings() {
         </p>
       )}
     </>
+  );
+}
+
+/** «Текст: 1,2 ГБ» and «Забыть лишний» (lit-11): the text of versions no record cites that are not the newest. */
+function PageText() {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const size = useQuery({
+    queryKey: ["documents", "text"],
+    queryFn: async () => data(await api.GET("/documents/text")),
+  });
+  const unused = useMutation({
+    mutationFn: async () => data(await api.POST("/documents/text/forget-unused")),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["documents", "text"] }),
+  });
+  if (!size.data) return null;
+  return (
+    <Row label={t("docs.text.size", { size: formatSize(size.data.size, i18n.language) })}>
+      <Button size="sm" variant="secondary" isDisabled={unused.isPending} onPress={() => unused.mutate()}>
+        <Icon name="trash" />
+        {t("docs.text.do.unused")}
+      </Button>
+      {unused.error && (
+        <span className="fielderr" role="alert">
+          {errorText(unused.error, t("region.offline"))}
+        </span>
+      )}
+    </Row>
   );
 }

@@ -3,8 +3,9 @@
 // cloud; mine newer; no connection. The version states come with the record (RecordView.versions: the service
 // decides state and rights) and are drawn by the lazy VersionStrip with its words; the states of the exchange stay
 // with RecordSyncBanner. This file is in the main chunk: it only decides which strip, and keeps the line after an
-// action (its undo) when the strip itself is gone.
-import { Suspense, useState } from "react";
+// action (its undo) when the strip itself is gone. The line of who edits («Сейчас», `live`) stands before the
+// failed exchange and the version: unsaved text; who edits; a failed exchange; the version.
+import { type ReactNode, Suspense, useState } from "react";
 import type { components } from "../../api/schema";
 import { RecordSyncBanner, type useRecordTeam } from "../team/RecordSync";
 import { VersionStrip } from "./lazy";
@@ -48,6 +49,7 @@ export function VersionBar({
   team,
   onEdit,
   onVersions,
+  live,
 }: {
   view: View;
   /** The record's title, for the dialogs of the sync strip. */
@@ -56,6 +58,8 @@ export function VersionBar({
   onEdit: () => void;
   /** Open the screen «Версии», at a dot when given. */
   onVersions: (at?: string, step?: "merge", base?: "taken") => void;
+  /** Who edits the record now (features/live): first in the strip. */
+  live?: ReactNode;
 }) {
   const [done, setDone] = useState<Done | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,6 +92,7 @@ export function VersionBar({
   if (strip)
     return (
       <>
+        {live}
         <Suspense fallback={null}>
           <VersionStrip view={view} onVersions={onVersions} onDone={setDone} />
         </Suspense>
@@ -96,6 +101,7 @@ export function VersionBar({
     );
   return (
     <>
+      {live}
       {view.crystal && (
         <RecordSyncBanner
           recordRef={view.ref}

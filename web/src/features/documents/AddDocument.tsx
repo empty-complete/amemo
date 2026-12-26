@@ -15,7 +15,14 @@ import { keep, recalled } from "../../ui/remember";
 import { addBytes } from "./addBytes";
 import "./i18n/load";
 
-type Body = { ticket: string } | { paths: string[] };
+type Body = { ticket: string } | { paths: string[] } | { identifier: string };
+
+/** A DOI, an ISBN, an arXiv id or an address typed into the field instead of a path (lit-17a): a card without a file,
+ * nothing goes to the network. A path starts with a drive, a slash or a backslash. */
+export const isIdentifier = (text: string) =>
+  /^(https?:\/\/|doi:|10\.\d{4,}\/|arxiv:|\d{4}\.\d{4,5}(v\d+)?$|(97[89][-\s]?)?\d[-\d\s]{8,15}[\dXx]$)/i.test(
+    text.trim(),
+  );
 
 /** The folder of a path, with its separator, as the person typed it (C:\Docs\a.pdf → C:\Docs\). */
 export const folderOf = (path: string) => {
@@ -51,7 +58,7 @@ export function AddDocument() {
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const typed = path.trim();
-    if (typed) add.mutate({ paths: [typed] });
+    if (typed) add.mutate(isIdentifier(typed) ? { identifier: typed } : { paths: [typed] });
   };
   // «Выбрать» in a browser: the system's file chooser gives bytes, not a path (lit-8)
   const chosen = useMutation({
@@ -63,6 +70,8 @@ export function AddDocument() {
     onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
   });
   const result = add.data;
+  // one count: files added by path or the dialog, cards made from an identifier, files chosen in the browser
+  const added = (result?.added.length ?? 0) + (result?.cards?.length ?? 0) + (chosen.data ?? 0);
   return (
     <div className="docs-add">
       {app ? (
@@ -106,8 +115,7 @@ export function AddDocument() {
       )}
       <p role="status" aria-live="polite" className="docs-add__status">
         {oldApp && t("docs.old_app")}
-        {result && result.added.length > 0 && t("docs.added", { count: result.added.length })}
-        {chosen.data ? t("docs.added", { count: chosen.data }) : null}
+        {added > 0 && t("docs.added", { count: added })}
       </p>
       {result?.refused.map((r) => (
         <p key={r.name + r.code} role="alert" className="docs-add__refused">

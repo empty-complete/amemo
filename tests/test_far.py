@@ -1,0 +1,126 @@
+"""«Кратко» (net-9; spec «Кристаллы», «Целиком и кратко»): an hour at home asks a crystal in brief nothing; quiet
+writes no retrieval row; the 201st page pushes out the oldest; a word of a page is in no search; the own version
+names what it leaves out and pairs without a cloud row."""
+import json
+import uuid
+
+import pytest
+
+from amemo import api, far, limits, sync
+from amemo.sync import Answer
+
+pytest_plugins = ["test_service_write"]       # фикстуры kb, start
+
+PERSON = "person:ann"
+
+
+def _note(text: str, **extra) -> dict:
+    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "basis": "author", **extra}
+
+
+# --- no database ---
+
+def test_a_failed_request_says_closed_gone_or_no_connection():
+    assert far._failure(sync.SyncError("x", status=403)) == "closed"
+    assert far._failure(sync.SyncError("x", state="revoked")) == "closed"
+    assert far._failure(sync.SyncError("x", status=404)) == "gone"
+    assert far._failure(sync.SyncError("x", state="offline")) == "no_connection"
+
+
+# --- a database ---
+
+class Wire:
+    """A recorded transport: every request is kept, answers by the start of the path."""
+
+    def __init__(self, answers: dict):
+        self.answers, self.requests, self.timeout = answers, [], 60.0
+
+    def request(self, method, path, *, params=None, json_body=None, data=None, headers=None):
+        self.requests.append((method, path, dict(params or {})))
+        for prefix, (status, body) in self.answers.items():
+            if path.startswith(prefix):
+                return Answer(status, json.dumps(body).encode())
+        return Answer(404, b"{}")
+
+
+def brief(kb, monkeypatch, answers: dict | None = None):
+    from versions_support import cloud_crystal
+    lab = cloud_crystal(kb)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync) VALUES "
+               "(%s, 'lab', 'https://team.example', 't', %s, 'member', false)", (uuid.uuid4(), lab))
+    wire = Wire(answers or {})
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
+    return lab, wire
+
+
+def test_an_hour_at_home_asks_a_crystal_in_brief_nothing(kb, monkeypatch):
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/records": (200, {"items": [], "next_cursor": None, "total": 0})})
+    called = []
+    monkeypatch.setattr(sync, "exchange", lambda conn, name, *a, **kw: called.append(name))
+    for second in range(0, 3600, 30):                # the background exchange of an hour, by the clock of the test
+        sync.exchange_all(kb, now=float(second))
+        if second % 600 == 0:
+            api.search(kb, "ножи", agent=PERSON)
+            far.recent(kb, lab)
+            far.record(kb, lab, uuid.uuid4(), agent=PERSON, kept_only=True)
+    assert called == [] and wire.requests == []
+    far.records(kb, lab, agent=PERSON, tag="ножи")    # the first click is seen
+    assert [r[1] for r in wire.requests] == ["/api/v1/records"]
+
+
+def test_a_quiet_search_writes_no_retrieval_row(kb):
+    def count():
+        return kb.execute("SELECT count(*) FROM retrieval").fetchone()[0]
+    before = count()
+    api.search(kb, "ножи", agent=PERSON, quiet=True)
+    assert count() == before
+    api.search(kb, "ножи", agent=PERSON)
+    assert count() == before + 1
+
+
+def test_the_201st_page_pushes_out_the_oldest(kb, monkeypatch):
+    lab, _ = brief(kb, monkeypatch)
+    wires = [uuid.uuid4() for _ in range(limits.FAR_PAGES + 1)]
+    for n, w in enumerate(wires):
+        kb.execute("UPDATE far_page SET opened_at = opened_at - interval '1 second' WHERE crystal = %s", (lab,))
+        far.keep_page(kb, lab, w, {"payload": _note(f"страница {n}")})
+    kept = {r[0] for r in kb.execute("SELECT wire FROM far_page WHERE crystal = %s", (lab,))}
+    assert len(kept) == limits.FAR_PAGES and wires[0] not in kept and wires[-1] in kept
+
+
+def test_a_word_of_a_page_is_in_no_search(kb, monkeypatch):
+    lab, _ = brief(kb, monkeypatch)
+    far.keep_page(kb, lab, uuid.uuid4(), {"payload": _note("зюзюкалка страницы")})
+    assert api.search(kb, "зюзюкалка", agent=PERSON)["items"] == []
+
+
+def test_the_own_version_names_what_it_leaves_out_and_pairs_without_a_cloud_row(kb, monkeypatch):
+    lab, _ = brief(kb, monkeypatch)
+    wire = uuid.uuid4()
+    other = "atm:01900000-0000-7000-8000-000000000001"
+    far.keep_page(kb, lab, wire, {"payload": _note("нож из стекла", about=[other],
+                                                   sources=[{"object": "obj:01900000-0000-7000-8000-000000000002"}]),
+                                  "status": "verified"})
+    with pytest.raises(far.FarError) as refused:
+        far.own(kb, lab, wire, agent=PERSON)
+    assert refused.value.code == "left_out" and refused.value.extra == {"links": 1, "sources": 1}
+    made = far.own(kb, lab, wire, agent=PERSON, sure=True)
+    pair = kb.execute("SELECT mine, cloud, found FROM version_pair WHERE crystal = %s AND wire = %s",
+                      (lab, wire)).fetchone()
+    assert made["created"] and f"atm:{pair[0]}" == made["ref"] and pair[1] is None and pair[2] == "own"
+    assert far.record(kb, lab, wire, agent=PERSON, kept_only=True)["own"] == made["ref"]
+    assert far.own(kb, lab, wire, agent=PERSON)["created"] is False
+
+
+def test_a_model_or_an_agent_gets_403_on_every_far_route(start):
+    from test_service_write import V1
+    some = uuid.uuid4()
+    routes = [("get", f"/crystals/{some}/far/records"), ("get", f"/crystals/{some}/far/records/{some}"),
+              ("get", f"/crystals/{some}/far/recent"), ("get", f"/crystals/{some}/far/objects/{'a' * 64}"),
+              ("post", f"/crystals/{some}/far/records/{some}/own"), ("get", "/search/far"), ("post", "/search/far")]
+    model, person = start(), start(person=True)
+    for method, path in routes:
+        for client, headers in ((model, {}), (person, {"X-Amemo-Agent": "model:x"})):
+            got = getattr(client, method)(f"{V1}{path}", headers=headers,
+                                          **({"json": {"q": "x"}} if method == "post" else {}))
+            assert (got.status_code, got.json()["code"]) == (403, "person_required"), path
