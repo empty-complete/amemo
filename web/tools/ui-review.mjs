@@ -3936,6 +3936,59 @@ const scenes = {
     );
     await section();
     await shot(page, "53-documents-settings");
+    // the model of semantic search is missing: «Скачать» with its size, then the bar while it downloads (G25b)
+    const total = 250 * 1048576;
+    const download = { state: "idle", bytes: 0, total, error: null };
+    const missing = (d) => ({
+      docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+      search: {
+        semantic: "unavailable",
+        reason: "model_missing",
+        on: true,
+        locked: false,
+        state: "unavailable",
+        why: "no_model",
+        missing: null,
+        download: d,
+      },
+      ocr: {
+        mode: "auto",
+        languages: ["rus", "eng"],
+        choices: ["rus", "eng"],
+        installed: ["eng", "rus"],
+        working: ["rus", "eng"],
+        locked: false,
+      },
+      config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+    });
+    let fetching = false;
+    const json = (body, status = 200) => ({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+    // a later route wins over the earlier one of this scene (Playwright runs the newest handler first)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill(
+          json(missing(fetching ? { ...download, state: "downloading", bytes: total * 0.48 } : download)),
+        ),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents/model"),
+      (route) => {
+        fetching = true;
+        return route.fulfill(json(missing({ ...download, state: "downloading", bytes: total * 0.48 }), 202));
+      },
+    );
+    await section();
+    await page.getByRole("button", { name: t("docset.model_download") }).waitFor();
+    await shot(page, "53-documents-model-missing");
+    await page.getByRole("button", { name: t("docset.model_download") }).click();
+    await page.getByRole("progressbar", { name: t("docset.model") }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "53-documents-model-downloading");
   },
   // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
   async "48-editor-mention"(page) {
