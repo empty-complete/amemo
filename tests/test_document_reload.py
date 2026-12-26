@@ -56,7 +56,8 @@ def test_hidden_dependencies_count_and_graph(document, pg):
     path = BASE + "/" + str(v.object_id)
     doc = client.get(path).json()
     assert doc["count"] == 12 and not doc["manage"]
-    assert client.get(BASE).json()["items"] == [doc]
+    (row,) = client.get(BASE).json()["items"]                    # the private record is not in the count either
+    assert (row["id"], row["version"], row["size"], row["records"]) == (doc["id"], 1, doc["size"], 12)
     graph = client.get(path + "/graph").json()
     assert {a["id"] for a in graph["items"]} == visible and graph["edges"] == []
     assert client.get(path + "/atoms").json() == {"items": graph["items"], "next": None}
