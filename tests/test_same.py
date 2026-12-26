@@ -215,3 +215,21 @@ def test_a_mark_with_another_text_does_not_lend_its_links_to_the_named_record(kb
     assert view.versions_of(kb, [h]) == {}
     others = view._same_record_select(f"'{h}'::uuid")
     assert kb.execute(f"SELECT count(*) FROM ({others}) x").fetchone()[0] == 0
+
+
+def test_a_retired_own_version_leaves_one_of_its_two_cloud_rows_shown(kb):
+    # network-4: the family rule and the sibling rule no longer hide one cloud row each
+    from versions_support import twin
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    mine = write(kb, note("Насос"), status="verified")
+    t = twin(kb, mine, b)
+    h = twin(kb, mine, a)                                   # came later: the greater id
+    kb.execute("INSERT INTO atom_family (id, crystal, wire, atom, head_crystal, head_wire, head, found) "
+               "VALUES (%s, %s, %s, %s, %s, %s, %s, 'id')", (uuid7(), b, mine, t, a, mine, h))
+    family._fold(kb, {t, h})
+    assert family.heads(kb, [t, h]) == {t: h}
+    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (mine,))
+    shown = set(listed(kb)) & {f"atm:{t}", f"atm:{h}"}
+    assert len(shown) == 1
+    from amemo.versions import view
+    assert len({t, h} - set(view.stepping_back(kb, [t, h]))) == 1

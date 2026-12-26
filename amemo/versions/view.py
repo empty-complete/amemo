@@ -53,7 +53,11 @@ def _family_sql(alias: str, passes: str) -> str:
     return (f"EXISTS (SELECT 1 FROM atom_family aff JOIN atom afh ON afh.id = aff.head JOIN atom afr ON afr.id = aff.atom "
             f"WHERE aff.atom = {alias}.id AND aff.folded_at IS NOT NULL AND aff.apart IS NULL "
             f"AND {visibility.sql('afh')} "
-            f"AND (afh.status <> ALL({_RETIRED}) OR afr.status = ANY({_RETIRED})) AND ({head}))")
+            f"AND (afh.status <> ALL({_RETIRED}) OR afr.status = ANY({_RETIRED})) AND ({head}) "
+            # two versions of one own record the call may read: the sibling rule alone decides between them
+            f"AND NOT EXISTS (SELECT 1 FROM version_pair afp JOIN version_pair afq ON afq.mine = afp.mine "
+            f"AND afq.different IS NULL JOIN atom afm ON afm.id = afp.mine WHERE afp.cloud = aff.atom "
+            f"AND afq.cloud = aff.head AND afp.different IS NULL AND {visibility.sql('afm')} AND {_home('afm')}))")
 
 
 def _steps_back_from(cloud: str) -> str:
@@ -600,7 +604,7 @@ def stepping_back(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uu
     given = set(ids)
     # two cloud rows of one record (atom_family): the row stands back for its head when the head is among them
     for row, head in fam.heads(conn, ids).items():
-        if row not in out and head in given and head != row:
+        if row not in out and head in given and head not in out and head != row:
             out[row] = out.get(head, head)
     return out
 
