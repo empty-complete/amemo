@@ -496,3 +496,23 @@ it("«Продолжить» with unsent letters brings them by room.resume (rea
     share: { payload: { body: { ru: "строка" } } },
   });
 });
+
+it("a refused «Продолжить» brings back the ordinary editor and the draft with the reason (read-10 live-asks-keys-2)", async () => {
+  // another tab holds the room
+  const elsewhere = await goOnWith(kept(false), () => ({
+    ok: false,
+    status: 409,
+    json: null,
+    code: "open_elsewhere",
+  }));
+  await waitFor(() => expect(elsewhere.result.current.failed).toBe("other_tab"));
+  expect(elsewhere.result.current.shared).toBeNull();
+  await waitFor(() => expect(elsewhere.result.current.unsaved?.payload).toEqual({ body: { ru: "строка" } }));
+  elsewhere.unmount();
+  vi.restoreAllMocks();
+  // the room was made again by others, with another key
+  const other = await goOnWith(kept(true), () => ({ ok: false, status: 403, json: null, code: "bad_key" }));
+  await waitFor(() => expect(other.result.current.failed).toBe("failed"));
+  expect(other.result.current.shared).toBeNull();
+  await waitFor(() => expect(other.result.current.unsaved).not.toBeNull());
+});
