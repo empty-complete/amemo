@@ -139,7 +139,7 @@ test("черновик модели: одна фраза, что исходна�
   });
   await renderWithApp(<RecordParts view={v} />, "/");
   expect(
-    await screen.findByText("Исходная запись станет заменённой, когда человек проверит это отклонение."),
+    await screen.findByText("Исходная запись заменится, когда человек проверит отклонение."),
   ).toBeInTheDocument();
 });
 
@@ -447,9 +447,7 @@ test("«было» не загрузилось — форма говорит о�
     ),
   );
   await renderWithApp(<DeviationForm was="atm:gone" />, "/new");
-  expect(
-    await screen.findByText("Запись «Было» не загрузилась. Уберите её и выберите снова."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("«Было» не загрузилось. Выберите запись снова.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
 });
 
@@ -492,7 +490,7 @@ test("«было» из кристалла, где человек только �
   );
   await renderWithApp(<DeviationForm was="atm:ro" />, "/new");
   expect(
-    await screen.findByText("В кристалл этой записи писать нельзя. Выберите другую запись."),
+    await screen.findByText("В кристалл этой записи писать нельзя. Выберите другую."),
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
 });
@@ -528,9 +526,7 @@ test("«было» текстом в кристалле, где человек �
     await user.click(await screen.findByRole("button", { name: "Вписать текстом" }));
     await user.type(screen.getByLabelText("Было"), "Анкер М10");
     expect(
-      await screen.findByText(
-        "В выбранный кристалл писать нельзя. Выберите в переключателе другой кристалл или запись «Было».",
-      ),
+      await screen.findByText("В этот кристалл писать нельзя. Выберите другой или запись «Было»."),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Запомнить" })).toHaveAttribute("aria-disabled", "true");
   } finally {

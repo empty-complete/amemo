@@ -12,7 +12,7 @@ test("a kind with a profile shows its properties: summary in words and every fie
   const line = "Известно 2 из 7. 1 расхождение, 1 открытый вопрос, нет 1 обязательного поля.";
   expect(within(region).getByRole("img", { name: line })).toBeInTheDocument();
   expect(within(region).getByText(line)).toBeInTheDocument();
-  expect(within(region).getByText("Какие поля не заполнены")).toBeInTheDocument();
+  expect(within(region).getByText("Что не заполнено")).toBeInTheDocument();
   // group titles come from the pack vocabulary, which may arrive after the card
   const measure = await within(region).findByRole("region", { name: "Измерение" });
   expect(within(measure).getByText("0…100 %")).toBeInTheDocument();
