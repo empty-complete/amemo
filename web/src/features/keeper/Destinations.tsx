@@ -40,7 +40,7 @@ export function Destinations({ scope }: { scope: unknown[] }) {
         <Row
           key={d.purpose}
           label={t(`keeper.destination_${d.purpose}`)}
-          hint={t(`keeper.destination_${d.purpose}_hint`)}
+          info={t(`keeper.destination_${d.purpose}_hint`)}
         >
           {d.purpose === "catalyst" ? (
             <span>{d.name ?? d.crystal}</span>

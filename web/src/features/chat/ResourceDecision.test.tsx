@@ -53,7 +53,7 @@ test("подписка упёрлась в лимит: один вопрос н�
 });
 
 test.each([
-  ["provider_refused", /Нет входа в Claude Code или Codex/],
+  ["provider_refused", /Войдите в Claude Code или Codex/],
   ["provider_failed", /Claude Code или Codex не отвечает\. Продолжить/],
   ["runs_limit", /Запусков Каталиста за сутки больше нет/],
 ] as const)("причина %s — свой короткий текст", async (reason, text) => {
@@ -148,9 +148,7 @@ test("независимой проверке остался только клю
   await renderWithApp(
     <ResourceDecision job={job({ ...question, switch: "independent_review" })} refresh={() => {}} />,
   );
-  expect(
-    await screen.findByText("Независимой проверке нужна другая модель. Сейчас это только Ключ API OpenAI."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Для независимой проверки нужна другая модель.")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "На ключе API" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Подождать" })).toBeNull();
 });

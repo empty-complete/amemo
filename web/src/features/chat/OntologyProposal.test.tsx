@@ -22,7 +22,9 @@ const preview = {
 
 test("an answer that is not a schema is one short line, with nothing to apply", async () => {
   await renderWithApp(<OntologyProposal answer={{ crystal: CRYSTAL, invalid: true }} />);
-  expect(await screen.findByText("Ответ не похож на схему.")).toBeInTheDocument();
+  expect(
+    await screen.findByText("Схема не получилась. Опишите её подробнее и отправьте ещё раз."),
+  ).toBeInTheDocument();
   expect(screen.queryByRole("button")).toBeNull();
 });
 

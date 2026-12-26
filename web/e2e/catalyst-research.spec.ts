@@ -103,7 +103,7 @@ test("a literature review goes from the offer to one confirmed atom", async ({ p
   await page.locator(".sidebar__keeper").click();
   const panel = page.locator("#agent-chat-panel");
   // research does not need a connected chat model: the composer with a chosen context is enough
-  await panel.getByRole("button", { name: "Начать запрос с выбором контекста" }).click();
+  await panel.getByRole("button", { name: "Выбрать контекст" }).click();
   await panel.getByRole("textbox").last().fill("/literature_review Что результат MLP говорит о восприятии?");
   const card = panel.getByRole("region", { name: "Исследование" });
   await card.getByRole("button", { name: "Литературный обзор" }).click();

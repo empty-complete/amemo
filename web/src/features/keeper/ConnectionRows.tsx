@@ -57,17 +57,27 @@ function ProviderPicker({
     >
       <RacButton className="fld agentsel__btn">
         <SelectValue className="agentsel__value" />
-        <Icon name="chev" size={10} className="agentsel__chev" />
+        <Icon name="down" size={14} className="agentsel__chev" />
       </RacButton>
       <Popover className="crymenu agentsel__menu" placement="bottom start" offset={4}>
         <ListBox className="crymenu__list">
           <ListBoxItem id={NONE} textValue={t("keeper.agent_none")} className="crymenu__item">
-            <span className="crymenu__name">{t("keeper.agent_none")}</span>
+            {({ isSelected }) => (
+              <>
+                <span className="crymenu__name">{t("keeper.agent_none")}</span>
+                {isSelected && <Icon name="check" />}
+              </>
+            )}
           </ListBoxItem>
           {providers.map((p) => (
             <ListBoxItem key={p.id} id={p.id} textValue={p.name} className="crymenu__item">
-              <ProviderMark id={p.id} size={20} />
-              <span className="crymenu__name">{p.name}</span>
+              {({ isSelected }) => (
+                <>
+                  <ProviderMark id={p.id} size={20} />
+                  <span className="crymenu__name">{p.name}</span>
+                  {isSelected && <Icon name="check" />}
+                </>
+              )}
             </ListBoxItem>
           ))}
         </ListBox>
@@ -118,19 +128,22 @@ function ModelPicker({
             )
           }
         </SelectValue>
-        <Icon name="chev" size={10} className="agentsel__chev" />
+        <Icon name="down" size={14} className="agentsel__chev" />
       </RacButton>
       <Popover className="crymenu agentsel__menu modelsel__menu" placement="bottom start" offset={4}>
         <ListBox className="crymenu__list">
           {models.map((m) => (
             <ListBoxItem key={m.id} id={m.id} textValue={m.label} className="crymenu__item modelsel__item">
-              <span className="crymenu__name">{m.label}</span>
-              {m.aliases.length > 0 && (
-                <span className="modelsel__alias" title={t("keeper.alias_title")}>
-                  {m.aliases.join(", ")}
-                </span>
+              {({ isSelected }) => (
+                <>
+                  <span className="crymenu__name">{m.label}</span>
+                  {m.aliases.includes("default") && (
+                    <span className="modelsel__default">{t("keeper.model_default")}</span>
+                  )}
+                  <code className="modelsel__id">{m.id}</code>
+                  {isSelected && <Icon name="check" />}
+                </>
               )}
-              <code className="modelsel__id">{m.id}</code>
             </ListBoxItem>
           ))}
         </ListBox>

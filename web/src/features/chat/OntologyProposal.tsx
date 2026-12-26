@@ -16,7 +16,7 @@ export function OntologyProposal({ answer }: { answer: OntologyAnswer }) {
   const qc = useQueryClient();
   const [state, setState] = useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = useState("");
-  if (answer.invalid || !answer.preview) return <p role="status">{t("dialogue.ontology_invalid")}</p>;
+  if (answer.invalid || !answer.preview) return <p role="alert">{t("dialogue.ontology_invalid")}</p>;
   const preview = answer.preview;
   const apply = async () => {
     if (!preview.preview) return;
