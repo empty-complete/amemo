@@ -9,8 +9,11 @@ from test_service_write import PERSON, V1
 
 pytest_plugins = ["test_service_write"]
 
-PAGES = ["Wind loads on glass facades. Ivanov I.", "Introduction: page two of the report.",
-         "Page three holds the private middle of the report.", "References. Publisher ACME, 2020."]
+# at least MIN_CHARS_PER_PAGE (50) letters a page on average: a shorter PDF counts as one without a text layer
+PAGES = ["Wind loads on glass facades. Ivanov I. A report of the facade laboratory.",
+         "Introduction: page two of the report, where the method is described.",
+         "Page three holds the private middle of the report, never sent to a model.",
+         "References. Publisher ACME, 2020. The last page of the report ends here."]
 
 
 def _card(kb, store, tmp_path):
@@ -35,15 +38,17 @@ def test_p11_5_ask_sends_pages_one_two_and_last_fills_empty_fields_and_proposes_
         return json.dumps({"title": "Wind loads on glass facades", "publisher": "ACME",
                            "issued": {"date-parts": [[2020]]}, "author": [{"family": "Ivanov", "given": "I."}]})
 
+    before = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]["bib"]["title"]
     got = cards_fill.ask(kb, store, card, agent=PERSON, generate=model)
     [prompt] = asked
     assert PAGES[0][:20] in prompt and PAGES[1][:20] in prompt and PAGES[3][:20] in prompt
     assert "private middle" not in prompt
     payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
-    # empty fields: written with the origin agent; the title came from the file name: a proposal, not overwritten
+    # empty fields: written with the origin agent; the title was there before (file name or step 1): a proposal,
+    # not overwritten
     assert set(got["written"]) == {"publisher", "issued", "author"}
     assert payload["bib"]["publisher"] == "ACME" and payload["bib_by"]["publisher"] == "agent"
-    assert payload["bib"]["title"] == "wind"
+    assert before and before != "Wind loads on glass facades" and payload["bib"]["title"] == before
     fields = kb.execute("SELECT origin, fields FROM card_proposal WHERE id = %s", (got["proposal"],)).fetchone()
     assert fields[0] == "agent" and fields[1]["title"]["value"] == "Wind loads on glass facades"
 

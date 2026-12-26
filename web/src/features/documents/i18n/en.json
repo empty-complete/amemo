@@ -320,6 +320,36 @@
         "replace": "Replace",
         "beside": "Save beside"
       }
+    },
+    "import": {
+      "do": {
+        "import": "Import",
+        "run": "Import",
+        "undo": "Undo"
+      },
+      "entries": "Entries: {{count}}",
+      "new": "New: {{count}}",
+      "known": "Known: {{count}}",
+      "encoding": "Encoding",
+      "unread": "Not read: {{count}}",
+      "line": "line {{line}}",
+      "done": "Added: {{added}} · Proposals: {{proposals}}",
+      "undone": "Undone"
     }
+  },
+  "docs_cloud": {
+    "from": "From: {{name}}",
+    "copies": "Members may still have copies.",
+    "taken": "The author took back: {{count}}",
+    "by_author": "Checked by the author",
+    "by_member": "Checked by a member",
+    "who": "{{name}}, {{date}}",
+    "do": {
+      "take_back": "Take back",
+      "remove": "Remove",
+      "keep": "Keep",
+      "attach": "Attach files"
+    },
+    "missing": "Not found: {{count}}"
   }
 }

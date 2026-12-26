@@ -21,7 +21,8 @@ import { passRequest, useMaintenance, usePassRequested } from "../maintenance/ap
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import { linkState } from "../team/state";
 import { useUpdates } from "../updates/updates";
-import { MinePoint, NewId, SaveKeyPoint } from "./NewId";
+import { AcceptedPoint, AsksPoint } from "./AskPoints";
+import { MadeOnPoint, MinePoint, NewId, SaveKeyPoint } from "./NewId";
 import { NewMember } from "./NewMember";
 import { usePoint } from "./points";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
@@ -463,6 +464,9 @@ export function StatusBar({ onChat }: { onChat: () => void }) {
           <NewId />
           <SaveKeyPoint />
           <MinePoint />
+          <MadeOnPoint />
+          <AcceptedPoint />
+          <AsksPoint />
           <PointItem />
           <Background />
           <Cloud />

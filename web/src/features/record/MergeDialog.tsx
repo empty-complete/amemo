@@ -93,6 +93,7 @@ export function MergeDialog({
   onClose,
   onMerged,
   crystal,
+  edition,
 }: {
   current: Rec;
   kind: string;
@@ -103,6 +104,9 @@ export function MergeDialog({
   reviewItem?: string;
   onClose: () => void;
   onMerged?: (r: MergeResult) => void;
+  /** «Другая редакция» (literature 5.9): only the values that differ are chosen, the older card stays, and the
+   * choices go with the edition request instead of a merge. */
+  edition?: (choices: Record<string, "survivor" | "retired">) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -139,6 +143,19 @@ export function MergeDialog({
   );
   const submit = async () => {
     if (!other || !body) return;
+    if (edition) {
+      setBusy(true);
+      setError(null);
+      try {
+        await edition(choices);
+        onClose();
+      } catch (e) {
+        setError(errorText(e, t("region.offline")));
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const text: MergeText = {
       label: { ...(body.label ?? {}), [slot]: label.trim() },
       aliases: aliases
@@ -173,9 +190,11 @@ export function MergeDialog({
     <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
       <Modal className="modal modal--wide merge">
         <Dialog className="modal__in" aria-describedby="merge-text">
-          <Heading slot="title">{t("merge.title")}</Heading>
+          <Heading slot="title">{edition ? t("docs.pair.do.edition") : t("merge.title")}</Heading>
           <p id="merge-text">{t("merge.intro", { label: current.label })}</p>
-          {!other ? (
+          {edition && other ? (
+            preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>
+          ) : !other ? (
             <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
           ) : (
             <>
@@ -224,35 +243,6 @@ export function MergeDialog({
                   onChange={(e) => setSummary(e.target.value)}
                 />
               </label>
-              {conflicts.length > 0 && (
-                <fieldset className="merge__conflicts">
-                  <legend className="merge__lbl">{t("merge.choose")}</legend>
-                  {conflicts.map((c) => (
-                    <RadioGroup
-                      key={c.field}
-                      aria-label={field(c.field)}
-                      className="merge__keep"
-                      value={choices[c.field] ?? null}
-                      onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v as "survivor" | "retired" }))}
-                    >
-                      <span className="merge__lbl">{field(c.field)}</span>
-                      {(["survivor", "retired"] as const).map((side) => (
-                        <Radio key={side} value={side} className="merge__opt">
-                          {({ isSelected }) => (
-                            <>
-                              <span className="merge__name">{shown(c[side])}</span>
-                              <span className="muted merge__when">
-                                {side === "survivor" ? t("merge.from_kept") : t("merge.from_other")}
-                              </span>
-                              {isSelected && <Icon name="check" />}
-                            </>
-                          )}
-                        </Radio>
-                      ))}
-                    </RadioGroup>
-                  ))}
-                </fieldset>
-              )}
               {!!preview.data?.changes?.length && (
                 <p className="muted">
                   {t("merge.changes")}: {preview.data.changes.map(field).join(", ")}
@@ -271,6 +261,35 @@ export function MergeDialog({
               )}
             </>
           )}
+          {other && conflicts.length > 0 && (
+            <fieldset className="merge__conflicts">
+              <legend className="merge__lbl">{t("merge.choose")}</legend>
+              {conflicts.map((c) => (
+                <RadioGroup
+                  key={c.field}
+                  aria-label={field(c.field)}
+                  className="merge__keep"
+                  value={choices[c.field] ?? null}
+                  onChange={(v) => setChoices((x) => ({ ...x, [c.field]: v as "survivor" | "retired" }))}
+                >
+                  <span className="merge__lbl">{field(c.field)}</span>
+                  {(["survivor", "retired"] as const).map((side) => (
+                    <Radio key={side} value={side} className="merge__opt">
+                      {({ isSelected }) => (
+                        <>
+                          <span className="merge__name">{shown(c[side])}</span>
+                          <span className="muted merge__when">
+                            {side === "survivor" ? t("merge.from_kept") : t("merge.from_other")}
+                          </span>
+                          {isSelected && <Icon name="check" />}
+                        </>
+                      )}
+                    </Radio>
+                  ))}
+                </RadioGroup>
+              ))}
+            </fieldset>
+          )}
           {error && (
             <p className="fielderr" role="alert">
               {error}
@@ -283,12 +302,16 @@ export function MergeDialog({
             <Button
               size="sm"
               isDisabled={
-                !other || !body || !label.trim() || busy || conflicts.some((c) => !choices[c.field])
+                !other ||
+                !body ||
+                (!edition && !label.trim()) ||
+                busy ||
+                conflicts.some((c) => !choices[c.field])
               }
               onPress={submit}
             >
-              <Icon name="merge" />
-              {t("merge.do")}
+              <Icon name={edition ? "fork" : "merge"} />
+              {edition ? t("docs.pair.do.edition") : t("merge.do")}
             </Button>
           </div>
         </Dialog>

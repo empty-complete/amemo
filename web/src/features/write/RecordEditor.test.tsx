@@ -14,11 +14,11 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { rememberCrystal } from "../crystals/choice";
+import { SharedText } from "../live/collab";
+import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
-import { SharedText } from "../live/collab";
-import type { Together } from "../live/Together";
 import { RecordEditor } from "./RecordEditor";
 import { resetQueue, UNDO_MS } from "./submitQueue";
 
@@ -658,4 +658,18 @@ test("a shared text once written reads the record again (read-6 live-moved-4)", 
   expect(together.save).toHaveBeenCalled();
   expect(stale).toHaveBeenCalledWith({ queryKey: ["record"] });
   stale.mockRestore();
+});
+
+test("the title of a card with a bibliographic title cannot be typed in the note editor", async () => {
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), kind: "document", label: "Ветер" }}
+      recordId="atm:0190f0a0-0000-7000-8000-000000000001"
+      base={{ kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } }}
+      draftKey="card-title"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveAttribute("readonly");
 });

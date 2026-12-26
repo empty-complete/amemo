@@ -74,6 +74,8 @@ export async function markDistinct(body: {
   reason?: string;
   review_item?: string;
   answer?: "edition";
+  /** with answer edition: which value stays where the cards differ (the conflicts of the merge preview) */
+  choices?: Record<string, "survivor" | "retired">;
 }) {
   return data(await api.POST("/duplicates/distinct", { body }));
 }

@@ -176,9 +176,10 @@ async def send_files(request: Request) -> JSONResponse:
     from ..zotero import send
     body, store = await _body(request), request.app.state.store
     mode = body.get("files", "stored") if isinstance(body, dict) else "stored"
-    library = _send_body(body)["library"] if isinstance(body, dict) else "user"
+    parsed = _send_body(body) if isinstance(body, dict) else {"library": "user"}
+    library, records = parsed["library"], parsed.get("records")     # records: the cards of the window only
     return JSONResponse(await _call(request, _guard(lambda conn: send.files(conn, store, mode=mode, library=library,
-                                                                            base=BASE))))
+                                                                            base=BASE, records=records))))
 
 
 ROUTES = [

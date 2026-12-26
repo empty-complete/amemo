@@ -787,6 +787,8 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         warnings.append(f"{len(missing)} files are not here and are left out: {', '.join(missing)}")
     if warnings:
         manifest = {**manifest, "warnings": warnings}
+    if missing:                                     # «Не найдено: N» under «Приложить файлы» (lit-31)
+        manifest = {**manifest, "missing_files": len(missing)}
     return manifest
 
 

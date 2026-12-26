@@ -171,13 +171,17 @@ def _keys_state(conn: psycopg.Connection, crystal, role: str | None, person) -> 
 
 def _team_state(conn: psycopg.Connection, role: str | None) -> dict:
     """«Кто приглашает» в состоянии: pass_on всем; администратору — team.joined, номер последней строки журнала
-    «вошёл по приглашению не-администратора», и имя вошедшего (точка «Новый участник»)."""
+    «вошёл по приглашению не-администратора», и имя вошедшего (точка «Новый участник»), и team.asks — сколько
+    заявок ждут ответа (точка «Заявки: N»)."""
     from . import team
     if not team.initialised(conn):
         return {}
     out: dict = {"pass_on": team.pass_on(conn)}
     if role == "admin":
         out["team"] = team.joined(conn)
+        if conn.execute("SELECT to_regclass('access_ask')").fetchone()[0] is not None:
+            from . import asks
+            out["team"]["asks"] = asks.waiting_count(conn)       # net-14: the point «Заявки: N»
     return out
 
 
@@ -856,6 +860,9 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
         if version is not None:
             if want is not None and want.get("digest") != version[0]:
                 return "object_conflict", used
+            if (want is None or want.get("stored") is not False) and _late_bytes(conn, store, state_dir, object_id, n,
+                                                                                 version[0], person, crystal, agent):
+                used.append(_staged(state_dir, version[0], person))
             continue
         if o is None or want is None:
             return "object_missing", used
@@ -925,6 +932,31 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
     return None, used
 
 
+def _late_bytes(conn, store, state_dir, object_id, n: int, digest, person, crystal, agent: str) -> bool:
+    """Bytes that come for a version sent without them before (sync_file: no sender, not taken back), with another
+    record that cites it: kept now, so the file reaches the members after all (reading copies-send-4). True when the
+    staged file was used."""
+    if crystal is None or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        return False
+    if conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s AND sent_by IS NULL AND removed_at IS "
+                    "NULL", (crystal, digest)).fetchone() is None:
+        return False
+    path = _staged(state_dir, digest, person)
+    if not path.is_file():
+        return False
+    if copies.where(conn, store, digest) is None:
+        name = conn.execute("SELECT original_name FROM object WHERE id = %s", (object_id,)).fetchone()
+        name = (name[0] if name else None) or "file"
+        message = f"amemo sync: obj:{object_id}"
+        if not copies.add_in_row(conn, store, object_id, n, path, name, digest, user=agent, message=message,
+                                 origin="fetched"):
+            if store.version_digest(object_id, n) != digest:
+                return False                     # another file stands under n in the store: nothing is overwritten
+            copies.add(conn, store, object_id, n, path, name, digest, user=agent, message=message, origin="fetched")
+    _sent_file(conn, crystal, digest, person)
+    return True
+
+
 def _held_unnamed(conn, store, crystal, digest: str) -> bool:
     """The bytes of a file sent before 0072 are here and no row of sync_file names them: a version without bytes
     under another object id must not mark them as never sent and take them from every member (reading copies-send-3).
@@ -950,9 +982,32 @@ def _sent_file(conn, crystal, digest: str, person) -> None:
     without them before make it stored."""
     if crystal is None:
         return
+    row = conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s", (crystal, digest)).fetchone()
+    if row is None and conn.execute("SELECT count(DISTINCT object_id) > 1 FROM object_version WHERE digest = %s",
+                                    (digest,)).fetchone()[0]:
+        # the same bytes came earlier under another object, before 0072 (no row): the newcomer is not named the
+        # sender of the older file (read-7 files-lists-1); take_back finds the sender of each object by its records
+        return
+    # a file taken back and sent again is stored again (read-7 files-lists-1)
     conn.execute("INSERT INTO sync_file (crystal, digest, sent_by) VALUES (%s, %s, %s) ON CONFLICT (crystal, digest) "
                  "DO UPDATE SET sent_by = EXCLUDED.sent_by, sent_at = now(), removed_by = NULL, removed_at = NULL "
-                 "WHERE sync_file.sent_by IS NULL", (crystal, digest, person))
+                 "WHERE sync_file.sent_by IS NULL OR sync_file.removed_at IS NOT NULL", (crystal, digest, person))
+
+
+def _objects_of(conn, digest: str) -> list:
+    return [r[0] for r in conn.execute("SELECT DISTINCT object_id FROM object_version WHERE digest = %s ORDER BY "
+                                       "object_id", (digest,)).fetchall()]
+
+
+def _senders(conn, digest: str) -> dict:
+    """Who brought each object that holds this digest: the person of the first record citing it (a source or an
+    attachment). An object no record cites has no sender here."""
+    return dict(conn.execute(
+        "SELECT DISTINCT ON (v.object_id) v.object_id, c.person FROM object_version v "
+        "JOIN atom_revision r ON EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = r.id AND s.object_id = "
+        "v.object_id) OR r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || "
+        "v.object_id::text)) JOIN changeset c ON c.id = r.changeset_id "
+        "WHERE v.digest = %s AND c.person IS NOT NULL ORDER BY v.object_id, r.recorded_at, r.id", (digest,)).fetchall())
 
 
 def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str | None) -> dict:
@@ -966,32 +1021,78 @@ def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str
                            (crystal, digest)).fetchone()
         if row is not None and row[0] is None:
             raise SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
-        if row is not None and row[1] is not None:
-            return {"digest": digest, "taken": True}
         known = conn.execute("SELECT 1 FROM object_version WHERE digest = %s", (digest,)).fetchone()
         if row is None and known is None:
             raise SyncError("no file of the team crystal has this content", code="not_found", status=404)
-        if role != "admin" and (row is None or row[0] != person):
+        # the taking back is of a sending, not of a fingerprint (read-7 files-lists-1): a member takes back the
+        # objects they brought; the same file another member sent stays for everybody
+        senders = _senders(conn, digest)
+        admin = role == "admin"
+        mine = {o for o, who in senders.items() if who == person}
+        if row is not None and row[0] == person:
+            mine |= {o for o in _objects_of(conn, digest) if o not in senders}
+        if not admin and not mine:
             raise SyncError("only the person who sent the file or an administrator takes it back", code="not_yours",
                             status=403)
-        if row is None:
+        drop_from = set(_objects_of(conn, digest)) if admin else mine
+        others = sorted((o for o in _objects_of(conn, digest) if o not in drop_from), key=str)
+        if others:
+            # another person's object still holds the bytes: they stay, and that person is now the sender
+            heir = senders.get(others[0])
+            if heir is None:                       # its sender is unknown (before 0072): no row, as then
+                conn.execute("DELETE FROM sync_file WHERE crystal = %s AND digest = %s", (crystal, digest))
+            else:
+                conn.execute("INSERT INTO sync_file (crystal, digest, sent_by) VALUES (%s, %s, %s) ON CONFLICT (crystal, "
+                             "digest) DO UPDATE SET sent_by = EXCLUDED.sent_by, removed_by = NULL, removed_at = NULL",
+                             (crystal, digest, heir))
+        elif row is None:
             conn.execute("INSERT INTO sync_file (crystal, digest, sent_by, removed_by, removed_at) "
                          "VALUES (%s, %s, NULL, %s, now())", (crystal, digest, person))
-        else:
+        elif row[1] is None:
             conn.execute("UPDATE sync_file SET removed_by = %s, removed_at = now() WHERE crystal = %s AND digest = %s",
                          (person, crystal, digest))
-        # the bytes go with an object whose every version with bytes is taken back or never sent
+        if not others:
+            # the text of its pages goes with the file: page text never stays on the server for others (read-7
+            # files-lists-2, literature 10.2)
+            conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+            conn.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
+            conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+        # the bytes go with an object whose every version with bytes is taken back or never sent; a repeated
+        # taking back still drops bytes that lie in the store
         drop = [r[0] for r in conn.execute(
-            "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND NOT EXISTS (SELECT 1 FROM "
+            "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND v.object_id = ANY(%(m)s) "
+            "AND NOT EXISTS (SELECT 1 FROM "
             "object_version o WHERE o.object_id = v.object_id AND o.digest IS NOT NULL AND o.digest <> %(d)s AND "
             "NOT EXISTS (SELECT 1 FROM sync_file f WHERE f.crystal = %(c)s AND f.digest = o.digest AND "
-            "(f.sent_by IS NULL OR f.removed_at IS NOT NULL)))", {"d": digest, "c": crystal}).fetchall()]
+            "(f.sent_by IS NULL OR f.removed_at IS NOT NULL)))",
+            {"d": digest, "c": crystal, "m": sorted(drop_from, key=str)}).fetchall()]
+    dropped = []
     for object_id in drop:
         try:
             store.drop(object_id)
+            dropped.append(object_id)
         except Exception:                          # noqa: BLE001 — the bytes stay unread: stored() says not_sent
             log.warning("take back: the bytes of %s stay in the store", object_id, exc_info=True)
+    _forget_dropped(conn, store, dropped)
     return {"digest": digest, "taken": True}
+
+
+def _forget_dropped(conn, store, dropped: list) -> None:
+    """The rows of object_copy of the objects whose bytes were dropped go, as in copies.forget: a row left behind made
+    every later full snapshot demand the copy (reading files-lists-3). A digest found in another object of the store
+    is noted there."""
+    if not dropped or conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is None:
+        return
+    from . import objects
+    with conn.transaction():
+        objects._lock(conn)
+        digests = [r[0] for r in conn.execute(
+            "DELETE FROM object_copy WHERE layout = 'object' AND object_id = ANY(%s) RETURNING digest",
+            (dropped,)).fetchall()]
+        for d in digests:
+            got = copies.where(conn, store, d)
+            if got is not None:
+                copies._note(conn, d, got[0], got[1] if got[0] == "object" else None, got[2], "before", None)
 
 
 log = logging.getLogger(__name__)
@@ -1183,12 +1284,14 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
 
 
 def _keep_witnesses(conn, items: list, *, person, agent: str, crystal) -> list[str]:
-    """lit-30a: witnesses of a unit, each kept or refused in order; the records are written in any case. A check is
-    a person's: a token of a model keeps none."""
+    """lit-30a: witnesses of a unit, each kept or refused in order; the records are written in any case. A unit
+    sent under a model's name (a record a program wrote) still carries the person's signed checks: those go to
+    witness.take, which wants a fitting signature of the token's person; an unsigned one is refused there
+    (read-7 witness-programs-3)."""
     from . import witness
-    if not agent.startswith("person:"):
-        return [witness.REFUSED] * len(items)
-    return [witness.take(conn, item, person=person, crystal=crystal) for item in items]
+    model = not agent.startswith("person:")
+    return [witness.REFUSED if model and not (isinstance(item, dict) and "signed" in item)
+            else witness.take(conn, item, person=person, crystal=crystal) for item in items]
 
 
 def _keep_signatures(conn, records_: list[dict], *, person, agent: str, crystal) -> dict[str, str]:

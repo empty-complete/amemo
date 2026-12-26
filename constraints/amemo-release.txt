@@ -43,6 +43,10 @@ av==19.1.0 \
     --hash=sha256:e4fb20a760c25339253716d4b5e726bbd5a6d0738116a97cc944378f42086940 \
     --hash=sha256:e92c78db0059ae11956c4f54c9e6109e382c848c3989eec648988a36159881c5
     # via faster-whisper
+bibtexparser==2.1.0 \
+    --hash=sha256:3b4b1de50ce45ee9091ccca72e1efc8732ab3ef615b70bcecc537c17cd84753e \
+    --hash=sha256:9f48851eef4693cb7ef6897f7628966c5d0ef49b6403b13a862679a4c313d176
+    # via -r amemo.in
 certifi==2026.11.20 \
     --hash=sha256:7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f \
     --hash=sha256:af1cb240a8133f105aa52684a3a3258339d7f2fd0bd4e2812698ff5cf5588c4e
@@ -1528,6 +1532,12 @@ pyjwt==2.15.1 \
     --hash=sha256:42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193 \
     --hash=sha256:4f259e80cdfb6b3fc18a7de51fd1ef9ec79652f25019bae68975ca2468a34df8
     # via mcp
+pylatexenc==2.11 \
+    --hash=sha256:305a072a99ce736246049c9da05841b9d718c0f7ea8888f5f596cf15cb621053 \
+    --hash=sha256:e78e7391d6c104f1ed150e21cfaa58016cdb50aa54406a2eecb793649ffdfdd0
+    # via
+    #   -r amemo.in
+    #   bibtexparser
 pymupdf==2.3 \
     --hash=sha256:2750f14124e11712b714b13a1c51ed6c501901749179587f460149c0ff3f6e22 \
     --hash=sha256:502d97177cac9e5d65c69d0b299c1fe7cbfef56473ff5cf12d27fb10237d5f9f \

@@ -140,7 +140,7 @@ def test_a_fresh_second_computer_takes_the_id_of_the_link_and_a_server_naming_an
                 "member": {"uid": body["uid"], "name": "Анна", "role": "member"}}
 
     monkeypatch.setattr(remote, "_request", answer)
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: None)
     mine = identity.show(kb, PERSON)["uid"]
     assert mine != anna
     link = _link({"v": 1, "uid": anna, "name": "Анна", "crystals": [

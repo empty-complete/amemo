@@ -47,7 +47,8 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   ).toBe(true);
 
   await page.goto(`./records?folder=${encodeURIComponent(folder)}`);
-  await page.getByRole("checkbox").first().check();
+  // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
+  await page.getByRole("checkbox").first().locator("xpath=ancestor::label[1]").click();
   await page.getByRole("toolbar").getByRole("button", { name: "Список", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/Колмогоров/)).toBeVisible();
@@ -116,7 +117,8 @@ test("a long list shows its count and «Стоп» stops it", async ({ page }) =
     },
   );
   await page.goto("./records");
-  await page.getByRole("checkbox").first().check();
+  // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
+  await page.getByRole("checkbox").first().locator("xpath=ancestor::label[1]").click();
   await page.getByRole("toolbar").getByRole("button", { name: "Список", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/^Готово 1\s200 из 5\s000$/)).toBeVisible();

@@ -1,0 +1,10 @@
+[
+  {"id": "http://zotero.org/users/1/items/AB12CD34", "type": "article-journal", "title": "Thermal bridges in glass facades",
+   "container-title": "Building and Environment", "page": "101-110", "volume": "12", "issue": "3",
+   "DOI": "10.1016/j.example.2019.01.002", "language": "en", "keyword": "facade, glass", "note": "my private note",
+   "author": [{"family": "Müller", "given": "Hans"}, {"family": "Smith", "given": "John"}],
+   "issued": {"date-parts": [["2019", 3]]}, "citation-key": "muller_thermal_2019"},
+  {"id": "ivanov_glass_2015", "type": "book", "title": "Стекло в строительстве", "publisher": "Стройиздат",
+   "publisher-place": "Москва", "ISBN": "978-5-00000-000-2", "language": "ru",
+   "author": [{"family": "Иванов", "given": "Иван Иванович"}], "issued": {"date-parts": [[2015]]}}
+]

@@ -419,11 +419,40 @@ def _person_file(request: Request, conn) -> None:
                                "programs read it only after the box «For AI» is ticked")
 
 
-def get_object_content(request: Request) -> FileResponse:
+# a file of a cloud crystal that is not here answers in a plain line, not with an error page (lit-31): it opens in a
+# tab of its own
+CLOUD_LINES = {"taken": {"ru": "Автор забрал файл.", "en": "The author took the file back."},
+               "away": {"ru": "Файл в облачном кристалле. Нажмите «Открыть».",
+                        "en": "The file is in the cloud crystal. Press Open."}}
+
+
+def _cloud_line(request: Request, conn, error: Exception) -> Response | None:
+    from .. import cloud_file, lang
+    try:
+        oid = objects.object_uuid(request.path_params["id"])
+        n = int(request.path_params["n"])
+    except (ValueError, TypeError):
+        return None
+    row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (oid, n)).fetchone()
+    cloud = cloud_file.view(conn, oid, row[0]) if row and row[0] else None
+    if cloud is None:
+        return None
+    language = lang.current() or ("ru" if request.headers.get("accept-language", "").startswith("ru") else "en")
+    text = CLOUD_LINES["away" if cloud["stored"] else "taken"]["ru" if language == "ru" else "en"]
+    return Response(text, status_code=404, media_type="text/plain; charset=utf-8", headers=FILE_HEADERS)
+
+
+def get_object_content(request: Request) -> FileResponse | Response:
     with connection(request) as conn:
         _person_file(request, conn)
-        content = api.object_content(conn, request.app.state.store, request.path_params["id"],
-                                     request.path_params["n"])
+        try:
+            content = api.object_content(conn, request.app.state.store, request.path_params["id"],
+                                         request.path_params["n"])
+        except (api.CopyMissing, api.StoreUnavailable) as e:
+            line = None if request.app.state.team else _cloud_line(request, conn, e)
+            if line is None:
+                raise
+            return line
     return FileCopy(content.path, media_type=content.media_type, headers=FILE_HEADERS, filename=content.filename,
                     content_disposition_type="inline" if content.inline else "attachment")
 
@@ -848,7 +877,7 @@ async def mark_distinct(request: Request) -> JSONResponse:
         _person_of_the_app(request, "making two cards editions of one work")
         return JSONResponse(await _call(request, lambda conn: api.card_editions(
             conn, a=body.get("a"), b=body.get("b"), review_item=body.get("review_item"),
-            agent=request.state.agent, store=request.app.state.store)), status_code=201)
+            agent=request.state.agent, store=request.app.state.store, choices=body.get("choices"))), status_code=201)
     done = await _call(request, lambda conn: api.mark_distinct(
         conn, a=body.get("a"), b=body.get("b"), reason=body.get("reason"), review_item=body.get("review_item"),
         agent=request.state.agent, store=request.app.state.store))
