@@ -80,8 +80,11 @@ PACER = Pacer()
 
 # --- кому уйдёт карточка ---
 
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")      # jsonb PostgreSQL не примет NUL и одинокую половину пары
+
+
 def _text(value) -> str:
-    return " ".join(str(value).split()) if isinstance(value, (str, int, float)) else ""
+    return " ".join(_UNSTORABLE.sub("", str(value)).split()) if isinstance(value, (str, int, float)) else ""
 
 
 def route(bib: dict) -> tuple[str, str] | None:
@@ -182,7 +185,7 @@ def clean(raw: dict) -> dict:
     issued = _date(raw.get("issued")) or _date(raw.get("published-print")) or _date(raw.get("published-online"))
     if issued:
         out["issued"] = issued
-    doi = cards.doi(raw.get("DOI"))
+    doi = cards.doi(_text(raw.get("DOI")))
     if doi:
         out["DOI"] = doi
     isbn = [v for v in (raw.get("ISBN") if isinstance(raw.get("ISBN"), list) else [raw.get("ISBN")]) if _text(v)]
@@ -202,14 +205,15 @@ def flags(raw: dict) -> dict:
     out: dict = {}
     for update in raw.get("updated-by") or []:
         if isinstance(update, dict) and _text(update.get("type")).lower() == "retraction":
-            out["retracted"] = cards.doi(update.get("DOI")) or ""
+            out["retracted"] = cards.doi(_text(update.get("DOI"))) or ""
             break
     related = []
     relation = raw.get("relation") if isinstance(raw.get("relation"), dict) else {}
     for rel in ("is-preprint-of", "has-preprint"):
         for item in relation.get(rel) or []:
-            if isinstance(item, dict) and _text(item.get("id-type")).lower() == "doi" and cards.doi(item.get("id")):
-                related.append({"rel": rel, "DOI": cards.doi(item.get("id"))})
+            if isinstance(item, dict) and _text(item.get("id-type")).lower() == "doi" \
+                    and cards.doi(_text(item.get("id"))):
+                related.append({"rel": rel, "DOI": cards.doi(_text(item.get("id")))})
     if related:
         out["related"] = related
     return out

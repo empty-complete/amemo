@@ -119,6 +119,16 @@ def test_a_book_answer_for_a_short_file_is_the_container_of_a_chapter():
     assert patch["container-title"] == "Deep learning" and patch["type"] == "chapter" and "DOI" not in patch
 
 
+def test_an_answer_with_nul_or_a_lone_surrogate_is_stored_without_them():
+    # jsonb refuses both: kept, they failed the job's cursor and the same request went out again every second
+    raw = {"type": "journal-article", "title": ["Deep\x00 learning\ud800"], "DOI": "10.1038/nature\x0014539",
+           "author": [{"family": "LeCun\x00", "given": "Yann\udfff"}], "publisher": "\x00"}
+    got = lookup.clean(raw)
+    assert got == {"type": "article-journal", "title": "Deep learning", "DOI": "10.1038/nature14539",
+                   "author": [{"family": "LeCun", "given": "Yann"}]}
+    assert lookup.line(got).encode("utf-8")
+
+
 def test_route_and_plan_name_one_recipient_per_card_and_skip_empty_recipients():
     assert route({"DOI": "https://doi.org/10.1/X", "ISBN": "9780262035613"}) == ("doi", "10.1/x")
     assert route({"number": "arXiv:1706.03762v7"}) == ("arxiv", "1706.03762")
