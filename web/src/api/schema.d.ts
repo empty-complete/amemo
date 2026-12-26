@@ -6250,9 +6250,10 @@ export interface components {
             left?: unknown[] | null;
             at?: string | null;
         };
-        /** @description POST /live answer and room.freeze: {room, key} or {room, version, base, with, touched, unknown} */
+        /** @description POST /live answer, room.resume and room.freeze: {room, key}, {room, left} or {room, version, base, with, touched, unknown} */
         LiveRoomAnswer: {
             room?: string;
+            left?: string[];
             key?: string;
             version?: number;
             base?: number;
