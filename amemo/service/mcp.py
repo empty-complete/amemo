@@ -627,16 +627,19 @@ def build(runtime: Runtime) -> MCPServer:
             ctx: Context,
             refs: Annotated[list[str] | None, Field(description="записи atm: или ключи / record references")] = None,
             keys: Annotated[list[str] | None, Field(description="метки карточек / labels of cards")] = None,
+            text: Annotated[str | None, Field(description="текст статьи: метки [@a] и \\cite{a} / article text")]
+            = None,
             style: Annotated[str | None, Field(description="имя стиля / style name")] = None,
             order: Annotated[Literal["cited", "alpha"], Field(description="cited — as cited, alpha — by alphabet")]
             = "cited",
             language: Annotated[Literal["en", "ru"], Field(
                 description="language of the words of a CSL style without its own language")] = "en",
+            latin: Annotated[bool, Field(description="Latin script for Cyrillic cards (CSL styles)")] = False,
     ) -> CallToolResult:
         def work(conn, caller):
             from . import http_references
-            body = {"refs": refs, "keys": keys, "style": style or "elsevier-with-titles", "order": order,
-                    "language": language}
+            body = {"refs": refs, "keys": keys, "text": text, "style": style or "elsevier-with-titles",
+                    "order": order, "language": language, "latin": latin}
             try:
                 out = http_references.run(conn, body, use=False)
             except Exception as e:
@@ -644,7 +647,7 @@ def build(runtime: Runtime) -> MCPServer:
                 if refusal is None:
                     raise
                 raise refusal from None
-            return {k: out[k] for k in ("style", "order", "language", "lines", "text")}
+            return {k: out[k] for k in ("style", "order", "language", "lines", "text", "latex", "missing")}
         return await call(ctx, work)
 
     # --- graph roles (rules graph-roles/1): the service's computed summary and one bridge's witnesses, read in one

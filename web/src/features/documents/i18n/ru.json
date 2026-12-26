@@ -10,6 +10,7 @@
       "folder": "Папка",
       "create": "Создать",
       "more": "Ещё",
+      "check": "Проверить файлы",
       "choose": "Выбрать"
     },
     "empty": "Документов нет.",
@@ -23,9 +24,13 @@
         "more": "Ещё",
         "open": "Открыть",
         "reveal": "В папке",
-        "ai": "Для AI"
+        "ai": "Для AI",
+        "forget": "Забыть текст",
+        "locate": "Указать",
+        "find": "Найти"
       },
-      "fingerprint": "Отпечаток"
+      "fingerprint": "Отпечаток",
+      "other": "Это другой файл."
     },
     "jobs": {
       "read": "Прочитано {{done}} из {{total}}",
@@ -66,6 +71,46 @@
     "role": {
       "source": "Источник"
     },
+    "lookup": {
+      "do": {
+        "look": "В сети",
+        "search": "Искать",
+        "right": "Верно",
+        "wrong": "Не то",
+        "accept": "Принять"
+      },
+      "doi": "DOI уйдёт на doi.org и в его реестр.",
+      "arxiv": "Номер уйдёт в arXiv.",
+      "isbn": "ISBN уйдёт в OpenLibrary.",
+      "title": "Название уйдёт в Crossref.",
+      "many_doi_one": "{{count}} DOI уйдёт на doi.org и в его реестр.",
+      "many_doi_few": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_doi_many": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_doi_other": "{{count}} DOI уйдут на doi.org и в его реестр.",
+      "many_arxiv_one": "{{count}} номер уйдёт в arXiv.",
+      "many_arxiv_few": "{{count}} номера уйдут в arXiv.",
+      "many_arxiv_many": "{{count}} номеров уйдут в arXiv.",
+      "many_arxiv_other": "{{count}} номера уйдут в arXiv.",
+      "many_isbn_one": "{{count}} ISBN уйдёт в OpenLibrary.",
+      "many_isbn_few": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_isbn_many": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_isbn_other": "{{count}} ISBN уйдут в OpenLibrary.",
+      "many_title_one": "{{count}} название уйдёт в Crossref.",
+      "many_title_few": "{{count}} названия уйдут в Crossref.",
+      "many_title_many": "{{count}} названий уйдут в Crossref.",
+      "many_title_other": "{{count}} названия уйдут в Crossref.",
+      "nothing": "Ничего не нашлось.",
+      "busy": "Сервис занят.",
+      "offline": "Нет связи."
+    },
+    "text": {
+      "stay": "Цитаты останутся.",
+      "do": {
+        "forget": "Забыть",
+        "unused": "Забыть лишний"
+      },
+      "size": "Текст: {{size}}"
+    },
     "card": {
       "draft": "Черновик",
       "checked": "Проверено",
@@ -83,7 +128,17 @@
       "type": "Тип",
       "label": "Метка",
       "name_only": "Известно только имя файла.",
-      "file_away": "Файла здесь нет"
+      "file_away": "Файла здесь нет",
+      "retracted": "Отозвана"
+    },
+    "retract": {
+      "do": {
+        "open": "Отозванные",
+        "check": "Проверить"
+      },
+      "list": "Список скачается с GitLab.",
+      "found": "Отозвано: {{count}}",
+      "source": "Источник: {{source}}"
     },
     "proposal": {
       "title": "Предложение",
@@ -162,6 +217,16 @@
       "keyword": "Ключевые слова",
       "family": "Фамилия",
       "given": "Имя"
+    },
+    "find": {
+      "found": "Найдено {{found}} из {{total}}"
+    },
+    "checked": "Не найдено: {{not_found}} · Изменилось: {{changed}}",
+    "pair": {
+      "do": {
+        "edition": "Другая редакция"
+      },
+      "edition_done": "Две редакции одной работы."
     }
   }
 }

@@ -9,6 +9,7 @@ import { q } from "../../api/queries";
 import { markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import "../documents/i18n/load";
 import { MergeDialog } from "../record/MergeDialog";
 
 export function DuplicateDecide({
@@ -29,13 +30,25 @@ export function DuplicateDecide({
   const record = v.data?.record;
   const name = (p: unknown, ref: string) =>
     pickText((p as { label?: LangString }).label, i18n.language) || ref;
-  const different = async () => {
+  // «Другая редакция» (literature 5.9): two cards of one standard or law with files of different text
+  const bibType = (p: unknown) => (p as { bib?: { type?: string } } | undefined)?.bib?.type;
+  const editions =
+    !!pair &&
+    !!record &&
+    ["standard", "legislation"].includes(bibType(record.payload) ?? "") &&
+    bibType(record.payload) === bibType(pair.other.payload);
+  const different = async (answer?: "edition") => {
     if (!pair || !record) return;
     setError(null);
     try {
-      await markDistinct({ a: pair.other.ref, b: record.ref, review_item: itemId });
+      await markDistinct({
+        a: pair.other.ref,
+        b: record.ref,
+        review_item: itemId,
+        ...(answer ? { answer } : {}),
+      });
       refreshAfterMerge(qc);
-      onDone(t("dup.done_different"));
+      onDone(answer ? t("docs.pair.edition_done") : t("dup.done_different"));
     } catch (e) {
       setError(errorText(e, t("region.offline")));
     }
@@ -47,10 +60,21 @@ export function DuplicateDecide({
         <Icon name="clock" />
         {t("dup.later")}
       </Button>
-      <Button variant="outline" isDisabled={!pair} onPress={different} aria-describedby="dup-after-different">
+      <Button
+        variant="outline"
+        isDisabled={!pair}
+        onPress={() => void different()}
+        aria-describedby="dup-after-different"
+      >
         <Icon name="cross" />
         {t("dup.different")}
       </Button>
+      {editions && (
+        <Button variant="outline" onPress={() => void different("edition")}>
+          <Icon name="fork" />
+          {t("docs.pair.do.edition")}
+        </Button>
+      )}
       <Button
         className="pillbtn"
         isDisabled={!pair}

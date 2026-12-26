@@ -117,6 +117,7 @@ export function ConnectDialog({
   const [waiting, setWaiting] = useState(offered ?? null);
   const [name, setName] = useState<string | null>(null);
   const [rebuilt, setRebuilt] = useState<boolean | null>(null);
+  const [keep, setKeep] = useState<"full" | "brief">("full");
   const [step, setStep] = useState<Step>({ kind: "ask" });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ text: string; code?: string; info?: boolean } | null>(null);
@@ -214,6 +215,8 @@ export function ConnectDialog({
         rebuilt: seen?.rebuilt ? rebuilt : null,
         name: shownName.trim() || null,
         everywhere,
+        member: seen?.member?.uid ?? null,
+        keep,
       });
       setCode("");
       setText("");
@@ -258,10 +261,10 @@ export function ConnectDialog({
     ? null
     : seen.connected
       ? t("team.already")
-      : seen.you
-        ? t("team.you_author", { count: seen.you.author })
-        : seen.member?.name
-          ? t("team.you_there", { name: seen.member.name })
+      : seen.member?.name
+        ? t("team.you_there", { name: seen.member.name })
+        : seen.you
+          ? t("team.you_author", { count: seen.you.author })
           : seen.detached
             ? t("team.detached")
             : null;
@@ -416,6 +419,21 @@ export function ConnectDialog({
                 <small id={`${ids}-everywhere`} className="teamdlg__note">
                   {t("team.everywhere")}
                 </small>
+              )}
+              {seen && !seen.connected && (
+                <fieldset className="teamdlg__field">
+                  <legend id={`${ids}-keep`}>{t("team.keep")}</legend>
+                  <Radios
+                    row
+                    labelledBy={`${ids}-keep`}
+                    value={keep}
+                    onChange={setKeep}
+                    options={[
+                      { value: "full", label: t("team.keep_full") },
+                      { value: "brief", label: t("team.keep_brief") },
+                    ]}
+                  />
+                </fieldset>
               )}
               {failure && (
                 <p className="crymerge__error" role="alert">

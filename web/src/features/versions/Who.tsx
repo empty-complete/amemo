@@ -12,6 +12,9 @@ export function Who({ who }: { who: VersionPerson | null | undefined }) {
   return (
     <Author
       name={personName(t, who)}
+      person={
+        who.name && who.uid ? { uid: who.uid, name: who.name, num: who.num, label: who.label } : undefined
+      }
       agent={who.others ? null : who.agent}
       model={who.observed_model}
       effort={who.effort}

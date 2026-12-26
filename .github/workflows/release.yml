@@ -86,8 +86,10 @@ jobs:
           ls -l dist
       - name: No license text inside the packages (the author's name stays in the repository only)
         run: |
-          for f in dist/*.whl; do if unzip -Z1 "$f" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
-          for f in dist/*.tar.gz; do if tar -tzf "$f" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
+          # the licence of the citation styles (CC BY-SA 3.0) names nobody and has to travel with them
+          styles='amemo/packs/csl/styles/LICENSE$'
+          for f in dist/*.whl; do if unzip -Z1 "$f" | grep -v "$styles" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
+          for f in dist/*.tar.gz; do if tar -tzf "$f" | grep -v "$styles" | grep -i -E 'LICEN[CS]E'; then exit 1; fi; done
       - run: twine check --strict dist/*
       - name: amemo[web] from the built wheels in a clean environment
         env:

@@ -228,3 +228,14 @@ def test_a_document_card_fits_both_schemas():
                             "selectors": [{"type": "part", "value": "120-131"}]}]}
     assert pydantic_errors("AtomPayload", payload) == []
     assert json_errors("AtomPayload", payload) == []
+
+
+def test_p7_4_a_source_has_no_context_field():
+    """The text around a quote never travels in a body (literature, lit-11, П7.4): the schema has no field for it."""
+    data = example("atom_fact.yaml")
+    schema = json.loads(Path(JSON_SCHEMA).read_text(encoding="utf-8"))
+    assert '"context"' not in json.dumps(schema)
+    source = dict(data["sources"][0], context="…до цитаты и после неё…")
+    changed_data = dict(data, sources=[source, *data["sources"][1:]])
+    assert json_errors("AtomPayload", changed_data) != []
+    assert pydantic_errors("AtomPayload", changed_data) != []

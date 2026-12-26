@@ -13,6 +13,7 @@ import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
 import { CrystalSelect } from "../crystals/CrystalSelect";
 import { useCrystal } from "../crystals/choice";
+import { FarSearch } from "../crystals/far/FarSearch";
 import { kindChoice, kindCode } from "../records/kindChoice";
 import { recordPath } from "../records/RecordList";
 import { RowSyncMark } from "../team/marks";
@@ -399,6 +400,7 @@ export function SearchResults({ params }: { params: SearchParams }) {
           )}
         </>
       )}
+      <FarSearch q={params.q} />
     </section>
   );
 }

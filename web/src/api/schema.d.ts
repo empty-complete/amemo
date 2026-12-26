@@ -134,8 +134,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
         post: operations["makeReferenceList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/list/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The count of a long list job and, once it is done, the list itself; failed carries the refusal code (style_broken). Off on a team server */
+        get: operations["referenceListJob"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -383,6 +400,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Проверить файлы»: every place, a quick check by size and time, the fingerprint again only for changed files; a changed file becomes a new version (lit-9) */
+        post: operations["documentCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bytes of the stored text of pages: «Текст: 1,2 ГБ» (lit-11) */
+        get: operations["documentText"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/text/forget-unused": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Забыть лишний»: the text of versions no record cites that are not the newest version of their file (lit-11) */
+        post: operations["documentTextForgetUnused"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/jobs": {
         parameters: {
             query?: never;
@@ -428,6 +496,57 @@ export interface paths {
         put?: never;
         /** «Продолжить» a stopped job from its cursor (409 job_running while another of its kind runs) */
         post: operations["documentJobContinue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job */
+        post: operations["documentLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/lookup/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Верно» and «Принять»: the chosen candidates are written with the origin service; a field of a person and any field of a checked card become a proposal */
+        post: operations["documentLookupApply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/retractions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline) */
+        post: operations["documentRetractionsCheck"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1532,6 +1651,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people/me/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «It's not me»: the own card is signed again with not: true. Needs a shown card (409 no_card); the body as at «Show». no-store. Only the person of the app; off on a team server */
+        post: operations["denyClaims"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/me/before": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «No» at «You were»: the old id is kept apart and not asked again. Only the person of the app; off on a team server */
+        delete: operations["notBefore"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Clear»: every «Not met» without a mark goes; a threshold stays. Only the person of the app; off on a team server */
+        post: operations["clearPeopleNotMet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** «Pass cards between crystals» (pass, off at first) and «Receive» (get, on at first). Only the person of the app; off on a team server */
+        put: operations["changePeopleSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/team/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cards from outside on this server: the switch and their number. Administrator */
+        get: operations["getTeamPeople"];
+        /** Switch cards from outside {brought}; off removes the brought cards (thresholds stay); access log people_brought. Administrator */
+        put: operations["changeTeamPeople"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /** GET /team/people of the team server. Only a person. Off on a team server */
+        get: operations["getRemoteTeamPeople"];
+        /** PUT /team/people of the team server. Only a person. Off on a team server */
+        put: operations["changeRemoteTeamPeople"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people/me": {
         parameters: {
             query?: never;
@@ -2529,6 +2754,57 @@ export interface paths {
         };
         /** lookup.get_object + lookup.object_status */
         get: operations["getObject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/versions/{n}/place": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9) */
+        post: operations["objectVersionPlace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/forget-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Забыть текст»: the text of pages of every version of the object goes; the mark object_facts.forgotten_at stays, so opening, checking and finding read the text only into memory until a new quote of the person (lit-11) */
+        post: operations["objectForgetText"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/around": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The text around a quote, cut from the stored page text when shown; only the person of this service. Never a field of a source: no body, evidence, collection, export or cloud call carries it (lit-11) */
+        get: operations["objectAround"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4426,6 +4702,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/far/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Кратко» (net-9): a page of the list of a topic of a crystal kept in brief, from its server (a click); nothing is kept. state: fresh, no_connection or closed. Only a person */
+        get: operations["listFarRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/records/{wire}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A record of a crystal kept in brief, from its server; the page is kept (at most 200 a crystal). kept=1 — only the kept page. A failed request shows the kept page with state no_connection, gone or closed. Only a person */
+        get: operations["getFarRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/records/{wire}/own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Своя версия» from the kept page: links and sources that cannot be taken are named first — without sure, 409 left_out with links and sources, nothing written. Only a person */
+        post: operations["ownFarRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Недавние»: the kept pages of a crystal kept in brief, newest first; no request to the server. Only a person */
+        get: operations["listFarRecent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/objects/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A file of a source of a crystal kept in brief, from its server; not kept here. Only a person */
+        get: operations["getFarObject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search/far": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The crystals kept in brief a search in others would ask («Запрос увидят: …»), with their kept topics; no request. Only a person */
+        get: operations["farSearchNames"];
+        put?: never;
+        /** «Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person */
+        post: operations["farSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/settings": {
         parameters: {
             query?: never;
@@ -5639,6 +6018,65 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        FarList: {
+            items: {
+                /** Format: uuid */
+                wire: string;
+                label?: string | null;
+                kind?: string | null;
+                recorded_at?: string | null;
+            }[];
+            next_cursor?: string | null;
+            total?: number | null;
+            /** @enum {string} */
+            state: "fresh" | "no_connection" | "closed" | "gone";
+        };
+        FarRecord: {
+            crystal: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** Format: uuid */
+            wire: string;
+            /** @description The record view of the server without open_items, usefulness, merge, distinct and versions */
+            page?: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            state: "fresh" | "kept" | "no_connection" | "gone" | "closed";
+            kept: boolean;
+            /** Format: date-time */
+            opened_at?: string | null;
+            /** @description The own version here, atm:<UUID> */
+            own?: string | null;
+        };
+        FarOwn: {
+            ref: string;
+            created: boolean;
+            status?: string | null;
+            answer?: string | null;
+            kind_changed?: string | null;
+        };
+        FarSearch: {
+            q: string;
+            groups: {
+                crystal: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @enum {string} */
+                state: "fresh" | "no_connection" | "closed";
+                items: {
+                    /** Format: uuid */
+                    wire: string;
+                    label?: string | null;
+                    snippet?: string | null;
+                    kind?: string | null;
+                }[];
+            }[];
+        };
         LiveMessage: {
             /** @enum {string} */
             type: "beat" | "editing" | "ask" | "answer" | "room.join" | "room.resume" | "room.change" | "room.at" | "room.set" | "room.aware" | "room.freeze" | "room.leave";
@@ -6317,6 +6755,61 @@ export interface components {
             /** Format: date-time */
             finished_at: string | null;
         };
+        LookupPlan: {
+            recipients: {
+                /** @enum {string} */
+                to: "doi" | "arxiv" | "isbn" | "title";
+                count: number;
+            }[];
+            cards: number;
+        };
+        LookupCandidate: {
+            csl: {
+                [key: string]: unknown;
+            };
+            line: string;
+            score: number | null;
+            sure: boolean;
+            /** @enum {string} */
+            as?: "container";
+            retracted?: string;
+            related?: {
+                /** @enum {string} */
+                rel: "is-preprint-of" | "has-preprint";
+                DOI: string;
+            }[];
+        };
+        LookupResult: {
+            /** Format: uuid */
+            card: string;
+            label: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            state: "found" | "nothing" | "busy" | "offline";
+            /** @enum {string|null} */
+            to: "doi" | "arxiv" | "isbn" | "title" | null;
+            candidates: components["schemas"]["LookupCandidate"][];
+        };
+        LookupResults: {
+            job: components["schemas"]["DocJob"];
+            results: components["schemas"]["LookupResult"][];
+        };
+        LookupApplied: {
+            written: number;
+            proposals: number;
+            skipped: number;
+            cards: string[];
+        };
+        RetractionsChecked: {
+            checked: number;
+            retracted: string[];
+            written: number;
+            proposals: number;
+            source: string;
+            /** Format: date-time */
+            fetched: string;
+        };
         DocumentList: {
             items: components["schemas"]["DocumentEntry"][];
             next: number | null;
@@ -6940,6 +7433,8 @@ export interface components {
         };
         /** @description The page of a crystal (net-8) */
         AboutPage: {
+            /** @description Kept in brief (net-9): connected, no copy here; topics and records are read by clicks */
+            brief?: boolean;
             crystal: {
                 id: string;
                 name: string;
@@ -7734,6 +8229,21 @@ export interface components {
                 older?: boolean;
             }[];
             name_changed: boolean;
+            /** @description Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF» */
+            before?: {
+                id: string;
+                name: string | null;
+            }[];
+            /** @description Cards that name the own id as former: «Claim to be you: 2» */
+            claims?: number;
+        };
+        PeopleSettings: {
+            pass?: boolean;
+            get?: boolean;
+        };
+        TeamPeople: {
+            brought: boolean;
+            count: number;
         };
         /** @description A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer */
         CardEnvelope: {
@@ -7776,6 +8286,13 @@ export interface components {
             met_count: number;
             removed: number;
             removed_rows?: components["schemas"]["PersonRow"][];
+            /** @description Cards whose id belongs to nobody met here (net-13) */
+            not_met?: components["schemas"]["PersonRow"][];
+            not_met_count?: number;
+            pass?: boolean;
+            get?: boolean;
+            /** @description Connected servers with business cards: «Pass cards» shows from two */
+            servers?: number;
         };
         PersonPage: components["schemas"]["PersonRow"] & {
             me: boolean;
@@ -7806,6 +8323,27 @@ export interface components {
                 at: string | null;
                 gone: boolean;
             };
+            /** @description «Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here */
+            claim: null | {
+                was: string;
+                who: string | null;
+                name: string | null;
+                met: components["schemas"]["PersonMet"][];
+                check: boolean;
+                old: boolean;
+                before: null | {
+                    name: string | null;
+                    about: string | null;
+                    /** Format: date */
+                    at: string;
+                };
+                /** Format: date */
+                denied: string | null;
+                /** Format: date */
+                writes: string | null;
+            };
+            /** @description «Claim to be this person: 2» */
+            claims: number;
         };
         /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
         Identity: {
@@ -8281,6 +8819,10 @@ export interface components {
                 uid: string | null;
                 name: string | null;
                 agent: string | null;
+                /** @description Only in the own app, to the person: the number among equal names here, above 1 */
+                num?: number | null;
+                /** @description Only in the own app, to the person: «My name for them» */
+                label?: string | null;
             };
             /** Format: date-time */
             at: string;
@@ -10366,6 +10908,15 @@ export interface components {
         VersionPerson: {
             /** @description Who made the change, in the nominative («Анна»); null with others */
             name: string | null;
+            /**
+             * Format: uuid
+             * @description The person of name; null without a name
+             */
+            uid?: string | null;
+            /** @description Only in the own app, to the person: the number among equal names here, above 1 */
+            num?: number | null;
+            /** @description Only in the own app, to the person: «My name for them» */
+            label?: string | null;
             /** @description Several people changed it: the screen says «другие участники» / others */
             others: boolean;
             /** @description The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author */
@@ -10615,11 +11166,17 @@ export interface components {
             html: string;
             /** @description The line for LaTeX, escaped */
             latex: string;
-            /** @description Shown in the window, never in the copied text */
-            marks: ("no_year" | "draft")[];
+            /** @description Shown in the window, never in the copied text; translit — transliterated by the machine */
+            marks: ("no_year" | "draft" | "translit")[];
         };
         ReferenceList: {
             style: string;
+            /** @description A card is not in Latin script: the window offers «Латиницей» for a CSL style */
+            cyrillic: boolean;
+            /** @description «Для LaTeX»: a thebibliography block, one \bibitem{label} a card, no number of the style */
+            latex: string;
+            /** @description Labels of the text that no card has (or two cards have) */
+            missing: string[];
             /** @description The style sorts itself: the window offers no order */
             sorts: boolean;
             /** @enum {string} */
@@ -10631,6 +11188,16 @@ export interface components {
             text: string;
             /** @description The lines as paragraphs */
             html: string;
+        };
+        ReferenceListStarted: {
+            job: components["schemas"]["DocJob"];
+            missing: string[];
+        };
+        ReferenceListJob: {
+            job: components["schemas"]["DocJob"];
+            list?: components["schemas"]["ReferenceList"];
+            /** @description The refusal code of a failed job */
+            failed?: string;
         };
         ReferenceStyle: {
             id: string;
@@ -11189,6 +11756,13 @@ export interface operations {
                     tag?: string;
                     /** @description Labels of cards (citation keys) */
                     keys?: string[];
+                    /** @description «Из текста»: the text of an article; its labels [@key] and \cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing */
+                    text?: string;
+                    /**
+                     * @description «Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)
+                     * @default false
+                     */
+                    latin?: boolean;
                     /** @description The id of a style of GET /references/styles */
                     style?: string;
                     /**
@@ -11216,9 +11790,42 @@ export interface operations {
                     "application/json": components["schemas"]["ReferenceList"];
                 };
             };
+            /** @description A long list: a job with a count */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceListStarted"];
+                };
+            };
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
             422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    referenceListJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceListJob"];
+                };
+            };
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -11516,6 +12123,10 @@ export interface operations {
                 content: {
                     "application/json": {
                         bound: number;
+                        /** @description Documents not found before, found now by fingerprint (lit-9) */
+                        found?: number;
+                        /** @description Documents that were not found (lit-9) */
+                        total?: number;
                     };
                 };
             };
@@ -11600,6 +12211,76 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        not_found: number;
+                        changed: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        size: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentTextForgetUnused: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        forgotten: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentJobs: {
         parameters: {
             query?: never;
@@ -11664,6 +12345,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards?: string[];
+                    search?: boolean;
+                    /** Format: uuid */
+                    job?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPlan"] | components["schemas"]["LookupResults"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentLookupApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    job: string;
+                    picks: {
+                        /** Format: uuid */
+                        card: string;
+                        candidate: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupApplied"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRetractionsCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetractionsChecked"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -13736,6 +14505,209 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    denyClaims: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OwnCard"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    notBefore: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    id: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Kept apart */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    clearPeopleNotMet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        cleared: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changePeopleSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeopleSettings"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleSettings"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brought: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getRemoteTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    changeRemoteTeamPeople: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    brought: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamPeople"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getOwnCard: {
         parameters: {
             query?: never;
@@ -14058,6 +15030,8 @@ export interface operations {
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
+                /** @description A search of a crystal kept in brief (net-9): no retrieval row and no line of the query journal. An older server ignores it */
+                quiet?: "1";
             };
             header?: never;
             path?: never;
@@ -15827,6 +16801,99 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    objectVersionPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    ticket?: string;
+                    paths?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "in_place";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectForgetText: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        forgotten: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectAround: {
+        parameters: {
+            query: {
+                version: number;
+                page?: number;
+                quote: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        around: null | {
+                            page: number;
+                            before: string;
+                            after: string;
+                        };
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     objectAgents: {
         parameters: {
             query?: never;
@@ -16316,6 +17383,11 @@ export interface operations {
                      * @description The duplicate item this decides: it is closed
                      */
                     review_item?: string;
+                    /**
+                     * @description «Другая редакция» for two cards of one work (literature 5.9): each file gets an edition record under the older card, the newer one is merged into it
+                     * @enum {string}
+                     */
+                    answer?: "edition";
                 };
             };
         };
@@ -16330,6 +17402,9 @@ export interface operations {
                         a: string;
                         b: string;
                         reason: string;
+                        /** Format: uuid */
+                        merge?: string;
+                        editions?: string[];
                     };
                 };
             };
@@ -19529,6 +20604,211 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listFarRecords: {
+        parameters: {
+            query?: {
+                tag?: string;
+                folder?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFarRecord: {
+        parameters: {
+            query?: {
+                kept?: "1";
+            };
+            header?: never;
+            path: {
+                id: string;
+                wire: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarRecord"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    ownFarRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                wire: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    crystal?: string | null;
+                    /** @default false */
+                    sure?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The own version was there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarOwn"];
+                };
+            };
+            /** @description Made */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarOwn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listFarRecent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            wire: string;
+                            label?: string | null;
+                            /** Format: date-time */
+                            opened_at: string;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFarObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    farSearchNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        crystals: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            topics: string[];
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    farSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    q: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarSearch"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getTeamSettings: {
         parameters: {
             query?: never;
@@ -19913,6 +21193,17 @@ export interface operations {
                      * @default false
                      */
                     everywhere?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent
+                     */
+                    member?: string | null;
+                    /**
+                     * @description «Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
+                     * @default full
+                     * @enum {string}
+                     */
+                    keep?: "full" | "brief";
                 };
             };
         };

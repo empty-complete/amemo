@@ -127,8 +127,8 @@ class Reader:
 
     def _beat(self) -> None:
         while self.open and not self.stopped.wait(self.relay.times["beat"]):
-            if self.open and self.conn:
-                self.send({"type": "beat"})
+            if self.open and self.conn and self.send({"type": "beat"}) == 409 and self.watch is not None:
+                self.watch.kill()                     # the server forgot this stream: read it again
 
     def _event(self, event: str, raw: str) -> None:
         if event not in EVENTS:
@@ -187,10 +187,14 @@ class Reader:
         if not self.conn:
             return 503, None
         try:
-            return remote.send(self.url, self.token, "/api/v1/live", {"conn": self.conn, **body})
+            status, raw = remote.send(self.url, self.token, "/api/v1/live", {"conn": self.conn, **body})
         except OSError as e:
             log.info("live %s: a message did not go: %s", self.name, e)
             return 503, None
+        try:
+            return status, remote.parse_json(raw) if raw else None    # remote.send gives the bytes of the answer
+        except ValueError:
+            return status, None
 
     def hello(self) -> dict:
         people = self.relay.local(self, list(self.editing)) if self.editing else {}
@@ -421,6 +425,8 @@ class Relay:
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
         if kind in ("room.set",) and private.marked_fields(body.get("value")):
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        if any(k in out for k in ("share", "value", "incoming")):
+            out = self.ids(reader, out, inward=False)  # share.base and references go as the server's ids
         tab = body.get("tab") if isinstance(body.get("tab"), str) else None
         if local is not None and kind in ("answer", "room.resume", "room.join"):
             holder = self.room_tabs.get(local)
@@ -436,6 +442,12 @@ class Relay:
             self.room_tabs[local] = tab
         return answer if isinstance(answer, dict) else status
 
+    def ids(self, reader: Reader, value, *, inward: bool):
+        """A room message or event with the ids of this crystal translated (sync_ids: local ids stay here)."""
+        with self.app.state.pool.connection() as conn:
+            ids = sync_ids.Ids(conn, reader.remote_id, reader.crystal)
+            return ids.inward(value) if inward else ids.outward(value)
+
     def room_event(self, reader: Reader, event: str, data: dict) -> None:
         wire = data.get("record")
         local = None
@@ -444,6 +456,8 @@ class Relay:
             if local is None:
                 return                                    # a record this computer does not have: not shown
             data = {**data, "record": local}
+        if event in ("room.open", "room.set", "room.revision"):
+            data = self.ids(reader, data, inward=True)   # the fields of the room speak the server's ids
         room = data.get("room") if isinstance(data.get("room"), str) else None
         if event == "room.open" and room and local:
             if len(self.room_ids) > 1000:

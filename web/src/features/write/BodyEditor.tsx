@@ -4,7 +4,7 @@ import { autocompletion, type Completion, type CompletionContext } from "@codemi
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
-import { EditorSelection, EditorState } from "@codemirror/state";
+import { EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 import { livePreview } from "./livePreview";
@@ -107,6 +107,9 @@ const BodyEditor = forwardRef<
     onMenu?: (at: { x: number; y: number }) => void;
     /** Живой предпросмотр: разметка скрыта вне строки с курсором (тело записи, не исходник). */
     live?: boolean;
+    /** A shared text (live/collab.ts): its text and extension; the document is not replaced by value then, and
+     * Ctrl+Z undoes only own changes. Set at mount: the editor is built again (key) when it comes or goes. */
+    shared?: { text: string; extension: Extension };
   }
 >(function BodyEditor(p, ref) {
   const box = useRef<HTMLDivElement>(null);
@@ -152,9 +155,9 @@ const BodyEditor = forwardRef<
     const v = new EditorView({
       parent: box.current,
       state: EditorState.create({
-        doc: p.value,
+        doc: p.shared ? p.shared.text : p.value,
         extensions: [
-          history(),
+          p.shared ? p.shared.extension : history(),
           EditorView.lineWrapping,
           markdown(),
           syntaxHighlighting(defaultHighlightStyle),
@@ -173,7 +176,7 @@ const BodyEditor = forwardRef<
               },
             },
             ...defaultKeymap,
-            ...historyKeymap,
+            ...(p.shared ? [] : historyKeymap),
           ]),
           EditorView.domEventHandlers({
             contextmenu: (e) => {
@@ -204,7 +207,7 @@ const BodyEditor = forwardRef<
 
   useEffect(() => {
     const v = view.current;
-    if (v && v.state.doc.toString() !== p.value)
+    if (v && !live.current.shared && v.state.doc.toString() !== p.value)
       v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: p.value } });
   }, [p.value]);
 

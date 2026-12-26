@@ -938,3 +938,30 @@ def test_a_slow_line_answer_keeps_the_unit_and_sends_it_again(two, answer):
     assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
                           (record_id,)).fetchone()[0] == "Медленная линия"
     assert sync.get(a.conn, "team").state == "in_sync"
+
+
+def test_resend_lost_never_promises_to_send_a_retired_record(monkeypatch):
+    """people-repairs-4: потерянная сервером запись, уже снятая, не отправляется (queue_units её не возьмёт) — она
+    названа в skipped, её строка sync_known не удаляется, и обещания «уйдёт со следующим обменом» нет."""
+    import uuid as _uuid
+    from types import SimpleNamespace
+
+    retired = _uuid.uuid4()
+
+    class Conn:
+        def __init__(self):
+            self.sql = []
+
+        def execute(self, sql, params=()):
+            self.sql.append(sql)
+            return SimpleNamespace(fetchall=lambda: [(retired,)])
+
+    conn = Conn()
+    monkeypatch.setattr(sync, "pull", lambda *a, **k: None)
+    monkeypatch.setattr(sync, "get", lambda c, n: SimpleNamespace(id=_uuid.uuid4()))
+    monkeypatch.setattr(sync, "lost_records", lambda c, r: [retired])
+    monkeypatch.setattr(sync, "lost_links", lambda c, r: [])
+    monkeypatch.setattr(sync, "lost_revisions", lambda c, r: [])
+    done = sync.resend_lost(conn, "team", agent="person:anna", transport=object())
+    assert done["skipped"] == [f"atm:{retired}"] and done["failed"] == [] and done["resent"] == []
+    assert not any("DELETE FROM sync_known" in s for s in conn.sql)

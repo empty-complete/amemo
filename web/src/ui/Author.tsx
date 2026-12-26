@@ -133,7 +133,10 @@ export function CreditAuthor({
 }) {
   const { t, i18n } = useTranslation();
   const writer = credit?.writer;
-  // a person, an unknown writer and the Catalyst (its specialist and model, no bubble) are plain words
+  // a person known by uid: the name with its number and «Имя у меня», pressed — their page
+  if (writer?.startsWith("person:") && credit?.person)
+    return <Author agent={writer} person={credit.person} lang={i18n.language} />;
+  // an unknown writer and the Catalyst (its specialist and model, no bubble) are plain words
   if (!writer?.startsWith("model:") || writer === KEEPER_AGENT) return <>{creditName(credit, t)}</>;
   return (
     <Author

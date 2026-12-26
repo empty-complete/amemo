@@ -363,6 +363,15 @@ def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | 
     версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere."""
     object_id = object_uuid(object_id)
     found, _ = _find(conn, store, object_id, n, among=among, ask_zotero=True)
+    if (found is None and among is None and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+            and not _team_server(conn)):
+        # the place does not answer: the same name and size, then the same digest, in the same folder, the documents
+        # folder and the folders of other known files (lit-9, 6.5); only outside a transaction: it writes the place
+        from . import moved
+        try:
+            found = moved.relocate(conn, store, object_id, n)
+        except (moved.MovedError, OSError):
+            found = None
     if found is None:
         raise NotHere(f"obj:{object_id}: no copy of version {n} and no file with its content in the documents folder")
     return found
@@ -667,6 +676,9 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
         return None
     if _zotero_held(conn, digest):          # документ из Zotero: его текст в Zotero, второй копии нет (6.8)
         return None
+    from . import page_text
+    if page_text.forgotten(conn, digest):
+        return got.total if got.numbers is not None else (len(got.pages) if got.pages is not None else None)
     numbers = list(got.numbers) if got.numbers is not None else None
     if got.pages is not None:
         pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
@@ -680,6 +692,9 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
                         "ON CONFLICT DO NOTHING", rows)
     if got.pages is None:
         return None
+    if numbers is None:
+        from . import same_text
+        same_text.remember(conn, digest, got.pages)        # the fast path of «the same text» (lit-9, 6.6)
     count = got.total if numbers is not None else len(got.pages)
     read = numbers or list(range(1, count + 1))
     if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is not None:
@@ -803,8 +818,8 @@ def add_zotero_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *,
 
 def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     """Правило 4 раздела 6.2: содержимое, текст и лист этого файла — только человеку. Личная база; файл человек
-    добавил не из папки документов (место, которое записал человек, и ни одного пути в папке документов); галочки
-    «Для AI» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) — как раньше: False."""
+    добавил не из папки документов (место, которое записал человек, или место Zotero, и ни одного пути в папке
+    документов); галочки «Для AI» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) — как раньше: False."""
     try:
         object_id = object_uuid(object_id)
     except ValueError:
@@ -812,10 +827,14 @@ def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     if _team_server(conn) or conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is None:
         return False
     row = conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM object_place WHERE object_id = %s AND kind = 'path' "
-        "AND starts_with(coalesce(added_by, ''), 'person:')), "
+        # a file from Zotero is the person's as well (9.4, 11.2): programs read it only with «Для AI»; a Zotero place
+        # found by md5 for a file of the exchange or a kept attachment does not close it
+        "SELECT EXISTS (SELECT 1 FROM object_place WHERE object_id = %s AND (kind = 'path' "
+        "AND starts_with(coalesce(added_by, ''), 'person:') OR kind = 'zotero' "
+        "AND NOT EXISTS (SELECT 1 FROM sync_object WHERE object_id = %s) "
+        "AND NOT EXISTS (SELECT 1 FROM object_copy WHERE object_id = %s))), "
         "EXISTS (SELECT 1 FROM object_path WHERE object_id = %s), "
-        "EXISTS (SELECT 1 FROM object_agents WHERE object_id = %s)", (object_id, object_id, object_id)).fetchone()
+        "EXISTS (SELECT 1 FROM object_agents WHERE object_id = %s)", (object_id,) * 5).fetchone()
     return bool(row[0]) and not row[1] and not row[2]
 
 
@@ -1344,13 +1363,29 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
                 for i, t in enumerate(got.pages)]
     else:
         rows = [(digest, 0, "", "image" if got.ocr_unavailable else "none")]
+    from . import page_text
+    if page_text.forgotten(conn, digest):
+        return got                  # забытый текст читается только в память (lit-11, раздел 6.8)
     with conn.transaction(), conn.cursor() as cur:
-        if cached:                                                 # сканы без OCR — теперь с ним
-            # текст страниц — не кэш (0070, amemo_text_guard): прежний заменяется только в транзакции нового чтения
-            # тех же байт, и настройка живёт до её конца
-            cur.execute("SELECT set_config('amemo.text_forget', 'on', true)")
-            cur.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
-            cur.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+        if cached:
+            # сканы без OCR — теперь с ним (П6.19): заменяются только страницы-сканы; ни одна страница с текстом не
+            # меняется. Текст страниц — не кэш (0070, amemo_text_guard): строка скана уходит только в транзакции
+            # нового чтения тех же байт, и настройка живёт до её конца
+            if cached[0][0] == 0:       # весь файл был сканом без текста: строка page 0 уступает страницам
+                scans, rows = ([0], rows) if got.pages is not None else ([], [])
+            else:
+                scans = [page for page, _, src in cached if src == "image"]
+                fresh = {r[1]: r for r in rows}
+                rows = [fresh[p] for p in scans if p in fresh and fresh[p][3] != "image"]
+            if rows:
+                cur.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+                cur.execute("DELETE FROM object_text WHERE digest = %s AND page = ANY(%s) AND text_source = 'image'",
+                            (digest, [r[1] for r in rows] if scans != [0] else [0]))
+                cur.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+            if scans != [0]:
+                kept = {page: (page, text, src) for page, text, src in cached}
+                kept.update({r[1]: (r[1], r[2], r[3]) for r in rows})
+                got = _from_cache(sorted(kept.values()), total)
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
     return got
@@ -1396,6 +1431,9 @@ def _read_rest(conn, digest: str, name: str | None, file: Path, cached: list, to
     if not same or got.pages is None:
         return _from_cache(cached, total)
     pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
+    from . import page_text
+    if page_text.forgotten(conn, digest):
+        return sources.Extracted(pages, got.ocr, got.image, got.ocr_unavailable)
     have = {page for page, _, _ in cached}
     rows = [(digest, i + 1, t, "ocr" if i + 1 in got.ocr else "image" if i + 1 in got.image else "layer")
             for i, t in enumerate(pages) if i + 1 not in have]
