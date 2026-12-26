@@ -325,3 +325,13 @@ def test_cards_zotero_1_a_refresh_after_send_knows_the_items_amemo_made(kb, stor
     assert read.read(kb, store, docs, agent=PERSON, base=zotero.base)["new"] == 0
     assert kb.execute("SELECT count(*) FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.kind = 'document' "
                       "AND c.payload->'bib'->>'title' = %s", ("A report amemo sent to Zotero",)).fetchone()[0] == 1
+
+
+def test_cards_zotero_2_the_published_copy_of_a_card_does_not_go_as_a_second_item(kb, store, docs, zotero):
+    """Publishing makes a second card in the cloud crystal; both went to Zotero, each with the file."""
+    import uuid
+    from versions_support import cloud_crystal, twin
+    mine = uuid.UUID(str(card(kb, store, docs, {"type": "report", "title": "A report published to the cloud"})))
+    copy = twin(kb, mine, cloud_crystal(kb))
+    assert [a for a, _ in send._cards(kb, None) if a in (mine, copy)] == [mine]
+    assert [a for a, _ in send._cards(kb, [copy])] == [mine]

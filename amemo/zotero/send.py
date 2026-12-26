@@ -65,12 +65,19 @@ def _ready(conn, library: str, base: str) -> client.State:
 def _cards(conn, records: list | None) -> list[tuple]:
     """(atom_id, bib) карточек документов: выбранных или всех."""
     # a retired card (Убрать: deprecated, and rejected, superseded) is not sent: amemo cannot take it back from Zotero
+    retired = ", ".join(repr(x) for x in cards.RETIRED)
+    # the cloud side of a live pair is the own card again (a published copy): only the own card goes, or Zotero gets
+    # the work twice with two files (cards-zotero-2)
     sql = ("SELECT r.atom_id, r.payload FROM atom_current r JOIN atom a ON a.id = r.atom_id "
            "WHERE r.payload ->> 'kind' = 'document' AND jsonb_typeof(r.payload -> 'bib') = 'object' "
-           f"AND a.status NOT IN ({', '.join(repr(x) for x in cards.RETIRED)})")
+           f"AND a.status NOT IN ({retired}) AND NOT EXISTS (SELECT 1 FROM version_pair p JOIN atom o "
+           f"ON o.id = p.mine WHERE p.cloud = r.atom_id AND p.different IS NULL AND o.status NOT IN ({retired}))")
     if records is not None:
-        return [(a, p["bib"]) for a, p in conn.execute(sql + " AND r.atom_id = ANY(%s) ORDER BY r.atom_id",
-                                                        (list(records),))]
+        chosen = list(records)
+        chosen += [r[0] for r in conn.execute("SELECT mine FROM version_pair WHERE cloud = ANY(%s::uuid[]) "
+                                              "AND different IS NULL", (chosen,))]
+        return [(a, p["bib"]) for a, p in conn.execute(sql + " AND r.atom_id = ANY(%s::uuid[]) ORDER BY r.atom_id",
+                                                        (chosen,))]
     return [(a, p["bib"]) for a, p in conn.execute(sql + " ORDER BY r.atom_id")]
 
 
