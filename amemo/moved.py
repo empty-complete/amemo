@@ -108,7 +108,18 @@ def _not_found(conn, store) -> list[tuple]:
         "AND NOT (EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) "
         "AND NOT EXISTS (SELECT 1 FROM object_place op WHERE op.object_id = o.id)) "
         "ORDER BY v.object_id", (list(cards.RETIRED),)).fetchall()
-    return [r for r in rows if objects.file_state(conn, store, r[0], r[1]) == "not_found"]
+    return [r for r in rows if objects.file_state(conn, store, r[0], r[1]) == "not_found"
+            and not _older_here(conn, r[0], r[1])]
+
+
+def _older_here(conn, object_id, n: int) -> bool:
+    """An earlier version of the object lies at its live place (documents-pages-6): the file was put back to earlier
+    bytes, so the document is here, not lost."""
+    rows = conn.execute(
+        "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p "
+        "JOIN object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE p.object_id = %s AND p.n <> %s "
+        "AND p.kind = 'path' AND p.gone_at IS NULL AND v.digest IS NOT NULL", (object_id, n)).fetchall()
+    return any(places.reach(places.Place(*row)) is not None for row in rows)
 
 
 def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str) -> tuple[int, int]:
@@ -239,8 +250,9 @@ def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> di
     changed = 0
     rows = conn.execute(
         "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p JOIN "
-        "object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE p.kind = 'path' AND p.gone_at IS NULL AND "
-        "v.n = (SELECT max(n) FROM object_version w WHERE w.object_id = p.object_id) "
+        "object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE p.kind = 'path' AND p.gone_at IS NULL "
+        # every live place, not only one of the last version: a file put back to earlier bytes holds the place of
+        # that version, and its next edit is a new version too (documents-pages-6)
         # an object of a cloud crystal never gets a version here: the server refuses it (object_conflict); the
         # changed file becomes an object of its own when it is cited or added (read-4 moved-select-3)
         "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = p.object_id)").fetchall()

@@ -122,3 +122,17 @@ def test_p6_5_open_through_the_address_finds_a_file_renamed_in_its_folder(serve,
     assert got.status_code == 200, got.text
     assert got.json()["extension"] == ".pdf"
 
+
+
+def test_a_file_put_back_to_its_earlier_bytes_is_found_and_its_next_edit_is_seen(pg, store, tmp_path):
+    """documents-pages-6: the restored file stayed «Не найден» for ever and its later edits were never noticed."""
+    file = make_pdf(tmp_path / "away" / "журнал.pdf", [PAGE])
+    v = _add(pg, store, file)
+    first = file.read_bytes()
+    make_pdf(file, [PAGE + "<p>Добавлены данные за февраль.</p>"])
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 1}
+    file.write_bytes(first)                               # put back from a backup
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 0}
+    make_pdf(file, [PAGE + "<p>Добавлены данные за март.</p>"])
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 1}
+    assert pg.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (v.object_id,)).fetchone()[0] == 3

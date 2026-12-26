@@ -21,3 +21,17 @@ test("the page of the file itself does not lead to itself", async () => {
   await screen.findByRole("region", { name: ru.docs.file.title });
   expect(screen.queryByRole("link", { name: ru.docs.file.do.read })).toBeNull();
 });
+
+test("a file put back to earlier bytes shows the version that is here, not «not found» (documents-pages-6)", async () => {
+  const [first, second] = pdf.versions;
+  const back = {
+    ...pdf,
+    versions: [
+      { ...first, state: "in_place" },
+      { ...second, state: "not_found" },
+    ],
+  } as components["schemas"]["ObjectView"];
+  const { container } = await renderWithApp(<FileBlock o={back} type="PDF" owner />);
+  await screen.findByRole("region", { name: ru.docs.file.title });
+  expect(container.querySelector("[data-state]")?.getAttribute("data-state")).toBe("in_place");
+});
