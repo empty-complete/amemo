@@ -1,7 +1,7 @@
 """lit-32 (П10.15): A and B keep one list of sources in one cloud crystal. Each has its own card of the same work
-(one DOI) and a record citing a file of it. A publishes first; B publishes before its exchange brought A's card, so
-the server answers card_exists: B's amemo pairs its card with A's, sends the record again and gets no refusal. The
-crystal holds one card of the work, and both records cite it."""
+(one DOI) and a record citing a file of it. A publishes first; B publishes without a connection, so A's card is not
+there yet and the server answers card_exists: B's amemo pairs its card with A's, sends the record again and gets no
+refusal. The crystal holds one card of the work, and both records cite it."""
 from live import check, step, unique
 
 DOI = "10.5555/s35.same.work"
@@ -30,10 +30,16 @@ def run(world):
     with step("A and B each have their own card of the same work and a record citing it"):
         card_a, note_a = card_and_note(a, "Работы/s35-a.md", text)
         card_b, note_b = card_and_note(b, "Работы/s35-b.md", text)
-    with step("A publishes and exchanges; B publishes before its exchange: one copy leaves from each"):
-        publish(a, note_a)
-        a.exchange()
-        publish(b, note_b)
+    with step("A publishes and exchanges; B publishes without a connection: one copy leaves from each"):
+        # with a connection the publication asks the server first, meets A's card and wants another look (409)
+        b.idle()
+        b.wire.offline = True
+        try:
+            publish(a, note_a)
+            a.exchange()
+            publish(b, note_b)
+        finally:
+            b.wire.offline = False
     with step("B exchanges: the server answers card_exists, B pairs its card and sends the record again"):
         b.exchange()
         b.exchange()
