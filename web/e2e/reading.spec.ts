@@ -26,9 +26,7 @@ test("режимы записи: исходник и вид для AI", async ({
   await expect(page.getByLabel("Исходник записи")).toContainText("kind: parameter");
   await page.getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("menuitem", { name: "Как видит AI" }).click();
-  await expect(page.getByRole("region", { name: "Запись, как её получает AI" })).toContainText(
-    "verdict: ok",
-  );
+  await expect(page.getByRole("region", { name: "Запись, как её получает AI" })).toContainText("verdict: ok");
 });
 
 test("от записи к объекту: полнота, «Нужно», расхождение раскрывается", async ({ page }) => {

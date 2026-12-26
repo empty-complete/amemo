@@ -91,7 +91,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
   ["other_server", { state: "other_server" }, /Подключитесь по новому приглашению/],
   ["history_changed", { state: "history_changed" }, /Подключитесь по новому приглашению/],
   ["format_newer", { state: "format_newer" }, /Обновите amemo/],
-  ["conflict", { state: "conflict", error: "the base differs" }, /Причина: the base differs/],
+  ["conflict", { state: "conflict", error: "the base differs" }, /не подошёл\. Обмен повторится сам/],
   ["detached", { state: "detached", sync: false }, /подключите кристалл снова/],
   ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите схему сервера/],
   ["off", { sync: false, state: null }, /Включите синхронизацию/],
@@ -349,9 +349,9 @@ test("a record not accepted: the server's reason and the three actions", async (
   db.placement[A3] = TEAM;
   team.records = [{ ref: A3, label: "x", state: "rejected", reason: "the kind is unknown", item: null }];
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  expect(
-    await screen.findByText(/Сервер не принял запись. Причина: the kind is unknown/),
-  ).toBeInTheDocument();
+  // the English reason is not inside the sentence: it waits behind «Подробнее»
+  expect(await screen.findByText("Сервер не принял запись.")).toBeInTheDocument();
+  expect(screen.getByText("the kind is unknown").closest("details.teamraw")).not.toBeNull();
   expect(screen.getByRole("button", { name: "Исправить" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести в личный кристалл" })).toBeInTheDocument();

@@ -968,7 +968,7 @@
     "more": "Showing the first {{shown}} of {{total}}. Narrow the search.",
     "rename": "Rename #{{tag}}",
     "new_name": "New name for #{{tag}}",
-    "invalid": "Letters, digits, _ and - only, with at least one letter.",
+    "invalid": "Letters, digits, _ and - only",
     "unwritable": "Rename \"{{tag}}\" first: a #tag cannot have spaces or signs.",
     "merge_title": "Merge #{{from}} into #{{to}}?",
     "merge_text": "Records that get #{{to}}: {{count}}.",
@@ -2370,6 +2370,7 @@
     "clear_sources_other": "{{count}} sources"
   },
   "team": {
+    "details": "Details",
     "connect": "Connect a crystal",
     "error": {
       "needs_connection": "No connection to the server. Try again later.",
@@ -2415,6 +2416,7 @@
       "reconnect": "Connect again with a new invitation. The copy is kept.",
       "format_newer": "Update amemo: Settings → Profile → Updates.",
       "conflict": "Reason: {{error}}. The exchange retries. If it stays, tell the administrator.",
+      "conflict_plain": "The exchange retries. If it stays, tell the administrator.",
       "detached": "To continue the exchange, connect the crystal again.",
       "off": "Turn synchronisation on to get the records.",
       "ontology_changed": "Take the server's schema: your changes go for review.",
@@ -2445,6 +2447,7 @@
       "rejected": "Not accepted",
       "rejected_tip": "The server did not accept the record: {{reason}}",
       "rejected_text": "The server did not accept the record. Reason: {{reason}}",
+      "rejected_plain": "The server did not accept the record.",
       "rejected_no_reason": "no reason given",
       "diverged": "Divergence",
       "diverged_tip": "Changed here and on the server. Choose the text.",

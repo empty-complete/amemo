@@ -9,6 +9,13 @@
       "do_not_write": { "ru": ["агент"], "en": ["(?<!\\{\\{)\\bagents?\\b(?!\\.md|\\}\\})"] }
     },
     {
+      "id": "move",
+      "ru": "перенести",
+      "en": "move",
+      "note": "Moving a record to a folder or a crystal: one verb everywhere.",
+      "do_not_write": { "ru": ["перемест"], "en": [] }
+    },
+    {
       "id": "crystal",
       "ru": "кристалл",
       "en": "crystal",

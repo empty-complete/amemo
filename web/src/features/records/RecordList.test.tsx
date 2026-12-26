@@ -249,7 +249,7 @@ test("выбор: флажок и Shift — диапазон; «Выбрать �
   await user.click(within(bar).getByRole("button", { name: "Перенести в папку" }));
   const dlg = await screen.findByRole("dialog");
   await user.click(within(dlg).getByRole("radio", { name: "Архив" }));
-  await user.click(within(dlg).getByRole("button", { name: /^Перенести|^Переместить/ }));
+  await user.click(within(dlg).getByRole("button", { name: /^Перенести/ }));
   await waitFor(() => expect(db.records.every((r) => r.folder === "Архив")).toBe(true));
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();
 });

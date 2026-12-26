@@ -178,3 +178,9 @@
 .usagefig__pct {
   color: var(--foreground);
 }
+/* phone: the Catalyst mark names it (the button's label too), so the state («Ошибка», «Сверяет») has the room */
+@media (max-width: 40rem) {
+  .sbar__catalyst .sbar__name {
+    display: none;
+  }
+}

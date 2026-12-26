@@ -181,7 +181,7 @@ test("projects: an empty list says what binding gives; the form takes focus, Esc
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
-  expect(await screen.findByText(/Агенты из папки проекта будут писать/)).toBeInTheDocument();
+  expect(await screen.findByText(/AI из папки проекта будет писать/)).toBeInTheDocument();
   const open = screen.getByRole("button", { name: "Привязать папку" });
   await user.click(open);
   const form = screen.getByRole("form", { name: "Привязать папку" });
@@ -237,4 +237,30 @@ test("projects: refusals in the person's language, and a stale project unbinds w
     within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
   );
   expect(await screen.findByText("Папка отвязана: файла .amemo.toml в ней уже нет.")).toBeInTheDocument();
+});
+
+test("a purpose badge that repeats the crystal's name is not shown; another name keeps it", async () => {
+  const at = "2026-12-01T00:00:00Z";
+  db.crystals.push(
+    {
+      id: "0193b7c2-0000-7000-8000-00000000c0a1",
+      name: "От AI",
+      main: false,
+      purpose: "agent_inbox",
+      created_at: at,
+    },
+    {
+      id: "0193b7c2-0000-7000-8000-00000000c0a2",
+      name: "Почта",
+      main: false,
+      purpose: "inbox",
+      created_at: at,
+    },
+  );
+  await renderWithApp(<CrystalsSection />);
+  await waitFor(() => expect(rows().length).toBeGreaterThan(2));
+  const row = (name: string) =>
+    rows().find((li) => li.querySelector(".cryrow__name")?.textContent === name) as HTMLElement;
+  expect(row("От AI").querySelector(".cryrow__badge")).toBeNull();
+  expect(row("Почта")).toHaveTextContent("ваши записи");
 });

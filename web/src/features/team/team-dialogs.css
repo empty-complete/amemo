@@ -401,7 +401,8 @@
   white-space: nowrap;
 }
 .teamlog__what {
-  flex: 1;
+  /* a base width of its own: on a phone the address wraps to the next line instead of covering the words */
+  flex: 1 1 8rem;
   min-width: 0;
   color: var(--foreground);
 }

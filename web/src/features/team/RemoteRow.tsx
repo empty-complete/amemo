@@ -14,6 +14,7 @@ import { Icon } from "../../ui/icons";
 import { KindsButton } from "../team-work/KindsButton";
 import { ConnectDialog, LeaveDialog, TeamSection } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
+import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
@@ -194,6 +195,7 @@ export function RemoteRow({
       {(steps.length > 0 || state !== "in_sync") && (
         <div className="teamrow__do" data-state={state}>
           <p>{[t(`team.state.${state}`), ...steps].join(" ")}</p>
+          {state === "conflict" && <RawDetails text={remote.error} />}
           {person && state === "partial" && remote.lost > 0 && (
             <Button
               size="sm"

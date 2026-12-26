@@ -230,10 +230,10 @@ test("перенос в папку сохраняется, даже если с�
   const move = async () => {
     await page.goto(`./atom/${N1}`);
     await page.getByRole("button", { name: "Ещё" }).click();
-    await page.getByRole("menuitem", { name: "Переместить в папку" }).click();
+    await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
     await page.getByRole("radio", { name: "Архив" }).check({ force: true });
     const done = page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith("/folder"));
-    await page.getByRole("dialog").getByRole("button", { name: "Переместить в папку" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
     await expect(page.getByText("Перенесено в «Архив»")).toBeVisible();
     await done;
   };
@@ -244,9 +244,9 @@ test("перенос в папку сохраняется, даже если с�
   await expect(inArchive()).toBeVisible();
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Переместить в папку" }).click();
+  await page.getByRole("menuitem", { name: "Перенести в папку" }).click();
   await page.getByRole("radio", { name: "Без папки" }).check({ force: true });
-  await page.getByRole("dialog").getByRole("button", { name: "Переместить в папку" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Перенести в папку" }).click();
   const back = page.waitForResponse(
     (r) => r.request().method() === "PATCH" && r.request().postData()?.includes("Архив") === true,
   );
