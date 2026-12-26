@@ -1296,7 +1296,7 @@ paths:
     post:
       tags: [session]
       operationId: revokeComputer
-      summary: "«Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing, every exchange retries); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed or waiting, signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing, every exchange retries); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed, waiting or unknown (tokens of this person without a key are left there: close them there), signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
       requestBody:
         required: true
         content:

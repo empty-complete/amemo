@@ -811,13 +811,19 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
         return None
     local = mark({"envelope": e, "state": "mine"} for e in items)
     held = _meta(conn, sent_key) or {}
-    if held.get("local") == local and held.get("server") == server_state.get("keys_mark"):
+    # новый токен (подключились снова) получает ключ только с PUT утверждения person: тот же расклад его не шлёт
+    token = conn.execute("SELECT token_id FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    token = str(token[0]) if token and token[0] else None
+    if held.get("local") == local and held.get("server") == server_state.get("keys_mark") \
+            and held.get("token") == token:
         return {"sent": 0}
     got = _call(transport, "GET", "/api/v1/sync/keys")
     if got is None:
         return None
     theirs = {e.get("signed") for e in got.get("statements") or [] if isinstance(e, dict)}
     missing = [e for e in items if e["signed"] not in theirs]
+    if not missing and held.get("token") != token:
+        missing = items[:1]                       # person: сервер ответит same и запишет ключ этому токену
     server_mark_now = got.get("keys_mark")
     if missing:
         stolen = conn.execute("SELECT 1 FROM person_key WHERE person = %s AND crystal IS NULL AND stolen",
@@ -832,7 +838,7 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
         server_mark_now = got.get("keys_mark", done.get("keys_mark"))
     with conn.transaction():
         _take_mine(conn, uid, crystal, got)
-        _put_meta(conn, sent_key, {"local": local, "server": server_mark_now})
+        _put_meta(conn, sent_key, {"local": local, "server": server_mark_now, "token": token})
         conn.execute("DELETE FROM meta WHERE key = %s", (f"keys_ask:{crystal}",))
     return {"sent": len(missing)}
 
@@ -943,25 +949,30 @@ def _remotes(conn, crystals: Any) -> list:
     return [sync.get(conn, name) for name, crystal in rows if wanted is None or str(crystal) in wanted]
 
 
-def _close_there(conn, remote, key: str, transport=None) -> bool:
+def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     """Токены ключа key на сервере кристалла и все, что от них пошли (via), — POST /team/tokens/revoke. True —
-    закрыто (или закрывать нечего); False — сервера нет на связи."""
+    закрыто (или закрывать нечего); False — сервера нет на связи; "unknown" — у меня там остались токены без ключа
+    (сервер 0.1.0a18 ключей не отдаёт, токен после нового подключения ещё не получил ключ): чей он, не узнать —
+    «закройте там»."""
     from . import sync
 
     transport = transport or sync.transport_for(conn, remote.name)
     got = _call(transport, "GET", "/api/v1/team/tokens")
     if got is None:
         return False
-    tokens = got.get("tokens") or []
-    picked = {t["id"] for t in tokens if t.get("key") == key and not t.get("revoked_at")}
+    tokens = [t for t in got.get("tokens") or [] if not t.get("revoked_at") and not t.get("current")]
+    picked = {t["id"] for t in tokens if t.get("key") == key}
     grew = True
     while grew:
-        more = {t["id"] for t in tokens if t.get("via") in picked and not t.get("revoked_at")} - picked
+        more = {t["id"] for t in tokens if t.get("via") in picked} - picked
         grew = bool(more)
         picked |= more
-    if not picked:
-        return True
-    return _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)}) is not None
+    me = _owner(conn, remote)
+    unknown = any(t["id"] not in picked and t.get("key") is None and not t.get("agent")
+                  and (me is None or t.get("person") == str(me)) for t in tokens)
+    if picked and _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)}) is None:
+        return False
+    return "unknown" if unknown else True
 
 
 def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secret: bytes | None = None,
@@ -990,7 +1001,8 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
             done = _close_there(conn, remote, key, transport)
         except Exception:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
             done = False
-        result.append({"crystal": str(remote.crystal), "name": remote.name, "state": "closed" if done else "waiting"})
+        result.append({"crystal": str(remote.crystal), "name": remote.name,
+                       "state": "unknown" if done == "unknown" else "closed" if done else "waiting"})
         if not done:
             waiting.append(remote.crystal)
     with conn.transaction():

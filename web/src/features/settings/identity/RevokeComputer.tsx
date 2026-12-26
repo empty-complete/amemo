@@ -9,7 +9,7 @@ import { InfoTip } from "../../../ui/InfoTip";
 import { type Computer, type KeyState, keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 
-type Result = { crystals: { crystal: string; name: string; state: "closed" | "waiting" }[]; after: string };
+type Result = { crystals: { crystal: string; name: string; state: "closed" | "waiting" | "unknown" }[]; after: string };
 
 export function RevokeComputer({
   computer,
@@ -73,7 +73,9 @@ export function RevokeComputer({
             <li key={c.crystal}>
               {c.state === "closed"
                 ? t("identity.closed_in", { crystal: c.name })
-                : t("identity.waits_in", { crystal: c.name })}
+                : c.state === "unknown"
+                  ? t("identity.close_there", { crystal: c.name })
+                  : t("identity.waits_in", { crystal: c.name })}
             </li>
           ))}
           <li className="muted">{t("identity.rest")}</li>

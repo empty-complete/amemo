@@ -284,3 +284,26 @@ def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
     assert got["crystals"] == [{"crystal": str(remote.crystal), "name": "lab", "state": "closed"}]
     with pytest.raises(person_keys.KeysRefused):   # подписать cancel без ключа по-прежнему нечем
         person_keys.revoke(_Conn(), None, uuid.uuid4(), lost, secret=b"\x01" * 32)
+
+
+def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
+    """keys-1: сервер 0.1.0a18 ключей токенов не отдаёт (или токен после нового подключения ключа ещё не получил) —
+    «Отозвать» отвечает «закройте там», а не «закрыто»; свой токен (current) не закрывается."""
+    from types import SimpleNamespace
+
+    class Transport:
+        def __init__(self):
+            self.revoked = []
+
+        def request(self, method, path, json_body=None):
+            if method == "POST":
+                self.revoked.append(json_body["tokens"])
+                return SimpleNamespace(status=200, json=lambda: {})
+            tokens = [{"id": "lost", "person": "some-id", "revoked_at": None},
+                      {"id": "mine", "person": "some-id", "revoked_at": None, "current": True}]
+            return SimpleNamespace(status=200, json=lambda: {"tokens": tokens})
+
+    t = Transport()
+    remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4())
+    assert person_keys._close_there(_Conn(), remote, "K" * 43, t) == "unknown"
+    assert t.revoked == []
