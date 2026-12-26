@@ -202,11 +202,12 @@ PROTECTED = ["atom_revision", "link", "changeset", "status_log", "atom_about", "
              "review_item", "verification", "import_history", "folder_log", "crystal_log", "access_log"]
 
 
-@pytest.mark.parametrize("table", PROTECTED)
-def test_truncate_is_forbidden(pg, table):
+def test_truncate_is_forbidden(pg):
+    """Every table of PROTECTED on one base: the refusal comes before the TRUNCATE does anything."""
     db.migrate(pg)
-    with pytest.raises(psycopg.errors.RaiseException, match=f"amemo: TRUNCATE в таблице {table} запрещено"):
-        pg.execute(f"TRUNCATE {table} CASCADE")
+    for table in PROTECTED:
+        with pytest.raises(psycopg.errors.RaiseException, match=f"amemo: TRUNCATE в таблице {table} запрещено"):
+            pg.execute(f"TRUNCATE {table} CASCADE")
 
 
 def _changeset_and_atom(pg):
@@ -485,13 +486,15 @@ VALID = [
 ]
 
 
-@pytest.mark.parametrize("case", VIOLATIONS)
-def test_object_constraints(pg, case):
+def test_object_constraints(pg):
+    """Every case of VIOLATIONS on one base: each refused insert is its own statement and leaves nothing."""
     db.migrate(pg)
     world = _objects(pg)
-    sql, params, error = VIOLATIONS[case]
-    with pytest.raises(error):
-        pg.execute(sql, _row(world, params))
+    for case, (sql, params, error) in VIOLATIONS.items():
+        with pytest.raises(error):
+            pg.execute(sql, _row(world, params))
+            pytest.fail(f"{case}: not refused")
+        assert pg.info.transaction_status == psycopg.pq.TransactionStatus.IDLE, case
 
 
 def test_object_constraints_accept_valid_rows(pg):
