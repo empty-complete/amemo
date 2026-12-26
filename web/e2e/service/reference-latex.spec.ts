@@ -46,9 +46,10 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
     (await page.request.patch(`/api/v1/records/${ref}/folder`, { headers, data: { folder } })).ok(),
   ).toBe(true);
 
-  await page.goto(`./records?folder=${encodeURIComponent(folder)}`);
-  // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
-  await page.getByRole("checkbox").first().locator("xpath=ancestor::label[1]").click();
+  // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
+  await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
+  // the box of a row of the records is a plain input (RecordList), pressed itself
+  await page.getByRole("checkbox").first().click();
   await page.getByRole("toolbar").getByRole("button", { name: "Список", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/Колмогоров/)).toBeVisible();
@@ -117,8 +118,8 @@ test("a long list shows its count and «Стоп» stops it", async ({ page }) =
     },
   );
   await page.goto("./records");
-  // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
-  await page.getByRole("checkbox").first().locator("xpath=ancestor::label[1]").click();
+  // the box of a row of the records is a plain input (RecordList), pressed itself
+  await page.getByRole("checkbox").first().click();
   await page.getByRole("toolbar").getByRole("button", { name: "Список", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/^Готово 1\s200 из 5\s000$/)).toBeVisible();
