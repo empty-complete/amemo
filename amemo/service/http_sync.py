@@ -60,7 +60,9 @@ def _int(request: Request, name: str, default: int) -> int:
 
 async def sync_state(request: Request) -> JSONResponse:
     principal = _team(request)
-    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.state(conn, principal.role)))
+    # name рядом с role: второй компьютер того же человека узнаёт новое имя («Доступ», «Имя»)
+    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.state(conn, principal.role,
+                                                                                principal.name)))
 
 
 async def sync_changes(request: Request) -> JSONResponse:
@@ -209,7 +211,8 @@ async def remote_connect(request: Request) -> JSONResponse:
     body = await _body(request)
     made = await _call(request, lambda conn: api.remote_connect(
         conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), label=body.get("label"),
-        moved=body.get("moved", False), rebuilt=body.get("rebuilt")))
+        moved=body.get("moved", False), rebuilt=body.get("rebuilt"), name=body.get("name"),
+        everywhere=body.get("everywhere", False)))
     sync.BUSY.add(made["name"])
     threading.Thread(target=_first_exchange, args=(request.app, made["name"]), daemon=True,
                      name=f"amemo-first-exchange-{made['name']}").start()
@@ -258,7 +261,7 @@ def _team_proxy(path: str):
     async def handler(request: Request) -> Response:
         session.person_only(request, "managing a team")
         from .http_v1 import _body
-        body = await _body(request) if request.method in ("POST", "PATCH") else None
+        body = await _body(request) if request.method in ("POST", "PATCH", "PUT") else None
         tail = path.format(**request.path_params)
         out = await _call(request, lambda conn: api.remote_team(
             conn, request.path_params["id"], agent=request.state.agent, method=request.method, path=tail, body=body,
@@ -287,6 +290,8 @@ ROUTES = [
     Route(f"{TEAM}/tokens", _team_proxy("tokens"), methods=["GET"]),
     Route(f"{TEAM}/tokens/{{tid}}", _team_proxy("tokens/{tid}"), methods=["DELETE"]),
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
+    Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),
+    Route(f"{TEAM}/me", _team_proxy("me"), methods=["PUT"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
     Route(f"{API}/sync/changes", sync_changes, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_object, methods=["GET"]),

@@ -45,7 +45,7 @@ def _address(request: Request) -> str | None:
 
 
 def _problem(e: team.TeamError) -> problems.Problem:
-    return problems.Problem(e.status, e.code, str(e))
+    return problems.Problem(e.status, e.code, str(e), **e.extra)
 
 
 async def _team_call(request: Request, operation):
@@ -142,14 +142,14 @@ async def list_invitations(request: Request) -> JSONResponse:
 async def create_invitation(request: Request) -> JSONResponse:
     principal = _principal(request)
     body = await _body(request)
-    role, member = body.get("role"), body.get("member")
+    role, member, author = body.get("role"), body.get("member"), body.get("author")
     try:
         access.may_invite(principal, role=role, member=member)
     except team.TeamError as e:
         raise _problem(e) from None
     made = await _team_call(request, lambda conn: team.invite(
-        conn, role=role, member=member, days=body.get("days"), hours=body.get("hours"), actor=principal.person,
-        address=_address(request)))
+        conn, role=role, member=member, author=author, days=body.get("days"), hours=body.get("hours"),
+        actor=principal.person, address=_address(request)))
     public = request.app.state.settings.public_url
     made["link"] = f"{public}/join#{made['code']}" if public else None
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
@@ -171,7 +171,7 @@ async def list_tokens(request: Request) -> JSONResponse:
         except team.TeamError as e:
             raise _problem(e) from None
     return JSONResponse(await _team_call(request, lambda conn: team.tokens(
-        conn, person=None if everyone else principal.person)))
+        conn, person=None if everyone else principal.person, current=principal.token_id)))
 
 
 async def revoke_token(request: Request) -> JSONResponse:
@@ -181,6 +181,22 @@ async def revoke_token(request: Request) -> JSONResponse:
         access.may_revoke(principal, team.token_owner(conn, request.path_params["id"]))
         return team.revoke_token(conn, request.path_params["id"], actor=principal.person, address=_address(request))
     return JSONResponse(await _team_call(request, run))
+
+
+async def list_authors(request: Request) -> JSONResponse:
+    """Авторы без участия («Кто» в окне приглашения)."""
+    _principal(request)
+    return JSONResponse(await _team_call(request, team.authors))
+
+
+async def change_me(request: Request) -> JSONResponse:
+    """PUT /api/v1/team/me {name}: своё имя на этом сервере (names.plain, не чаще 5 раз в сутки)."""
+    principal = _principal(request)
+    body = await _body(request)
+    if set(body) != {"name"}:
+        raise problems.Problem(400, "bad_request", "body: only the field name is required")
+    return JSONResponse(await _team_call(request, lambda conn: team.set_name(
+        conn, principal.person, body["name"], address=_address(request))))
 
 
 def get_log(request: Request) -> JSONResponse:
@@ -206,4 +222,6 @@ ROUTES = [
     Route(f"{API}/team/tokens", list_tokens, methods=["GET"]),
     Route(f"{API}/team/tokens/{{id}}", revoke_token, methods=["DELETE"]),
     Route(f"{API}/team/log", get_log, methods=["GET"]),
+    Route(f"{API}/team/authors", list_authors, methods=["GET"]),
+    Route(f"{API}/team/me", change_me, methods=["PUT"]),
 ]

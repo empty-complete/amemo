@@ -17,8 +17,15 @@ export function teamApi(place: TeamPlace) {
       remove: async (uid: string) =>
         data(await api.DELETE("/team/members/{uid}", { params: { path: { uid } } })),
       invitations: async () => data(await api.GET("/team/invitations")),
-      invite: async (body: { role?: TeamRole; member?: string; days?: number; hours?: number }) =>
-        data(await api.POST("/team/invitations", { body })),
+      invite: async (body: {
+        role?: TeamRole;
+        member?: string;
+        author?: string;
+        days?: number;
+        hours?: number;
+      }) => data(await api.POST("/team/invitations", { body })),
+      /** «Кто»: authors the server knows who are not members, with their record counts. */
+      authors: async () => data(await api.GET("/team/authors")).authors,
       cancel: async (id: string) => {
         await api.DELETE("/team/invitations/{id}", { params: { path: { id } } });
       },
@@ -40,8 +47,19 @@ export function teamApi(place: TeamPlace) {
     remove: async (uid: string) =>
       data(await api.DELETE("/crystals/{id}/team/members/{uid}", { params: { path: { id, uid } } })),
     invitations: async () => data(await api.GET("/crystals/{id}/team/invitations", path(id))),
-    invite: async (body: { role?: TeamRole; member?: string; days?: number; hours?: number }) =>
-      data(await api.POST("/crystals/{id}/team/invitations", { ...path(id), body })),
+    invite: async (body: {
+      role?: TeamRole;
+      member?: string;
+      author?: string;
+      days?: number;
+      hours?: number;
+    }) => data(await api.POST("/crystals/{id}/team/invitations", { ...path(id), body })),
+    authors: async () =>
+      (
+        data(await api.GET("/crystals/{id}/team/authors", path(id))) as {
+          authors: { uid: string; name: string | null; records: number }[];
+        }
+      ).authors,
     cancel: async (iid: string) => {
       await api.DELETE("/crystals/{id}/team/invitations/{iid}", { params: { path: { id, iid } } });
     },

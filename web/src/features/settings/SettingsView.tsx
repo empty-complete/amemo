@@ -5,8 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { auth, useAuthToken } from "../../api/auth";
-import { errorText } from "../../api/errors";
+import { useAuthToken } from "../../api/auth";
+import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { changeLocale, i18n, type Locale } from "../../app/i18n";
@@ -38,6 +38,7 @@ import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
 import { DocumentSettings } from "./DocumentSettings";
+import { Leave } from "./Leave";
 import { PersonId } from "./PersonId";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
@@ -72,6 +73,10 @@ function DisplayName() {
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   const shown = text ?? profile.value;
+  // a cloud crystal is connected: a changed name goes there too, and the line says so before it is saved
+  const crystals = useQuery({ ...q.crystals(), enabled: profile.editable && !profile.server });
+  const cloud = !!crystals.data?.crystals.some((c) => c.remote);
+  const everywhere = cloud && text !== null && !!text.trim() && text.trim() !== profile.saved;
   const save = async (explicit: boolean) => {
     const draft = text ?? (explicit && profile.pending ? profile.pending : null);
     if (draft === null) return;
@@ -82,14 +87,22 @@ function DisplayName() {
       return;
     }
     try {
-      await profile.setName(next);
+      await profile.setName(next, everywhere);
       setText(null);
       setError("");
     } catch (e) {
-      setError(errorText(e, t("region.offline")));
+      // a hidden character: one short line without its code (the code stays in the service log)
+      setError(
+        e instanceof ApiError && e.code === "hidden_character"
+          ? t("join.hidden")
+          : errorText(e, t("region.offline")),
+      );
     }
   };
-  const note = error || (profile.pending && text === null ? t("settings.name_pending") : "");
+  const note =
+    error ||
+    (everywhere ? t("settings.name_everywhere") : "") ||
+    (profile.pending && text === null ? t("settings.name_pending") : "");
   return (
     <span className="settings__name">
       <input
@@ -274,13 +287,7 @@ function About() {
           <dd>{session.data.amem_version}</dd>
         </dl>
       )}
-      {token && (
-        <div className="settings__leave">
-          <Button variant="outline" onPress={() => auth.clear()}>
-            {t("signin.leave")}
-          </Button>
-        </div>
-      )}
+      {token && <Leave onServer={!!session.data && !session.data.local && !!session.data.role} />}
     </>
   );
 }

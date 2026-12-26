@@ -914,6 +914,7 @@ paths:
               required: [name]
               properties:
                 name: { type: string, minLength: 1, maxLength: 200 }
+                everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was on the screen: the new name goes to every connected server with the feature name (with the next exchange; a crystal without exchange at once). Without it the name changes only here" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -3796,6 +3797,7 @@ paths:
               properties:
                 role: { $ref: "#/components/schemas/TeamRole" }
                 member: { type: string, format: uuid, description: "uid of the member whose device joins" }
+                author: { type: string, format: uuid, description: "With role: this uid joins under itself — the author of imported records, the person of the server or a removed member («Кто»). Administrator only; not for a member (400) or an unknown uid (404)" }
                 days: { type: integer, description: "Lifetime in days (default 7, a device invitation 1); at most 30" }
                 hours: { type: integer, description: "Lifetime in hours instead of days" }
       responses:
@@ -3833,6 +3835,62 @@ paths:
       summary: "Revoke a device token: one's own, or any (administrator). It stops working on the next request"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamToken" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/authors:
+    get:
+      tags: [team]
+      operationId: listTeamAuthors
+      summary: "Authors who are not members («Кто» of a new invitation): uids this server knows as authors of records or as the person of the server, with their record counts, most records first, at most 200. Administrator"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [authors]
+                properties:
+                  authors:
+                    type: array
+                    items:
+                      type: object
+                      required: [uid, name, records]
+                      properties:
+                        uid: { type: string, format: uuid }
+                        name: { type: [string, "null"] }
+                        records: { type: integer }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/me:
+    put:
+      tags: [team]
+      operationId: changeTeamMe
+      summary: "One's own name on this server (names.plain), at most 5 changes a day (429 too_many); the log has name_change and the person row reaches the copies with the exchange. The same name changes nothing. The person (not a model)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [uid, name, role]
+                properties:
+                  uid: { type: string, format: uuid }
+                  name: { type: string }
+                  role: { $ref: "#/components/schemas/TeamRole" }
+        "400": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /team/log:
@@ -3987,6 +4045,8 @@ paths:
                 label: { type: [string, "null"], description: "The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes" }
                 moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
                 rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
+                name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
+                everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
       responses:
         "201":
           description: Connected
@@ -4220,6 +4280,38 @@ paths:
         - { name: before, in: query, required: false, schema: { type: integer } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamLog" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/authors:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: listRemoteTeamAuthors
+      summary: "GET /team/authors of the team server («Кто»). Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/me:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    put:
+      tags: [team]
+      operationId: changeRemoteTeamMe
+      summary: "PUT /team/me of the team server: the name there. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /sync/state:
@@ -6203,6 +6295,7 @@ components:
         last: { type: integer }
         mark: { type: [string, "null"], format: uuid }
         role: { type: [string, "null"], enum: [reader, member, admin, null] }
+        name: { type: [string, "null"], description: "The name of the signed-in person on this server (feature name): another computer of the same person takes a new name from here" }
         kinds:
           type: object
           description: "The kinds the team crystal accepts and the personal kinds (an optional field of amem.sync/1: an older client ignores it)"
@@ -6548,6 +6641,7 @@ components:
         id: { type: string, format: uuid }
         role: { oneOf: [{ $ref: "#/components/schemas/TeamRole" }, { type: "null" }] }
         member: { type: [string, "null"], format: uuid }
+        author: { type: [string, "null"], format: uuid, description: "The uid this ordinary invitation admits under itself; absent from older servers" }
         created_by: { type: [string, "null"], format: uuid }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
@@ -6572,6 +6666,7 @@ components:
         expires_at: { type: string, format: date-time }
         link: { type: [string, "null"], description: "https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL" }
         readmit: { $ref: "#/components/schemas/TeamRole", description: "Only for a device invitation of a removed member: the role they come back with" }
+        author: { type: [string, "null"], format: uuid, description: "The uid this invitation admits under itself, or null" }
 
     TeamToken:
       type: object
@@ -6583,6 +6678,11 @@ components:
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
         revoked_at: { type: [string, "null"], format: date-time }
+        current:
+          type: boolean
+          description: >-
+            The token this request came with (the computer or browser in use). «Выйти» closes it; the window of
+            «Отозвать» does not offer it. Servers before 0.1.0a19 do not send it.
 
     TeamTokenList:
       type: object
@@ -6684,6 +6784,19 @@ components:
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
         records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
         repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
+        you:
+          type: object
+          required: [author]
+          description: "Only when this code admits the uid sent under itself (an invitation for that author): «Вы автор N записей». Absent otherwise, so the holder of a code learns nothing about other uids"
+          properties:
+            author: { type: integer, description: "Records of this uid on the server" }
+        member:
+          type: object
+          required: [uid, name]
+          description: "A device invitation: the member it is for («Вы там: Анна»), seen only by the holder of the code"
+          properties:
+            uid: { type: string, format: uuid }
+            name: { type: [string, "null"] }
 
     RemotePreview:
       type: object
@@ -6704,6 +6817,19 @@ components:
         repeat: { type: boolean, description: "The server saw this code used by this person from this device, and the answer did not arrive: connecting again gives a new token" }
         connected: { type: boolean, description: "This crystal is connected here already" }
         detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
+        you:
+          type: object
+          required: [author]
+          description: "The server admits this person as the author of records already there: «Вы автор N записей». Absent otherwise"
+          properties:
+            author: { type: integer }
+        member:
+          type: object
+          required: [uid, name]
+          description: "A device invitation: the member it is for, with the name on the server («Вы там: Анна»)"
+          properties:
+            uid: { type: string, format: uuid }
+            name: { type: [string, "null"] }
         rebuilt:
           type: object
           description: "Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches"

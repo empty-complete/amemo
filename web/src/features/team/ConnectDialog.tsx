@@ -1,61 +1,95 @@
-// «Подключить кристалл»: the server address and the invitation code (a pasted invitation link fills both), then what
-// the server says — the crystal and the role — and the name the crystal gets here, then the first exchange with its
-// progress. The code lives only in this dialog's state: it is never put in the address, in storage or in a log.
+// «Подключить кристалл»: one field takes an invitation link (or a bare server address, then «Код» appears); a pasted
+// link is checked at once. Then what the server says — the crystal, the role, the line of this person there — and the
+// field «Имя», then the first exchange with its progress. The code lives only in this dialog's state: it is never put
+// in the address, in storage or in a log. A link from another page (#open=) goes nowhere before «Продолжить».
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { type RemotePreview, refreshTeam, remoteApi } from "../../api/queries/team";
-import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { rememberCrystal } from "../crystals/choice";
+import { useProfileName } from "../settings/profile";
+import { settingsWindow } from "../settings/store";
 import { roleName } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
 
-/** Where to read how to set up a team server: the app cannot create one. */
-export const SERVER_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/team-server.md";
+// a link anywhere in the text (a whole message from a messenger); without a scheme it is https, as base_url takes it
+const LINK = /(https?:\/\/)?([^/\s#?]+)\/join\/?#(\S*)/i;
+const ADDRESS = /^\s*(https?:\/\/)?([^/\s#?]+)\/?\s*$/i;
+// a bare host: a name with a dot, localhost or an address with a port
+const HOST = /^(\[[0-9a-f:.]+\]|localhost|[^\s:]+\.[^\s:]+)(:\d+)?$/i;
+const TYPED_PAUSE = 600;
 
-/** The guide of the server for the amemo that runs here: the page of its own release tag, so its commands and sizes
- *  fit this version; main when the version is not known yet. */
-export function serverHelp(version: string | null | undefined): string {
-  return version && /^\d+\.\d+\.\d+((a|b|rc)\d+)?$/.test(version)
-    ? SERVER_HELP.replace("/blob/main/", `/blob/v${version}/`)
-    : SERVER_HELP;
-}
-
-const LINK = /^\s*(https?:\/\/[^/\s#?]+)\/join\/?#(\S+)\s*$/i;
-
-/** An invitation link https://host/join#code → the address and the code; anything else — null. */
+/** An invitation link host/join#code in the text → the address and the code; anything else — null. */
 export function splitLink(text: string): { url: string; code: string } | null {
   const m = text.match(LINK);
-  return m?.[1] && m[2] ? { url: m[1], code: m[2] } : null;
+  return m?.[2] && m[3] && HOST.test(m[2])
+    ? { url: `${(m[1] ?? "https://").toLowerCase()}${m[2]}`, code: m[3] }
+    : null;
 }
 
-const CODES = [
-  "bad_address",
-  "not_https",
-  "unreachable",
-  "bad_answer",
-  "invitation_invalid",
-  "too_many_requests",
-  "already_connected",
-  "update_required",
-  "server_old",
-  "crystal_exists",
-  "identity_taken",
-  "identity_mismatch",
-  "crystal_taken",
-  "connect_unfinished",
-  "connect_failed",
-  "rebuilt_question",
-];
+/** A bare server address (with or without https://) → its base; anything else — "". */
+export function bareAddress(text: string): string {
+  const m = text.match(ADDRESS);
+  return m?.[2] && HOST.test(m[2]) ? `${(m[1] ?? "https://").toLowerCase()}${m[2]}` : "";
+}
 
-/** The error in the words of this dialog when the service named its case; otherwise its own text. */
-export function connectError(e: unknown, t: (k: string) => string): string {
-  if (e instanceof ApiError && e.code && CODES.includes(e.code)) return t(`team.error.${e.code}`);
+/** What the field says: a link, a bare address, a link without its code, or nothing understood. */
+function readField(text: string): "link" | "address" | "incomplete" | "unknown" | "empty" {
+  if (!text.trim()) return "empty";
+  if (splitLink(text)) return "link";
+  if (bareAddress(text)) return "address";
+  return LINK.test(text) ? "incomplete" : "unknown";
+}
+
+const plainHttp = (url: string) =>
+  !url.toLowerCase().startsWith("https://") && !/^http:\/\/(127\.0\.0\.1|localhost)(:|$)/i.test(url);
+
+/** A refusal after which the same check may work later: no connection, a proxy before a stopped service. */
+const RETRY = (code?: string) => code === "unreachable" || /^http_5\d\d$/.test(code ?? "");
+
+/** The host of a link or an address, for «Сервер: …»; null when it is not one. */
+function hostOf(text: string): string | null {
+  try {
+    return new URL(text.trim()).host || null;
+  } catch {
+    return null;
+  }
+}
+
+/** The refusal in the words of this dialog («Доступ», «Окно»); a case it does not name — the service's own text. */
+export function connectError(e: unknown, t: (k: string, o?: Record<string, unknown>) => string): string {
+  if (!(e instanceof ApiError) || !e.code) return errorText(e, t("region.offline"));
+  if (e.code === "identity_taken")
+    return t(e.extra.reason === "member" ? "team.error.identity_taken_member" : "team.error.identity_taken");
+  if (e.code === "too_many_requests" || e.code === "too_many")
+    return t(Number(e.extra.retry_after ?? 0) > 3600 ? "team.error.tomorrow" : "team.error.too_many");
+  if (e.code === "bad_address" || e.code === "not_https") return t("team.error.not_https");
+  if (RETRY(e.code)) return t("team.error.unreachable");
+  if (e.code === "hidden_character") return t("team.error.hidden_character");
+  if (e.code === "bad_request") return t("team.error.bad_name");
+  // the window's own short word; the team section keeps the longer team.error.crystal_taken
+  if (e.code === "crystal_taken") return t("team.error.crystal_not_its_own");
+  const known = [
+    "invitation_invalid",
+    "identity_mismatch",
+    "unreachable",
+    "bad_answer",
+    "server_old",
+    "update_required",
+    "crystal_exists",
+    "already_connected",
+    "connect_unfinished",
+    "connect_failed",
+    "rebuilt_question",
+    "identity_remote",
+  ];
+  if (known.includes(e.code)) return t(`team.error.${e.code}`);
   return errorText(e, t("region.offline"));
 }
 
@@ -64,109 +98,185 @@ type Step =
   | { kind: "seen"; seen: RemotePreview }
   | { kind: "done"; id: string; name: string };
 
-export function ConnectDialog({ onClose }: { onClose: (status?: string) => void }) {
-  const { t, i18n } = useTranslation();
+export function ConnectDialog({
+  onClose,
+  offered,
+}: {
+  onClose: (status?: string) => void;
+  /** a link that another page put into #open=: shown as «Сервер: …» until «Продолжить» */
+  offered?: string;
+}) {
+  const { t } = useTranslation();
   const qc = useQueryClient();
   const ids = useId();
-  const [url, setUrl] = useState("");
+  const profile = useProfileName();
+  const [text, setText] = useState("");
   const [code, setCode] = useState("");
-  const [label, setLabel] = useState("");
-  // «это тот же кристалл, созданный заново?» — asked when the preview names a copy kept here (scenario 4)
+  const [waiting, setWaiting] = useState(offered ?? null);
+  const [name, setName] = useState<string | null>(null);
   const [rebuilt, setRebuilt] = useState<boolean | null>(null);
   const [step, setStep] = useState<Step>({ kind: "ask" });
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState("");
+  const [failure, setFailure] = useState<{ text: string; code?: string; info?: boolean } | null>(null);
+  const [unfinished, setUnfinished] = useState<string | null>(null);
+  // the number of the text in the field: an answer for an older text (a slow server, a link replaced) is dropped
+  const turn = useRef(0);
+  const typed = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (typed.current) clearTimeout(typed.current);
+    },
+    [],
+  );
   // the first exchange: the crystal's record count grows while the service receives records
   const list = useQuery({ ...q.crystals(), refetchInterval: step.kind === "done" ? 1500 : false });
-  const session = useQuery(q.session());
   const made = step.kind === "done" ? list.data?.crystals.find((c) => c.id === step.id) : undefined;
   const running = step.kind === "done" && (made?.remote?.busy ?? true);
+  const seen = step.kind === "seen" ? step.seen : null;
+  const bare = splitLink(text) ? "" : bareAddress(text);
+  // «Вы там: Анна» — the name on the server stands in the field; otherwise the name of the Profile
+  const shownName = name ?? (seen?.member?.name || profile.saved || "");
+  const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;
 
-  const paste = (text: string, field: "url" | "code") => {
-    const link = splitLink(text);
-    if (link) {
-      setUrl(link.url);
-      setCode(link.code);
-      return true;
-    }
-    if (field === "url") setUrl(text);
-    else setCode(text.trim());
-    return false;
-  };
-  const edited = () => {
-    setFailure("");
-    if (step.kind === "seen") setStep({ kind: "ask" });
-  };
+  const fail = (e: unknown) =>
+    setFailure({
+      text: connectError(e, t),
+      code: e instanceof ApiError ? e.code : undefined,
+      info: e instanceof ApiError && e.code === "identity_taken" && e.extra.reason !== "member",
+    });
 
-  const check = async () => {
+  const later = () => {
+    if (typed.current) clearTimeout(typed.current);
+    typed.current = null;
+    turn.current += 1;
+  };
+  const check = async (url: string, invitation: string) => {
+    if (!url || !invitation) return;
+    later();
+    const mine = turn.current;
+    if (plainHttp(url)) return setFailure({ text: t("team.error.not_https"), code: "not_https" });
     setBusy(true);
-    setFailure("");
+    setFailure(null);
     try {
-      const seen = await remoteApi.preview(url.trim(), code.trim());
-      setLabel(seen.label);
+      const got = await remoteApi.preview(url, invitation);
+      if (mine !== turn.current) return;
       setRebuilt(null);
-      setStep({ kind: "seen", seen });
-      if (seen.connected) setFailure(t("team.error.already_connected"));
+      setName(null);
+      setStep({ kind: "seen", seen: got });
     } catch (e) {
-      setFailure(connectError(e, t));
+      if (mine === turn.current) fail(e);
+    } finally {
+      if (mine === turn.current) setBusy(false);
+    }
+  };
+  /** Text the field does not understand gets its line on paste, on leaving the field or on submit. */
+  const explain = (value: string) => {
+    const kind = readField(value);
+    if (kind === "incomplete")
+      setFailure({ text: t("team.error.invitation_invalid"), code: "invitation_invalid" });
+    else if (kind === "unknown") setFailure({ text: t("team.error.not_https"), code: "not_https" });
+  };
+  /** A pasted link is checked at once, a typed one after a pause; a bare address waits for «Код». */
+  const take = (value: string, pasted: boolean) => {
+    later();
+    setText(value);
+    setFailure(null);
+    setBusy(false);
+    if (step.kind === "seen") setStep({ kind: "ask" });
+    const link = splitLink(value);
+    if (link) {
+      setCode(link.code);
+      if (pasted) void check(link.url, link.code);
+      else typed.current = setTimeout(() => void check(link.url, link.code), TYPED_PAUSE);
+    } else if (pasted) explain(value);
+  };
+  const takeCode = (value: string, pasted: boolean) => {
+    later();
+    setFailure(null);
+    setBusy(false);
+    if (step.kind === "seen") setStep({ kind: "ask" });
+    const typedCode = value.trim();
+    setCode(typedCode);
+    if (!bare || !typedCode) return;
+    if (pasted) void check(bare, typedCode);
+    else typed.current = setTimeout(() => void check(bare, typedCode), TYPED_PAUSE);
+  };
+  const target = () => splitLink(text) ?? { url: bare, code: code.trim() };
+
+  const connect = async () => {
+    const { url, code: invitation } = target();
+    setBusy(true);
+    setFailure(null);
+    try {
+      const done = await remoteApi.connect(url, invitation, {
+        rebuilt: seen?.rebuilt ? rebuilt : null,
+        name: shownName.trim() || null,
+        everywhere,
+      });
+      setCode("");
+      setText("");
+      refreshTeam(qc);
+      setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "connect_unfinished") setUnfinished(seen?.name ?? null);
+      fail(e);
     } finally {
       setBusy(false);
     }
   };
-  const connect = async () => {
+  const finish = async () => {
+    if (!unfinished) return;
     setBusy(true);
-    setFailure("");
+    setFailure(null);
     try {
-      const done = await remoteApi.connect(
-        url.trim(),
-        code.trim(),
-        label.trim(),
-        seen?.rebuilt ? rebuilt : null,
-      );
-      setCode("");
+      const done = await remoteApi.finish(unfinished);
       refreshTeam(qc);
+      setUnfinished(null);
       setStep({ kind: "done", id: done.crystal.id, name: done.crystal.name });
     } catch (e) {
-      setFailure(connectError(e, t));
+      fail(e);
     } finally {
       setBusy(false);
     }
   };
   const close = () => {
     if (busy) return;
-    onClose(
-      step.kind === "done" ? t("team.received", { name: step.name, count: made?.atoms ?? 0 }) : undefined,
-    );
+    onClose(step.kind === "done" ? t("team.received", { count: made?.atoms ?? 0 }) : undefined);
+  };
+  /** «Уже подключён» · «Открыть»: the connected crystal becomes the chosen one, and Settings close. */
+  const open = () => {
+    if (seen?.crystal.id) rememberCrystal(seen.crystal.id);
+    settingsWindow.close();
+    onClose();
   };
 
-  const seen = step.kind === "seen" ? step.seen : null;
-  const canCheck = !!url.trim() && !!code.trim() && !busy;
   const canConnect =
-    !!seen &&
-    !seen.connected &&
-    !!label.trim() &&
-    label.length <= 80 &&
-    !busy &&
-    (!seen.rebuilt || rebuilt !== null);
+    !!seen && !seen.connected && !!shownName.trim() && !busy && (!seen.rebuilt || rebuilt !== null);
+  const line = !seen
+    ? null
+    : seen.connected
+      ? t("team.already")
+      : seen.you
+        ? t("team.you_author", { count: seen.you.author })
+        : seen.member?.name
+          ? t("team.you_there", { name: seen.member.name })
+          : seen.detached
+            ? t("team.detached")
+            : null;
 
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && close()} isDismissable className="modal-overlay">
+    <ModalOverlay isOpen onOpenChange={(o) => !o && close()} isDismissable className="modal-overlay">
       <Modal className="modal teamdlg">
-        <Dialog className="modal__in" aria-describedby={`${ids}-intro`}>
+        <Dialog className="modal__in">
           <Heading slot="title">{t("team.connect_title")}</Heading>
           {step.kind === "done" ? (
             <>
-              <p id={`${ids}-intro`} className="teamdlg__progress" role="status">
+              <p className="teamdlg__progress" role="status">
                 <Icon
                   name={running ? "refresh" : "check"}
                   className={running ? "teamdlg__spin" : undefined}
                 />
-                <span>
-                  {t(running ? "team.receiving" : "team.received", {
-                    name: step.name,
-                    count: made?.atoms ?? 0,
-                  })}
-                </span>
+                <span>{t(running ? "team.receiving" : "team.received", { count: made?.atoms ?? 0 })}</span>
               </p>
               <div className="crymerge__actions">
                 <Button size="sm" onPress={close}>
@@ -174,38 +284,65 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                 </Button>
               </div>
             </>
-          ) : (
+          ) : waiting !== null ? (
             <>
-              <p id={`${ids}-intro`} className="teamdlg__muted">
-                {t("team.connect_intro")}
-              </p>
-              <form
-                className="teamdlg__form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (seen) void connect();
-                  else if (canCheck) void check();
-                }}
-              >
-                <label className="teamdlg__field">
-                  <span>{t("team.address")}</span>
-                  <input
-                    className="fld"
-                    inputMode="url"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="https://team.example.org"
-                    autoFocus
-                    value={url}
-                    onPaste={(e) => {
-                      if (paste(e.clipboardData.getData("text"), "url")) e.preventDefault();
-                    }}
-                    onChange={(e) => {
-                      edited();
-                      paste(e.target.value, "url");
-                    }}
-                  />
-                </label>
+              <p className="teamdlg__seen">{t("team.from_browser", { host: hostOf(waiting) ?? "?" })}</p>
+              {failure && (
+                <p className="crymerge__error" role="alert">
+                  {failure.text}
+                </p>
+              )}
+              <div className="crymerge__actions">
+                <Button size="sm" variant="ghost" onPress={close}>
+                  {t("team.cancel")}
+                </Button>
+                <Button
+                  size="sm"
+                  autoFocus
+                  onPress={() => {
+                    // a link from another page: only an explicit https:// — the http exception and a host without a
+                    // scheme are for an address typed here
+                    const link = /^\s*https:\/\//i.test(waiting) ? splitLink(waiting) : null;
+                    if (!link) return setFailure({ text: t("team.error.not_https") });
+                    setWaiting(null);
+                    setText(waiting);
+                    setCode(link.code);
+                    void check(link.url, link.code);
+                  }}
+                >
+                  {t("team.go_on")}
+                </Button>
+              </div>
+            </>
+          ) : (
+            <form
+              className="teamdlg__form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const { url, code: invitation } = target();
+                if (seen) void connect();
+                else if (url && invitation) void check(url, invitation);
+                else explain(text);
+              }}
+            >
+              <label className="teamdlg__field">
+                <span>{t("team.link")}</span>
+                <input
+                  className="fld"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoFocus
+                  value={text}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    take(e.clipboardData.getData("text"), true);
+                  }}
+                  onChange={(e) => take(e.target.value, false)}
+                  onBlur={() => !failure && explain(text)}
+                />
+              </label>
+              {bare && (
                 <label className="teamdlg__field">
                   <span>{t("team.code")}</span>
                   <input
@@ -214,110 +351,103 @@ export function ConnectDialog({ onClose }: { onClose: (status?: string) => void 
                     spellCheck={false}
                     value={code}
                     onPaste={(e) => {
-                      if (paste(e.clipboardData.getData("text"), "code")) e.preventDefault();
+                      e.preventDefault();
+                      takeCode(e.clipboardData.getData("text"), true);
                     }}
+                    onChange={(e) => takeCode(e.target.value, false)}
+                  />
+                </label>
+              )}
+              {seen && (
+                <dl className="teamdlg__seen">
+                  <dd>{t("join.crystal", { crystal: seen.crystal.name ?? "" })}</dd>
+                  <dd>{t("join.role", { role: roleName(t, seen.role) })}</dd>
+                </dl>
+              )}
+              {line && <p className="teamdlg__note">{line}</p>}
+              {seen?.rebuilt && !seen.connected && (
+                <fieldset className="teamdlg__field">
+                  <legend>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
+                  <div className="crymerge__actions">
+                    <Button
+                      size="sm"
+                      variant={rebuilt === true ? "primary" : "ghost"}
+                      aria-pressed={rebuilt === true}
+                      onPress={() => setRebuilt(true)}
+                    >
+                      {t("team.yes")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant={rebuilt === false ? "primary" : "ghost"}
+                      aria-pressed={rebuilt === false}
+                      onPress={() => setRebuilt(false)}
+                    >
+                      {t("team.no")}
+                    </Button>
+                  </div>
+                </fieldset>
+              )}
+              {seen && !seen.connected && (
+                <label className="teamdlg__field">
+                  <span>{t("team.name")}</span>
+                  <input
+                    className="fld"
+                    maxLength={200}
+                    autoComplete="name"
+                    value={shownName}
+                    aria-describedby={everywhere ? `${ids}-everywhere` : undefined}
                     onChange={(e) => {
-                      edited();
-                      paste(e.target.value, "code");
+                      setFailure(null);
+                      setName(e.target.value);
                     }}
                   />
                 </label>
-                <p className="teamdlg__note">{t("team.link_hint")}</p>
-                {seen && (
-                  <dl className="teamdlg__seen">
-                    <dt>{t("team.crystal")}</dt>
-                    <dd>{seen.crystal.name}</dd>
-                    <dt>{t("team.role")}</dt>
-                    <dd>{roleName(t, seen.role)}</dd>
-                  </dl>
-                )}
-                {seen?.device && <p className="teamdlg__note">{t("team.device")}</p>}
-                {seen?.detached && <p className="teamdlg__note">{t("team.detached")}</p>}
-                {seen?.rebuilt && !seen.connected && (
-                  <fieldset className="teamdlg__field">
-                    <legend>{t("team.rebuilt_question", { name: seen.rebuilt.name })}</legend>
-                    <p className="teamdlg__note">
-                      {t(
-                        seen.rebuilt.by === "address" ? "team.rebuilt_by_address" : "team.rebuilt_by_records",
-                        {
-                          name: seen.rebuilt.name,
-                        },
-                      )}
-                    </p>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`${ids}-rebuilt`}
-                        checked={rebuilt === true}
-                        onChange={() => setRebuilt(true)}
-                      />{" "}
-                      {t("team.rebuilt_yes")}
-                    </label>
-                    <label>
-                      <input
-                        type="radio"
-                        name={`${ids}-rebuilt`}
-                        checked={rebuilt === false}
-                        onChange={() => setRebuilt(false)}
-                      />{" "}
-                      {t("team.rebuilt_no")}
-                    </label>
-                  </fieldset>
-                )}
-                {seen?.expires_at && (
-                  <p className="teamdlg__note">
-                    {t("team.expires", { date: formatDate(seen.expires_at, i18n.language) })}
-                  </p>
-                )}
-                {seen && !seen.connected && (
-                  <label className="teamdlg__field">
-                    <span>{t("team.label")}</span>
-                    <input
-                      className="fld"
-                      maxLength={80}
-                      value={label}
-                      disabled={seen.detached}
-                      aria-describedby={`${ids}-label`}
-                      onChange={(e) => {
-                        setFailure("");
-                        setLabel(e.target.value);
-                      }}
-                    />
-                  </label>
-                )}
-                {seen && !seen.connected && (
-                  <small id={`${ids}-label`} className="teamdlg__note">
-                    {t("team.label_hint")}
-                  </small>
-                )}
-                {failure && (
-                  <p className="crymerge__error" role="alert">
-                    {failure}
-                  </p>
-                )}
-                <p className="teamdlg__help">
-                  <a href={serverHelp(session.data?.amem_version)} target="_blank" rel="noreferrer">
-                    {t("team.server_help")}
-                    <Icon name="external" size={12} />
-                  </a>
-                  <span>{t("team.server_help_note")}</span>
-                </p>
-                <div className="crymerge__actions">
-                  <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-                    {t("team.cancel")}
-                  </Button>
-                  {seen ? (
-                    <Button size="sm" type="submit" isPending={busy} isDisabled={!canConnect}>
-                      {t("team.connect_do")}
-                    </Button>
-                  ) : (
-                    <Button size="sm" type="submit" isPending={busy} isDisabled={!canCheck}>
-                      {t("team.check")}
-                    </Button>
+              )}
+              {everywhere && (
+                <small id={`${ids}-everywhere`} className="teamdlg__note">
+                  {t("team.everywhere")}
+                </small>
+              )}
+              {failure && (
+                <p className="crymerge__error" role="alert">
+                  {failure.text}
+                  {failure.info && (
+                    <span className="teamdlg__info" title={t("team.error.taken_info")}>
+                      <Icon name="info" size={14} />
+                      <span className="sr-only">{t("team.error.taken_info")}</span>
+                    </span>
                   )}
-                </div>
-              </form>
-            </>
+                </p>
+              )}
+              <div className="crymerge__actions">
+                <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                  {t("team.cancel")}
+                </Button>
+                {unfinished ? (
+                  <Button size="sm" isPending={busy} onPress={() => void finish()}>
+                    {t("team.error.finish")}
+                  </Button>
+                ) : seen?.connected ? (
+                  <Button size="sm" onPress={open}>
+                    {t("team.open")}
+                  </Button>
+                ) : RETRY(failure?.code) && (seen || (target().url && target().code)) ? (
+                  <Button size="sm" type="submit" isPending={busy}>
+                    {t("team.retry")}
+                  </Button>
+                ) : (
+                  <Button
+                    size="sm"
+                    type="submit"
+                    isPending={busy}
+                    isDisabled={seen ? !canConnect : busy || !(target().url && target().code)}
+                  >
+                    {t("team.connect_do")}
+                  </Button>
+                )}
+              </div>
+            </form>
           )}
         </Dialog>
       </Modal>

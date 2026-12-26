@@ -54,7 +54,8 @@
     "name_pending": "A name from this browser. Press Enter to sign your records with it.",
     "adopt_current": "Now: {{uid}}. Copy it to be able to go back.",
     "adopt_remote": "Disconnect {{names}} first. You need a new invitation to come back.",
-    "name_info_browser": "A name to greet you: kept only in this browser."
+    "name_info_browser": "A name to greet you: kept only in this browser.",
+    "name_everywhere": "The name changes everywhere."
   },
   "crystals": {
     "project_bind": "Bind a folder",

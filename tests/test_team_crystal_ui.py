@@ -490,6 +490,8 @@ def test_the_same_code_again_after_a_lost_answer_connects_from_amemo_itself(clie
     db.prepare(pg2)
     request, lost = _lost_once(http)
     monkeypatch.setattr(remote, "_request", request)
+    # without the repeats of _join (proven in test_remote_bounds): the person connects again by hand
+    monkeypatch.setattr(remote, "RETRY_WAITS", ())
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: None)
     monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
     agent, url = "person:gleb", "https://team.example.org"

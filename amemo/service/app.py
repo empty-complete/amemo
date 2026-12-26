@@ -379,7 +379,7 @@ def _sync_once(app: Starlette) -> bool:
     with app.state.pool.connection() as conn:
         if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
             return True
-        return sync.exchange_all(conn, store=app.state.store)
+        return sync.exchange_all(conn, store=app.state.store, connect=app.state.pool.connection)
 
 
 async def _embeddings(app: Starlette) -> None:

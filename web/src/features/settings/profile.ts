@@ -49,7 +49,14 @@ function writeLocal(key: string, name: string | null) {
 const AUTHORSHIP = ["session", "record", "records", "changes", "history", "search", "news", "review-item"];
 
 export const identityApi = {
-  rename: async (name: string) => data(await api.PATCH("/identity", { body: { name } })),
+  /** everywhere — the line «Имя изменится везде.» was on the screen: the name goes to the servers too. */
+  rename: async ({ name, everywhere }: { name: string; everywhere?: boolean }) =>
+    data(await api.PATCH("/identity", { body: { name, everywhere: !!everywhere } })),
+  /** A member in the browser of a team server: their name on this server (PUT /team/me). */
+  renameHere: async ({ name }: { name: string; everywhere?: boolean }) => {
+    const me = data(await api.PUT("/team/me", { body: { name } }));
+    return { uid: me.uid, name: me.name };
+  },
 };
 
 export function useProfileName() {
@@ -59,11 +66,13 @@ export function useProfileName() {
   // Session.person is the reader's own only on their local service or on a team server
   const theirs = !!session && session.agent.startsWith("person:") && (!!session.local || !!session.role);
   const person = theirs ? (session?.person?.name?.trim() ?? "") : "";
-  const editable = theirs && !!session?.local && !!session.can_write;
+  // the local service keeps the name (PATCH /identity); a member of a team server changes it there (PUT /team/me)
+  const server = theirs && !session?.local && !!session?.role;
+  const editable = theirs && ((!!session?.local && !!session.can_write) || server);
   const key = session?.base ? legacyKey(session.base, session.agent) : null;
   const local = useSyncExternalStore(subscribe, () => (key ? readLocal(key) : ""));
   const rename = useMutation({
-    mutationFn: identityApi.rename,
+    mutationFn: server ? identityApi.renameHere : identityApi.rename,
     onSuccess: (me) => {
       // the session holds the name at once; everything that shows authorship is read again
       qc.setQueryData(q.session().queryKey, (old) =>
@@ -92,9 +101,11 @@ export function useProfileName() {
     editable,
     browser: !theirs,
     ready: !!session,
-    setName: async (next: string) => {
+    /** On a team server the name changes there only; elsewhere everywhere decides whether it goes to servers. */
+    server,
+    setName: async (next: string, everywhere = false) => {
       const text = next.trim();
-      if (editable) return void (await rename.mutateAsync(text));
+      if (editable) return void (await rename.mutateAsync({ name: text, everywhere }));
       if (key) writeLocal(key, text || null);
     },
     saving: rename.isPending,

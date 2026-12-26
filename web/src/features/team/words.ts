@@ -47,11 +47,19 @@ export function nextStep(t: T, state: LinkState, r: Remote): string[] {
   }
 }
 
-const TEAM_CODES = ["needs_connection", "access_revoked", "forbidden", "last_admin", "crystal_taken"];
+const TEAM_CODES = [
+  "needs_connection",
+  "access_revoked",
+  "forbidden",
+  "last_admin",
+  "crystal_taken",
+  "owner",
+];
 
 /** The error of a team action in plain words when the service named its case; otherwise "". */
 export function teamError(e: unknown, t: T): string {
   if (!(e instanceof ApiError) || !e.code || !TEAM_CODES.includes(e.code)) return "";
   const tt = t as TFunction;
+  if (e.code === "owner") return tt("team.section.owner_first");
   return e.code === "last_admin" ? tt("team.section.last_admin") : tt(`team.error.${e.code}`);
 }

@@ -12,9 +12,11 @@ add — принять приглашение сервера (POST /api/v1/join)
 """
 from __future__ import annotations
 
+import hashlib
 import http.client
 import ipaddress
 import json
+import logging
 import platform
 import re
 import socket
@@ -30,6 +32,8 @@ import psycopg
 
 from . import identity, limits, settings, team
 from .ids import uuid7
+
+log = logging.getLogger(__name__)
 
 TIMEOUT = 15.0               # на одно действие сокета
 DEADLINE = 30.0              # на весь запрос _request: соединение, заголовки и тело
@@ -200,8 +204,8 @@ NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,62}")
 class RemoteError(team.TeamError):
     """Неверный адрес или имя, ответ сервера с отказом (его code и статус), нет связи; для CLI — как TeamError."""
 
-    def __init__(self, message: str, *, code: str = "bad_request", status: int = 400):
-        super().__init__(message, code=code)
+    def __init__(self, message: str, *, code: str = "bad_request", status: int = 400, extra: dict | None = None):
+        super().__init__(message, code=code, extra=extra)
         self.status = status
 
 
@@ -255,8 +259,13 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
                 problem = {}
             detail = problem.get("detail") or problem.get("title") or e.reason
             code = problem.get("code") if isinstance(problem.get("code"), str) else None
+            # окну нужны reason отказа identity_taken и срок Retry-After («Попробуйте завтра.»); другого не несём
+            extra = {k: problem[k] for k in ("reason",) if isinstance(problem.get(k), str)}
+            wait = e.headers.get("Retry-After") if e.headers else None
+            if wait and wait.isdigit():
+                extra["retry_after"] = int(wait)
             raise RemoteError(f"the server answered {e.code}: {str(detail)[:500]}", code=code or f"http_{e.code}",
-                              status=e.code) from None
+                              status=e.code, extra=extra) from None
     except Unbounded as e:
         if e.what == "too_large":
             raise RemoteError(f"{where} is not an amemo server: {e}", code="bad_answer", status=502) from None
@@ -371,6 +380,12 @@ class _Pinned(http.client.HTTPSConnection):
                 continue
             try:
                 self._guard(sock)
+                # TLS — на остаток того же срока: сокет наследует таймаут, а сторож до конца рукопожатия не видит
+                # сокета TLS (detach), так что без этого рукопожатие шло бы ещё до TIMEOUT после соединения
+                left = self._end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError("the deadline of the request has passed")
+                sock.settimeout(min(TIMEOUT, left))
                 self.sock = self._tls.wrap_socket(sock, server_hostname=self.host)
                 # TLS забирает файл у сырого сокета (detach): сторож должен знать и новый, иначе срок его не закроет
                 self._guard(self.sock)
@@ -596,6 +611,33 @@ def _refuse_taken(conn, url: str, crystal_id, moved: bool = False) -> None:
                           "was sent", code="crystal_taken", status=409)
 
 
+RETRY_WAITS = (2.0, 5.0)    # с: вход тем же кодом после обрыва ответа — через 2 с и ещё через 5 (fix-1)
+PREVIEW_KEPT = 15 * 60      # с: ответ предпросмотра по хэшу кода — повтор после обрыва его второй раз не спрашивает
+_sleep = time.sleep         # пауза между повторами входа; тест подменяет
+_previews: dict[tuple[str, str], tuple[float, dict]] = {}
+_previews_lock = threading.Lock()
+
+
+def _preview_key(url: str, code: str) -> tuple[str, str]:
+    return url, hashlib.sha256((code or "").strip().encode()).hexdigest()
+
+
+def _keep_preview(url: str, code: str, seen: dict) -> None:
+    now = time.monotonic()
+    with _previews_lock:
+        for key in [k for k, (at, _) in _previews.items() if now - at > PREVIEW_KEPT]:
+            del _previews[key]
+        _previews[_preview_key(url, code)] = (now, seen)
+
+
+def kept_preview(url: str, code: str) -> dict | None:
+    """Ответ предпросмотра этого кода за последние 15 минут: после обрыва входа сервер предпросмотр уже не даст
+    (код использован), а «Повторить» идёт без него («Доступ», «Повтор входа»)."""
+    with _previews_lock:
+        held = _previews.get(_preview_key(url, code))
+    return held[1] if held and time.monotonic() - held[0] <= PREVIEW_KEPT else None
+
+
 def _device(device: str | None) -> str:
     """Название этого устройства для сервера: то же в предпросмотре и во входе (по нему сервер узнаёт повтор)."""
     return device or platform.node() or "amemo"
@@ -616,7 +658,17 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
         asked = {"code": (code or "").strip(), "device": _device(device)}
         if me:
             asked["uid"] = me["uid"]
-        seen = _request("POST", f"{url}/api/v1/join/preview", body=asked, opener=opener)
+        try:
+            seen = _request("POST", f"{url}/api/v1/join/preview", body=asked, opener=opener)
+            kept = kept_preview(url, code) if seen.get("repeat") else None
+            if kept:                          # короткий ответ повтора без записей: «да» про «созданный заново?»,
+                seen = {**kept, **seen}       # «Вы там» и записи первого ответа остаются в силе
+        except RemoteError as e:
+            # «Повторить» после обрыва входа: код мог быть уже принят, и предпросмотр его отвергает. Ответ первого
+            # раза помнится 15 минут — по нему вход тем же кодом идёт ещё раз (fix-1); сервер решит, повтор ли это
+            seen = kept_preview(url, code) if e.code == "invitation_invalid" else None
+            if seen is None:
+                raise
     except RemoteError as e:
         if e.status in (404, 405) and e.code in ("not_found", "http_404", "http_405"):
             raise RemoteError("the server runs an older amemo without this check: ask its administrator to update "
@@ -644,6 +696,7 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
     else:
         label = free_label(conn, crystal.get("name") or final)
     again = rebuilt(conn, url, crystal.get("id"), seen.get("records"))
+    _keep_preview(url, code, seen)
     return {"url": url, "crystal": {"id": crystal.get("id"), "name": crystal.get("name")}, "role": seen.get("role"),
             **({"rebuilt": again} if again else {}),
             "label": label,
@@ -652,6 +705,9 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
             # подключён и обменивается — второй раз не подключают; остановленный обмен (отключён, доступ отозван, сервер
             # восстановлен из копии) подключают снова тем же кристаллом: копия здесь и продолжает обмен
             "repeat": bool(seen.get("repeat")),
+            # «Вы автор 412 записей» и «Вы там: Анна» — как назвал сервер (прежний сервер их не называет)
+            **({"you": seen["you"]} if isinstance(seen.get("you"), dict) else {}),
+            **({"member": seen["member"]} if isinstance(seen.get("member"), dict) else {}),
             # sync off (purge leaves sync_state NULL) counts as detached, not as connected (review life-15)
             "connected": held is not None and held[1] not in sync.STOPPED,
             "detached": (held is not None and held[1] in sync.STOPPED) or former is not None}
@@ -674,7 +730,7 @@ def free_label(conn: psycopg.Connection, wanted: str) -> str:
 
 def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: str | None = None,
         device: str | None = None, opener=None, previewed: bool | dict = False, moved: bool = False,
-        rebuilt: bool | None = None) -> dict:
+        rebuilt: bool | None = None, person_name: str | None = None) -> dict:
     """Принять приглашение сервера address кодом code от человека agent этой базы и запомнить кристалл.
 
     rebuilt — ответ на «это тот же кристалл, созданный заново?» (preview → rebuilt): нужен, когда предпросмотр его
@@ -699,10 +755,23 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
                           f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
                           "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
                           status=409)
+    # приглашение устройства человека, чей id там другой («Вы там: Анна», «Доступ»): «Подключить» берёт тот id
+    # (identity.adopt) — после входа, а отказы adopt (identity_taken; подключения под своим id — identity_remote)
+    # приходят до того, как код потрачен. Свои записи переходят на тот id вместе с человеком (ON UPDATE CASCADE)
+    member = (seen or {}).get("member") if (seen or {}).get("device") else None
+    adopting = member["uid"] if isinstance(member, dict) and isinstance(member.get("uid"), str) \
+        and member["uid"] != me["uid"] else None
+    if adopting is not None:
+        try:
+            identity.may_adopt(conn, agent, adopting)
+        except identity.IdentityError as e:
+            raise RemoteError(str(e), code=e.code if e.code in ("identity_taken", "identity_remote")
+                              else "bad_answer", status=409) from None
+    # person_name — имя из поля окна «Имя» (api.remote_connect): уходит при входе, Профиль меняет вызывающий
+    asked = {"code": (code or "").strip(), "name": person_name or me["name"], "uid": adopting or me["uid"],
+             "device": _device(device)}
     try:
-        made = _request("POST", f"{url}/api/v1/join", opener=opener,
-                        body={"code": (code or "").strip(), "name": me["name"], "uid": me["uid"],
-                              "device": _device(device)})
+        made = _join(url, asked, opener)
     except RemoteError as e:
         if e.code == "identity_mismatch":
             # приглашение устройства другого человека: этот amemo — тот же человек под другим id. Отказ — до того,
@@ -718,10 +787,21 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         raise _lost(RemoteError("the answer of the server has no token", code="unreachable", status=503))
     named = (made.get("crystal") or {}).get("id")
     before = conn.execute("SELECT name FROM remote WHERE crystal = %s", (named,)).fetchone() if named else None
+    adopted = False
     try:
+        said = (made.get("member") or {}).get("uid")
+        if said is not None and str(said) != asked["uid"]:
+            # сервер говорит о людях только то, что касается владельца этого компьютера: другой uid в ответе — не
+            # его вход; токен отзывается, здесь ничего не остаётся
+            raise RemoteError("the server answered for another person than the one who joined", code="bad_answer",
+                              status=502)
+        if adopting is not None:
+            identity.adopt(conn, agent, adopting)
+            adopted = True
         stored = _store(conn, url, made, name, moved, agent=agent)
         if question and rebuilt and before is None and named == (seen.get("crystal") or {}).get("id"):
             stored["rebuilt"] = rebuild(conn, question["crystal"], stored["name"])
+        stored["member_name"] = (made.get("member") or {}).get("name")    # имя этого человека на сервере
         return stored
     except Exception as e:
         # код уже потрачен, а подключение здесь не записано: токен этого входа отзывается на сервере, здесь не
@@ -729,6 +809,11 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         # возвращается в прежнее состояние (её записи не трогаются)
         if not conn.autocommit:
             conn.rollback()
+        elif adopted:                         # id взят, а подключение не записано: прежний id возвращается
+            try:
+                identity.adopt(conn, agent, me["uid"])
+            except identity.IdentityError:
+                log.warning("the id %s stays after a failed connection", adopting)
         if before is not None:
             conn.execute("UPDATE remote SET token = '', token_id = NULL, sync = false, sync_state = 'detached', "
                          "state = 'removed' WHERE name = %s AND token = %s", (before[0], made.get("token")))
@@ -744,6 +829,30 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         raise RemoteError(f"the server accepted the invitation, but this device could not record the connection "
                           f"({type(e).__name__}): nothing is kept here and the new device token is revoked; the "
                           "invitation code is used — ask for a new one", code="connect_failed", status=500) from e
+
+
+def _broken(e: RemoteError) -> bool:
+    """Ответ на вход не дошёл целым: обрыв, оборванное или чужое тело, 5xx (фронт без службы за ним)."""
+    return e.code in ("unreachable", "bad_answer") or e.status >= 500
+
+
+def _join(url: str, asked: dict, opener) -> dict:
+    """POST /join; ответ не дошёл — тот же запрос через 2 с и ещё через 5 (fix-1). Сервер узнаёт повтор по коду,
+    uid и устройству: первый вход записан — новый токен, не записан — обычный вход. Отказ — сразу наружу."""
+    waits = list(RETRY_WAITS)
+    while True:
+        try:
+            made = _request("POST", f"{url}/api/v1/join", opener=opener, body=asked)
+            if isinstance(made.get("token"), str) and made["token"]:
+                return made
+            failed = RemoteError("the answer of the server has no token", code="unreachable", status=503)
+        except RemoteError as e:
+            if not _broken(e):
+                raise
+            failed = e
+        if not waits:
+            raise failed
+        _sleep(waits.pop(0))
 
 
 def _lost(e: Exception) -> RemoteError:
@@ -782,8 +891,8 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
                              (free_label(conn, gone[0]), crystal["id"]))
             conn.execute("UPDATE remote SET url = %s, token = %s, token_id = %s, crystal_name = %s, role = %s, "
                          "member = %s, checked_at = now(), state = 'connected', sync = true, cursor = 0, "
-                         "cursor_mark = NULL, sync_state = NULL, sync_error = NULL, retry = false, complete = false "
-                         "WHERE name = %s",
+                         "cursor_mark = NULL, sync_state = NULL, sync_error = NULL, retry = false, complete = false, "
+                         "journal_end = NULL WHERE name = %s",
                          (url, made["token"], made.get("token_id"), crystal.get("name"), member.get("role"),
                           member.get("uid"), old[0]))
             # всё, что копия помнила о прежнем журнале (номера позиций по записям, отложенные документы, паузы

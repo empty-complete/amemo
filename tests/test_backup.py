@@ -348,3 +348,60 @@ def test_counted_tables_follow_applied_migrations(monkeypatch):
     monkeypatch.setattr(backup, "COUNTED_UNTIL", {"9999_gone.sql": ("entity",)})
     assert "entity" in backup.counted_tables({"0001_core.sql"})
     assert "entity" not in backup.counted_tables({"0001_core.sql", "9999_gone.sql"})
+
+
+def test_0062_applies_on_a_filled_team_base(pg, monkeypatch, tmp_path):
+    """0062 только добавляет: база с людьми, участниками, приглашениями, токенами и журналом по прежним действиям
+    принимает её; прежние строки целы, у токенов agent и closed — false, у приглашений author пуст; журнал принимает
+    действие по образцу, а новое приглашение с author и member сразу — нет (проверка NOT VALID держит новые строки)."""
+    from amemo import sync_schema
+
+    before = tmp_path / "sql"
+    before.mkdir()
+    for path in db.SQL_DIR.glob("[0-9][0-9][0-9][0-9]_*.sql"):
+        if path.name != "0062_join.sql":
+            shutil.copy(path, before / path.name)
+    real = db.SQL_DIR
+    monkeypatch.setattr(db, "SQL_DIR", before)
+    assert "0062_join.sql" not in db.migrate(pg)
+    anna, boris, olga = ids.uuid7(), ids.uuid7(), ids.uuid7()
+    pg.execute("INSERT INTO person (uid, name) VALUES (%s, 'Anna'), (%s, 'Boris'), (%s, 'Ольга')", (anna, boris, olga))
+    pg.execute("INSERT INTO member (person, role) VALUES (%s, 'admin'), (%s, 'member')", (anna, boris))
+    used, waiting, device = ids.uuid7(), ids.uuid7(), ids.uuid7()
+    pg.execute("INSERT INTO invitation (id, hash, role, member, created_by, expires_at, used_at, used_by) VALUES "
+               "(%s, %s, 'admin', NULL, NULL, now() + interval '7 days', now(), %s), "
+               "(%s, %s, 'member', NULL, %s, now() + interval '7 days', NULL, NULL), "
+               "(%s, %s, NULL, %s, %s, now() + interval '1 day', NULL, NULL)",
+               (used, "sha256:" + "a" * 64, anna, waiting, "sha256:" + "b" * 64, anna,
+                device, "sha256:" + "c" * 64, boris, anna))
+    token = ids.uuid7()
+    pg.execute("INSERT INTO access_token (id, hash, person, device) VALUES (%s, %s, %s, 'laptop')",
+               (token, "sha256:" + "d" * 64, anna))
+    for action in ("team_init", "invite", "join", "device_invite_for_member", "sign_in_refused"):
+        pg.execute("INSERT INTO access_log (action, person, detail) VALUES (%s, %s, '{\"invitation\": \"x\"}')",
+                   (action, anna))
+    with pytest.raises(psycopg.errors.CheckViolation):         # до 0062 новых действий нет
+        pg.execute("INSERT INTO access_log (action) VALUES ('name_change')")
+    rows = lambda: pg.execute("SELECT id, hash, role, member, created_by, used_by FROM invitation "  # noqa: E731
+                              "ORDER BY id").fetchall()
+    log = lambda: pg.execute("SELECT id, action, person, detail FROM access_log ORDER BY id").fetchall()  # noqa: E731
+    invitations, entries = rows(), log()
+
+    monkeypatch.setattr(db, "SQL_DIR", real)
+    assert db.migrate(pg) == ["0062_join.sql"]
+    assert rows() == invitations and log() == entries
+    assert pg.execute("SELECT key, agent, invitation, closed FROM access_token WHERE id = %s",
+                      (token,)).fetchone() == (None, False, None, False)
+    assert pg.execute("SELECT count(*) FROM invitation WHERE author IS NOT NULL OR by_token IS NOT NULL "
+                      "OR ask IS NOT NULL").fetchone()[0] == 0
+    pg.execute("INSERT INTO access_log (action) VALUES ('name_change')")
+    with pytest.raises(psycopg.errors.CheckViolation):
+        pg.execute("INSERT INTO access_log (action) VALUES ('Name Change')")
+    pg.execute("UPDATE invitation SET author = %s WHERE id = %s", (olga, waiting))
+    with pytest.raises(psycopg.errors.CheckViolation):         # author — у обычного приглашения, не устройства
+        pg.execute("UPDATE invitation SET author = %s WHERE id = %s", (olga, device))
+    assert pg.execute("SELECT count(*) FROM access_ask").fetchone()[0] == 0
+    assert pg.execute("SELECT count(*) FROM asked").fetchone()[0] == 0
+    # asked — своё, в копию и в обмен не идёт; access_ask живёт на сервере
+    assert "asked" in backup.NO_DATA and sync_schema.TABLES["asked"][0] == sync_schema.LOCAL
+    assert sync_schema.TABLES["access_ask"][0] == sync_schema.SERVER
