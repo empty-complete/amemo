@@ -339,6 +339,33 @@ def test_a_revision_from_outside_is_merged_and_says_what_was_left():
     assert hub.bases() == {RECORD: outside["id"]}
 
 
+def test_a_line_both_changed_keeps_the_words_of_both_by_resume_and_by_a_revision():
+    """read-9 live-screens-0: one base line changed on both sides: both lines stand, the incoming first, nothing is
+    «Не вошло»; by room.resume of the one who enters and by a revision from outside."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    old = {**BASE["payload"], "body": {"ru": "Нагрузка 5 кПа.\n"}}
+    room = _room("Нагрузка 5 кПа. Борис дописал\n")
+    hub.rooms[RECORD] = room
+    room.join("boris", "Boris", "b1", 2)
+    share = {"base": BASE["id"], "payload": {**old, "body": {"ru": "Нагрузка 5 кПа. нужен запас 10 %\n"}}, "client": 1}
+    got = hub.message(a.id, pa, {"type": "room.resume", "record": RECORD, "key": room.key, "share": share},
+                      {"current": BASE, "ancestor": old})
+    assert str(room.text) == "Нагрузка 5 кПа. нужен запас 10 %\n\nНагрузка 5 кПа. Борис дописал\n"
+    assert got["left"] == [] and room.left == {} and room.variants == 1
+    opened = next(d for e, d in _events(a) if e == "room.open")
+    assert opened["mine_left"] == [] and opened["variants"] == 1
+
+    room = _room("строка Анны\n")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", a.id, 1)
+    outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 4,
+               "payload": {**BASE["payload"], "body": {"ru": "строка Веры\n"}}}
+    room.base = {**room.base, "payload": {**BASE["payload"], "body": {"ru": "строка\n"}}}
+    hub.revision(RECORD, outside, by="vera")
+    assert str(room.text) == "строка Веры\n\nстрока Анны\n" and room.left == {}
+
+
 def test_a_version_frozen_before_a_revision_from_outside_cannot_be_saved():
     """read-6 live-moved-5: freeze, a revision written from outside, then the save: 409 room_moved."""
     hub, clock = _hub()
