@@ -1608,8 +1608,8 @@ def _kin(conn, object_id, digest, remote_id) -> list:
     on this computer (review privacy-3).
 
     An object written on this computer into this crystal (origin local) also takes the bytes of an object that holds
-    the live place of its file and was never delivered by a server (lit-3): the place stays with whoever noted the path
-    first (a personal cite, another cloud crystal), and its digest was taken from the bytes here."""
+    the live place of its file (lit-3): the place stays with whoever noted the path first (a personal cite, another
+    cloud crystal, an object another server delivered), and its digest was taken from the bytes here."""
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
         "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
@@ -1617,12 +1617,12 @@ def _kin(conn, object_id, digest, remote_id) -> list:
         "AND remote = %(r)s) OR (" + _HOLDS_PLACE + "))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
 
 
-# the object is local for this remote, and version v holds a live place of a path and has no pulled row (lit-3)
+# the object is local for this remote, and version v holds a live place of a path (lit-3). A holder another server
+# delivered counts too: the path's bytes are here, and a local object never takes a version from a server
 _HOLDS_PLACE = (
     "EXISTS (SELECT 1 FROM sync_object me WHERE me.object_id = %(o)s AND me.remote = %(r)s AND me.origin = 'local') "
     "AND EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = v.object_id AND q.n = v.n AND q.kind = 'path' "
-    "AND q.gone_at IS NULL) "
-    "AND NOT EXISTS (SELECT 1 FROM sync_object sp WHERE sp.object_id = v.object_id AND sp.origin = 'pulled')")
+    "AND q.gone_at IS NULL)")
 
 
 def _refs_of(conn, revisions: list) -> dict:
@@ -1632,6 +1632,53 @@ def _refs_of(conn, revisions: list) -> dict:
                                          (revisions,)).fetchall():
         out[atom_id] = {_safe_uuid(r.split(":", 1)[1]) for r in body_refs(payload) if r.startswith(("atm:", "ent:"))}
     return out
+
+
+def _withdrawn(a: str) -> str:
+    """SQL: the record a was withdrawn before it left (an undo of its unsent batch): the server never had it, it is
+    retired, and it was retired after it came into its crystal. Such a record never leaves (review-train-1)."""
+    return (f"({a}.status = 'deprecated' AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = {a}.id) "
+            f"AND NOT EXISTS (SELECT 1 FROM crystal_log l WHERE l.atom_id = {a}.id AND l.action = 'move' "
+            f"AND l.crystal = {a}.crystal AND l.at >= {a}.status_changed_at))")
+
+
+def _drop_withdrawn(conn: psycopg.Connection, remote: Remote) -> None:
+    """Take withdrawn records of the crystal out of the units not yet sent. The caller holds the lock of the remote."""
+    _take_out(conn, remote.id, {r[0] for r in conn.execute(
+        f"SELECT a.id FROM atom a WHERE a.crystal = %s AND {_withdrawn('a')}", (remote.crystal,)).fetchall()})
+
+
+def withdraw(conn: psycopg.Connection, moved: list[dict]) -> None:
+    """Records moved out of a connected crystal before the server had them (crystals.move answers): out of the units
+    not yet sent, or the rest of such a unit would never leave (review-train-1)."""
+    out: dict = {}
+    for m in moved:
+        if m["moved"]:
+            out.setdefault(uuid.UUID(m["from"]), set()).add(uuid.UUID(m["ref"].removeprefix("atm:")))
+    for crystal, atoms in out.items():
+        remote = conn.execute("SELECT id FROM remote WHERE crystal = %s FOR UPDATE", (crystal,)).fetchone()
+        if remote is not None:
+            _take_out(conn, remote[0], atoms)
+
+
+def _take_out(conn: psycopg.Connection, remote_id, gone: set) -> None:
+    """Records gone, their revisions, links touching them and retired links out of the units of remote_id not yet
+    sent; a unit left empty goes."""
+    for unit_id, recs, revs, links in conn.execute(
+            "SELECT id, records, revisions, links FROM sync_outbox WHERE remote = %s AND state = 'unsent'",
+            (remote_id,)).fetchall():
+        dead = {r[0] for r in conn.execute(
+            "SELECT id FROM link WHERE id = ANY(%s) AND (retired_at IS NOT NULL OR src_atom = ANY(%s) "
+            "OR dst_atom = ANY(%s))", (list(links), list(gone), list(gone))).fetchall()} if links else set()
+        if not dead and not gone & set(recs):
+            continue
+        keep = [i for i, r in enumerate(recs) if r not in gone]
+        rest = [x for x in links if x not in dead]
+        if not keep and not rest:
+            conn.execute("DELETE FROM sync_outbox WHERE id = %s", (unit_id,))
+            continue
+        conn.execute("UPDATE sync_outbox SET records = %s, revisions = %s, links = %s, reason = NULL WHERE id = %s",
+                     ([recs[i] for i in keep], [revs[i] for i in keep], rest, unit_id))
 
 
 def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
@@ -1649,6 +1696,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     from .sync_ids import held
     with conn.transaction():
         conn.execute("SELECT 1 FROM remote WHERE id = %s FOR UPDATE", (remote.id,))
+        _drop_withdrawn(conn, remote)
         units = conn.execute("SELECT id, state, records, revisions, links, agent FROM sync_outbox WHERE remote = %s "
                              "AND state <> 'accepted' ORDER BY created_at, id", (remote.id,)).fetchall()
         taken = set()
@@ -1662,7 +1710,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             f"SELECT c.atom_id, c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
             "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
             "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.crystal = %s AND NOT EXISTS "
-            "(SELECT 1 FROM sync_known k WHERE k.ref = a.id) ORDER BY cs.created_at, c.id",
+            f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')} ORDER BY cs.created_at, c.id",
             (remote.crystal,)).fetchall()
         items: dict = {}
         for atom_id, rev_id, cs, agent in revs:
@@ -1686,7 +1734,8 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
         fresh = conn.execute(
             "SELECT l.id, l.changeset_id, l.agent, l.dst_atom FROM link l JOIN atom a ON a.id = l.src_atom "
             "WHERE a.crystal = %s AND l.retired_at IS NULL AND NOT EXISTS (SELECT 1 FROM sync_known k "
-            "WHERE k.ref = l.id) ORDER BY l.created_at, l.id", (remote.crystal,)).fetchall()
+            f"WHERE k.ref = l.id) AND NOT {_withdrawn('a')} AND NOT EXISTS (SELECT 1 FROM atom d "
+            f"WHERE d.id = l.dst_atom AND {_withdrawn('d')}) ORDER BY l.created_at, l.id", (remote.crystal,)).fetchall()
         # the same rule as the preview (sync_ids.held): a link leaves only when the crystal holds its other end — a
         # row of the crystal or a record whose version is there; a link to a personal record never leaves
         there = held(conn, remote.crystal, {r[3] for r in fresh})
@@ -1978,7 +2027,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         marked = conn.execute(
             "UPDATE sync_outbox o SET state = 'sent', sent_at = now() WHERE o.id = %s AND o.state IN ('unsent', 'sent') "
             "AND NOT EXISTS (SELECT 1 FROM unnest(o.records) r WHERE NOT EXISTS (SELECT 1 FROM atom a WHERE a.id = r "
-            "AND a.crystal = %s))", (unit_id, remote.crystal)).rowcount
+            f"AND a.crystal = %s AND NOT {_withdrawn('a')}))", (unit_id, remote.crystal)).rowcount
         if not marked:
             continue
         try:
@@ -2214,7 +2263,7 @@ def _fair_name(name) -> str | None:
     невидимых и управляющих знаков, names.plain); иначе его нет: ни в Профиль, ни в память о сервере."""
     from . import identity, names
 
-    if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX or not name.isprintable():
+    if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX:
         return None
     try:
         names.plain(name)
@@ -2655,7 +2704,8 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
     if remote is None:
         return None
     unsent = conn.execute("SELECT count(*) FROM atom a WHERE a.crystal = %s AND NOT EXISTS "
-                          "(SELECT 1 FROM sync_known k WHERE k.ref = a.id)", (crystal,)).fetchone()[0]
+                          f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')}",
+                          (crystal,)).fetchone()[0]
     rejected = conn.execute(
         "SELECT count(DISTINCT r) FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %s AND o.state = 'rejected' "
         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r) AND NOT EXISTS (SELECT 1 FROM sync_outbox n "

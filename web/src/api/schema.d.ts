@@ -142,6 +142,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. The answer names no path. */
+        post: operations["documentAdd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Jobs with a count (adding a folder and others): the running and stopped ones, then the last finished (lit-7) */
+        get: operations["documentJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/jobs/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Стоп»: the job stops after its current file; «Продолжить» goes on from there */
+        post: operations["documentJobStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/jobs/{id}/continue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Продолжить» a stopped job from its cursor (409 job_running while another of its kind runs) */
+        post: operations["documentJobContinue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{id}": {
         parameters: {
             query?: never;
@@ -1894,6 +1962,23 @@ export interface paths {
         /** lookup.get_object + lookup.object_status */
         get: operations["getObject"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The box «For AI» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4) */
+        put: operations["objectAgents"];
         post?: never;
         delete?: never;
         options?: never;
@@ -5061,6 +5146,44 @@ export interface components {
             count: number;
             manage: boolean;
             archived: boolean;
+            /** @enum {string|null} */
+            state?: "copy" | "in_place" | "not_found" | null;
+        };
+        DocumentAdded: {
+            added: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+                name: string;
+                created: boolean;
+                changing: boolean;
+                pages: number | null;
+            }[];
+            refused: {
+                name: string;
+                code: string;
+            }[];
+            /**
+             * Format: uuid
+             * @description A folder: the id of the job with a count that adds its documents (lit-7)
+             */
+            job?: string;
+        };
+        DocJob: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            /** @enum {string} */
+            state: "running" | "stopped" | "done" | "failed";
+            total: number | null;
+            done: number;
+            failed: number;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            stopped_at: string | null;
+            /** Format: date-time */
+            finished_at: string | null;
         };
         DocumentList: {
             items: components["schemas"]["DocumentEntry"][];
@@ -7433,6 +7556,8 @@ export interface components {
             /** @description Имена листов — только xlsx/xlsm */
             sheets?: string[] | null;
             cited_by?: components["schemas"]["ObjectCitation"][];
+            /** @description У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки */
+            agents?: boolean;
         };
         ObjectCitation: {
             record: components["schemas"]["RefLabel"];
@@ -9537,6 +9662,104 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentAdd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    ticket?: string;
+                    paths?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentAdded"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DocJob"][];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentJobStop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentJobContinue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -13003,6 +13226,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObjectView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    allowed: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        allowed: boolean;
+                    };
                 };
             };
             default: components["responses"]["Problem"];

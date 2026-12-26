@@ -103,6 +103,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         app.state.capture_work = capture_work
         try:
             await anyio.to_thread.run_sync(_sweep, settings)
+            if not app.state.team:      # работа со счётом, которую прервал перезапуск, ждёт «Продолжить» (lit-7)
+                await anyio.to_thread.run_sync(_jobs_interrupted, pool)
             await anyio.to_thread.run_sync(_updates_startup, updater)
             await anyio.to_thread.run_sync(_preload, app)
             if app.state.tokens is None and not app.state.team:   # drafts belong to the person of the local service
@@ -117,6 +119,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_embeddings, app)
                 if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
                     tasks.start_soon(_sync_loop, app)
+                    tasks.start_soon(_doc_jobs, app)
                     if app.state.tokens is None:
                         tasks.start_soon(catalyst_recovery.watch_external, app)
                         for _ in range(4):
@@ -145,7 +148,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_documents, http_research
+    from . import http_add, http_documents, http_jobs, http_research
     from . import http_identity
     from . import http_catalyst_team
     from . import http_catalyst_jobs, http_catalyst_memory, http_catalyst_policy, http_dialogue, http_ontology, http_revision
@@ -153,7 +156,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
 
     app = Starlette(
         routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_dialogue.ROUTES, *http_ontology.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_versions.ROUTES, *http_cloud.ROUTES,
-                *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES,
+                *http_add.ROUTES, *http_jobs.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -388,6 +391,38 @@ SYNC_WAKE_STEP = 0.5       # с: как часто пауза смотрит, н
 def sync_delay(failures: int) -> float:
     """Пауза до следующего обмена: 30 с, после сбоев подряд — 60, 120, … до 15 минут."""
     return min(SYNC_EVERY * (2 ** min(failures, 10)), SYNC_MAX)
+
+
+JOBS_IDLE = 1.0            # секунд между проверками, пока работ со счётом нет
+JOBS_BUDGET = 0.5          # секунд шагов подряд: служба отвечает, пока папка читается (lit-7)
+
+
+def _jobs_interrupted(pool) -> None:
+    from .. import doc_jobs
+    with pool.connection() as conn:
+        doc_jobs.interrupted(conn)
+
+
+def _jobs_tick(app: Starlette) -> bool:
+    from types import SimpleNamespace
+
+    from .. import doc_jobs
+    from .http_add import _forbidden
+    ctx = SimpleNamespace(store=app.state.store, forbidden=_forbidden(app.state.settings))
+    with app.state.pool.connection() as conn:
+        return doc_jobs.tick(conn, ctx, budget=JOBS_BUDGET)
+
+
+async def _doc_jobs(app: Starlette) -> None:
+    """Исполнитель работ со счётом (amemo/doc_jobs.py): шаги, пока есть идущая работа, иначе пауза; сбой не
+    роняет службу."""
+    while True:
+        try:
+            worked = await anyio.to_thread.run_sync(_jobs_tick, app)
+        except Exception as e:                            # noqa: BLE001 — работа не роняет службу
+            log.warning("a job of documents failed: %s: %s", type(e).__name__, e)
+            worked = False
+        await anyio.sleep(0.05 if worked else JOBS_IDLE)
 
 
 async def _sync_loop(app: Starlette) -> None:

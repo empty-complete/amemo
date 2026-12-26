@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from amemo import crystals, records
-from merge_support import MODEL, OWNER, owner_pair
+from merge_support import MODEL, OWNER, PERSON, owner_pair
 from test_service_write import V1
 from test_team_service import ORIGIN, auth, refused, server_, world  # noqa: F401 — фикстуры сервера команды
 
@@ -26,10 +26,10 @@ def test_candidates_hint_under_the_capture_field(start, kb):
 
 def test_candidates_without_a_crystal_look_in_every_crystal(start, kb):
     """«Все кристаллы»: the namesake in a second crystal is found; a named crystal keeps the search to it."""
-    lab = crystals.create(kb, "Лаборатория", agent=OWNER)["id"]
+    lab = crystals.create(kb, "Лаборатория", agent=PERSON)["id"]
     body = {"kind": "person", "label": {"ru": "Иванов Пётр"}, "summary_plain": {"ru": "Иванов Пётр"},
             "basis": "author"}
-    made = records.commit(kb, [records.Item("atom", body)], agent=OWNER, crystal=uuid.UUID(lab)).revisions[0]
+    made = records.commit(kb, [records.Item("atom", body)], agent=PERSON, crystal=uuid.UUID(lab)).revisions[0]
     client = start(person=True)
     params = {"kind": "person", "label": "Иванов Пётр"}
     every = client.get(f"{V1}/duplicates/candidates", params=params).json()["items"]

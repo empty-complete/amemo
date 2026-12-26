@@ -1,0 +1,105 @@
+// «Добавить» on the page «Документы» (literature spec, section 6.2). In the desktop app: the native dialog of files,
+// the page sends only the id of its ticket; an app that does not know the dialog shows «Обновите приложение.» and no
+// path field. In a browser without the app: the field «Путь» (Windows and WSL forms), the last folder remembered.
+// Nothing is copied: the service records where the file lies.
+import { Button } from "@heroui/react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type FormEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { errorText } from "../../api/errors";
+import { Icon } from "../../ui/icons";
+import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
+import { keep, recalled } from "../../ui/remember";
+import "./i18n/load";
+
+type Body = { ticket: string } | { paths: string[] };
+
+/** The folder of a path, with its separator, as the person typed it (C:\Docs\a.pdf → C:\Docs\). */
+export const folderOf = (path: string) => {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return cut >= 0 ? path.slice(0, cut + 1) : "";
+};
+
+export function AddDocument() {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const app = inDesktop();
+  const [path, setPath] = useState(() => recalled("docs-folder"));
+  const [oldApp, setOldApp] = useState(false);
+  const add = useMutation({
+    mutationFn: async (body: Body) => data(await api.POST("/documents/add", { body })),
+    onSuccess: (got, body) => {
+      if ("paths" in body && body.paths[0])
+        keep("docs-folder", got.job ? body.paths[0] : folderOf(body.paths[0]));
+      void client.invalidateQueries({ queryKey: ["documents"] });
+      if (got.job) void client.invalidateQueries({ queryKey: ["doc-jobs"] });
+    },
+  });
+  const press = async (kind: "files" | "folder") => {
+    if (!app) return;
+    try {
+      const ticket = await pickFiles(kind);
+      if (ticket) add.mutate({ ticket });
+    } catch (e) {
+      if (e instanceof OldApp) setOldApp(true);
+      else throw e;
+    }
+  };
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const typed = path.trim();
+    if (typed) add.mutate({ paths: [typed] });
+  };
+  const result = add.data;
+  return (
+    <div className="docs-add">
+      {app ? (
+        <div className="docs-add__buttons">
+          <Button size="sm" onPress={() => void press("files")} isDisabled={add.isPending || oldApp}>
+            <Icon name="plus" />
+            {t("docs.do.add")}
+          </Button>
+          {/* a folder with its subfolders: one job with a count, «Стоп» and «Продолжить» (lit-7) */}
+          <Button
+            size="sm"
+            variant="secondary"
+            onPress={() => void press("folder")}
+            isDisabled={add.isPending || oldApp}
+          >
+            <Icon name="folder" />
+            {t("docs.do.folder")}
+          </Button>
+        </div>
+      ) : (
+        <form className="docs-add__path" onSubmit={submit}>
+          <label>
+            <span>{t("docs.path")}</span>
+            <input
+              type="text"
+              value={path}
+              onChange={(e) => setPath(e.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+              placeholder="C:\Docs\…"
+            />
+          </label>
+          <Button size="sm" type="submit" isDisabled={add.isPending || !path.trim()}>
+            <Icon name="plus" />
+            {t("docs.do.add")}
+          </Button>
+        </form>
+      )}
+      <p role="status" aria-live="polite" className="docs-add__status">
+        {oldApp && t("docs.old_app")}
+        {result && result.added.length > 0 && t("docs.added", { count: result.added.length })}
+      </p>
+      {result?.refused.map((r) => (
+        <p key={r.name + r.code} role="alert" className="docs-add__refused">
+          {r.name}: {t(`error.code.${r.code}`, { defaultValue: r.code })}
+        </p>
+      ))}
+      {add.error && <p role="alert">{errorText(add.error, t("chat.offline"))}</p>}
+    </div>
+  );
+}
