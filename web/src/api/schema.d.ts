@@ -8266,6 +8266,8 @@ export interface components {
             label: string;
             /** @description atm: reference when the value is a record (in the reader's crystal) */
             ref?: string | null;
+            /** @description The item itself (a source, a property, a qualifier …), its references as atm: of the reader's crystal; the label alone cannot tell apart two items that share a quote or a title */
+            value?: unknown;
         };
         VersionChange: {
             /** @description Part of the body: label, text, tags, aliases, kind, properties, sources, … */
@@ -16046,6 +16048,11 @@ export interface operations {
                     choices?: components["schemas"]["VersionChoice"][];
                     /** @description VersionMergePreview.digest of the earlier preview; required with choices */
                     digest?: string;
+                    /**
+                     * @description taken: the base is the cloud text my version was last taken from (the base of the send preview), not the one last seen. The merge the send window opens after places_open carries it, so it shows the places that block the send; after it is written the send goes (show/S2)
+                     * @enum {string}
+                     */
+                    base?: "taken";
                 };
             };
         };
@@ -16123,6 +16130,11 @@ export interface operations {
                     choices: components["schemas"]["VersionChoice"][];
                     /** @description VersionMergePreview.result.digest of the preview with these choices: only that text is written; another one (a head or base moved since, or other choices) answers 409 version_moved and writes nothing */
                     digest: string;
+                    /**
+                     * @description taken: as in the preview, the base is the cloud text my version was last taken from (the base of the send preview), not the one last seen. The merge the send window opens after places_open carries it, so it shows the places that block the send; after it is written the send goes (show/S2)
+                     * @enum {string}
+                     */
+                    base?: "taken";
                 };
             };
         };
