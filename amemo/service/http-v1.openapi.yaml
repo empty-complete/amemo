@@ -8960,7 +8960,7 @@ components:
         kind: { type: string }
         ref: { type: string }
         label: { type: [string, "null"] }
-        by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] } } }
+        by: { type: object, required: [uid, name, agent], properties: { uid: { type: [string, "null"], format: uuid }, name: { type: [string, "null"] }, agent: { type: [string, "null"] }, num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1" }, label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" } } }
         at: { type: string, format: date-time }
         related:
           description: "The second line of the event: for a new deviation — the record it replaces; for a superseded record — the deviation that replaced it; for a closed question — the decision. null — none"
@@ -10921,6 +10921,9 @@ components:
       required: [name, others]
       properties:
         name: { type: [string, "null"], description: "Who made the change, in the nominative («Анна»); null with others" }
+        uid: { type: [string, "null"], format: uuid, description: "The person of name; null without a name" }
+        num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1" }
+        label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" }
         others: { type: boolean, description: "Several people changed it: the screen says «другие участники» / others" }
         agent: { type: [string, "null"], description: "The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author" }
         observed_model: { type: [string, "null"], description: "With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known" }

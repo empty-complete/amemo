@@ -54,8 +54,27 @@ async def get_versions(request: Request) -> JSONResponse:
     if revision is not None and (len(revision) > 64 or not revision.isascii()):
         raise problems.Problem(400, "bad_request", "revision: a revision id or number is required")
     ctx = _ctx(request)
-    return JSONResponse(await _call(request, lambda conn: view.graph(conn, ref, at=at, cursor=cursor, limit=limit,
-                                                                     revision=revision, **ctx)))
+    return JSONResponse(await _call(request, lambda conn: _people(request, conn, view.graph(
+        conn, ref, at=at, cursor=cursor, limit=limit, revision=revision, **ctx))))
+
+
+def _people(request: Request, conn, graph: dict) -> dict:
+    """Имена «Версий» с номером у тёзок и «Имя у меня» (people-repairs-0): каждый who графа."""
+    from .http_v1 import _people_names
+    found: list = []
+
+    def walk(item) -> None:
+        if isinstance(item, dict):
+            if isinstance(item.get("who"), dict):
+                found.append(item["who"])
+            for value in item.values():
+                walk(value)
+        elif isinstance(item, list):
+            for value in item:
+                walk(value)
+    walk(graph)
+    _people_names(request, conn, found)
+    return graph
 
 
 async def compare(request: Request) -> JSONResponse:
