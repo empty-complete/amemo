@@ -62,6 +62,24 @@ def _ready(conn, library: str, base: str) -> client.State:
     return state
 
 
+def _chosen(conn, records: list | None) -> list | None:
+    """The chosen cards with the own cards of chosen cloud copies (cards-zotero-2); None — all."""
+    if records is None:
+        return None
+    chosen = list(records)
+    return chosen + [r[0] for r in conn.execute("SELECT mine FROM version_pair WHERE cloud = ANY(%s::uuid[]) "
+                                                "AND different IS NULL", (chosen,))]
+
+
+def _waiting_sql(records: list | None) -> str:
+    """The rows of files that did not go (asked, failed) of live cards: of the chosen cards only, when the window was
+    opened for them (cards-zotero-4)."""
+    retired = ", ".join(repr(x) for x in cards.RETIRED)
+    return ("library = %s AND sent_at IS NOT NULL AND file IN ('asked', 'failed') "
+            f"AND atom_id IN (SELECT id FROM atom WHERE status NOT IN ({retired}))"
+            + (" AND atom_id = ANY(%s::uuid[])" if records is not None else ""))
+
+
 def _cards(conn, records: list | None) -> list[tuple]:
     """(atom_id, bib) карточек документов: выбранных или всех."""
     # a retired card (Убрать: deprecated, and rejected, superseded) is not sent: amemo cannot take it back from Zotero
@@ -73,11 +91,8 @@ def _cards(conn, records: list | None) -> list[tuple]:
            f"AND a.status NOT IN ({retired}) AND NOT EXISTS (SELECT 1 FROM version_pair p JOIN atom o "
            f"ON o.id = p.mine WHERE p.cloud = r.atom_id AND p.different IS NULL AND o.status NOT IN ({retired}))")
     if records is not None:
-        chosen = list(records)
-        chosen += [r[0] for r in conn.execute("SELECT mine FROM version_pair WHERE cloud = ANY(%s::uuid[]) "
-                                              "AND different IS NULL", (chosen,))]
         return [(a, p["bib"]) for a, p in conn.execute(sql + " AND r.atom_id = ANY(%s::uuid[]) ORDER BY r.atom_id",
-                                                        (chosen,))]
+                                                        (_chosen(conn, records),))]
     return [(a, p["bib"]) for a, p in conn.execute(sql + " ORDER BY r.atom_id")]
 
 
@@ -177,8 +192,9 @@ def preview(conn: psycopg.Connection, store, *, records: list | None = None, lib
     create, have = _plan(conn, _cards(conn, records), index, library)
     owned = [f for f in (_own_file(conn, a) for a, _, _ in create) if f is not None]
     linkable = sum(1 for f in owned if _windows_path(conn, f[2]) is not None)
-    waiting = conn.execute("SELECT count(*) FROM zotero_sent WHERE library = %s AND sent_at IS NOT NULL AND file IN "
-                           "('asked', 'failed')", (library,)).fetchone()[0]
+    chosen = _chosen(conn, records)
+    waiting = conn.execute("SELECT count(*) FROM zotero_sent WHERE " + _waiting_sql(chosen),
+                           (library, *([chosen] if chosen is not None else []))).fetchone()[0]
     return {"create": len(create), "there": have, "files": len(owned), "bytes": sum(f[3] or 0 for f in owned),
             "linkable": linkable if library == "user" else 0, "group": library != "user", "waiting": waiting}
 
@@ -409,32 +425,34 @@ def _exists(key: str, library: str, base: str) -> bool:
 
 
 def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str = "user",
-          base: str | None = None) -> dict:
+          base: str | None = None, records: list | None = None) -> dict:
     """Файлы, которые не ушли (zotero_sent: asked или failed). stored — «Передать файлы»: окно разрешения; ключ на один
     раз — amemo не пишет ничего, счёт прежний (remember false); linked — «Ссылками»; none — «Без файлов»: строка
-    уходит. Ответ: {not_sent, not_linked, remember}."""
+    уходит. records — только файлы этих карточек (окно одной карточки), без него — все. Ответ: {not_sent, not_linked,
+    remember}."""
     if mode not in MODES:
         raise ReadError("bad_request", f"mode: one of {', '.join(MODES)}", 400)
+    chosen = _chosen(conn, records)
     if mode == "none":
-        conn.execute("UPDATE zotero_sent SET file = 'none' WHERE library = %s AND sent_at IS NOT NULL AND file IN "
-                     "('asked', 'failed')", (library,))
+        conn.execute("UPDATE zotero_sent SET file = 'none' WHERE " + _waiting_sql(chosen),
+                     (library, *([chosen] if chosen is not None else [])))
         return {"not_sent": 0, "not_linked": 0, "remember": False}
     if library != "user" and mode == "linked":
         raise ReadError("bad_request", "a group keeps no links to files", 400)
     base = base or zfiles._base()
     state = _ready(conn, library, base)
     with _alone(conn):
-        return _files(conn, store, mode, library, base, state)
+        return _files(conn, store, mode, library, base, state, chosen)
 
 
-def _files(conn, store, mode: str, library: str, base: str, state) -> dict:
+def _files(conn, store, mode: str, library: str, base: str, state, chosen: list | None = None) -> dict:
     writer = _Writer(library, base, state.server_id, None)
     result = {"not_sent": 0, "not_linked": 0, "remember": False}
     try:
         writer.ask()
-        rows = conn.execute("SELECT atom_id, item_key, attachment_key, file FROM zotero_sent WHERE library = %s AND "
-                            "sent_at IS NOT NULL AND file IN ('asked', 'failed') ORDER BY atom_id",
-                            (library,)).fetchall()
+        rows = conn.execute("SELECT atom_id, item_key, attachment_key, file FROM zotero_sent WHERE "
+                            + _waiting_sql(chosen) + " ORDER BY atom_id",
+                            (library, *([chosen] if chosen is not None else []))).fetchall()
         _, writer.version = _index(library, base, state.server_id)
         result["remember"] = writer.remember
         if mode == "stored" and not writer.remember:

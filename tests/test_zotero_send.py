@@ -335,3 +335,19 @@ def test_cards_zotero_2_the_published_copy_of_a_card_does_not_go_as_a_second_ite
     copy = twin(kb, mine, cloud_crystal(kb))
     assert [a for a, _ in send._cards(kb, None) if a in (mine, copy)] == [mine]
     assert [a for a, _ in send._cards(kb, [copy])] == [mine]
+
+
+def test_cards_zotero_4_the_window_of_one_card_acts_only_on_its_own_waiting_file(kb, store, docs, zotero):
+    """«Без файлов» in the window of one card set every waiting file of the library to none."""
+    ready(kb, store, docs, zotero)
+    one = card(kb, store, docs, {"type": "report", "title": "The first waiting file"},
+               file=pdf(docs, "first.pdf", "The first waiting file."))
+    two = card(kb, store, docs, {"type": "report", "title": "The second waiting file"},
+               file=pdf(docs, "second.pdf", "The second waiting file."))
+    zotero.window = "allow"
+    with zotero.sending():
+        assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 2
+    assert send.preview(kb, store, records=[one], base=zotero.base)["waiting"] == 1
+    send.files(kb, store, mode="none", records=[one], base=zotero.base)
+    assert dict(kb.execute("SELECT atom_id::text, file FROM zotero_sent").fetchall()) == {
+        str(one): "none", str(two): "asked"}
