@@ -209,9 +209,11 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   exchange sends it (`PUT /api/v1/team/me`, five times a day). A name changed on the server is taken by the
   computer when it still has the old one.
 - The owner of the crystal cannot be removed or demoted (`409 owner`); give the crystal to someone else first.
-- A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
-  is used: in Settings there, enter the key file of the first device first («Ввести ключ», Enter key: the file
-  carries the member's id), then connect again with the same code.
+- A device invitation pasted into the amemo of another computer that still has its own id takes the member's id only
+  with the person's yes: the window shows «Вы там: <name>» before «Подключить», and `amemo remote add` refuses with
+  `409 identity_mismatch` before the code is used unless `--this-is-me` is given; it then prints the new id. The own
+  records of that computer move to the id. Or, in Settings there, enter the key file of the first device first
+  («Ввести ключ», Enter key: the file carries the member's id), then connect with the same code.
 
 ### When an id is refused
 

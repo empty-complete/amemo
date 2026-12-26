@@ -67,7 +67,7 @@ from starlette.datastructures import Headers
 from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from .. import api, binding, bundle, drafts, journal, private
+from .. import api, binding, bundle, drafts, journal, objects, private
 from ..catalyst import destinations
 from . import access, problems, session, timing
 from .app import API, connection, provider
@@ -404,8 +404,18 @@ def get_object(request: Request) -> JSONResponse:
         return JSONResponse(api.object_view(conn, request.path_params["id"], request.app.state.store))
 
 
+def _person_file(request: Request, conn) -> None:
+    """Правило 4 раздела 6.2 литературы (lit-6): файл, который человек добавил не из папки документов, без галочки
+    «Для AI» — содержимое, текст и лист только человеку с его cookie; модель получает 403 person_required."""
+    if not request.app.state.team and not getattr(request.state, "cookie_person", False) \
+            and objects.person_only(conn, request.path_params["id"]):
+        raise problems.Problem(403, "person_required", "this file was added by the person from their own folder: "
+                               "programs read it only after the box «For AI» is ticked")
+
+
 def get_object_content(request: Request) -> FileResponse:
     with connection(request) as conn:
+        _person_file(request, conn)
         content = api.object_content(conn, request.app.state.store, request.path_params["id"],
                                      request.path_params["n"])
     return FileCopy(content.path, media_type=content.media_type, headers=FILE_HEADERS, filename=content.filename,
@@ -414,12 +424,14 @@ def get_object_content(request: Request) -> FileResponse:
 
 def get_object_text(request: Request) -> JSONResponse:
     with connection(request) as conn:
+        _person_file(request, conn)
         return JSONResponse(api.object_text(conn, request.app.state.store, request.path_params["id"],
                                             request.path_params["n"], page=_q(request, "page")))
 
 
 def get_object_sheet(request: Request) -> JSONResponse:
     with connection(request) as conn:
+        _person_file(request, conn)
         return JSONResponse(api.object_sheet(conn, request.app.state.store, request.path_params["id"],
                                              request.path_params["n"], name=_q(request, "name"),
                                              cell_range=_q(request, "range")))

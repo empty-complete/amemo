@@ -144,7 +144,7 @@ def rename(conn: psycopg.Connection, agent: str, name, *, everywhere: bool = Fal
     отбрасываются. everywhere — строка «Имя изменится везде.» была на экране: новое имя уходит на каждый
     подключённый сервер с отметкой name (meta name_sent, «Доступ», «Имя»); без него — только здесь."""
     text = name.strip() if isinstance(name, str) else ""
-    if not text or len(text) > NAME_MAX or not text.isprintable():
+    if not text or len(text) > NAME_MAX:
         raise IdentityError(f"the name {name!r}: 1 to {NAME_MAX} printable characters are required")
     from . import names
 
