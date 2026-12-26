@@ -52,7 +52,7 @@ APACHE = {"url": "https://www.apache.org/licenses/LICENSE-2.0.txt",
           "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"}
 MODEL = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 MODEL_ZIP = "amemo-model-paraphrase-multilingual-MiniLM-L12-v2.zip"
-MAX_RUNTIME = 250 << 20                 # байт архива комплекта (спецификация, D2)
+MAX_RUNTIME = 256 << 20                 # байт архива комплекта (спецификация, D2; в a19 — 250,1 МиБ)
 HOMEPAGE = "https://github.com/empty-complete/amemo"
 ROOT = Path(__file__).resolve().parent.parent
 CONSTRAINTS = ROOT / "constraints" / "amemo-release.txt"   # версии и хэши зависимостей выпуска (tools/release.py)

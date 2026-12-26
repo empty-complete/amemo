@@ -95,7 +95,13 @@ test("поле записи: только разрешённые виды кри
 
 test("«Все кристаллы»: виды «Входящих», куда ляжет новая запись, а не главного", async () => {
   const INBOX = "0193b7c2-0000-7000-8000-0000000000e9";
-  db.crystals.push({ id: INBOX, name: "Входящие", main: false, purpose: "inbox", created_at: "2026-12-14T09:00:00Z" });
+  db.crystals.push({
+    id: INBOX,
+    name: "Входящие",
+    main: false,
+    purpose: "inbox",
+    created_at: "2026-12-14T09:00:00Z",
+  });
   teamWorkMock.state.kinds.set(MAIN_CRYSTAL, { allowed: ["decision"] });
   teamWorkMock.state.kinds.set(INBOX, { allowed: ["note"] });
   try {
