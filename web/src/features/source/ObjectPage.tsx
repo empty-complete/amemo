@@ -230,6 +230,7 @@ function ObjectView_({ o }: { o: Obj }) {
 
       <section className="widget" aria-label={t("source.preview")}>
         <h2>{t("source.preview")}</h2>
+        {last && !file && <p className="muted">{t("source.state.not_here")}</p>}
         {file && kind === "pdf" ? (
           <Suspense fallback={<RegionState state="loading" />}>
             <div className="objpdf">

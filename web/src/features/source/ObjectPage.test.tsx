@@ -82,6 +82,7 @@ test("a version whose file is not here gets no preview of its bytes", async () =
     await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
     const preview = await screen.findByRole("region", { name: "Превью" });
     expect(within(preview).queryByRole("table")).toBeNull();
+    expect(within(preview).getByText("Файла здесь нет")).toBeInTheDocument();
   } finally {
     sheet.versions.forEach((v, i) => {
       v.state = kept[i];
