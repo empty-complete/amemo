@@ -1266,8 +1266,17 @@ def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> E
 
 def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
     """Файл версии (objects.locate): копия — обычный файл внутри папки объекта (инвентарь не уводит наружу), иначе
-    файл папки документов с тем же размером и отпечатком."""
+    файл папки документов с тем же размером и отпечатком. Нет байтов версии — файл другой версии с тем же текстом
+    (same_text.kin, 6.6: выделение сохранено в PDF), раньше поиска по папкам: только для показа."""
+    from . import same_text
+
     try:
+        others = same_text.kin(conn, oid, n)
+        if others:
+            for m in (n, *others):
+                found, _ = objects._find(conn, store, oid, m, ask_zotero=True)
+                if found is not None:
+                    return found
         return objects.locate(conn, store, oid, n)
     except (StoreError, OSError) as e:
         raise _store_failure(conn, store, oid, n, e) from e

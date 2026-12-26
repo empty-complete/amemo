@@ -1,5 +1,5 @@
 """Список литературы: служба и инструмент (литература 8.4, lit-23b; П8.29, П8.30, П11.7). Тесты идут только в CI."""
-from amemo import folders, objects
+from amemo import folders, merges, objects, reference_list
 from test_mcp import call, connect, sync
 from test_service_write import MD, PERSON, QUOTE, fact, written
 
@@ -77,3 +77,14 @@ def test_a_card_of_a_file_without_a_title_is_printed_under_the_file_name(kb, sto
     name = kb.execute("SELECT original_name FROM object WHERE id = %s", (version.ref[4:],)).fetchone()[0]
     line = reference_list.make(kb, style="gost-2018", refs=[ref])["lines"][0]["text"]
     assert name.rsplit(".", 1)[0] in line and "Без названия" not in line
+
+
+def test_a_record_that_quotes_a_joined_card_lists_the_card_that_stays(kb, store, docs):
+    stays = written(kb, store, docs, {"ref": "@s", "kind": "document", "label": {"ru": "x"},
+                                      "bib": {**ARTICLE, "DOI": "10.1038/171737a0"}}, agent=PERSON)
+    stays = stays.records[0]["record_id"]
+    note, card, _ = setup(kb, store, docs)
+    card = card.removeprefix("atm:")
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (card,)).fetchone()[0] != "superseded"
+    merges.merge(kb, stays, card, agent=PERSON)
+    assert [str(c) for c in reference_list.cards_of_records(kb, [note.removeprefix("atm:")])] == [str(stays)]

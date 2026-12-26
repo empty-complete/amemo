@@ -214,3 +214,23 @@ def test_an_interrupted_reading_leaves_no_card_without_its_key(kb, store, docs, 
     twice = kb.execute("SELECT item_key FROM zotero_item GROUP BY item_key "
                        "HAVING count(DISTINCT atom_id) > 1").fetchall()
     assert twice == [] and len(cards(kb)) == 4
+
+
+def test_two_items_with_one_doi_and_other_unread_files_stay_two_cards_and_become_a_pair(kb, store, docs, tmp_path):
+    lib, files = fake_zotero._load("library.json"), fake_zotero._load("files.json")
+    items = {i["key"]: i for i in lib["items"]}
+    twin = {**items["A2B3C4D5"], "key": "A3B3C4D5", "data": {**items["A2B3C4D5"]["data"], "key": "A3B3C4D5"}}
+    pdf = {**items["P2Q3R4S5"], "key": "P3Q3R4S5",
+           "data": {**items["P2Q3R4S5"]["data"], "key": "P3Q3R4S5", "parentItem": "A3B3C4D5"}}
+    lib["items"] += [twin, pdf]
+    files["P3Q3R4S5"] = {"pages": ["Another edition of the paper with other text."]}
+    with fake_zotero.serve(tmp_path, (lib, files)) as zotero:
+        turn_on(kb)
+        read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    atoms = [r[0] for r in kb.execute("SELECT DISTINCT atom_id FROM zotero_item WHERE item_key IN ('A2B3C4D5', "
+                                      "'A3B3C4D5')")]
+    assert len(atoms) == 2
+    assert kb.execute("SELECT count(*) FROM atom WHERE id = ANY(%s) AND status = 'superseded'",
+                      (atoms,)).fetchone()[0] == 0
+    assert kb.execute("SELECT count(*) FROM review_item WHERE reason = 'duplicate' AND record_id = ANY(%s)",
+                      (atoms,)).fetchone()[0] == 1

@@ -14,6 +14,7 @@ import type { components } from "../../../api/schema";
 import { Icon } from "../../../ui/icons";
 import { pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
+import { MergedBar } from "../../record/MergedBar";
 import { fileType } from "../../source/SourcePanel";
 import { useRemoteOf } from "../../team/state";
 import { FileBlock } from "../FileBlock";
@@ -75,12 +76,15 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   // the service writes the origin of each field (bib_by) itself: the body does not carry it
   const { bib_by: _origins, ...rest } = payload;
   const isCard = !!payload.bib && typeof payload.bib === "object";
+  // a card joined into another has no card of its own any more: its page leads to the card that stays
+  const joined = !!view.merge?.into;
+  const asked = isCard && !joined;
   const session = useQuery(q.session());
   const owner = !!session.data?.owner && !session.data?.role;
   const types = useTypes();
   const card = useQuery({
     queryKey: cardKey(id),
-    enabled: isCard,
+    enabled: asked,
     queryFn: async () =>
       data(
         await api.GET("/documents/{id}", { params: { path: { id } } }),
@@ -130,9 +134,22 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
     onSuccess: refresh,
   });
 
-  if (types.isPending || (isCard && card.isPending)) return <RegionState state="loading" />;
+  // inside a note the note draws the bar itself
+  if (joined && !inNote)
+    return (
+      <article className="card-page" aria-labelledby="card-title">
+        <nav className="crumbs" aria-label={t("docs.title")}>
+          <Link to="/documents">{t("docs.title")}</Link>
+        </nav>
+        <h1 id="card-title" className="title">
+          {pickText(payload.label as never, i18n.language) || view.ref}
+        </h1>
+        <MergedBar merge={view.merge} person={owner} recordRef={view.ref} />
+      </article>
+    );
+  if (types.isPending || (asked && card.isPending)) return <RegionState state="loading" />;
   // the Zotero button asks under the same key: its refusal says nothing about a record that has no card yet
-  const failed = types.error ?? (isCard ? card.error : null);
+  const failed = types.error ?? (asked ? card.error : null);
   if (failed)
     return (
       <RegionState
@@ -191,6 +208,7 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
           <Link to="/documents">{t("docs.title")}</Link>
         </nav>
       )}
+      {!inNote && <MergedBar merge={view.merge} person={owner} recordRef={view.ref} />}
       <CardHeader
         card={info}
         label={inNote ? undefined : label}

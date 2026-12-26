@@ -65,10 +65,13 @@ def _card_row(conn, atom_id) -> tuple | None:
 
 
 def _holder_card(conn, holder) -> uuid.UUID | None:
+    # a card joined into another (merged_into) leads to the card that stays: the quote still names the joined one
+    holder = records.follow(conn, holder)
     if _card_row(conn, holder):
         return holder
     row = conn.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (holder,)).fetchone()
-    return row[0] if row and _card_row(conn, row[0]) else None
+    card = records.follow(conn, row[0]) if row else None
+    return card if card is not None and _card_row(conn, card) else None
 
 
 def _file_card(conn, object_id) -> uuid.UUID | None:
@@ -93,7 +96,8 @@ def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
         for object_id, holder in conn.execute(
                 "SELECT s.object_id, s.edition_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
                 "WHERE r.atom_id = %s ORDER BY s.position", (record_id,)).fetchall():
-            add(_holder_card(conn, holder) if holder is not None else _file_card(conn, object_id))
+            card = _holder_card(conn, holder) if holder is not None else None
+            add(card if card is not None or object_id is None else _file_card(conn, object_id))
     return out
 
 
