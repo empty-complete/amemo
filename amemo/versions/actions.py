@@ -10,6 +10,7 @@ stoppable and resumable; one undo takes back the whole action, its revisions and
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import uuid
@@ -829,6 +830,8 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
                 data = objects_mod.locate(conn, objects, object_id, version).read_bytes()   # a copy or the file in place
             except Exception:                      # noqa: BLE001 — no bytes here: the server answers object_missing
                 continue
+            if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+                continue                           # the file changed after locate: not these bytes (review paths-2)
             sync._call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data)
     except sync.SyncError as e:
         # the bytes did not arrive, and no proposal was posted: nothing is sent, no answer and no mark on a file

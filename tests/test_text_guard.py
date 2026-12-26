@@ -109,6 +109,6 @@ def test_a_failed_new_reading_leaves_the_text(kb, store, docs, monkeypatch):
                (version.digest,))
     (docs / MD).unlink()                                         # тех же байт больше нигде нет
     monkeypatch.setattr(sources, "ocr_languages", lambda: "rus")
-    with pytest.raises(objects.NotHere):
-        objects.text(kb, store, version.object_id, 1)
+    got = objects.extraction(kb, store, version.object_id, 1)       # хранимый текст, нового чтения нет
+    assert got.image == frozenset({1})
     assert _pages(kb, version.digest) == [(1, "", "image")]

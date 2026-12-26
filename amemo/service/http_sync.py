@@ -161,9 +161,10 @@ async def crystal_publish(request: Request) -> JSONResponse:
     session.person_only(request, "publishing records into a team crystal")
     from .http_v1 import _body
     body = await _body(request)
+    store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
         conn, request.path_params["id"], agent=request.state.agent, refs=body.get("refs"),
-        with_links=body.get("with_links", False), digest=body.get("digest"))))
+        with_links=body.get("with_links", False), digest=body.get("digest"), store=store)))
 
 
 async def personal_copy(request: Request) -> JSONResponse:
