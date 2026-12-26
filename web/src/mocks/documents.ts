@@ -252,6 +252,8 @@ export const handlersDocuments = [
     return HttpResponse.json(list(url));
   }),
   http.get("*/api/v1/documents/types", () => HttpResponse.json(TYPES)),
+  // jobs with a count (lit-7): none running in the sample
+  http.get("*/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
   http.get("*/api/v1/documents/:id/proposals", ({ params }) =>
     HttpResponse.json({ items: proposals.filter((p) => p.card === params.id) }),
   ),
