@@ -1,5 +1,5 @@
 name: probe-lit-12b
-# temporary: runs only the test files of lit-5, lit-12a and lit-12b on the branch probe/lit-12b; the branch is deleted afterwards
+# temporary: the whole Python suite (no OCR) and the source web tests of the lit-1, lit-5, lit-12a, lit-12b chain on the branch probe/lit-12b; the branch is deleted afterwards
 on:
   push:
     branches: [probe/lit-12b]
@@ -33,4 +33,19 @@ jobs:
           sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-client-18
           echo "AMEMO_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
       - run: pip install -e ".[dev]"
-      - run: pytest -q -p no:cacheprovider -rfE -k "not ocr" tests/test_cards.py tests/test_cards_rebuild.py tests/test_card_schema.py tests/test_no_file.py tests/test_db.py tests/test_sync_tables.py tests/test_check_level2.py tests/test_check_level4.py tests/test_merges.py tests/test_versions_merge.py tests/test_packs.py tests/test_ontology_core.py tests/test_pack_upgrade.py tests/test_v1_schema.py tests/test_v1_generated.py tests/test_service_lib.py tests/test_literature_road.py tests/test_service_write.py tests/test_bundle_export.py tests/test_sync_server.py
+      - run: pytest -q -p no:cacheprovider -rfE -k "not ocr" tests/
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx vitest run src/features/source src/app
