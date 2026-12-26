@@ -468,3 +468,32 @@ def test_a_silent_stream_is_ended_so_the_client_reconnects():
     clock.now += live.TIMES["silence"] + 1
     hub.silent()
     assert a.id not in hub.streams and ("end", {"reason": "stopped"}) in _events(a)
+
+
+def test_a_room_takes_only_its_text_within_bounds_and_a_hard_diff_is_quick(monkeypatch):
+    """read-2 live-5: an update into another root of the document passed the checks and grew without end; fields had
+    no total; one small change kept difflib busy for 41 s on the event loop."""
+    import time
+
+    room = _room("base text")
+    anna = _in(room, "anna", "a", 1)
+    other = pycrdt.Doc(client_id=1)
+    other.apply_update(room.doc.get_update())
+    state = other.get_state()
+    other["other"] = pycrdt.Text("x" * 1000)
+    with pytest.raises(live_room.Refused) as e:
+        room.change("a", other.get_update(state))
+    assert e.value.code == "bad_change" and list(room.doc.keys()) == [live_room.TEXT]
+    monkeypatch.setattr(live_room.limits, "LIVE_DOC", 200)
+    with pytest.raises(live_room.Refused) as e:
+        room.change("a", anna.edit(0, 0, "y" * 300))
+    assert e.value.status == 413
+    monkeypatch.setattr(live_room.limits, "LIVE_FIELDS", 100)
+    room.hold("a", ["label", "summary_plain"])
+    room.set("a", "label", {"ru": "x" * 40})
+    with pytest.raises(live_room.Refused) as e:
+        room.set("a", "summary_plain", {"ru": "y" * 80})
+    assert e.value.status == 413
+    began = time.monotonic()
+    live_room._segments("ab" * 1000, "aab" * 660 + "c")
+    assert time.monotonic() - began < 1.0
