@@ -10,7 +10,7 @@ test.describe("English memory map", () => {
   test("opening the Memory Map from Home leaves its secondary controls collapsed", async ({ page }) => {
     await page.goto("./");
     await page.getByRole("link", { name: "Memory Map", exact: true }).click();
-    await expect(page.getByText("Memory Map · 31 atoms · 35 links")).toBeVisible();
+    await expect(page.getByText("Memory Map · 31 atoms")).toBeVisible();
     const filters = page.getByRole("button", { name: "Filters", exact: true });
     await expect(filters).toHaveAttribute("aria-expanded", "false");
     const review = page.getByRole("button", { name: "Awaiting a decision" });
@@ -28,7 +28,7 @@ test.describe("English memory map", () => {
 
   test("overview and selection name the records shown", async ({ page }) => {
     await page.goto("./?view=map");
-    await expect(page.getByText("Memory Map · 31 atoms · 35 links")).toBeVisible();
+    await expect(page.getByText("Memory Map · 31 atoms")).toBeVisible();
     await expect(page.getByRole("application")).toMatchAriaSnapshot(
       '- application "Memory Map. 31 records, 35 links. Arrows follow links, Enter opens, Esc clears"',
     );
@@ -48,7 +48,7 @@ test.describe("English memory map", () => {
 
   test("a filter with no matches reports an empty map", async ({ page }) => {
     await page.goto("./?kind=absent-test-kind");
-    await expect(page.getByText("Filtered map · 0 atoms · 0 links")).toBeVisible();
+    await expect(page.getByText("Filtered map · 0 atoms")).toBeVisible();
     await expect(page.getByRole("application")).toHaveAccessibleName(/^Memory Map\. 0 records, 0 links\./);
     await expect(page.getByRole("button", { name: "Filters", exact: true })).toHaveAttribute(
       "aria-expanded",
@@ -60,7 +60,7 @@ test.describe("English memory map", () => {
     );
     await page.getByRole("button", { name: "Clear filters" }).press("Enter");
     await expect(page.getByRole("button", { name: "Filters", exact: true })).toBeFocused();
-    await expect(page.getByText("Memory Map · 31 atoms · 35 links")).toBeVisible();
+    await expect(page.getByText("Memory Map · 31 atoms")).toBeVisible();
     expect(new URL(page.url()).searchParams.has("kind")).toBe(false);
   });
 
@@ -87,8 +87,8 @@ test.describe("English memory map", () => {
     const canvas = page.locator(".memory-map__canvas").first();
     await expect(canvas).toBeVisible();
     const before = await canvas.boundingBox();
-    await page.getByRole("button", { name: "Graph statistics" }).click();
-    const stats = page.getByRole("region", { name: "Graph statistics" });
+    await page.getByRole("button", { name: "Statistics", exact: true }).click();
+    const stats = page.getByRole("region", { name: "Statistics", exact: true });
     await expect(stats).toContainText("Thoughts");
     expect(await canvas.boundingBox()).toEqual(before);
     expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).not.toBe("0s");
@@ -97,8 +97,8 @@ test.describe("English memory map", () => {
   test("with reduced motion the panels appear without a transition", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("./?view=map&project=roles");
-    await page.getByRole("button", { name: "Graph statistics" }).click();
-    const stats = page.getByRole("region", { name: "Graph statistics" });
+    await page.getByRole("button", { name: "Statistics", exact: true }).click();
+    const stats = page.getByRole("region", { name: "Statistics", exact: true });
     await expect(stats).toBeVisible();
     expect(await stats.evaluate((el) => getComputedStyle(el).transitionDuration)).toBe("0s");
   });
@@ -110,7 +110,7 @@ test.describe("English memory map", () => {
       .locator("main")
       .getByRole("button", { name: /Whose records/ })
       .boundingBox();
-    const stats = await page.getByRole("button", { name: "Graph statistics" }).boundingBox();
+    const stats = await page.getByRole("button", { name: "Statistics", exact: true }).boundingBox();
     expect(Math.abs((select?.height ?? 0) - (stats?.height ?? 0))).toBeLessThanOrEqual(1);
   });
 
@@ -119,9 +119,9 @@ test.describe("English memory map", () => {
     const canvas = page.locator(".memory-map__canvas").first();
     await expect(canvas).toBeVisible();
     const before = await canvas.boundingBox();
-    await page.getByRole("button", { name: "Graph statistics" }).click();
+    await page.getByRole("button", { name: "Statistics", exact: true }).click();
     await page.getByRole("button", { name: "Filters", exact: true }).click();
-    await expect(page.getByRole("region", { name: "Graph statistics" })).toBeHidden();
+    await expect(page.getByRole("region", { name: "Statistics", exact: true })).toBeHidden();
     const filters = page.getByRole("region", { name: "Memory Map filters" });
     await expect(filters).toBeVisible();
     expect(await canvas.boundingBox()).toEqual(before);
@@ -206,7 +206,7 @@ async function placedNode(page: Page, id: string) {
 
 test("карта памяти: атом открывает карточку, «Открыть» ведёт на запись", async ({ page }) => {
   await page.goto("./?view=map");
-  await expect(page.getByText("Карта памяти · 31 атом · 35 связей")).toBeVisible();
+  await expect(page.getByText("Карта памяти · 31 атом")).toBeVisible();
   await expect(page.getByRole("application")).toMatchAriaSnapshot(
     '- application "Карта памяти. 31 запись, 35 связей. Стрелки — связи, Enter — открыть, Esc — сброс"',
   );
@@ -318,7 +318,7 @@ test("фильтр «Объекты» приглушает записи и по�
   expect(dim).not.toContain(E3);
   await page.getByRole("button", { name: "Фильтры", exact: true }).click();
   await expect(page.getByText("Выделено · Объекты")).toBeVisible();
-  await expect(page.getByText("Карта памяти · 31 атом · 35 связей")).toBeVisible();
+  await expect(page.getByText("Карта памяти · 31 атом")).toBeVisible();
 });
 
 test("клавиатура: фокус на карте, стрелка выбирает, Enter открывает", async ({ page, isMobile }) => {

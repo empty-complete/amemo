@@ -39,8 +39,8 @@ vi.mock("../map/MapCanvas", async () => {
 test("итог словами, фильтры приглушают, карточка выбранного атома", async () => {
   const user = userEvent.setup();
   const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
-  expect(await screen.findByText("Карта памяти · 31 атом · 35 связей")).toBeInTheDocument();
-  expect(screen.getByText("Стрелки — по связям · Enter — открыть · Esc — снять выбор")).toBeVisible();
+  expect(await screen.findByText("Карта памяти · 31 атом")).toBeInTheDocument();
+  expect(screen.getByText("Стрелки — по связям · Enter — открыть · Esc — снять выбор")).toBeInTheDocument();
   // the canvas is a lazy part: it may land after the summary
   await user.click(await screen.findByRole("button", { name: "Датчик влажности В-2" }));
   const card = screen.getByRole("region", { name: "Выбранная запись" });
@@ -76,7 +76,7 @@ test("a bounded map reports only the returned atoms, objects and links", async (
     await renderWithApp(<HomeMap pending={false} />, "/");
     expect(await screen.findByText("Showing 300 of 420 records.")).toBeVisible();
     expect(screen.getByRole("application")).toHaveAccessibleDescription("Showing 300 of 420 records.");
-    expect(await screen.findByText("Memory Map · 300 atoms · 299 links")).toBeVisible();
+    expect(await screen.findByText("Memory Map · 300 atoms")).toBeVisible();
     expect(screen.getByText("Arrows follow links · Enter opens · Esc clears")).toBeVisible();
   } finally {
     await act(async () => {
@@ -87,7 +87,7 @@ test("a bounded map reports only the returned atoms, objects and links", async (
 
 test("a kind-filtered map identifies its scope", async () => {
   await renderWithApp(<HomeMap pending={false} scope={{ kind: "parameter" }} />, "/?kind=parameter");
-  expect(await screen.findByText("По фильтрам · 10 атомов · 0 связей")).toBeVisible();
+  expect(await screen.findByText("По фильтрам · 10 атомов")).toBeVisible();
 });
 
 test("the selected card discloses only mounted, directed links and follows a neighbour on the same map", async () => {

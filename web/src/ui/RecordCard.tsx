@@ -11,6 +11,7 @@ import { q } from "../api/queries";
 import { atomRef } from "../features/record/ref";
 import { kindLabel } from "../features/records/RecordList";
 import { CrystalLabel } from "./CrystalLabel";
+import { plainPreview } from "./format";
 import { KindChip } from "./KindChip";
 import { pickText } from "./lang";
 import { RelativeTime } from "./RelativeTime";
@@ -40,16 +41,13 @@ export function RecordCard({ refId, summary }: { refId: string; summary?: Record
   const reason = unavailable(view.error);
   const payload = (view.data?.payload ?? {}) as Payload;
   const title = pickText(payload.label as never, i18n.language) || summary?.label || ref;
-  // разметка Markdown в двух строках превью не нужна: её знаки убираются
-  const text = (
+  // разметка Markdown и исходник формул в двух строках превью не нужны: их знаки убираются
+  const text = plainPreview(
     pickText(payload.body as never, i18n.language) ||
-    pickText(payload.summary_plain as never, i18n.language) ||
-    summary?.snippet ||
-    ""
-  )
-    .replace(/[#*_`>|[\]]+/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+      pickText(payload.summary_plain as never, i18n.language) ||
+      summary?.snippet ||
+      "",
+  );
   if (reason)
     return (
       <div className="reccard reccard--off" aria-disabled="true">

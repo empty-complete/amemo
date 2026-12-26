@@ -110,3 +110,29 @@
   content: "·";
   margin-inline-end: var(--s-xs);
 }
+
+/* the search field clears with the app's own thin cross (CommandField), never the browser's bold one */
+.bar__search input::-webkit-search-cancel-button {
+  appearance: none;
+  display: none;
+}
+.bar__clear {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.bar__clear:hover {
+  color: var(--foreground);
+}
+.bar__clear:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}

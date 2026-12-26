@@ -96,7 +96,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
     await user.click(screen.getByRole("button", { name: /Whose records/ }));
     await user.click(screen.getByRole("option", { name }));
   };
-  expect(await screen.findByText("Memory Map · 10 atoms · 19 links")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 10 atoms")).toBeVisible();
   await user.click(screen.getByRole("button", { name: X }));
   expect(screen.getByRole("region", { name: "Selected record" })).toBeVisible();
   await pick("Me");
@@ -105,7 +105,7 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.queryByRole("region", { name: "Selected record" })).toBeNull();
   // the visible induced graph: 8 own atoms, the own object, links among them (X's two links and about are gone)
-  expect(await screen.findByText("Memory Map · 9 atoms · 16 links")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 9 atoms")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Нагрев корпуса днём" }));
   // the card's map links walk only the visible induced graph: C's links to X are gone in Mine
   const card = screen.getByRole("region", { name: "Selected record" });
@@ -124,28 +124,24 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.getByText("Catalyst has no notes yet")).toBeVisible();
   await pick("All");
-  expect(await screen.findByText("Memory Map · 10 atoms · 19 links")).toBeVisible();
+  expect(await screen.findByText("Memory Map · 10 atoms")).toBeVisible();
 });
 
 test("graph statistics open over the map in plain words", async () => {
   const user = userEvent.setup();
   await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
-  const button = await screen.findByRole("button", { name: "Graph statistics" });
+  const button = await screen.findByRole("button", { name: "Statistics" });
   await user.click(button);
-  const stats = await screen.findByRole("region", { name: "Graph statistics" });
+  const stats = await screen.findByRole("region", { name: "Statistics" });
   // an overlay on the map stage, not a row of the header that would push the map down
   expect(stats.closest(".home__stage")).not.toBeNull();
   expect(stats.closest(".home__head")).toBeNull();
   const value = (term: string) => within(stats).getByText(term).nextElementSibling?.textContent;
   expect(value("Thoughts")).toBe("32");
-  expect(value("Confirmed links")).toBe("9");
-  expect(value("Without confirmed links")).toBe("24");
-  expect(value("Closed loops")).toBe("2");
-  expect(value("Not at a loose end")).toBe("7");
-  expect(value("In dense knots")).toBe("0");
-  expect(value("Bridges between loops")).toBe("1");
-  expect(value("AI links awaiting review")).toBe("0");
-  expect(stats).toHaveTextContent("All authors · only confirmed links count");
+  expect(value("Links")).toBe("9");
+  expect(value("No links")).toBe("24");
+  expect(value("In review")).toBe("0");
+  expect(stats.querySelectorAll("dt")).toHaveLength(4);
   await user.click(button);
-  expect(screen.queryByRole("region", { name: "Graph statistics" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Statistics" })).toBeNull();
 });

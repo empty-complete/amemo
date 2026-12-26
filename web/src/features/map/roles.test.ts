@@ -33,17 +33,8 @@ test("an atom outside the scope has no role", () => {
   expect(roleOf(undefined, ref("A"))).toBeNull();
 });
 
-test("vault statistics name the peeled 2-core and tight-core atoms precisely", () => {
-  expect(vaultStats(all)).toEqual({
-    atoms: 32,
-    pairs: 9,
-    isolated: 24,
-    groups: 2,
-    twoCore: 7,
-    tightCore: 0,
-    bridges: 1,
-    unreviewed: 0,
-  });
+test("vault statistics are four plain numbers", () => {
+  expect(vaultStats(all)).toEqual({ atoms: 32, pairs: 9, isolated: 24, unreviewed: 0 });
 });
 
 const node = (id: string, author: MapNode["author"], object = false): MapNode => ({

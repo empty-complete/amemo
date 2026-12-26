@@ -1,4 +1,12 @@
-import { agentName, effortTitle, formatSize, formatValue, modelTitle, unitLabel } from "./format";
+import {
+  agentName,
+  effortTitle,
+  formatSize,
+  formatValue,
+  modelTitle,
+  plainPreview,
+  unitLabel,
+} from "./format";
 
 test("значения словами", () => {
   expect(formatValue({ value_text: "±2", unit: "%" })).toBe("±2 %");
@@ -47,4 +55,13 @@ test("model ids and efforts as people say them", () => {
   expect(modelTitle("mistral-large")).toBe("mistral-large");
   expect(effortTitle("xhigh")).toBe("XHigh");
   expect(effortTitle("medium")).toBe("Medium");
+});
+
+test("a preview line has no Markdown marks and no formula source, codes keep their underscore", () => {
+  expect(plainPreview("… до 90 %. ## Суть источника …")).toBe("… до 90 %. Суть источника …");
+  expect(plainPreview("Время T_d = \\frac{b\\,\\gamma}{a - \\gamma}, \\quad при этом")).toBe(
+    "Время при этом",
+  );
+  expect(plainPreview("**Жирный** и _курсив_, SNIP_2.01")).toBe("Жирный и курсив, SNIP_2.01");
+  expect(plainPreview("формула $x^2$ и $$\\int f$$ конец")).toBe("формула и конец");
 });

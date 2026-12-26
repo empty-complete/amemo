@@ -1,5 +1,6 @@
+/* hidden but keeping its room, so the search field stands exactly where it does on every other page */
 .shell:has(.capture-home) .bar__write {
-  display: none;
+  visibility: hidden;
 }
 .main__in:has(> .capture-home) {
   max-width: none;
@@ -91,7 +92,6 @@
   margin: 4px 0;
 }
 .thought-composer .thought-submit {
-  border-radius: 9px;
   min-height: 32px;
   padding: 4px 14px;
   margin-inline-start: auto;
@@ -150,14 +150,6 @@
   text-align: center;
 }
 @media (min-width: 60.001rem) {
-  .shell:has(.capture-home) .bar__search {
-    margin-inline: auto 8px;
-    height: 32px;
-    width: 22.5rem;
-    background: transparent;
-    border-color: var(--separator);
-    box-shadow: none;
-  }
   .capture-home .map-entry {
     display: none;
   }
