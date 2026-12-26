@@ -117,17 +117,6 @@ jobs:
       - run: pip install -e ".[dev]"
       - if: matrix.part == 1
         run: ruff check amemo tests tools
-      - name: Verify pinned keeper CLIs against offline providers and the local MCP server
-        if: matrix.part == 1
-        run: |
-          npm install --prefix "$RUNNER_TEMP/amemo-clients" --no-audit --no-fund @openai/codex@0.174.0 @opencode/cli@2.4.5
-          # npm 11 holds install scripts for approval; OpenCode's postinstall puts the native binary in place
-          (cd "$RUNNER_TEMP/amemo-clients/node_modules/@opencode/cli" && node postinstall.mjs)
-          "$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode" --version
-          export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
-          export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
-          # -vv: a failed assertion shows in full (the linker's state, the provider's calls, the client's stderr)
-          pytest -vv tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
       # two processes (-n 2: what -n auto gave in the measured rounds), a file stays whole in one process
       # (--dist loadfile), each process with its own database (tests/conftest.py); the tests marked serial (they
       # measure time or need the test server for themselves) run after them, alone; both runs always happen
@@ -194,8 +183,10 @@ jobs:
           echo "tests: $RESULT"
           [ "$RESULT" = success ]
 
-  # the tests marked scale (a bound on time or size: tens of thousands of records, elapsed time), which fail on a slow
-  # runner and hold up the round of a pull request: only by hand (workflow_dispatch), once before a tag, one at a time
+  # by hand (workflow_dispatch), once before a tag: the tests marked scale (a bound on time or size: tens of thousands
+  # of records, elapsed time), which fail on a slow runner, one at a time; and the tests with the published keeper
+  # clients from npm (Codex, OpenCode), which depend on those programs and the network. In the round of a pull
+  # request they skip (their programs are not installed there)
   scale:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
@@ -217,6 +208,17 @@ jobs:
           python-version: "3.12"
       - run: pip install -e ".[dev]"
       - run: pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m scale tests
+      - name: Verify pinned keeper CLIs against offline providers and the local MCP server
+        if: ${{ !cancelled() }}
+        run: |
+          npm install --prefix "$RUNNER_TEMP/amemo-clients" --no-audit --no-fund @openai/codex@0.174.0 @opencode/cli@2.4.5
+          # npm 11 holds install scripts for approval; OpenCode's postinstall puts the native binary in place
+          (cd "$RUNNER_TEMP/amemo-clients/node_modules/@opencode/cli" && node postinstall.mjs)
+          "$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode" --version
+          export AMEMO_TEST_CODEX_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/codex"
+          export AMEMO_TEST_OPENCODE_BIN="$RUNNER_TEMP/amemo-clients/node_modules/.bin/opencode"
+          # -vv: a failed assertion shows in full (the linker's state, the provider's calls, the client's stderr)
+          pytest -vv tests/test_keeper_clients.py::test_real_codex_uses_provider_and_reports_success tests/test_maintain_acceptance.py::test_real_opencode_uses_scoped_mcp_tools
 
   # обновление у пользователей: базу создаёт выпущенный amemo (колесо этой версии с PyPI, свой venv), затем этот код
   # готовит её (db.prepare) — как служба и приложение после обновления. Перед этим — быстрая проверка: пакет, чьё
