@@ -106,7 +106,9 @@ def read(text: str, *, deadline: float | None = None, max_entries: int = 20000) 
     Номер «строки» здесь — номер элемента в массиве, начиная с 1."""
     import time
     try:
+        # «\ud800» written as an escape in the file: a lone surrogate cannot be stored or hashed as UTF-8
         data = json.loads(text)
+        data = json.loads(json.dumps(data, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8"))
     except (ValueError, RecursionError) as e:
         return {"entries": [], "unread": [{"line": getattr(e, "lineno", 1), "reason": "broken"}]}
     if isinstance(data, dict):

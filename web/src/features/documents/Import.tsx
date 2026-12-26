@@ -96,7 +96,13 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
   const done = run.data;
   const error = inspect.error ?? run.error ?? link.error ?? undo.error;
   return (
-    <ModalOverlay isOpen onOpenChange={(open) => !open && onClose()} isDismissable className="modal-overlay">
+    <ModalOverlay
+      isOpen
+      // the import runs on in the service: the window stays until it answers (read-8 import-second-4)
+      onOpenChange={(open) => !open && !run.isPending && onClose()}
+      isDismissable={!run.isPending}
+      className="modal-overlay"
+    >
       <Modal className="modal docs-export docs-import">
         <Dialog className="modal__in" aria-label={t("docs.import.do.import")}>
           <Heading slot="title">{t("docs.import.do.import")}</Heading>
@@ -135,6 +141,7 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
                 <Select
                   label={t("docs.import.encoding")}
                   look="pill"
+                  disabled={run.isPending}
                   value={encoding ?? preview.encoding}
                   onChange={(v) => setEncoding(v)}
                 >
@@ -190,7 +197,13 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
                   </Button>
                 </div>
               )}
-              {undo.data && <p role="status">{t("docs.import.undone")}</p>}
+              {undo.data && (
+                <p role="status">
+                  {undo.data.skipped > 0
+                    ? t("docs.import.kept", { count: undo.data.skipped })
+                    : t("docs.import.undone")}
+                </p>
+              )}
             </>
           )}
           {(inspect.isPending || run.isPending || link.isPending) && <RegionState state="loading" />}

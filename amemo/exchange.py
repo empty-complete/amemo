@@ -205,6 +205,7 @@ SECONDS = 60.0                   # чтение дольше — отказ impo
 PREVIEW = 3                      # первые записи как прочитаны
 BATCH = 100
 ORIGIN = "import"
+LOCK = 0x616D656D6F494D50          # pg advisory lock of «Импортировать»: "amemoIMP"
 READERS = {"bibtex": bibtex.read, "ris": ris.read, "csl": csljson.read}
 _LIVE = ("draft", "needs_review", "auto_verified", "verified")
 
@@ -242,6 +243,8 @@ def parse(data: bytes, name: str | None = None, encoding: str | None = None, *,
         text, used = enc.decode(data, encoding)
     except ValueError as e:
         raise ExchangeError("bad_request", str(e)) from None
+    # a NUL is no text and no database takes it; a lone surrogate cannot be written as UTF-8
+    text = text.replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
     fmt = sniff(text, name)
     try:
         got = READERS[fmt](text, deadline=time.monotonic() + seconds)
@@ -356,21 +359,33 @@ def _write_new(conn, store, docs, plans: list[dict], *, agent: str, reason: str,
                                                   for i, p in enumerate(chunk)],
                               agent=agent, card_origin=ORIGIN, reason=reason, meet=False)
         return [uuid.UUID(str(r["record_id"])) for r in result.records] if result.state == "approved" else []
+    import psycopg
+
     added = 0
     for start in range(0, len(plans), BATCH):
         chunk = plans[start:start + BATCH]
-        with conn.transaction():
-            ids = submit(chunk)
-            for p, atom in zip(chunk, ids):
-                keep(p, atom)
+        # an entry the database refuses (read-8 import-second-3) only takes its chunk to single entries
+        try:
+            with conn.transaction():
+                ids = submit(chunk)
+                for p, atom in zip(chunk, ids):
+                    keep(p, atom)
+        except psycopg.Error:
+            for p in chunk:
+                p.pop("atom", None)
+            ids = []
         if ids:
             added += len(ids)
             continue
         for p in chunk:
-            with conn.transaction():
-                one = submit([p])
-                if one:
-                    keep(p, one[0])
+            try:
+                with conn.transaction():
+                    one = submit([p])
+                    if one:
+                        keep(p, one[0])
+            except psycopg.Error:
+                p.pop("atom", None)
+                one = []
             if one:
                 added += 1
             else:
@@ -427,8 +442,18 @@ def _fill_known(conn, store, docs, atom_id: uuid.UUID, entry: dict, *, agent: st
 def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str | None = None, *,
         agent: str) -> dict:
     """«Импортировать»: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
-    from . import crystals
     got = parse(data, name, encoding)
+    # one import at a time (read-8 import-second-4): a second press while the first runs would see its cards as new
+    if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:
+        raise ExchangeError("import_busy", "another import is running")
+    try:
+        return _run(conn, store, docs, got, name, agent=agent)
+    finally:
+        conn.execute("SELECT pg_advisory_unlock(%s)", (LOCK,))
+
+
+def _run(conn, store, docs, got: dict, name: str | None, *, agent: str) -> dict:
+    from . import crystals
     fmt = got["format"]
     import_id, at = uuid7(), datetime.now(timezone.utc)
     reason = f"import:{import_id}"
@@ -453,11 +478,18 @@ def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str |
     conn.execute("INSERT INTO bib_import (id, file_name, format, encoding, entries, at) VALUES (%s, %s, %s, %s, %s, %s)",
                  (import_id, (name or "")[:255] or "references", fmt, got["encoding"], len(got["entries"]), at))
     added = _write_new(conn, store, docs, plans, agent=agent, reason=reason, fmt=fmt, at=at)
+    import psycopg
+
     proposals = 0
+    failed: list[dict] = []
     for atom, entry in known:
-        proposals += _fill_known(conn, store, docs, atom, entry, agent=agent, reason=reason, at=at)
+        try:
+            with conn.transaction():
+                proposals += _fill_known(conn, store, docs, atom, entry, agent=agent, reason=reason, at=at)
+        except psycopg.Error:
+            failed.append({"line": entry["line"], "reason": "refused"})
     unread = list(got["unread"]) + [{"line": p["entry"]["line"], "reason": "refused"} for p in plans
-                                    if p.get("refused")]
+                                    if p.get("refused")] + failed
     files = sum(len(p["entry"]["files"]) for p in plans if p.get("atom") is not None)
     return {"id": str(import_id), "format": fmt, "encoding": got["encoding"], "added": added,
             "proposals": proposals, "known": len(known), "files": files, "unread": unread[:100],
@@ -468,7 +500,7 @@ def undo(conn, import_id, *, agent: str) -> dict:
     """Отменить импорт целиком. Новые карточки импорта выходят из оборота, если после импорта их правил только он сам
     (и «Привязать файлы»); карточку, которую человек уже правил, отмена не трогает (skipped). Поля, которые импорт
     заполнил у известных карточек, возвращаются отменой их пакетов; открытые предложения импорта снимаются."""
-    from . import api
+    from . import api, merges
     row = conn.execute("SELECT at FROM bib_import WHERE id = %s", (import_id,)).fetchone()
     if row is None:
         raise ExchangeError("not_found", "no such import")
@@ -477,6 +509,15 @@ def undo(conn, import_id, *, agent: str) -> dict:
         "SELECT r.atom_id FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE c.reason = %s "
         "AND r.n = 1", (reason,))}
     undone = skipped = 0
+    # two entries of the file were one work: meet() joined their cards (read-8 import-second-5). The join is taken
+    # back first, and both cards leave as the import's own, as long as nobody changed the joined card since.
+    unmerged: set[uuid.UUID] = set()
+    for merge_id, a, b in conn.execute(
+            "SELECT id, survivor, retired FROM record_merge WHERE undone_at IS NULL AND survivor = ANY(%s) "
+            "AND retired = ANY(%s) ORDER BY created_at DESC", (list(made), list(made))).fetchall():
+        if merges.undoable(conn, merge_id)[0]:
+            merges.undo(conn, merge_id, agent=agent)
+            unmerged.update((a, b))
     for atom in sorted(made, key=str):
         status = conn.execute("SELECT status FROM atom WHERE id = %s", (atom,)).fetchone()
         if status is None or status[0] not in _LIVE:
@@ -484,22 +525,25 @@ def undo(conn, import_id, *, agent: str) -> dict:
         later = conn.execute(
             "SELECT 1 FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id WHERE r.atom_id = %s "
             "AND c.reason IS DISTINCT FROM %s LIMIT 1", (atom, reason)).fetchone()
-        if later is not None:
+        if later is not None and atom not in unmerged:
             skipped += 1
             continue
         records.set_status(conn, "atom", atom, records.REVERTED_STATUS, agent=agent, reason="undo of an import")
         undone += 1
     sets = [r[0] for r in conn.execute(
         "SELECT c.id FROM changeset c WHERE c.reason = %s AND c.state = 'approved' AND EXISTS (SELECT 1 FROM "
-        "atom_revision r WHERE r.changeset_id = c.id AND NOT r.atom_id = ANY(%s)) ORDER BY c.created_at DESC",
+        "atom_revision r WHERE r.changeset_id = c.id AND NOT r.atom_id = ANY(%s)) AND NOT EXISTS (SELECT 1 FROM "
+        "changeset u WHERE u.reason = 'undo of an import: ' || c.id::text) ORDER BY c.created_at DESC",
         (reason, list(made)))]
-    for cs in sets:
-        out = api.revert_changeset(conn, cs, agent=agent, reason="undo of an import")
+    for cs in sets:                 # a batch taken back by an earlier undo is not taken back twice
+        out = api.revert_changeset(conn, cs, agent=agent, reason=f"undo of an import: {cs}")
         undone += len(out.get("retired") or []) + len(out.get("restored") or [])
         skipped += len(out.get("skipped") or [])
     conn.execute("UPDATE card_proposal SET state = 'declined', decided_at = now(), decided_by = %s "
                  "WHERE origin = %s AND created_at = %s AND state = 'open'", (agent, ORIGIN, row[0]))
-    conn.execute("DELETE FROM bib_import WHERE id = %s", (import_id,))
+    # a card the person changed since stays, and is named: the import can be undone again after it is dealt with
+    if not skipped:
+        conn.execute("DELETE FROM bib_import WHERE id = %s", (import_id,))
     return {"undone": undone, "skipped": skipped}
 
 

@@ -336,7 +336,11 @@
       "line": "line {{line}}",
       "done": "Added: {{added}} · Proposals: {{proposals}}",
       "undone": "Undone",
-      "files": "Files: {{found}} of {{count}}"
+      "files": "Files: {{found}} of {{count}}",
+      "kept_one": "Undone. {{count}} card stays: it was edited since",
+      "kept_other": "Undone. {{count}} cards stay: they were edited since",
+      "kept_few": "Undone. {{count}} cards stay: they were edited since",
+      "kept_many": "Undone. {{count}} cards stay: they were edited since"
     }
   },
   "docs_cloud": {
