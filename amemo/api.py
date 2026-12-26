@@ -46,7 +46,7 @@ from . import __version__, authorship, backup, bundle, check, db, folders, forms
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
     tags, verbatim, visibility
-from . import cards, cloud_file
+from . import card_pairs, cards, cloud_file
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -2110,8 +2110,15 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     # the window showed «Вы там: …» for a device invitation of another id: pressing «Подключить» is the yes — for that
     # uid only (member); a fresh check that names another one is refused before the code is spent
     named = seen["member"].get("uid") if isinstance(seen.get("member"), dict) else None
-    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
-                      adopt=isinstance(member, str) and member == named)
+    try:
+        made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt,
+                          person_name=name, adopt=isinstance(member, str) and member == named)
+    except remote.RemoteError as e:
+        if e.code == "identity_taken" and e.extra.get("asked") is True:     # net-14: kept here as a request
+            from . import asks
+            asks.mine_refused(conn, url=url, crystal=seen["crystal"].get("id"), name=seen["crystal"].get("name"),
+                              code=code)
+        raise
     if keep == "brief":
         # the flags hold the choice from the start: an unfinished connection is never copied by the background (far-5).
         # complete = false tells «кратко» from a connection of 0.1.0a18, whose row got sync = false from the update
@@ -2341,9 +2348,11 @@ ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links")
                ("PUT", "about/owner"), ("PUT", "about/moved"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
 
 
-def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
+def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
+                          keep: bool = False):
     """An administrator's change of the page of a connected crystal (net-8): the same path of its server, with the
-    token of this computer; the server decides the rights. A changed page is kept here at once."""
+    token of this computer; the server decides the rights. A changed page is kept here at once. keep — «Оставить»
+    when a link with waiting requests closes (net-14): its requests stay."""
     from . import about, sync
 
     _person_crystals(agent, "changes the page of a crystal")
@@ -2360,6 +2369,8 @@ def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, m
             raise BadRequest(f"{method} {path}: the id must be a UUID") from None
     remote = _remote_of(conn, crystal_id)
     target = f"/api/v1/{head}" + (f"/{tail}" if tail else "")
+    if keep and method == "DELETE" and head == "about/links":
+        target += "?keep=1"
     out = sync.forward(conn, remote, method, target, body, agent=agent)
     if method == "PUT" and isinstance(out, dict) and "hash" in out:
         about.store(conn, remote.crystal, out)
@@ -3058,7 +3069,23 @@ def _duplicate_pair(conn: psycopg.Connection, row: dict) -> dict | None:
     return {"other": record(conn, other), "rule": details.get("rule", "same_name"),
             **({"why": details["why"]} if details.get("why") else {}),
             "same": details.get("same", proposal["same"] if proposal else []),
-            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal}
+            "differs": details.get("differs", proposal["differs"] if proposal else []), "proposal": proposal,
+            **_pair_files(conn, row["ref"], other)}
+
+
+def _pair_files(conn: psycopg.Connection, ref: str, other: str) -> dict:
+    """lit-21: how the files of two cards differ, from the text already read; {} for records without files."""
+    payloads = []
+    for r in (other, ref):
+        if not str(r).startswith("atm:"):
+            return {}
+        row = conn.execute("SELECT r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.id = %s "
+                           "AND a.kind = 'document'", (records.as_uuid(r.removeprefix("atm:"), "ref"),)).fetchone()
+        if row is None:
+            return {}
+        payloads.append(row[0])
+    files = card_pairs.pair_files(conn, *payloads)
+    return {"files": files} if files else {}
 
 
 def _number(value, name: str, *, low: float, high: float) -> float | None:

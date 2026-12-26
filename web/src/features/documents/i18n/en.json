@@ -116,6 +116,8 @@
       "asked": "Asked {{done}} of {{total}}",
       "nothing": "Nothing found.",
       "busy": "The service is busy.",
+      "refused": "Not written: {{count}}.",
+      "refused_mark": "not written",
       "offline": "No connection."
     },
     "text": {
@@ -242,7 +244,9 @@
       "do": {
         "edition": "Another edition"
       },
-      "edition_done": "Two editions of one work."
+      "edition_done": "Two editions of one work.",
+      "pages": "{{n}} pp.",
+      "differ": "They differ from p. {{n}}"
     },
     "request": {
       "title": "File requests",
@@ -325,7 +329,8 @@
       "do": {
         "import": "Import",
         "run": "Import",
-        "undo": "Undo"
+        "undo": "Undo",
+        "link": "Link files"
       },
       "entries": "Entries: {{count}}",
       "new": "New: {{count}}",
@@ -334,7 +339,12 @@
       "unread": "Not read: {{count}}",
       "line": "line {{line}}",
       "done": "Added: {{added}} · Proposals: {{proposals}}",
-      "undone": "Undone"
+      "undone": "Undone",
+      "files": "Files: {{found}} of {{count}}",
+      "kept_one": "Undone. {{count}} card stays: it was edited since",
+      "kept_other": "Undone. {{count}} cards stay: they were edited since",
+      "kept_few": "Undone. {{count}} cards stay: they were edited since",
+      "kept_many": "Undone. {{count}} cards stay: they were edited since"
     }
   },
   "docs_cloud": {

@@ -288,7 +288,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. Only the person of this amemo */
+        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo */
         post: operations["runReferenceImport"];
         delete?: never;
         options?: never;
@@ -307,6 +307,23 @@ export interface paths {
         put?: never;
         /** Undo an import as one: its new cards leave, the fields it filled come back, its open proposals are declined. A later edit of the person is not undone (skipped). Only the person of this amemo */
         post: operations["undoReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/import/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo */
+        post: operations["linkReferenceImportFiles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4804,7 +4821,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once */
+        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent; asked: true — the refusal waits for the administrator as a request, net-14), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once */
         post: operations["joinTeam"];
         delete?: never;
         options?: never;
@@ -4984,7 +5001,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** «Закрыть»: the link shows nothing from now on. An administrator, a person */
+        /** «Закрыть»: the link shows nothing from now on; its waiting requests close too unless keep=1. An administrator, a person */
         delete: operations["closeAboutLink"];
         options?: never;
         head?: never;
@@ -5103,7 +5120,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}. An administrator, a person */
+        /** «Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person */
         post: operations["answerAsk"];
         delete?: never;
         options?: never;
@@ -5278,7 +5295,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** DELETE /about/links/{lid} of the server. Only a person */
+        /** DELETE /about/links/{lid} of the server (keep=1 goes with it). Only a person */
         delete: operations["closeCrystalAboutLink"];
         options?: never;
         head?: never;
@@ -7672,6 +7689,8 @@ export interface components {
             proposals: number;
             skipped: number;
             cards: string[];
+            /** @description Cards of a set that are gone or whose write was refused: the others are written */
+            refused: string[];
         };
         RetractionsChecked: {
             checked: number;
@@ -8330,6 +8349,27 @@ export interface components {
                 link: string | null;
                 /** @description The server saw no address (a private one) */
                 no_address: boolean;
+                /**
+                 * Format: date-time
+                 * @description A refused join waits as a request: when its invitation was made
+                 */
+                invited_at?: string | null;
+                /**
+                 * Format: uuid
+                 * @description A known uid the request names (a refused join)
+                 */
+                uid?: string;
+                /**
+                 * @description What the server knows of that uid
+                 * @enum {string}
+                 */
+                known?: "author" | "removed";
+                /** @description Records of that uid */
+                records?: number;
+                /** Format: date-time */
+                removed_at?: string | null;
+                /** @description The request is signed by the accepted id of that uid; false — the uid is only named */
+                proven?: boolean;
             }[];
         };
         MovedStatement: {
@@ -8392,6 +8432,8 @@ export interface components {
             label: string | null;
             created_at: string;
             closed_at: string | null;
+            /** @description Requests by this link that wait (feature ask, net-14): closing it asks «Оставить» or «Закрыть» */
+            asks?: number;
         };
         Neighbour: {
             /** Format: uuid */
@@ -9652,6 +9694,11 @@ export interface components {
             server_cards?: boolean | null;
             /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents */
             server_files?: boolean;
+            /** @description net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле: N» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there */
+            there?: {
+                ref: string;
+                label: string;
+            }[];
             /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave */
             already_there?: {
                 ref: string;
@@ -10658,6 +10705,15 @@ export interface components {
             /** @description Fields that differ */
             differs: string[];
             proposal?: components["schemas"]["MergeProposal"] | null;
+            /** @description Two document cards with files: how the files differ, from the text already read (lit-21) */
+            files?: {
+                /** @description Pages of the file of the other card, then of this one */
+                pages: (number | null)[];
+                /** @description The first page where the texts differ */
+                differ: number | null;
+                /** @description Another file of the same work: the texts are not equal */
+                other_file: boolean;
+            };
         };
         MergeResult: {
             /** @description Merge id: POST /merges/{id}/undo */
@@ -12278,6 +12334,8 @@ export interface components {
             known: number;
             /** @description paths of files the list names; none is opened */
             files: number;
+            /** @description of them, how many are on the disk (a look at the name only, nothing is read) */
+            files_found: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
             first: {
@@ -12297,6 +12355,8 @@ export interface components {
             added: number;
             proposals: number;
             known: number;
+            /** @description paths of files named for the new cards: «Привязать файлы» links them */
+            files: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
         };
@@ -12521,6 +12581,20 @@ export interface components {
                 look: number;
                 /** @description The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service */
                 look_cards?: components["schemas"]["RefLabel"][];
+            };
+            /** @description Per other cloud crystal, how many live records of this one are in a family with a row there, not «Разные записи» (net-2): «Есть и в кристалле «X»: N» */
+            also?: {
+                crystal: components["schemas"]["CrystalRef"];
+                count: number;
+            }[];
+            /** @description Of them, those whose present texts differ (net-2): «Текст другой: N», with up to 200 records for «Показать»; each pair is decided in «Версии» */
+            also_differ?: {
+                count: number;
+                records: {
+                    ref: string;
+                    /** @description The label of the record, a string or a text per language */
+                    label: unknown;
+                }[];
             };
             stamp: string;
             /** Format: date-time */
@@ -13217,6 +13291,35 @@ export interface operations {
                     "application/json": {
                         undone: number;
                         skipped: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    linkReferenceImportFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        linked: number;
+                        missing: number;
+                        count: number;
                     };
                 };
             };
@@ -22205,7 +22308,10 @@ export interface operations {
     };
     closeAboutLink: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description «Оставить»: the waiting requests by the link stay (net-14) */
+                keep?: "1";
+            };
             header?: never;
             path: {
                 lid: string;
@@ -22426,6 +22532,11 @@ export interface operations {
                 "application/json": {
                     accept: boolean;
                     role?: components["schemas"]["TeamRole"];
+                    /**
+                     * @description A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone
+                     * @enum {string}
+                     */
+                    as?: "author" | "readmit";
                 };
             };
         };
@@ -22484,6 +22595,11 @@ export interface operations {
                 "application/json": {
                     accept: boolean;
                     role?: components["schemas"]["TeamRole"];
+                    /**
+                     * @description A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone
+                     * @enum {string}
+                     */
+                    as?: "author" | "readmit";
                 };
             };
         };
@@ -22795,7 +22911,10 @@ export interface operations {
     };
     closeCrystalAboutLink: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description «Оставить»: the waiting requests by the link stay (net-14) */
+                keep?: "1";
+            };
             header?: never;
             path: {
                 id: string;

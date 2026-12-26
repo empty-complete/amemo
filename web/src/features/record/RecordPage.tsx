@@ -56,6 +56,7 @@ import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
 import { distinctSummary } from "./summary";
 import { TitleProposal } from "./TitleProposal";
+import { versionsTip } from "./versionsTip";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
 import { AuthorCheck, CreditAuthor } from "../../ui/Author";
@@ -567,13 +568,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 </Button>
               </Tip>
             )}
-            <Tip text={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}>
+            <Tip text={versionsTip(view.versions, t)}>
               <Button
                 isIconOnly
                 size="sm"
                 variant="ghost"
                 className="note__versions"
-                aria-label={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}
+                aria-label={versionsTip(view.versions, t)}
                 data-dot={view.versions?.dot || undefined}
                 onPress={() => openVersions()}
               >

@@ -1,9 +1,17 @@
 // lit-27: «Импорт» of «Документы» against the real service (literature 8.2). A .bib file chosen under «Ещё» shows the
 // counts and the first entries before anything is written; «Импортировать» adds the cards; the same file again adds
-// nothing; «Отменить» takes the whole import back. A broken entry is named by its line.
+// nothing; «Отменить» takes the whole import back. A broken entry is named by its line. A file the list names is
+// linked only by «Привязать файлы».
 import { randomUUID } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+
+const PDF =
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
+  "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
 
 test("«Импорт»: preview, cards with their labels, the same file adds nothing, undo", async ({ page }) => {
   const tag = randomUUID().slice(0, 6);
@@ -14,7 +22,7 @@ test("«Импорт»: preview, cards with their labels, the same file adds not
   const file = { name: `list-${tag}.bib`, mimeType: "application/x-bibtex", buffer: Buffer.from(bib) };
 
   await page.goto("./documents");
-  await page.getByRole("button", { name: "Ещё" }).click();
+  await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Импорт", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Импорт" });
   await dialog.getByLabel("Выбрать").setInputFiles(file);
@@ -43,8 +51,10 @@ test("«Импорт»: preview, cards with their labels, the same file adds not
   await expect(again.getByText("Добавлено: 0 · Предложений: 0")).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // a second file, then «Отменить»: its cards leave as one
-  const other = `@misc{other${tag}, title = {Undo me ${tag}}, year = {2020}}\n`;
+  // a second file names a PDF; «Привязать файлы» links it, then «Отменить»: its cards leave as one
+  const pdf = join(mkdtempSync(join(tmpdir(), "amemo-import-")), `paper-${tag}.pdf`);
+  writeFileSync(pdf, `${PDF}%${tag}\n`);
+  const other = `@misc{other${tag}, title = {Undo me ${tag}}, year = {2020}, file = {${pdf}}}\n`;
   await page.getByRole("button", { name: "Импорт", exact: true }).click();
   const third = page.getByRole("dialog", { name: "Импорт" });
   await third
@@ -52,6 +62,8 @@ test("«Импорт»: preview, cards with their labels, the same file adds not
     .setInputFiles({ ...file, name: `other-${tag}.bib`, buffer: Buffer.from(other) });
   await third.getByRole("button", { name: "Импортировать" }).click();
   await expect(third.getByText("Добавлено: 1 · Предложений: 0")).toBeVisible();
+  await third.getByRole("button", { name: "Привязать файлы" }).click();
+  await expect(third.getByText("Файлы: 1 из 1")).toBeVisible();
   await third.getByRole("button", { name: "Отменить" }).click();
   await expect(third.getByText("Отменено")).toBeVisible();
   await page.keyboard.press("Escape");
