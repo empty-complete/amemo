@@ -1,8 +1,7 @@
-
 import { createFileRoute } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
-import { type RecordFilter } from "../api/queries";
+import type { RecordFilter } from "../api/queries";
 import { crystalParam } from "../features/crystals/choice";
 import { useKindVocab } from "../features/crystals/kindVocab";
 import { kindLabel, RecordList } from "../features/records/RecordList";

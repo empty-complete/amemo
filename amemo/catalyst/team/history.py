@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 
 from ... import gitobjects
-from ...dispatch import Refused
+from ..dispatch import Refused
 from .portable import LIMIT, SHA, documents, load_documents
 
 AUTHOR = {"name": "amemo", "email": "team@amemo.invalid"}

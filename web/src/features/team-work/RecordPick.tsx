@@ -42,6 +42,7 @@ export function RecordPick({
     ...q.pick("atom", text.trim(), 8, kind, crystal),
     enabled: text.trim().length > 1,
   });
+  const files = useQuery({ ...q.objects(text.trim()), enabled: !!documents && text.trim().length > 1 });
   if (value)
     return (
       <div className="tw-form__picked">
@@ -51,7 +52,6 @@ export function RecordPick({
         </output>
       </div>
     );
-  const files = useQuery({ ...q.objects(text.trim()), enabled: !!documents && text.trim().length > 1 });
   const items = [
     ...(found.data?.items ?? []),
     ...(documents ? (files.data?.items ?? []) : []).map((o) => ({
