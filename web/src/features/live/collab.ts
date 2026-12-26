@@ -21,6 +21,14 @@ const FLUSH = 60; // ms: typing goes in small batches
 const AWARE = 100; // ms between two cursor messages
 
 export type SharedState = "joining" | "open" | "offline" | "closed";
+export type Ended = "closed" | "read_only" | "record_closed";
+
+/** The refusal that ended a shared text, in the words of the screen: a reader now, the record gone, or no access. */
+export function endOf(a: { status: number; code?: string }): Ended {
+  if (a.status === 403 && a.code === "forbidden") return "read_only";
+  if (a.code === "base_unknown" || a.code === "not_found" || a.code === "gone") return "record_closed";
+  return "closed";
+}
 
 export interface RoomPerson {
   uid: string;
@@ -65,6 +73,8 @@ export class SharedText {
   left: { field: string; revision?: number | null; by?: string | null }[] = [];
   you: number | null = null;
   saved: { revision: number; at: number } | null = null;
+  /** Why the shared text ended for this person (spec «Доступ кончился»); the text stays on this screen. */
+  ended: Ended | null = null;
   private pending: Uint8Array[] = [];
   private rebuild = false;
   private flushing = false;
@@ -121,7 +131,13 @@ export class SharedText {
       if (join.code !== "no_room" && join.status !== 404) return this.fail(join);
       this.rebuild = true;
     }
-    const share = { ...this.o.share(), payload: this.payload(this.o.share()), client: this.doc.clientID };
+    // a fresh editor brings the text of its draft; one whose room is gone brings its own letters
+    const given = this.o.share();
+    const share = {
+      ...given,
+      payload: this.rebuild ? this.payload(given) : given.payload,
+      client: this.doc.clientID,
+    };
     const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });
     if (!back.ok) return this.fail(back);
     if (this.rebuild) {
@@ -133,6 +149,7 @@ export class SharedText {
 
   private fail(a: RoomAnswer) {
     this.state = a.status === 0 || a.status >= 500 ? "offline" : "closed";
+    if (this.state === "closed") this.ended = endOf(a);
     this.o.onChange?.();
   }
 
@@ -196,6 +213,7 @@ export class SharedText {
         return true;
       }
       if (a.code === "private_mark" || a.code === "too_large") this.o.onRefused?.(a.code);
+      else if (a.status === 401 || a.status === 403) this.fail(a);
       else if (a.status === 0 || a.status >= 500 || a.code === "not_in_room" || a.status === 404) {
         this.state = "offline";
         this.o.onChange?.();

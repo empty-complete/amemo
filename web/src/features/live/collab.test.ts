@@ -3,7 +3,7 @@
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { PRIVATE, SharedText } from "./collab";
+import { endOf, PRIVATE, SharedText } from "./collab";
 import samples from "./liveSamples.json";
 import type { RoomAnswer } from "./stream";
 
@@ -184,5 +184,59 @@ describe("SharedText", () => {
     expect(seen).toEqual(["private"]);
     expect(PRIVATE.test("</ private>")).toBe(true);
     expect(PRIVATE.test("privately")).toBe(false);
+  });
+
+  it("back with a draft: the text of the draft goes to room.resume, the document waits for the room", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "room-1",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: { body: { ru: "черновик" } }, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        return ok();
+      },
+    });
+    await e.enter("resume");
+    const share = sent[0]?.share as { payload: { body: { ru: string } } };
+    expect(sent[0]?.type).toBe("room.resume");
+    expect(share.payload.body.ru).toBe("черновик");
+    expect(e.text.toString()).toBe("");
+  });
+
+  it("the room gone after a break: own letters resume and the editor is built again", async () => {
+    const sent: Record<string, unknown>[] = [];
+    let rebuilt = 0;
+    const e = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "room-1",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: { body: { ru: "старое" } }, slot: "ru" }),
+      post: async (body) => {
+        sent.push(body);
+        return body.type === "room.join" ? { ok: false, status: 404, json: null, code: "no_room" } : ok();
+      },
+      onRebuild: () => {
+        rebuilt += 1;
+      },
+    });
+    e.text.insert(0, "набрано");
+    await e.enter("join");
+    const share = sent[1]?.share as { payload: { body: { ru: string } } };
+    expect(sent.map((b) => b.type)).toEqual(["room.join", "room.resume"]);
+    expect(share.payload.body.ru).toBe("набрано");
+    expect(rebuilt).toBe(1);
+  });
+
+  it("the end of access names why, and the text stays", () => {
+    expect(endOf({ status: 403, code: "forbidden" })).toBe("read_only");
+    expect(endOf({ status: 409, code: "base_unknown" })).toBe("record_closed");
+    expect(endOf({ status: 401, code: "unauthorized" })).toBe("closed");
+    expect(endOf({ status: 403, code: "bad_key" })).toBe("closed");
   });
 });

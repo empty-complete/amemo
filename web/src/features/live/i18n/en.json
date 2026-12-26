@@ -25,6 +25,17 @@
     "not_saved": "Not saved, your text is safe",
     "new_edit": "New edit: {{name}}",
     "rebuilt": "The text was put together again",
-    "new_edit_any": "The record has changed: save again"
+    "new_edit_any": "The record has changed: save again",
+    "unsaved": "Unsaved text",
+    "go_on": "Continue",
+    "delete": "Delete",
+    "delete_ask": "Delete the text?",
+    "keep": "Keep",
+    "closed": "Access closed, your text is here",
+    "read_only": "Read only now, your text is here",
+    "record_closed": "The record was closed, your text is here",
+    "copy": "Copy",
+    "download": "Download",
+    "show": "Show"
   }
 }

@@ -586,6 +586,14 @@ outside while a room is open is merged into it; a single field in dispute keeps 
 sees «Не вошло». Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per stream.
 A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
 
+In the app, «Вместе» appears in the open editor of a record of a cloud crystal whose server announced `together`,
+while another person edits the same record. Nothing of the text leaves the computer before both said «Вместе». The
+editor then shows the others' cursors with their names; Ctrl+Z undoes only one's own typing. The own amemo keeps the
+shared text as a draft on this computer (`/api/v1/live/drafts`, a file readable only by its owner) every second;
+after a closed tab, a restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить». The
+draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a closed
+record), the text stays on the screen with «Скопировать» and «Скачать».
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.
