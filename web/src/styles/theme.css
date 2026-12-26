@@ -16,7 +16,8 @@
   --overlay: #ffffff;
   --overlay-foreground: var(--foreground);
   --muted: #6d6a64;
-  --default: var(--surface-tertiary);
+  /* quiet buttons and the ground of tabs: muted words keep 4.5:1 on it, which the tertiary surface does not give */
+  --default: #eeede8;
   --default-foreground: var(--foreground);
   --accent: oklch(22% 0.012 265);
   --accent-foreground: oklch(98.5% 0.003 265);

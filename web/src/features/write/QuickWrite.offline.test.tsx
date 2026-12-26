@@ -62,12 +62,12 @@ test("the editor says saved on device only after the durable write answers", asy
   fireEvent.change(field, { target: { value: "Мысль без сети" } });
   const sheet = screen.getByRole("dialog");
   expect(await within(sheet).findByText("Сохраняется…")).toBeVisible();
-  expect(within(sheet).queryByText("Сохранено на устройстве")).toBeNull();
+  expect(within(sheet).queryByText("Сохранено")).toBeNull();
   await waitFor(() => expect(puts).toHaveLength(1));
   expect(puts[0]).toMatchObject({ text: "Мысль без сети", slot: "ru", about: null });
   expect(puts[0]?.id).toMatch(/^[0-9a-f]{32}$/);
   release();
-  expect(await within(sheet).findByText("Сохранено на устройстве")).toBeVisible();
+  expect(await within(sheet).findByText("Сохранено")).toBeVisible();
 });
 
 test("a failed device write keeps the text and offers Retry", async () => {
@@ -98,7 +98,7 @@ test("a failed device write keeps the text and offers Retry", async () => {
       name: "Повторить сохранение на устройстве",
     }),
   );
-  expect(await within(sheet).findByText("Сохранено на устройстве")).toBeVisible();
+  expect(await within(sheet).findByText("Сохранено")).toBeVisible();
 });
 
 test("a retry after a lost response reuses the delivery key and the base keeps one copy", async () => {

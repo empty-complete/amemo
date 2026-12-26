@@ -163,12 +163,13 @@ test("длинное дерево прокручивается между шап
     await content.evaluate((el) => {
       el.scrollTop = 0;
     });
-    const scroll = await tree.evaluate((el) => {
+    // on a phone the whole menu scrolls, on a wide screen the library tree alone
+    const scroll = await (isMobile ? content : tree).evaluate((el) => {
       el.scrollTop = el.scrollHeight;
       return { top: el.scrollTop, height: el.clientHeight, content: el.scrollHeight };
     });
-    // only the library tree scrolls; the items above it stay put
-    expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
+    // on a wide screen the items above the tree stay put
+    if (!isMobile) expect(await content.evaluate((el) => el.scrollTop)).toBe(0);
     expect(scroll.height).toBeGreaterThanOrEqual(
       await resources.evaluate((el) => el.getBoundingClientRect().height),
     );
@@ -203,12 +204,13 @@ test("в низком узком окне профиль закреплён пр
   const actions = nav.locator(".sidebar__foot");
   const settings = actions.getByRole("button", { name: /Профиль$/ });
   const changes = nav.getByRole("link", { name: "Изменения" });
-  const tree = nav.locator(".ftree");
+  // a narrow window scrolls the whole menu, not the library tree alone
+  const content = nav.locator(".sidebar__content");
   const initial = await actions.boundingBox();
   const snapshot = async (position: string) => {
     await expect(settings).toBeInViewport({ ratio: 1 });
     const footer = await actions.boundingBox();
-    const scroll = await tree.evaluate((el) => ({
+    const scroll = await content.evaluate((el) => ({
       top: el.scrollTop,
       height: el.clientHeight,
       max: el.scrollHeight - el.clientHeight,
