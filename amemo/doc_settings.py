@@ -111,8 +111,11 @@ def _model_files(provider) -> bool:
     return selected is not None and selected.files_present() is not False
 
 
-def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kept: dict | None = None) -> dict:
-    """DocumentSettings: что сейчас действует и откуда, без записи."""
+def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kept: dict | None = None,
+         store=None) -> dict:
+    """DocumentSettings: что сейчас действует и откуда, без записи. С хранилищем — earlier_copies: в хранилище этой
+    базы есть хотя бы одна копия файла (objects.earlier_copies, без чтения файлов) — для уведомления «amemo больше не
+    копирует файлы.»."""
     docs = config.docs
     found = recipes.availability(conn, provider)
     setup = sources.ocr_setup(config)
@@ -132,7 +135,13 @@ def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kep
                 "installed": _usable(config, config.ocr_languages), "working": list(setup.languages.split("+")) if setup else [],
                 "locked": _locked(config, "ocr", "ocr_languages")},
         "config": str(config.config_file or settings.config_path()),
+        **({"earlier_copies": _earlier_copies(conn, store)} if store is not None else {}),
     }
+
+
+def _earlier_copies(conn, store) -> bool:
+    from . import objects
+    return objects.earlier_copies(conn, store)
 
 
 def _body(body) -> dict:

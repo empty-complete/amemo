@@ -18,7 +18,9 @@ def test_duplicate_is_a_noop_but_lost_update_is_a_conflict():
 
 @pytest.fixture
 def document(serve, pg, store, tmp_path):
-    client = serve()
+    # the documents folder is tmp_path: the edition lies there without a copy, a replacement that cannot follow the
+    # last copy goes to its uploads folder (lit-1)
+    client = serve({"AMEMO_DOCS": str(tmp_path)})
     assert client.get(BASE).status_code == 403
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
     path = tmp_path / "edition.txt"
@@ -99,7 +101,7 @@ def test_staged_bytes_can_only_replace_their_target_before_expiry(document, pg, 
     assert client.get(path).json()["version"] == client.get(f"{BASE}/{other.object_id}").json()["version"] == 1
 
 
-def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, store):
+def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, store, tmp_path):
     client, v, src = document
     note = cite(pg, src, 0)
     path = BASE + "/" + str(v.object_id)
@@ -109,7 +111,7 @@ def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, stor
         assert res.status_code == 200, res.text
         return {"expected_version": 1, "attachment": res.json()["attachment"]}
 
-    same = client.post(path + "/versions", json=stage(store.content(v.object_id, 1).read_bytes()))
+    same = client.post(path + "/versions", json=stage((tmp_path / "edition.txt").read_bytes()))
     assert same.json()["action"] == "unchanged"
     old = client.get(f"/api/v1/records/atm:{note.record_id}").json()["sources"]
     updates = [stage(b"Different edition A."), stage(b"Different edition B.")]
@@ -122,6 +124,11 @@ def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, stor
         "SELECT array_agg(n ORDER BY n) FROM object_version WHERE object_id=%s", (v.object_id,)
     ).fetchone() == ([1, 2],)
     assert client.get(path).json()["version"] == 2
+    # version 1 has no copy, so version 2 cannot follow it in the store: it lies in the uploads folder (lit-1)
+    kept = pg.execute("SELECT path FROM object_path WHERE object_id=%s AND path LIKE %s",
+                      (v.object_id, objects.UPLOADS + "/%")).fetchall()
+    assert len(kept) == 1
+    assert (tmp_path / kept[0][0]).read_bytes() in (b"Different edition A.", b"Different edition B.")
     assert pg.execute(
         "SELECT count(*) FROM review_item WHERE reason='source_changed' AND atom_revision_id=%s", (note.revision_id,)
     ).fetchone() == (1,)

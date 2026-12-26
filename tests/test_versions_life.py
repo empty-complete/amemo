@@ -445,13 +445,10 @@ def test_a_file_is_copied_locally_only_from_a_file_this_server_may_know(two):
                    "VALUES (%s, 'file', 1, %s, 1, now())", (personal, digest))
     b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled')", (cloud, r.id))
 
-    class Store:
-        def content(self, object_id, n):
-            return f"{object_id}/{n}"
-
-    assert sync._local_copy(b.conn, Store(), cloud, digest, r.id) is None      # a personal file: downloaded
+    # lit-1: fetch_files skips a version whose bytes locate finds among these objects (a copy or the file in place)
+    assert sync._kin(b.conn, cloud, digest, r.id) == []                           # a personal file: downloaded
     b.conn.execute("UPDATE sync_object SET wire = %s WHERE object_id = %s", (personal, cloud))
-    assert sync._local_copy(b.conn, Store(), cloud, digest, r.id) == f"{personal}/1"   # its own pair
+    assert sync._kin(b.conn, cloud, digest, r.id) == [personal]                   # its own pair
 
 
 # --- privacy-9: a server renames only the people it introduced ---

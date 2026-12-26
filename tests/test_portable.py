@@ -109,7 +109,8 @@ def test_a_snapshot_and_restore_copy_store_files_past_260_characters(pgdb, tmp_p
     src, dst = pgdb(), pgdb()
     with db.connect(src) as conn:
         db.prepare(conn)
-        version = objects.ingest(conn, ObjectStore(conf.data), conf.docs, rel, agent="person:ann")
+        # a copy (an attachment): a file of the documents folder is no longer copied (lit-1)
+        version = objects.store_file(conn, ObjectStore(conf.data), conf.docs / rel, rel, agent="person:ann")
     snap = backup.snapshot(src, conf.data, tmp_path / "snap", now=datetime(2026, 12, 22, tzinfo=timezone.utc))
     copies = [p for p in portable.long_path(Path(snap["path"])).rglob("*.txt")]
     assert [c.read_bytes() for c in copies] == [b"long path"] and len(portable.shown(copies[0])) > 260

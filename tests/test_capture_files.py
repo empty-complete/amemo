@@ -37,11 +37,13 @@ def test_capture_mixed_files_and_read_historical_version(serve, pg, docs, store)
     photo_path = photo["logical_paths"][0]
     (docs / photo_path).write_bytes(b"photo version two")
     assert objects.ingest(pg, store, docs, photo_path, agent=OWNER).n == 2
-    assert client.get(f"{V1}/objects/{photo['id']}/versions/1/content").content == b"photo version one"
+    # the file changed in place and amemo keeps no copy (lit-1): version 1 is not here until its bytes come back
+    assert client.get(f"{V1}/objects/{photo['id']}/versions/1/content").status_code == 404
     old = _upload(client, b"photo version one", name="original.jpg")
     old_view = contract.check(old, "/objects", "post")
     assert old_view["id"] == photo["id"] and old_view["uploaded_version"] == 1
     assert [v["n"] for v in old_view["versions"]] == [1, 2]
+    assert client.get(f"{V1}/objects/{photo['id']}/versions/1/content").content == b"photo version one"
 
     edit = {"target": "atom", "record_id": ref[4:], "base_revision": 1,
             "payload": {**view["payload"], "attachments": []}}
@@ -96,9 +98,13 @@ def test_attachment_only_objects_travel_with_bundle(pg, pg2, store, store2, docs
     assert view["sources"] == []
     assert [a["object"] for a in view["attachments"]] == [f"obj:{local.object_id}", f"obj:{files[1].object_id}"]
     assert [a["label"] for a in view["attachments"]] == [selected_name, "new.bin"]
+    # local.bin lies in the documents folder of the second base without a copy; new.bin came with the bundle and is
+    # copied (lit-1)
+    here = ObjectStore(store2.root, docs)
     for attachment, expected in zip(view["attachments"], (b"local.bin", b"new.bin"), strict=True):
-        content = store2.content(attachment["object"][4:], attachment["object_version"])
+        content = objects.locate(pg2, here, attachment["object"][4:], attachment["object_version"])
         assert content.read_bytes() == expected
+    assert store2.head(files[1].object_id) == 1
     assert bundle.import_(pg2, store2, folder, agent=OWNER).counts["unchanged"] == 1
 
 
@@ -113,8 +119,10 @@ def test_snapshot_restores_attachment_content_and_revision(pgdb, docs, store, tm
         ref = api.submit(source, store, docs, agent=OWNER, proposals=[proposal])["records"][0]["ref"]
         expected = api.record(source, ref)["attachments"]
     snapshot = backup.snapshot(source_dsn, store.root, tmp_path / "snapshot")
-    restored_store = ObjectStore(tmp_path / "restored")
+    # the file lies in the documents folder without a copy: it stays outside the snapshot (lit-1)
+    assert [v["object"] for v in snapshot["objects"]["outside"]] == [str(scan.object_id)]
+    restored_store = ObjectStore(tmp_path / "restored", docs)
     backup.restore(snapshot["path"], restored_dsn, objects_root=restored_store.root)
     with db.connect(restored_dsn) as restored:
         assert api.record(restored, ref)["attachments"] == expected
-        assert restored_store.content(scan.object_id, scan.n).read_bytes() == b"field scan"
+        assert objects.locate(restored, restored_store, scan.object_id, scan.n).read_bytes() == b"field scan"

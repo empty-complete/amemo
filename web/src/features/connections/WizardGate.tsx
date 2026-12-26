@@ -11,7 +11,7 @@ import {
   useConnectionActions,
   useConnections,
 } from "./connections";
-import { closeWizard, useWizardOpen } from "./wizardStore";
+import { closeWizard, setWizardShown, useWizardOpen } from "./wizardStore";
 
 const ConnectionWizard = lazy(() =>
   import("./ConnectionWizard").then((m) => ({ default: m.ConnectionWizard })),
@@ -42,8 +42,15 @@ export function ConnectionWizardGate() {
     marked.current = true;
     act.finishWizard.mutate({});
   }, [nothing, act.finishWizard]);
-  if (!can || !list.data) return null;
-  if (!manual && (!due || nothing || cloud.isPending || cloud.isError || consent.isPending)) return null;
+  const hidden =
+    !can ||
+    !list.data ||
+    (!manual && (!due || nothing || cloud.isPending || cloud.isError || consent.isPending));
+  useEffect(() => {
+    setWizardShown(!hidden);
+    return () => setWizardShown(false);
+  }, [hidden]);
+  if (hidden) return null;
   return (
     <Suspense fallback={null}>
       <ConnectionWizard

@@ -81,7 +81,8 @@ def _file_of(conn, store, digest: str):
         (digest, sync_docs.team_crystal(conn))).fetchone()
     if row is None:
         raise sync_docs.SyncError("no file of the team crystal has this content", code="not_found", status=404)
-    return store.content(row[0], row[1])
+    from .. import objects
+    return objects.locate(conn, store, row[0], row[1])      # на сервере команды — только копии
 
 
 async def sync_object(request: Request) -> FileResponse:
@@ -160,9 +161,10 @@ async def crystal_publish(request: Request) -> JSONResponse:
     session.person_only(request, "publishing records into a team crystal")
     from .http_v1 import _body
     body = await _body(request)
+    store = request.app.state.store
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
         conn, request.path_params["id"], agent=request.state.agent, refs=body.get("refs"),
-        with_links=body.get("with_links", False), digest=body.get("digest"))))
+        with_links=body.get("with_links", False), digest=body.get("digest"), store=store)))
 
 
 async def personal_copy(request: Request) -> JSONResponse:

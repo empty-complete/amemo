@@ -6354,6 +6354,7 @@ components:
             path: { type: [string, "null"], description: "The documents folder; null — not set (sources with a path stay unresolved)" }
             exists: { type: boolean }
             locked: { type: boolean, description: "AMEMO_DOCS sets it" }
+        earlier_copies: { type: boolean, description: "The store of this base holds at least one copy of a file made before amemo stopped copying (found from the store and the tables, no file is read): the app shows its notice once" }
         search:
           type: object
           required: [semantic, reason, "on", locked, state, why, missing]
@@ -7507,10 +7508,11 @@ components:
       required: [n, digest, size, recorded_at]
       properties:
         n: { type: integer }
-        digest: { type: [string, "null"], description: "null — у сайта и переписки (копии файла нет)" }
+        digest: { type: [string, "null"], description: "null — у сайта и переписки (файла нет)" }
         size: { type: [integer, "null"] }
         recorded_at: { type: string, format: date-time }
         cited_by: { type: integer }
+        state: { type: [string, "null"], enum: [copy, in_place, not_found, null], description: "Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла" }
 
     ObjectView:
       type: object

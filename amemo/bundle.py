@@ -401,10 +401,13 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _copy_files(store, objects: list[dict], dst: Path) -> None:
-    """Файлы версий объектов из хранилища — по digest; копия сверяется с digest базы."""
+def _copy_files(conn, store, rows: list[dict], dst: Path) -> list[str]:
+    """Файлы версий объектов — по digest: копия в хранилище или файл на месте (objects.locate); сверяется с digest
+    базы. Файла здесь нет — версия идёт без файла (импорт это принимает), и она в ответе: «имя vN» (рецензия lost-5).
+    Несовпадение digest и сбой хранилища по-прежнему отказ."""
     dst.mkdir(parents=True)
-    for o in objects:
+    missing: list[str] = []
+    for o in rows:
         if o["kind"] != "file":
             continue
         for v in o["versions"]:
@@ -413,12 +416,20 @@ def _copy_files(store, objects: list[dict], dst: Path) -> None:
             if target.exists():
                 continue
             try:
-                shutil.copyfile(store.content(o["id"], v["n"]), target)
-            except (StoreError, OSError) as e:
+                shutil.copyfile(objects.locate(conn, store, o["id"], v["n"]), target)
+            except objects.NotHere as e:
+                if objects.volume_away(conn, store):
+                    raise BundleError(f"obj:{o['id']} version {v['n']}: the file is not copied from the store: "
+                                      f"{_reason(e)}") from e
+                missing.append(f"{o.get('original_name') or 'obj:' + str(o['id'])} v{v['n']}")
+                target.unlink(missing_ok=True)
+                continue
+            except (StoreError, objects.ObjectError, OSError) as e:
                 raise BundleError(f"obj:{o['id']} version {v['n']}: the file is not copied from the store: "
                                   f"{_reason(e)}") from e
             if _sha256(target) != hexdigest:
                 raise BundleError(f"obj:{o['id']} version {v['n']}: the copy in the store does not match the digest of the base")
+    return missing
 
 
 def _copy_packs(conn, pack_rows: list[dict], dst: Path) -> None:
@@ -674,8 +685,7 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         for name, rows in zip(PARTS + DERIVED_PARTS, (atom_rows, link_rows, object_rows, source_rows,
                                                       concept_rows, split_rows, molecule_rows)):
             _write_jsonl(work / name, rows)
-        if with_files:
-            _copy_files(store, object_rows, work / "objects" / "sha256")
+        missing = _copy_files(conn, store, object_rows, work / "objects" / "sha256") if with_files else []
         if with_packs:
             _copy_packs(conn, pack_rows, work / "packs")
         manifest = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(), "base_id": base_id[0],
@@ -707,9 +717,14 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     finally:
         if work.exists():
             shutil.rmtree(work)
+    warnings = []
     if left_out:
-        manifest = {**manifest, "warnings": [f"{left_out} other versions of records in the bundle (the same record in "
-                                             "another crystal) are left out: a bundle holds one version per record"]}
+        warnings.append(f"{left_out} other versions of records in the bundle (the same record in another crystal) "
+                        "are left out: a bundle holds one version per record")
+    if missing:
+        warnings.append(f"{len(missing)} files are not here and are left out: {', '.join(missing)}")
+    if warnings:
+        manifest = {**manifest, "warnings": warnings}
     return manifest
 
 
@@ -1264,7 +1279,7 @@ def _local_versions(conn, o: dict) -> dict[int, tuple[uuid.UUID, int]]:
 
 def _known(conn, store, object_id: uuid.UUID, o: dict, files: dict[str, Path]) -> bool:
     """Объект базы, которому подборка ничего не добавляет: все версии есть с тем же digest, все пути записаны,
-    копии файлов подборки уже в хранилище. Его adopt не нужен: повтор той же подборки не берёт исключительную
+    байты файлов подборки уже здесь — копия или файл на месте (objects.locate). Его adopt не нужен: повтор той же подборки не берёт исключительную
     блокировку объектов вовсе."""
     have = dict(conn.execute("SELECT n, digest FROM object_version WHERE object_id = %s", (object_id,)).fetchall())
     versions = o.get("versions") or []
@@ -1275,7 +1290,7 @@ def _known(conn, store, object_id: uuid.UUID, o: dict, files: dict[str, Path]) -
                               (paths,)).fetchone()[0] < len(paths):
         return False
     with_copy = [v["n"] for v in versions if o.get("kind") == "file" and v.get("digest") in files]
-    return not with_copy or store.head(object_id) >= max(with_copy)
+    return all(objects._find(conn, store, object_id, n)[0] is not None for n in with_copy)
 
 
 def _plan_objects(conn, store, rows: list[dict], referenced: set[SourceKey], files: dict[str, Path],
@@ -1760,8 +1775,8 @@ def _history_rows(conn, recs: list[_Rec], origin_base: str) -> list[tuple]:
 
 def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
     """Своя сверка источников тела, которое будет записано (шаг 9), — не верой подборке: файл с копией версии в
-    хранилище сверяется уровнем 2 (level2.judge_source: место и цитата по тексту копии); файл без копии — no_file,
-    пока файл не придёт; страница сайта и переписка — external. Итоги sources.jsonl не переносятся: чужой вердикт —
+    хранилище или на месте сверяется уровнем 2 (level2.judge_source: место и цитата по тексту файла или хранимому
+    тексту); ни файла, ни текста — no_file, пока файл не придёт; страница сайта и переписка — external. Итоги sources.jsonl не переносятся: чужой вердикт —
     утверждение, которое здесь не проверено. Считается до транзакции записи и без блокировки объектов (извлечение
     текста бывает долгим) — по копиям, уже принятым adopt; итоги — в rec.checks и rec.unconfirmed."""
     from .check import level2
@@ -1781,11 +1796,10 @@ def _own_check(conn, store, rec: _Rec, crystal=None) -> None:
             continue                # источник без объекта или с чужим объектом: тело отвергнет records.commit
         if not isinstance(n, int):
             continue
-        if kind == "file" and store.head(object_id) < n:
-            verdict, page, anchor = "no_file", None, None
-        else:
-            got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
-            verdict, page, anchor = got.verdict, got.page, got.anchor
+        # ни копии, ни файла на месте, ни хранимого текста — judge_source сам даёт no_file; прочитанный раньше текст
+        # сверяет цитату и без файла (lit-1)
+        got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
+        verdict, page, anchor = got.verdict, got.page, got.anchor
         if verdict is None:
             continue                                      # не сверялся (источник сущности-документа, правило PDF)
         rec.checks.append((position, verdict, page, anchor))

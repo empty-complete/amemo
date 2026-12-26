@@ -379,7 +379,7 @@ def get_changes(request: Request) -> JSONResponse:
 
 def get_object(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.object_view(conn, request.path_params["id"]))
+        return JSONResponse(api.object_view(conn, request.path_params["id"], request.app.state.store))
 
 
 def get_object_content(request: Request) -> FileResponse:
@@ -743,6 +743,7 @@ async def document_settings(request: Request) -> JSONResponse:
             doc_settings.fetch(state.settings, body)
             with doc_settings.LOCK:
                 state.settings = doc_settings.change(state.settings, body)
+                state.store.docs = state.settings.docs      # objects.locate ищет файлы без копии уже в новой папке
         try:
             await run_in_threadpool(run)
         except doc_settings.DocSettingsError as e:
@@ -753,7 +754,8 @@ async def document_settings(request: Request) -> JSONResponse:
             if body["semantic"] and wake is not None:
                 wake.set()                        # досчитать вектора записей, сделанных без поиска, сразу (M8)
     return JSONResponse(await _call(request, lambda conn: doc_settings.view(
-                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))),
+                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None),
+                            store=state.store)),
                         headers={"Cache-Control": "no-store"})
 
 

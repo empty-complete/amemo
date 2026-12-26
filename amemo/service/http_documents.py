@@ -1,10 +1,8 @@
 """Owner-only, ID-based document actions. No request accepts a local path."""
 
-import hashlib
 import os
 import shutil
 import time
-from pathlib import Path
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -26,7 +24,7 @@ def open_copy(conn, state, store, oid, version, item):
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    path = api._copy(store, oid, version)
+    path = api._copy(conn, store, oid, version)
     ext = path.suffix.lower()
     with path.open("rb") as file:
         header = file.read(16)
@@ -63,7 +61,7 @@ def reveal_ticket(conn, state, docs, oid, version, item):
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    file = _edition_file(conn, docs, oid, version)
+    file = objects.edition_file(conn, docs, oid, version)
     if file is None:
         raise Refused("edition_not_in_documents", 409)
     root = _ticket_root(state, "document-reveal")
@@ -71,29 +69,6 @@ def reveal_ticket(conn, state, docs, oid, version, item):
     (root / (token + ".part")).write_text(str(file), encoding="utf-8")
     os.replace(root / (token + ".part"), root / (token + ".ready"))
     return {"ticket": token}
-
-
-def _edition_file(conn, docs, oid, version):
-    """The documents-folder file with the content of edition `version` (size, then SHA-256), or None."""
-    if docs is None:
-        return None
-    digest, size = conn.execute("SELECT digest, size FROM object_version WHERE object_id=%s AND n=%s",
-                                (oid, version)).fetchone()
-    rows = conn.execute("SELECT path FROM object_path WHERE object_id=%s ORDER BY added_at DESC", (oid,)).fetchall()
-    for (rel,) in rows:
-        file = objects._locate(Path(docs).resolve(), rel)
-        try:
-            if file is None or file.stat().st_size != size:
-                continue
-            sha = hashlib.sha256()
-            with file.open("rb") as f:
-                while chunk := f.read(1 << 20):
-                    sha.update(chunk)
-        except OSError:
-            continue
-        if "sha256:" + sha.hexdigest() == digest:
-            return file
-    return None
 
 
 async def endpoint(request):

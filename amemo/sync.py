@@ -1206,58 +1206,74 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         "SELECT DISTINCT v.object_id, v.n, v.digest, o.original_name FROM object_version v "
         "JOIN object o ON o.id = v.object_id JOIN sync_object so ON so.object_id = v.object_id AND so.remote = %s "
         "WHERE v.digest IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sync_fetch f WHERE f.remote = %s "
-        "AND f.digest = v.digest AND f.next_at > now()) ORDER BY v.object_id, v.n", (remote.id, remote.id)).fetchall()
+        "AND f.digest = v.digest AND f.next_at > now()) "
+        # of the person's own object only versions the server holds: those cited by a revision it confirmed. A
+        # private edition, never published, is not asked for: its digest does not leave (review lost-7)
+        "AND (so.origin = 'pulled' OR EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "
+        "AND k.remote = so.remote AND k.confirmed WHERE s.object_id = v.object_id AND s.object_version = v.n)) "
+        "ORDER BY v.object_id, v.n", (remote.id, remote.id)).fetchall()
     stored = 0
     if rows:
         from . import objects
         with conn.transaction():
             objects._lock(conn)
-            # корень хранилища создаётся, только пока у базы нет своих файлов (файлы копии ещё не скачаны — их
-            # строки есть, а содержимого нет): пустая папка при своих файлах — неподключённый том
-            own = conn.execute(
-                "SELECT EXISTS (SELECT 1 FROM object_version v WHERE v.digest IS NOT NULL AND NOT EXISTS "
-                "(SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled'))").fetchone()[0]
+            # корень хранилища создаётся, только пока у базы не было своих копий (файлы копии ещё не скачаны — их
+            # строки есть, а содержимого нет): пустая папка при потерянных копиях — неподключённый том
             try:
-                store.init(create=not own)
+                objects.init_store(conn, store, pulled=False)
             except StoreError as e:
                 log.warning("sync: the object store is not ready, files are not fetched: %s", e)
                 return 0
+    from . import objects
     for object_id, n, digest, name in rows:
+        # the bytes are here already: a copy, or the person's own file in place (a published file is not fetched
+        # back from the server and kept as a copy). Only files this server may know are here count: its own
+        # object, the personal file of the pair and files it delivered (_kin, review privacy-3)
+        # a received file has its own copy, as before lit-1: only its own copy or the person's own file in place is
+        # a reason not to keep one. A kin's copy is copied under this object, so a snapshot finds it and a purge of
+        # the kin does not take the bytes away (review lost-1)
+        kin_copy = None
         try:
-            store.content(object_id, n)
+            found, how = objects._find(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
+        except (StoreError, objects.ObjectError, OSError):
+            found, how = None, None
+        if how == "in_place" or (how == "copy" and objects._copy_file(store, object_id, n, digest) is not None):
+            conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
             continue
-        except StoreError:
-            pass
+        if how == "copy":
+            kin_copy = found
         error = None
-        local = _local_copy(conn, store, object_id, digest, remote.id)
-        if local is not None:
-            # the same content is already in the store (a personal object with the same file, the same file of
-            # another server): copied from there instead of downloaded; add_version checks the digest again
-            try:
-                store.add_version(object_id, n, local, name or "file", digest, user=SYNC_AGENT,
-                                  message=f"amemo sync: obj:{object_id}")
-                stored += 1
-                conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
-                continue
-            except (StoreError, OSError):
-                pass
         if not DIGEST.fullmatch(digest or ""):
             error = "not a sha256 digest"
         else:
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp) / "file"
                 try:
-                    transport.download(f"/api/v1/sync/objects/{digest}", path, UPLOAD_MAX)
+                    if kin_copy is not None:
+                        path = kin_copy
+                    else:
+                        transport.download(f"/api/v1/sync/objects/{digest}", path, UPLOAD_MAX)
                     h = hashlib.sha256()
                     with path.open("rb") as f:
                         for chunk in iter(lambda: f.read(1 << 20), b""):
                             h.update(chunk)
                     if "sha256:" + h.hexdigest() != digest:
                         error = "the file from the server does not match its digest"
-                    else:
+                    elif store.head(object_id) in (n - 1, n):
                         store.add_version(object_id, n, path, name or "file", digest, user=SYNC_AGENT,
                                           message=f"amemo sync: obj:{object_id}")
                         stored += 1
+                    else:
+                        # the store keeps versions in a row: a version that does not follow the last copy goes to
+                        # the uploads folder with its own path, so nothing is lost (lit-1)
+                        with conn.transaction():
+                            at = objects._lock(conn)
+                            kept = objects.to_uploads(conn, store.docs, object_id, path, name or "file", digest, at)
+                        if kept is None:
+                            error = (f"the store has no copy of version {n - 1} and the documents folder is "
+                                     "unavailable")
+                        else:
+                            stored += 1
                 except (SyncError, TransportError, StoreError, OSError) as e:
                     error = str(e) or type(e).__name__
         if error is None:
@@ -1274,24 +1290,38 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
     return stored
 
 
-def _local_copy(conn, store, object_id, digest, remote_id):
-    """A file in the store with this digest that this server may know is here, or None: a file this server already
-    delivered (sync_object, pulled) or the personal file of the pair (the object whose id is this one's wire id: it
-    went to the server from here). Any other file is downloaded as before, so the server learns nothing about what
-    else is on this computer (review privacy-3)."""
+def _files_here(conn, store, remote: Remote, files: list) -> None:
+    """Publishing refuses, before anything moves, a cited file whose bytes are not here and that the server does not
+    hold yet (review lost-8): the server would refuse the unit after the move. Named by its file name."""
+    from . import objects
     from .ocfl_store import StoreError
-
-    for other, n in conn.execute(
-            "SELECT v.object_id, v.n FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
-            "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
-            "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
-            "AND remote = %(r)s)) ORDER BY v.object_id, v.n LIMIT 5",
-            {"d": digest, "o": object_id, "r": remote_id}).fetchall():
-        try:
-            return store.content(other, n)
-        except (StoreError, OSError):
+    for object_id, n, digest in files:
+        held = conn.execute(
+            "SELECT 1 FROM sync_object so WHERE so.object_id = %(o)s AND so.remote = %(r)s AND so.origin = 'pulled' "
+            "UNION ALL SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id AND k.remote = %(r)s "
+            "AND k.confirmed WHERE s.object_id = %(o)s AND s.object_version = %(n)s LIMIT 1",
+            {"o": object_id, "r": remote.id, "n": n}).fetchone()
+        if held is not None:
             continue
-    return None
+        try:
+            objects.locate(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
+        except (objects.ObjectError, OSError, StoreError):
+            row = conn.execute("SELECT original_name FROM object WHERE id = %s", (object_id,)).fetchone()
+            name = (row[0] if row else None) or f"obj:{object_id}"
+            raise SyncError(f"the file {name} (version {n}) is not here: cite the edition that is here, or put "
+                            "the file back, and publish again", code="file_missing", status=409) from None
+
+
+def _kin(conn, object_id, digest, remote_id) -> list:
+    """Objects whose bytes with this digest this server may know are here: a file this server already delivered
+    (sync_object, pulled) and the personal file of the pair (the object whose id is this one's wire id: it went to
+    the server from here). Any other file is downloaded as before, so the server learns nothing about what else is
+    on this computer (review privacy-3)."""
+    return [r[0] for r in conn.execute(
+        "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
+        "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
+        "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
+        "AND remote = %(r)s))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
 
 
 def _refs_of(conn, revisions: list) -> dict:
@@ -1655,9 +1685,15 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                 if store is None:
                     continue
                 try:
-                    data = store.content(object_id, n).read_bytes()
+                    from . import objects
+                    # only this object's own bytes, the personal file of the pair or files this server delivered:
+                    # never a private file that happens to have the digest (review paths-3)
+                    data = objects.locate(conn, store, object_id, n,
+                                          among=_kin(conn, object_id, digest, remote.id)).read_bytes()
                 except Exception:                      # noqa: BLE001 — файла нет: сервер ответит file_missing
                     continue
+                if "sha256:" + hashlib.sha256(data).hexdigest() != digest:
+                    continue                           # the file changed after locate: not these bytes (paths-2)
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
@@ -2632,7 +2668,7 @@ def _refuse_paired_elsewhere(conn: psycopg.Connection, crystal, atoms) -> None:
 
 
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
-            digest: str | None = None, transport: Transport | None = None) -> dict:
+            digest: str | None = None, transport: Transport | None = None, store=None) -> dict:
     """Опубликовать личные записи в командный кристалл: та же запись (id, ревизии, автор) переходит в кристалл и при
     обмене уходит на сервер как новая. Записи, на которые она ссылается (связи из неё, «о чём», «выведено из»), из
     личных кристаллов: без with_links — отказ chain_required со списком; с with_links — переходят вместе, кроме
@@ -2726,9 +2762,11 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                                                 (sorted(chosen),)).fetchall()]
         links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
                                             "ORDER BY id", (sorted(chosen),)).fetchall()]
-        body, _, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
+        body, files, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
         if problem is not None:
             raise SyncError(problem[1], code=problem[0], status=409)
+        if store is not None:
+            _files_here(conn, store, remote, files)
         # what the sending builds is what the preview showed (review exchange-1, life-2, privacy-1): records, every
         # link with its note and qualifiers, every file. Any difference refuses, and the transaction moves nothing
         differs = _sending_differs(conn, remote, leaving["items"], body)

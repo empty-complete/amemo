@@ -109,6 +109,7 @@
     "empty_selection": "Ничего не выбрано.",
     "executor_failed": "Шаг не удался.",
     "explicit_scope_required": "Выберите записи или кристалл для этого запроса.",
+    "file_not_here": "Файла здесь нет.",
     "finding_unavailable": "Эта находка больше недоступна.",
     "forbidden": "Нет доступа.",
     "graph_changed": "Связи изменились. Обновите контекст.",

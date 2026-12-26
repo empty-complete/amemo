@@ -165,7 +165,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.provider = provider
     app.state.provider_lock = threading.Lock()
     app.state.provider_chosen = provider is not None
-    app.state.store = ObjectStore(settings.data)      # только чтение копий: корень создаёт первая запись файла
+    app.state.store = ObjectStore(settings.data, settings.docs)      # только чтение копий: корень создаёт первая запись файла
     app.state.catalyst_registry = catalyst_registry or catalyst_dispatch.default_registry(store=app.state.store)
     app.state.base_id = None
     app.state.ui_root = None                          # lifespan запоминает корень сборки /ui (_preload)

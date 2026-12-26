@@ -1156,17 +1156,19 @@ def graph_bridge(conn: psycopg.Connection, ref, *, scope=None, owner: str | None
 
 # --- объекты ---
 
-def object_view(conn: psycopg.Connection, object_id) -> dict:
-    """ObjectView: объект, версии с числом цитат, отметка, цитаты текущих ревизий, страницы и листы."""
+def object_view(conn: psycopg.Connection, object_id, store: ObjectStore | None = None) -> dict:
+    """ObjectView: объект, версии с числом цитат, отметка, цитаты текущих ревизий, страницы и листы. С хранилищем
+    у версии файла есть state: copy, in_place или not_found (objects.file_state)."""
     oid = _object_id(object_id)
     view = lookup.object_view(conn, oid)
     if view is None:
         raise objects.ObjectError(f"obj:{oid}: no such object", code="not_found")
-    return _object_card(conn, view)
+    return _object_card(conn, view, store)
 
 
-def _object_card(conn: psycopg.Connection, view: dict) -> dict:
-    """lookup.object_view → ObjectView контракта: подписи цитирующих записей, число цитат у версий."""
+def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None = None) -> dict:
+    """lookup.object_view → ObjectView контракта: подписи цитирующих записей, число цитат у версий; с хранилищем —
+    состояние файла у каждой версии с digest (размер, потом отпечаток; см. objects.locate)."""
     labels = _labels(conn, [c["record"] for c in view["cited_by"]])
     citations = [{**c, "record": labels[c["record"]]} for c in view["cited_by"]]
     counts: dict[int, int] = {}
@@ -1174,6 +1176,10 @@ def _object_card(conn: psycopg.Connection, view: dict) -> dict:
         counts[c["version"]] = counts.get(c["version"], 0) + 1
     versions = [{"n": v["n"], "digest": v.get("digest"), "size": v.get("size"), "recorded_at": v["recorded_at"],
                  "cited_by": counts.get(v["n"], 0)} for v in view["versions"]]
+    if store is not None and view.get("kind") == "file":
+        for v in versions:
+            if v["digest"]:
+                v["state"] = objects.file_state(conn, store, view["id"], v["n"])
     return {**view, "media_type": view.get("media_type"), "url": view.get("url"),
             "logical_paths": view.get("logical_paths", []), "versions": versions, "cited_by": citations}
 
@@ -1187,26 +1193,24 @@ class Content:
     inline: bool          # тип из белого списка — как есть; иначе application/octet-stream на скачивание
 
 
-def _store_failure(store: ObjectStore, oid: uuid.UUID, n: int, error) -> Exception:
-    """Почему копии нет: корня хранилища нет — StoreUnavailable (503), корень есть — CopyMissing (404)."""
+def _store_failure(conn, store: ObjectStore, oid: uuid.UUID, n: int, error) -> Exception:
+    """Почему файла нет: у базы были копии, а корня хранилища нет — StoreUnavailable (503); иначе — CopyMissing
+    (404): ни копии, ни файла с этим содержимым в папке документов."""
     root = Path(store.root)
-    if not (root / STORE_MARK).is_file():
+    if not (root / STORE_MARK).is_file() and objects.had_copies(conn, store):
         return StoreUnavailable("the file store is not connected: AMEMO_DATA has no OCFL root — check that the data "
                                 "volume is mounted", where=f"{root}: no {STORE_MARK}")
-    return CopyMissing(f"obj:{oid}: the store has no copy of version {n} — restore the store from a snapshot "
-                       f"or add the file again", where=str(error))
+    return CopyMissing(f"obj:{oid}: version {n} is not here — no copy in the store and no file with its content in "
+                       f"the documents folder", where=str(error))
 
 
-def _copy(store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
-    """Путь копии версии в хранилище: обычный файл внутри папки объекта (инвентарь не уводит наружу)."""
+def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
+    """Файл версии (objects.locate): копия — обычный файл внутри папки объекта (инвентарь не уводит наружу), иначе
+    файл папки документов с тем же размером и отпечатком."""
     try:
-        path = store.content(oid, n)
-    except StoreError as e:
-        raise _store_failure(store, oid, n, e) from e
-    resolved = path.resolve()
-    if not resolved.is_relative_to(store.object_dir(oid).resolve()) or not resolved.is_file():
-        raise _store_failure(store, oid, n, f"{path}: no regular copy file inside the object folder")
-    return resolved
+        return objects.locate(conn, store, oid, n)
+    except (StoreError, OSError) as e:
+        raise _store_failure(conn, store, oid, n, e) from e
 
 
 def _check_object_version(conn, oid, version):
@@ -1219,7 +1223,7 @@ def _check_object_version(conn, oid, version):
 
 
 def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n) -> Content:
-    """Копия файла версии n из хранилища. Нет объекта, версии или копии (сайт, переписка) — ObjectError not_found;
+    """Файл версии n: копия в хранилище или файл на месте (objects.locate). Нет объекта, версии или копии (сайт, переписка) — ObjectError not_found;
     копии нет в хранилище — CopyMissing (404) или StoreUnavailable (503)."""
     oid = _object_id(object_id)
     n = _int(n, "n", low=1, high=VERSION_MAX)
@@ -1232,7 +1236,7 @@ def object_content(conn: psycopg.Connection, store: ObjectStore, object_id, n) -
     if digest is None:
         raise objects.ObjectError(f"obj:{oid}: version {n} has no file (a web page or a message)",
                                   code="not_found")
-    path = _copy(store, oid, n)
+    path = _copy(conn, store, oid, n)
     media = (media_type or "").partition(";")[0].strip().lower()
     inline = media in INLINE_TYPES
     return Content(path, media if inline else "application/octet-stream", name, inline)
@@ -1247,7 +1251,7 @@ def object_text(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, p
     try:
         pages = objects.text(conn, store, oid, n) or []
     except (StoreError, OSError) as e:          # копии нет или она не читается — не кэшируем и не 500
-        raise _store_failure(store, oid, n, e) from e
+        raise _store_failure(conn, store, oid, n, e) from e
     if page is not None:
         if page > len(pages):
             raise objects.ObjectError(f"obj:{oid}: version {n} has no page {page} (pages: {len(pages)})",
@@ -1266,7 +1270,7 @@ def object_sheet(conn: psycopg.Connection, store: ObjectStore, object_id, n, *, 
     try:
         return objects.sheet(conn, store, oid, n, name, cell_range or None)
     except (StoreError, OSError) as e:
-        raise _store_failure(store, oid, n, e) from e
+        raise _store_failure(conn, store, oid, n, e) from e
 
 
 def _document(conn: psycopg.Connection, path) -> tuple[str, str | None]:
@@ -1363,8 +1367,8 @@ def object_upload(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
 def object_mark(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, path, status, *, agent: str,
                 note=None) -> dict:
     """Отметить, что из документа атомизировано (objects.mark: parsed, partial, skipped). Документа ещё нет в базе —
-    он принимается из папки документов (objects.ingest: копия в хранилище), как источник при submit. Ответ —
-    object_status после отметки."""
+    он принимается из папки документов (objects.ingest: файл отмечен на месте, без копии), как источник при submit.
+    Ответ — object_status после отметки."""
     from . import visibility
     statuses = tuple(sorted(objects.STATUSES))
     status = _enum(status, "status", statuses)
@@ -1959,7 +1963,7 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
-                    digest=None) -> dict:
+                    digest=None, store: ObjectStore | None = None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
@@ -1976,7 +1980,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
-                        digest=digest)
+                        digest=digest, store=store)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только
@@ -2071,6 +2075,7 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         # копия не повышает статус: непроверенная запись облака сразу пишется записью на проверке, с пунктом
         # очереди в той же транзакции (C8, M18); проверенная остаётся проверенной. Автор оригинала виден по
         # «выведено из». Цитаты сверил сервер: здесь несовпадение — только предупреждение (M19)
+        _files_arrived(conn, store, source, payload)
         rejected = None
         try:
             done = submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": payload}],
@@ -2091,6 +2096,26 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
     return {"ref": made, "origin": source, "crystal": str(target), "created": True,
             "kind": payload["kind"], "kind_changed": fallback is not None,
             "status": "verified" if verified else "needs_review"}
+
+
+def _files_arrived(conn, store: ObjectStore, source: str, payload: dict) -> None:
+    """Файл, который обмен ещё должен принести (объект пришёл с сервера), без копии и без прочитанного текста —
+    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно."""
+    for src in payload.get("sources") or []:
+        ref, n = src.get("object"), src.get("object_version")
+        if not isinstance(ref, str) or not ref.startswith("obj:") or not isinstance(n, int):
+            continue
+        oid = objects.object_uuid(ref)
+        row = conn.execute("SELECT v.digest FROM object_version v WHERE v.object_id = %s AND v.n = %s AND EXISTS ("
+                           "SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled')",
+                           (oid, n)).fetchone()
+        if row is None or row[0] is None:
+            continue
+        if conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (row[0],)).fetchone() is not None:
+            continue
+        if objects.file_state(conn, store, oid, n) == "not_found":
+            raise Conflict(f"the file cited by {source} is not on this device yet: wait for the exchange with the "
+                           "server and copy again", code="copy_file_missing")
 
 
 def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:

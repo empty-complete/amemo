@@ -22,7 +22,7 @@ def kb(pg):
 
 @pytest.fixture
 def store(tmp_path):
-    return ObjectStore(tmp_path / "objects")
+    return ObjectStore(tmp_path / "objects", tmp_path / "docs")
 
 
 @pytest.fixture
@@ -197,7 +197,7 @@ def test_sheet_not_a_workbook(kb, docs, store):
 
 
 def test_sheet_without_the_copy_in_the_store_is_a_store_error(kb, book, tmp_path):
-    """Копии нет в хранилище — StoreError (или отказ файловой системы), а не «версия не книга xlsx»."""
+    """Ни копии, ни папки документов — StoreError (objects.NotHere), а не «версия не книга xlsx»."""
     from amemo.ocfl_store import StoreError
 
     with pytest.raises(StoreError):

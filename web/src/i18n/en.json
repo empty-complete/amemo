@@ -577,7 +577,12 @@
     "this_record": "this record",
     "slide": "slide {{n}}",
     "slide_of": "Slide {{n}} of {{count}}",
-    "no_slides": "The slides have no text"
+    "no_slides": "The slides have no text",
+    "state": {
+      "in_place": "In place",
+      "copy": "Copy",
+      "not_found": "Not found"
+    }
   },
   "card": {
     "tab_card": "Card",
@@ -1436,6 +1441,7 @@
       "no_text": "The file has no text: the place is not checked",
       "external_source": "The source is a web page or a message: the place is not checked",
       "source_error": "Text extraction failed",
+      "source_unchecked": "Source not checked",
       "numbers_unchecked": "Nothing to check the numbers against: the sources have no fragment",
       "label_long": "The label is over 80 characters: put the claim in the text",
       "edition_filled": "The edition is filled in from the file",
@@ -1547,7 +1553,8 @@
       "copy_not_live": "This record is not copied",
       "copy_file_missing": "The file has not arrived yet. Copy after the exchange",
       "settings": "The settings file cannot be changed",
-      "edition_not_in_documents": "This edition's file is not in the documents folder"
+      "edition_not_in_documents": "This edition's file is not in the documents folder",
+      "file_missing": "This edition's file is not here"
     }
   },
   "roles": {

@@ -109,6 +109,7 @@
     "empty_selection": "Nothing is selected.",
     "executor_failed": "The step failed.",
     "explicit_scope_required": "Choose records or a crystal for this request.",
+    "file_not_here": "The file is not here.",
     "finding_unavailable": "This finding is no longer available.",
     "forbidden": "Not allowed.",
     "graph_changed": "Links changed. Refresh the context.",

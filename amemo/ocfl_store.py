@@ -115,8 +115,12 @@ def _same_device(a: Path, b: Path) -> bool:
 
 
 class ObjectStore:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, docs: Path | None = None):
+        """root — корень OCFL; docs — папка документов, если её знает тот, кто создаёт хранилище (служба, MCP,
+        командная строка): objects.locate ищет там файл версии без копии. Без docs (тесты, проверка бэкапа)
+        locate смотрит только копии."""
         self.root = Path(root)
+        self.docs = Path(docs) if docs is not None else None
         self.lockfile = self.root.with_name(self.root.name + ".lock")
 
     @property
@@ -243,6 +247,16 @@ class ObjectStore:
         """Номер последней версии объекта в хранилище; 0 — объекта нет."""
         inventory = self._inventory(object_id)
         return int(inventory["head"][1:]) if inventory else 0
+
+    def version_digest(self, object_id: uuid.UUID | str, n: int) -> str | None:
+        """«sha256:…» версии n по инвентарю (без чтения файла) или None, если такой версии в хранилище нет."""
+        try:
+            state = ((self._inventory(object_id) or {}).get("versions", {}).get(f"v{n}", {}) or {}).get("state")
+        except (OSError, ValueError):
+            return None
+        if not state or len(state) != 1:
+            return None
+        return f"sha256:{next(iter(state))}"
 
     def content(self, object_id: uuid.UUID | str, n: int) -> Path:
         """Файл версии n — копия, которую видел источник, даже если файл в папке документов изменили."""

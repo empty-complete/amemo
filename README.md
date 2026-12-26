@@ -112,7 +112,7 @@ return to its earlier revisions and follow its links to other records.
       </picture>
       <h3>A claim next to its proof</h3>
       A record reads like a note: properties, a Markdown body and the quote highlighted on the real page
-      of the source file. Cited files are stored once by content hash and kept forever.
+      of the source file. A cited file stays where it lies: amemo marks it by content hash and does not copy it.
     </td>
     <td width="50%" valign="top">
       <picture>
@@ -153,8 +153,9 @@ return to its earlier revisions and follow its links to other records.
   comes first, and an ambiguous query returns every candidate instead of a guess.
 - **History you can query.** Bodies are stored as canonical JSON (JCS) with a `sha256-c1:` hash, and
   `what_changed` answers "what changed since Monday" for one record or the whole crystal.
-- **Files that stay put.** Sources live in an OCFL object store by content digest. When a new version
-  of a file arrives, every record that cites an older version gets a review item.
+- **Files that stay put.** A source file stays in your documents folder; amemo keeps its content digest and
+  path, not a copy. Copies made by earlier versions stay in the OCFL object store and are read as before. When a
+  new version of a file arrives, every record that cites an older version gets a review item.
 - **Domain packs.** Vocabularies, templates and kind profiles are plug-in packages with versions
   and dependencies. The core itself is a pack.
 - **Bundles.** You can share a branch of knowledge between crystals as a folder or a zip, with or without
@@ -238,7 +239,7 @@ conn = db.connect("postgresql://amemo:amemo@127.0.0.1:5435/amemo")
 db.prepare(conn)                                  # migrations and the core vocabulary
 
 docs = Path("my-docs")                            # the folder with your source files
-store = ObjectStore(Path("amemo-objects"))         # cited files, kept by content hash
+store = ObjectStore(Path("amemo-objects"), docs)   # earlier copies; files are read where they lie
 (docs / "pgvector").mkdir(parents=True, exist_ok=True)
 (docs / "pgvector" / "README.md").write_text(
     "## HNSW\n\nvector - up to 2,000 dimensions, halfvec - up to 4,000 dimensions\n")
@@ -257,7 +258,7 @@ result = check.submit(conn, store, docs, [Proposal("atom", fact)], agent="model:
 print(result.state, result.records[0]["status"])  # approved draft
 ```
 
-Levels 1–4 passed and the file was copied into the store. The atom stays a `draft` until the semantic
+Levels 1–4 passed; the file was marked by its digest and stays in `my-docs`. The atom stays a `draft` until the semantic
 review (level 5) or a person confirms it.
 
 **3. Try to cite something the file doesn't say**

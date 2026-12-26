@@ -347,11 +347,40 @@ def test_extract_error(kb, store, docs, monkeypatch):
     assert "сбой разбора" in l2(report, "source_error")[0].message
 
 
-def test_missing_copy_raises_store_error(kb, store, docs):
+def by_object(v, page, quote):
+    """Источник, уже разобранный в объект: так его цитирует запись после записи файла."""
+    return atom("@a", sources=[{"object": v.ref, "object_version": v.n, "digest": v.digest,
+                                "selectors": [{"type": "page", "value": str(page)}], "quote": quote}])
+
+
+def test_no_file_and_no_text_is_no_file(kb, store, docs):
+    """П6.14: ни копии, ни файла на месте, ни прочитанного текста — итог no_file, а не ошибка хранилища. Запись модели
+    получает предупреждение source_unchecked, запись человека — нет."""
     v = objects.ingest(kb, store, docs, PDF, agent=AGENT)
-    store.content(v.object_id, v.n).unlink()              # копия версии пропала из хранилища
-    with pytest.raises(StoreError, match="sources\\[0\\]"):
-        run(kb, store, docs, pdf_atom(2, PAGE2))
+    (docs / PDF).unlink()                                 # файл ушёл из папки документов, копии нет
+    check, issues, _, _ = one(kb, store, docs, by_object(v, 2, PAGE2))
+    assert check.verdict == "no_file"
+    assert issues == [("source_unchecked", "warning", "@a: sources[0]")]
+    report = Report()
+    batch = level1.check(kb, [proposal(by_object(v, 2, PAGE2))], [], report)
+    results = level2.check(kb, store, docs, batch, report, agent="person:ann")
+    assert results["@a"][0].verdict == "no_file"
+    assert [i.code for i in report.issues if i.level == 2] == []
+
+
+def test_read_page_is_checked_without_the_file(kb, store, docs):
+    """П6.14, «Не сломать»: файл прочитан раньше и удалён с диска — новая цитата сверяется по тексту."""
+    v = objects.ingest(kb, store, docs, PDF, agent=AGENT)
+    assert objects.text(kb, store, v.object_id, v.n)
+    (docs / PDF).unlink()
+    check, issues, _, _ = one(kb, store, docs, by_object(v, 2, PAGE2))
+    assert check.verdict == "ok" and issues == []
+
+
+def test_file_in_place_is_checked_without_a_copy(kb, store, docs):
+    """Третья дорога раздела 3.1 плана: цитата в файле, который лежит на месте, получает ok; копии нет."""
+    check, issues, _, _ = one(kb, store, docs, pdf_atom(2, PAGE2))
+    assert check.verdict == "ok" and issues == [] and not store.root.exists()
 
 
 # --- редакция ---

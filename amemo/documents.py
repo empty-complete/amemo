@@ -9,6 +9,7 @@ from .catalyst import jobs, scope
 from .catalyst.citations import candidate, reference
 from .catalyst.dispatch import Refused
 from .ids import uuid7
+from .ocfl_store import StoreError
 
 MAX_UPLOAD = 16 * 1024 * 1024
 
@@ -204,7 +205,15 @@ def replace(conn, store, owner, oid, expected, attachment):
             with tempfile.TemporaryDirectory() as tmp:
                 path = Path(tmp, "incoming")
                 path.write_bytes(raw)
-                store.add_version(oid, n, path, item["name"], digest, user=owner, message="Owner replaced the document")
+                if store.head(oid) == n - 1:
+                    objects.init_store(conn, store)
+                    store.add_version(oid, n, path, item["name"], digest, user=owner,
+                                      message="Owner replaced the document")
+                elif objects.to_uploads(conn, store.docs, oid, path, item["name"], digest, at) is None:
+                    # the store keeps versions in a row, and earlier versions lie in place without a copy: the new
+                    # file goes to the uploads folder of the documents folder; without that folder nothing is lost
+                    # either — the replacement is refused before anything is written
+                    raise Refused("docs_unavailable", 503)
         conn.execute(
             "UPDATE document_attachment SET bytes=%s, expected_version=%s, receipt_version=%s, receipt_action=%s WHERE id=%s",
             (b"", expected, n, action, token),
@@ -261,7 +270,11 @@ def candidates(conn, store, owner, oid, revision):
     ).fetchall()
     if not rows:
         raise Refused("not_found", 404)
-    pages = objects.text(conn, store, oid, item["version"])
+    try:
+        pages = objects.text(conn, store, oid, item["version"])
+    except (StoreError, OSError):
+        # файла здесь нет и текста не сохранено: понятный ответ, не 500 (рецензия readers-10)
+        raise Refused("file_not_here", 404) from None
     return {
         "version": item["version"],
         "items": [candidate(pages, src.get("quote"), src.get("prefix", ""), src.get("suffix", "")) for (src,) in rows],
