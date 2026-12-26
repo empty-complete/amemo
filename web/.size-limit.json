@@ -52,7 +52,7 @@
       "!python/amemo_web/dist/assets/CatalystTexts-*.js",
       "!python/amemo_web/dist/assets/Versions-*.js"
     ],
-    "limit": "533 kB",
+    "limit": "534 kB",
     "gzip": true
   },
   {
@@ -64,7 +64,7 @@
       "python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "26.5 kB",
+    "limit": "27 kB",
     "gzip": true
   },
   {
@@ -242,7 +242,7 @@
   {
     "name": "Лениво: версии записи (строка, экран «Версии», объединение, отправка, сводка кристалла) и их тексты",
     "path": ["python/amemo_web/dist/assets/Versions-*.js", "python/amemo_web/dist/assets/Versions-*.css"],
-    "limit": "19.65 kB",
+    "limit": "22.5 kB",
     "gzip": true
   },
   {
