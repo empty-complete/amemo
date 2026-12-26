@@ -72,8 +72,14 @@ export const remoteApi = {
         params: { path: { id: crystal }, query: { action } },
       }),
     ),
-  publishPreview: async (crystal: string, refs: string[]) =>
-    data(await api.POST("/crystals/{id}/publish/preview", { ...path(crystal), body: { refs } })),
+  /** files — the ticks «Отправить файл» (lit-31): {digest: true or false}; a document not named stays at home. */
+  publishPreview: async (crystal: string, refs: string[], files?: Record<string, boolean>) =>
+    data(
+      await api.POST("/crystals/{id}/publish/preview", {
+        ...path(crystal),
+        body: { refs, ...(files ? { files } : {}) },
+      }),
+    ),
   /** A divergence item: confirmed — take the other text; refuted — keep the current one. */
   resolve: async (item: string, outcome: "confirmed" | "refuted") =>
     data(await api.POST("/review/items/{id}/resolve", { params: { path: { id: item } }, body: { outcome } })),
@@ -88,11 +94,24 @@ export const remoteApi = {
       }),
     ),
   /** digest — of the preview the person saw (digest; digest_with_links with withLinks): required. */
-  publish: async (crystal: string, refs: string[], withLinks: boolean, digest: string, mark = true) =>
+  publish: async (
+    crystal: string,
+    refs: string[],
+    withLinks: boolean,
+    digest: string,
+    mark = true,
+    files?: Record<string, boolean>,
+  ) =>
     data(
       await api.POST("/crystals/{id}/publish", {
         ...path(crystal),
-        body: { refs, with_links: withLinks, digest, ...(mark ? {} : { mark: false }) },
+        body: {
+          refs,
+          with_links: withLinks,
+          digest,
+          ...(mark ? {} : { mark: false }),
+          ...(files ? { files } : {}),
+        },
       }),
     ),
 };
@@ -169,10 +188,10 @@ export const teamQ = {
       gcTime: 0,
       retry: false,
     }),
-  publishPreview: (crystal: string, refs: string[]) =>
+  publishPreview: (crystal: string, refs: string[], files?: Record<string, boolean>) =>
     queryOptions({
-      queryKey: ["publish-preview", crystal, refs],
-      queryFn: () => remoteApi.publishPreview(crystal, refs),
+      queryKey: ["publish-preview", crystal, refs, files ?? null],
+      queryFn: () => remoteApi.publishPreview(crystal, refs, files),
       gcTime: 0,
       retry: false,
     }),

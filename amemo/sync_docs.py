@@ -15,6 +15,7 @@ push (задача 6) — новые записи и связи участник
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from dataclasses import dataclass
 
@@ -938,6 +939,48 @@ def _sent_file(conn, crystal, digest: str, person) -> None:
     conn.execute("INSERT INTO sync_file (crystal, digest, sent_by) VALUES (%s, %s, %s) ON CONFLICT (crystal, digest) "
                  "DO UPDATE SET sent_by = EXCLUDED.sent_by, sent_at = now(), removed_by = NULL, removed_at = NULL "
                  "WHERE sync_file.sent_by IS NULL", (crystal, digest, person))
+
+
+def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str | None) -> dict:
+    """DELETE /sync/objects/{digest} — «Забрать файл» (lit-31, литература 10.7): отправитель байт или администратор
+    убирает байты файла с сервера. Записи и свидетельства остаются; версия файла остаётся без байт (stored false), и
+    журнал обмена (триггер sync_file) несёт это участникам. Копию, которую держит участник, это не убирает. Файл без
+    отметки, кто его прислал (до 0072), забирает только администратор. Ответ: {digest, taken}."""
+    crystal = team_crystal(conn)
+    with conn.transaction():
+        row = conn.execute("SELECT sent_by, removed_at FROM sync_file WHERE crystal = %s AND digest = %s FOR UPDATE",
+                           (crystal, digest)).fetchone()
+        if row is not None and row[0] is None:
+            raise SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
+        if row is not None and row[1] is not None:
+            return {"digest": digest, "taken": True}
+        known = conn.execute("SELECT 1 FROM object_version WHERE digest = %s", (digest,)).fetchone()
+        if row is None and known is None:
+            raise SyncError("no file of the team crystal has this content", code="not_found", status=404)
+        if role != "admin" and (row is None or row[0] != person):
+            raise SyncError("only the person who sent the file or an administrator takes it back", code="not_yours",
+                            status=403)
+        if row is None:
+            conn.execute("INSERT INTO sync_file (crystal, digest, sent_by, removed_by, removed_at) "
+                         "VALUES (%s, %s, NULL, %s, now())", (crystal, digest, person))
+        else:
+            conn.execute("UPDATE sync_file SET removed_by = %s, removed_at = now() WHERE crystal = %s AND digest = %s",
+                         (person, crystal, digest))
+        # the bytes go with an object whose every version with bytes is taken back or never sent
+        drop = [r[0] for r in conn.execute(
+            "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND NOT EXISTS (SELECT 1 FROM "
+            "object_version o WHERE o.object_id = v.object_id AND o.digest IS NOT NULL AND o.digest <> %(d)s AND "
+            "NOT EXISTS (SELECT 1 FROM sync_file f WHERE f.crystal = %(c)s AND f.digest = o.digest AND "
+            "(f.sent_by IS NULL OR f.removed_at IS NOT NULL)))", {"d": digest, "c": crystal}).fetchall()]
+    for object_id in drop:
+        try:
+            store.drop(object_id)
+        except Exception:                          # noqa: BLE001 — the bytes stay unread: stored() says not_sent
+            log.warning("take back: the bytes of %s stay in the store", object_id, exc_info=True)
+    return {"digest": digest, "taken": True}
+
+
+log = logging.getLogger(__name__)
 
 
 class _Undo(Exception):
