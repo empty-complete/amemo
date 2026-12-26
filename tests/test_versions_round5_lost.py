@@ -151,8 +151,9 @@ def test_a_taken_declined_version_the_server_lost_sends_from_its_confirmed_base(
     first_wire = b.conn.execute("SELECT coalesce(origin, id) FROM atom_revision WHERE id = %s", (first,)).fetchone()[0]
     with sync.applying(b.conn, b.crystal):                 # as the exchange stores a declined branch
         write(b.conn, {**body, "label": {"ru": "Отклонённая ветка"}}, record_id=t, agent=b.agent, parents=[first_wire])
-        branch = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s ORDER BY n DESC LIMIT 1",
-                                (t,)).fetchone()[0]
+    branch = b.conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s ORDER BY n DESC LIMIT 1",
+                            (t,)).fetchone()[0]
+    with sync.applying(b.conn, b.crystal):                 # its state, apart from the write and its triggers
         b.conn.execute("ALTER TABLE atom_revision DISABLE TRIGGER atom_revision_immutable")
         try:
             b.conn.execute("UPDATE atom_revision SET review_state = 'declined' WHERE id = %s", (branch,))
