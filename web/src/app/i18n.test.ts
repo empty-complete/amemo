@@ -1,4 +1,5 @@
-import { changeLocale, readLocale } from "./i18n";
+import i18next from "i18next";
+import { addStrings, changeLocale, readLocale } from "./i18n";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -88,4 +89,28 @@ test("an unreadable desktop preference still allows the setup language", () => {
     throw new DOMException("Storage is blocked", "SecurityError");
   });
   expect(readLocale()).toBe("ru");
+});
+
+test("strings added before init wait for it, so the entry chunk cannot blank the application", async () => {
+  const fresh = i18next.createInstance();
+  expect(() =>
+    addStrings({ ru: { probe: "Файла здесь нет" }, en: { probe: "File is not here" } }, fresh),
+  ).not.toThrow();
+  await fresh.init({ resources: { ru: { translation: {} }, en: { translation: {} } }, lng: "ru" });
+  expect(fresh.t("probe")).toBe("Файла здесь нет");
+  addStrings({ en: { later: "Later" } }, fresh);
+  expect(fresh.t("later", { lng: "en" })).toBe("Later");
+});
+
+test("no module adds a bundle directly: every feature goes through addStrings", () => {
+  const sources = import.meta.glob(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!./i18n.ts"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }) as Record<string, string>;
+  const direct = Object.entries(sources)
+    .filter(([, text]) => text.includes(".addResourceBundle("))
+    .map(([path]) => path);
+  expect(Object.keys(sources).length).toBeGreaterThan(50);
+  expect(direct).toEqual([]);
 });

@@ -272,8 +272,6 @@ class _Level2:
             src["edition"] = held
             self.add("info", "edition_filled", f"{where}.edition",
                      f"The edition is filled in from the file: {held}", edition=held)
-            self.add("info", "edition_filled", f"{where}.edition",
-                     f"The edition is filled in from the file: {src['edition']}", edition=src["edition"])
 
     # --- место ---
 

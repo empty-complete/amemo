@@ -24,7 +24,7 @@ import psycopg
 
 from . import __version__, bundle, lookup
 from .ids import uuid7
-from .objects import NotHere, ObjectError, locate
+from .objects import NotHere, ObjectError, locate, volume_away
 from .ocfl_store import StoreError
 
 FORMAT = "amemo.notes-md/1"
@@ -160,7 +160,10 @@ def export(conn: psycopg.Connection, *, store, out: Path, selection: bundle.Sele
                     target.parent.mkdir(parents=True, exist_ok=True)
                     try:
                         shutil.copyfile(locate(conn, store, o["id"], v["n"]), target)      # копия или файл на месте
-                    except NotHere:
+                    except NotHere as e:
+                        if volume_away(conn, store):
+                            raise bundle.BundleError(f"obj:{oid} version {v['n']}: the file is not copied from the "
+                                                     f"store: {bundle._reason(e)}") from e
                         # файла здесь нет: заметки выходят без него, ссылка не ведёт в пустоту (рецензия lost-5)
                         del file_of[(oid, v["n"])]
                         target.unlink(missing_ok=True)

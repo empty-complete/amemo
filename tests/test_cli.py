@@ -193,7 +193,7 @@ def test_init_asks_about_ocr_in_a_terminal(run, pg, tmp_path, monkeypatch, answe
 
 
 def test_init_refuses_empty_store_of_a_base_with_files(run, kb, store, docs, tmp_path):
-    objects.ingest(kb, store, docs, "Заметки/узел.md", agent=PERSON)
+    copied(kb, store, docs)
     shutil.rmtree(tmp_path / "objects")
     (tmp_path / "objects").mkdir()                               # пустой том на месте хранилища
     code, _, err = run("init")
@@ -235,6 +235,7 @@ def test_diagnostic_help_in_english(command, expected, tmp_path, capsys):
 
 def test_doctor(run, base, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)                                  # не корень git: проекта для агентов нет
+    assert run("init")[0] == 0                                   # файлы на месте: корень хранилища делает init
     code, out, _ = run("doctor", "--json")
     report = js(out)
     assert code == 0 and report["ok"]
@@ -272,10 +273,20 @@ def test_doctor_plain_report_preserves_user_text(run, env, kb, tmp_path, doctor_
 def test_doctor_reports_missing_store_of_a_base_with_files(run, kb, store, docs, tmp_path):
     code, out, _ = run("doctor", "--json")
     assert code == 0 and {c["name"]: c["status"] for c in js(out)["checks"]}["хранилище"] == "warn"   # ещё нет
-    objects.ingest(kb, store, docs, "Заметки/узел.md", agent=PERSON)
+    copied(kb, store, docs)
     shutil.rmtree(tmp_path / "objects")
     code, out, _ = run("doctor")
     assert code == 1 and "FAIL  file store" in out
+
+
+def copied(kb, store, docs, name="Заметки/узел.md"):
+    """База как после 0.1.0a18: у версии есть копия в хранилище, а файл на месте потом изменён — без хранилища версии
+    больше нигде нет (lit-1 копий не делает, поэтому копия кладётся здесь)."""
+    version = objects.ingest(kb, store, docs, name, agent=PERSON)
+    store.init(create=True)
+    store.add_version(version.object_id, 1, docs / name, "узел.md", version.digest, user=PERSON, message="0.1.0a18")
+    (docs / name).write_text("# Узел\n\nДругая редакция.\n", encoding="utf-8")
+    return version
 
 
 def base_id_of(report) -> str:
