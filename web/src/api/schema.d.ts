@@ -8435,6 +8435,11 @@ export interface components {
             };
             /** @description Comes with the ids of people (net-6) */
             same_id: null;
+            /** @description net-11: «С подписью: n из all» — texts of the person in my cloud crystals since the id is known here; n with a right signature. null — the id is not known or no such texts */
+            signed?: {
+                n: number;
+                all: number;
+            } | null;
             /** @description The business card of this person held here (net-12); gone — revoked: «Card not shown» */
             card: null | {
                 name: string | null;
