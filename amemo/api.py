@@ -1893,8 +1893,8 @@ def crystal_news(conn: psycopg.Connection, crystal_id, *, owner: str | None, age
     if remote is not None and not remote.sync:
         # kept in brief or disconnected: never asked in the background (spec, rule 7) — the kept news or nothing
         # (far-6)
-        kept = conn.execute("SELECT news FROM remote WHERE id = %s", (remote.id,)).fetchone()
-        kept = kept[0] if kept and isinstance(kept[0], dict) else {}
+        row = conn.execute("SELECT news FROM remote WHERE id = %s", (remote.id,)).fetchone()
+        kept: dict = row[0] if row and isinstance(row[0], dict) else {}
         return {"crystal": str(crystal), "all": everything, "topic": topic, "unread": kept.get("unread", 0),
                 "unread_all": kept.get("unread", 0), "events": kept.get("events") or [],
                 "cursor": kept.get("cursor") or "", "mark": None}
