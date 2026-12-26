@@ -5,6 +5,11 @@
       "differs": "Different text",
       "compare": "Compare"
     },
+    "sum": {
+      "also": "Also in crystal “{{crystal}}”: {{count}}",
+      "also_differ": "Different text: {{count}}",
+      "show": "Show"
+    },
     "title": "Versions",
     "title_of": "Versions · {{label}}",
     "back": "Back to the record",

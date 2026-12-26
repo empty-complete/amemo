@@ -19,6 +19,7 @@ import "./i18n/load";
 import "./team-dialogs.css";
 
 type Asked = components["schemas"]["Asked"];
+type TeamAsk = components["schemas"]["TeamAsks"]["asks"][number];
 
 /** The host that gets the name: shown before the click. */
 function hostOf(link: string): string {
@@ -292,26 +293,28 @@ export function NeighbourAsk({
 
 const ROLES = ["reader", "member", "admin"] as const;
 
+type As = "author" | "readmit";
+
 function asksApi(place: TeamPlace) {
   if (place.kind === "server")
     return {
       list: async () => data(await api.GET("/team/asks")).asks,
-      answer: async (aid: string, accept: boolean, role: string) =>
+      answer: async (aid: string, accept: boolean, role: string, as?: As) =>
         data(
           await api.POST("/team/asks/{aid}", {
             params: { path: { aid } },
-            body: { accept, role: role as never },
+            body: { accept, role: role as never, ...(as ? { as } : {}) },
           }),
         ),
     };
   const id = place.crystal;
   return {
     list: async () => data(await api.GET("/crystals/{id}/team/asks", { params: { path: { id } } })).asks,
-    answer: async (aid: string, accept: boolean, role: string) =>
+    answer: async (aid: string, accept: boolean, role: string, as?: As) =>
       data(
         await api.POST("/crystals/{id}/team/asks/{aid}", {
           params: { path: { id, aid } },
-          body: { accept, role: role as never },
+          body: { accept, role: role as never, ...(as ? { as } : {}) },
         }),
       ),
   };
@@ -327,10 +330,21 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState("");
   if (!list.data?.length) return null;
-  const answer = async (aid: string, accept: boolean) => {
+  const day = (at: string) =>
+    new Date(at).toLocaleDateString(i18n.language, { day: "numeric", month: "long" });
+  // the server names what it knows of the uid; without a signature of its accepted id it is only claimed
+  const who = (ask: TeamAsk) =>
+    ask.known === "removed"
+      ? ask.proven
+        ? t("team.asks.removed", { name: ask.name, date: day(ask.removed_at ?? ask.created_at) })
+        : `${t("team.asks.calls", { name: ask.name })} · ${t("team.asks.removed", { name: "", date: day(ask.removed_at ?? ask.created_at) }).replace(/^ · /, "")}`
+      : ask.known === "author" && ask.proven
+        ? t("team.asks.author", { name: ask.name, count: ask.records ?? 0 })
+        : t("team.asks.calls", { name: ask.name });
+  const answer = async (aid: string, accept: boolean, as?: As) => {
     setFailure("");
     try {
-      await a.answer(aid, accept, roles[aid] ?? "reader");
+      await a.answer(aid, accept, roles[aid] ?? "reader", as);
       void qc.invalidateQueries({ queryKey: ["team"] });
     } catch (e) {
       setFailure(teamError(e, t) || errorText(e, t("region.offline")));
@@ -344,33 +358,47 @@ export function TeamAsks({ place }: { place: TeamPlace }) {
           <li key={ask.id} className="teamsec__item">
             <div className="teamrow">
               <span className="teamrow__main">
-                <span className="teamrow__name">{t("team.asks.calls", { name: ask.name })}</span>
+                <span className="teamrow__name">{who(ask)}</span>
                 <span className="teamrow__meta">
                   {ask.link
                     ? t("team.asks.by_link", { label: ask.link })
-                    : new Date(ask.created_at).toLocaleDateString(i18n.language)}
+                    : ask.invited_at
+                      ? t("team.asks.by_invite", { date: day(ask.invited_at) })
+                      : day(ask.created_at)}
                   {ask.no_address && <> · {t("team.asks.no_addresses")}</>}
                 </span>
+                {ask.known === "author" && !ask.proven && (
+                  <span className="teamrow__meta">{t("team.asks.claims", { count: ask.records ?? 0 })}</span>
+                )}
                 {ask.note && <span className="teamrow__meta">{ask.note}</span>}
               </span>
               <span className="cryrow__acts">
-                <Select
-                  look="pill"
-                  label={t("team.asks.role", {
-                    role: roleName(t, roles[ask.id] ?? "reader"),
-                  })}
-                  value={roles[ask.id] ?? "reader"}
-                  onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
-                >
-                  {ROLES.map((r) => (
-                    <option key={r} value={r}>
-                      {roleName(t, r)}
-                    </option>
-                  ))}
-                </Select>
-                <Button size="sm" onPress={() => void answer(ask.id, true)}>
-                  {t("team.asks.accept")}
-                </Button>
+                {ask.known ? (
+                  <Button
+                    size="sm"
+                    onPress={() => void answer(ask.id, true, ask.known === "removed" ? "readmit" : "author")}
+                  >
+                    {ask.known === "removed" ? t("team.asks.readmit") : t("team.asks.is_author")}
+                  </Button>
+                ) : (
+                  <>
+                    <Select
+                      look="pill"
+                      label={t("team.asks.role", { role: roleName(t, roles[ask.id] ?? "reader") })}
+                      value={roles[ask.id] ?? "reader"}
+                      onChange={(v) => setRoles((r) => ({ ...r, [ask.id]: v }))}
+                    >
+                      {ROLES.map((r) => (
+                        <option key={r} value={r}>
+                          {roleName(t, r)}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button size="sm" onPress={() => void answer(ask.id, true)}>
+                      {t("team.asks.accept")}
+                    </Button>
+                  </>
+                )}
                 <Button size="sm" variant="ghost" onPress={() => void answer(ask.id, false)}>
                   {t("team.asks.decline")}
                 </Button>

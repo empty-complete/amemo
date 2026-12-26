@@ -406,8 +406,8 @@ def _upload_files(conn, store, writer: _Writer, jobs: list, library: str, result
         except WriteError as e:
             if e.kind in ("other_zotero", "wait"):
                 raise
-        except (ZoteroError, objects.ObjectError, OSError):
-            pass
+        except (ZoteroError, objects.ObjectError, objects.NotHere, OSError):
+            pass                                                # the file did not go: counted below
         conn.execute("UPDATE zotero_sent SET file = %s WHERE atom_id = %s AND library = %s",
                      (status, job["atom"], library))
         if status != "stored":

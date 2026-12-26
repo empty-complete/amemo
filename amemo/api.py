@@ -2110,8 +2110,15 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     # the window showed «Вы там: …» for a device invitation of another id: pressing «Подключить» is the yes — for that
     # uid only (member); a fresh check that names another one is refused before the code is spent
     named = seen["member"].get("uid") if isinstance(seen.get("member"), dict) else None
-    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
-                      adopt=isinstance(member, str) and member == named)
+    try:
+        made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt,
+                          person_name=name, adopt=isinstance(member, str) and member == named)
+    except remote.RemoteError as e:
+        if e.code == "identity_taken" and e.extra.get("asked") is True:     # net-14: kept here as a request
+            from . import asks
+            asks.mine_refused(conn, url=url, crystal=seen["crystal"].get("id"), name=seen["crystal"].get("name"),
+                              code=code)
+        raise
     if keep == "brief":
         # the flags hold the choice from the start: an unfinished connection is never copied by the background (far-5).
         # complete = false tells «кратко» from a connection of 0.1.0a18, whose row got sync = false from the update
@@ -2341,9 +2348,11 @@ ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links")
                ("PUT", "about/owner"), ("PUT", "about/moved"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
 
 
-def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
+def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
+                          keep: bool = False):
     """An administrator's change of the page of a connected crystal (net-8): the same path of its server, with the
-    token of this computer; the server decides the rights. A changed page is kept here at once."""
+    token of this computer; the server decides the rights. A changed page is kept here at once. keep — «Оставить»
+    when a link with waiting requests closes (net-14): its requests stay."""
     from . import about, sync
 
     _person_crystals(agent, "changes the page of a crystal")
@@ -2360,6 +2369,8 @@ def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, m
             raise BadRequest(f"{method} {path}: the id must be a UUID") from None
     remote = _remote_of(conn, crystal_id)
     target = f"/api/v1/{head}" + (f"/{tail}" if tail else "")
+    if keep and method == "DELETE" and head == "about/links":
+        target += "?keep=1"
     out = sync.forward(conn, remote, method, target, body, agent=agent)
     if method == "PUT" and isinstance(out, dict) and "hash" in out:
         about.store(conn, remote.crystal, out)

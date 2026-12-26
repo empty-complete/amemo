@@ -138,3 +138,55 @@ test("«Заявки: 1»: who and by which link; «Принять» sends the r
   await userEvent.click(screen.getByRole("button", { name: S.accept }));
   await waitFor(() => expect(answered).toEqual([{ accept: true, role: "reader" }]));
 });
+
+test("a refused join of a known id: «по приглашению от …», «Называет себя автором N записей» · «Это автор»; a removed one — «Вернуть»", async () => {
+  const answered: unknown[] = [];
+  const row = (id: string, over: Record<string, unknown>) => ({
+    id,
+    name: "Анна",
+    note: null,
+    created_at: "2026-12-26T10:00:00Z",
+    link: null,
+    no_address: false,
+    invited_at: "2026-12-21T10:00:00Z",
+    uid: "0193b7c2-0000-7000-8000-00000000a0a0",
+    records: 128,
+    removed_at: null,
+    proven: false,
+    ...over,
+  });
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/team/asks`, () =>
+      HttpResponse.json({
+        asks: [
+          row("0193b7c2-0000-7000-8000-00000000f00a", { known: "author" }),
+          row("0193b7c2-0000-7000-8000-00000000f00b", {
+            name: "Ольга",
+            known: "removed",
+            records: 3,
+            removed_at: "2026-12-03T10:00:00Z",
+          }),
+        ],
+      }),
+    ),
+    http.post(`/api/v1/crystals/${TEAM}/team/asks/:aid`, async ({ request, params }) => {
+      answered.push([params.aid, await request.json()]);
+      return HttpResponse.json({ id: String(params.aid), state: "yes", role: "reader" });
+    }),
+  );
+  connectTeam({ role: "admin" });
+  await renderWithApp(<TeamAsks place={{ kind: "remote", crystal: TEAM }} />);
+  expect(await screen.findByText("Называет себя автором 128 записей")).toBeInTheDocument();
+  expect(screen.getAllByText("по приглашению от 21 декабря")).toHaveLength(2);
+  expect(screen.getByText("Называет себя: Ольга · доступ закрыт 3 декабря")).toBeInTheDocument();
+  // no «Принять» and no role for a known id: only the separate answers
+  expect(screen.queryByRole("button", { name: S.accept })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: S.is_author }));
+  await userEvent.click(screen.getByRole("button", { name: S.readmit }));
+  await waitFor(() =>
+    expect(answered).toEqual([
+      ["0193b7c2-0000-7000-8000-00000000f00a", { accept: true, role: "reader", as: "author" }],
+      ["0193b7c2-0000-7000-8000-00000000f00b", { accept: true, role: "reader", as: "readmit" }],
+    ]),
+  );
+});

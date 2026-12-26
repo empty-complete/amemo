@@ -17,6 +17,7 @@ import {
   versionsQ,
 } from "../../api/queries/versions";
 import { Icon } from "../../ui/icons";
+import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { recordPath } from "../records/RecordList";
 import { DocumentLines } from "./DocumentLines";
@@ -61,8 +62,53 @@ export function CrystalSummary(props: Place) {
   return (
     <>
       <Summary {...props} />
+      <Also crystal={props.crystal} onLeave={props.onLeave} />
       <NotSent crystal={props.crystal} onLeave={props.onLeave} />
     </>
+  );
+}
+
+/** net-2: the records of this crystal that other cloud crystals hold too, «Есть и в кристалле «X»: N» per crystal
+ * (equal texts are one row already: no button), and «Текст другой: N» · «Показать», which lists them; each pair is
+ * decided in «Версии» of the record. Nothing when no record is in another crystal. */
+function Also({ crystal, onLeave }: { crystal: { id: string; name: string }; onLeave?: () => void }) {
+  const { t, i18n } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const s = useQuery({ ...versionsQ.crystal(crystal.id), retry: false });
+  const also = s.data?.also ?? [];
+  const differ = s.data?.also_differ;
+  if (!also.length) return null;
+  return (
+    <div className="vsum vsum--row vsum--also">
+      {also.map((a) => (
+        <p key={a.crystal.id}>{t("versions.sum.also", { crystal: a.crystal.name, count: a.count })}</p>
+      ))}
+      {!!differ?.count && (
+        <>
+          <p>{t("versions.sum.also_differ", { count: differ.count })}</p>
+          {!open ? (
+            <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
+              {t("versions.sum.show")}
+            </Button>
+          ) : (
+            <ul className="vsum__unsent" aria-label={t("versions.sum.also_differ", { count: differ.count })}>
+              {differ.records.map((r) => (
+                <li key={r.ref}>
+                  <Link
+                    className="navlink"
+                    {...recordPath(r.ref)}
+                    search={{ view: "versions" } as never}
+                    onClick={onLeave}
+                  >
+                    {pickText(r.label as LangString | string | null, i18n.language) || r.ref}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
