@@ -3830,8 +3830,12 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # later refuses the publishing now, and the transaction leaves all as it was
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
                                                 (sorted(chosen | set(copies)),)).fetchall()]
-        links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
-                                            "ORDER BY id", (sorted(chosen),)).fetchall()]
+        # only the links whose other end leaves too or the crystal holds (the rule of outgoing.links_of and
+        # queue_units): a link to a record of another cloud crystal stays at home (net-2, read-8 import-second-6)
+        live = conn.execute("SELECT id, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
+                            "ORDER BY id", (sorted(chosen),)).fetchall()
+        ends = held(conn, remote.crystal, {dst for _, dst in live})
+        links = [i for i, dst in live if dst in chosen or dst in documents or dst in ends]
         body, files, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
         if problem is not None:
             raise SyncError(problem[1], code=problem[0], status=409)

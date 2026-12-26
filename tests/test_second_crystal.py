@@ -121,3 +121,23 @@ def test_the_summary_counts_records_also_in_another_crystal_and_the_different_te
     assert also["also"] == [{"crystal": {"id": str(b), "name": "b"}, "count": 2}]
     assert also["also_differ"]["count"] == 1
     assert [r["ref"] for r in also["also_differ"]["records"]] == [f"atm:{rows[2]}"]
+
+
+def test_a_record_linked_to_a_record_of_another_cloud_crystal_is_published_and_the_link_stays_home(two):
+    # read-8 import-second-6: the preview was clean and the click always refused personal_reference
+    from amemo import crystals
+    from sync_support import doc, publish
+    from versions_support import cloud_crystal
+
+    b, server = two["b"], two["server"]
+    first = cloud_crystal(b.conn, "first", agent=b.agent)
+    c = _id(b.write(doc("Запись первого кристалла"), crystal=None))
+    crystals.move(b.conn, first, [f"atm:{c}"], agent=b.agent)
+    y = _id(b.write(doc("Ссылается на запись первого", ref="@y"),
+                    links=[{"rel": "see_also", "src": "@y", "dst": f"atm:{c}"}], crystal=None))
+    publish(b, [y])
+    b.exchange()
+    assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (y,)).fetchone()[0] == 1
+    assert server.execute("SELECT count(*) FROM link WHERE src_atom = %s", (y,)).fetchone()[0] == 0
+    assert b.conn.execute("SELECT count(*) FROM link WHERE src_atom = %s AND retired_at IS NULL",
+                          (y,)).fetchone()[0] == 1
