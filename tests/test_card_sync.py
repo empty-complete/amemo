@@ -157,8 +157,21 @@ def test_keys_cards_2_a_card_kept_against_the_cloud_text_is_neither_sent_nor_upd
     assert [r["what"] for r in card_sync.rows(kb, lab)] == ["kept"]
     assert {k: card_sync.summary(kb, lab)[k] for k in ("changed", "newer", "look")} == {
         "changed": 0, "newer": 0, "look": 0}
-    my_edit(kb, mine, {"bib": {**BIB, "page": "1-10"}})               # an own edit is counted again
-    assert card_sync.summary(kb, lab)["changed"] == 1
+    my_edit(kb, mine, {"bib": {**BIB, "page": "1-10"}})
+    # an own edit is counted again, but the volume refused stays a question: «Отправить» would bring it home
+    assert {k: card_sync.summary(kb, lab)[k] for k in ("changed", "newer", "look")} == {
+        "changed": 0, "newer": 0, "look": 1}
+
+
+def test_read10_exchange_cards_2_a_colleague_edit_after_keep_does_not_bring_the_refused_value_home(kb):
+    """After «Оставить мою» the colleague changed another field: «Обновить» took the refused volume with it."""
+    from amemo.versions import actions
+    from versions_support import cloud_edit, head
+    lab, mine, cloud = _published(kb, card())
+    cloud_edit(kb, cloud, {"bib": {**BIB, "volume": "13"}})
+    actions.keep(kb, f"atm:{mine}", {"with": str(head(kb, cloud)[0])}, agent="person:ann")
+    cloud_edit(kb, cloud, {"bib": {**BIB, "volume": "13", "page": "1-10"}})
+    assert [r["what"] for r in card_sync.rows(kb, lab)] == ["clash"]
 
 
 # --- два компьютера и облачный кристалл (CI: сервер и два участника) ---

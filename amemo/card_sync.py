@@ -200,10 +200,12 @@ def rows(conn, crystal) -> list[dict]:
         return []
     mine_keys: dict[uuid.UUID, set[str]] = {}
     mine_texts: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
+    own_at: dict[uuid.UUID, dict] = {}
     for atom_id, rev, payload, live in conn.execute(
             "SELECT atom_id, id, payload, review_state IN ('none', 'accepted') FROM atom_revision "
             "WHERE atom_id = ANY(%s)", ([r[1] for r in found],)).fetchall():
         mine_keys.setdefault(atom_id, set()).add(_key(payload))
+        own_at[rev] = payload
         if live:
             mine_texts.setdefault(atom_id, []).append((rev, _key(payload)))
     history: dict[uuid.UUID, list[tuple[uuid.UUID, dict]]] = {}
@@ -220,12 +222,16 @@ def rows(conn, crystal) -> list[dict]:
         "ORDER BY pair, at DESC, id DESC", ([r[0] for r in found],)).fetchall()}
     # the person kept the own card against this cloud text, and neither side moved since: quiet, as a kept pair of
     # records; neither «Отправить» nor «Обновить» takes it (keys-cards-2)
-    kept = {pair for pair, kind, seen, after, cloud_head, own_head in conn.execute(
-        "SELECT DISTINCT ON (a.pair) a.pair, a.answer, a.seen_revision, a.mine_after, h.cloud_head, h.own_head "
-        "FROM version_answer a JOIN unnest(%s::uuid[], %s::uuid[], %s::uuid[]) h(pair, own_head, cloud_head) "
-        "ON h.pair = a.pair WHERE a.undone_at IS NULL ORDER BY a.pair, a.at DESC, a.id DESC",
-        ([r[0] for r in found], [r[8] for r in found], [r[9] for r in found])).fetchall()
-        if kind == "keep" and seen == cloud_head and after == own_head}
+    kept, kept_before = set(), {}
+    for pair, kind, seen, after, cloud_head, own_head in conn.execute(
+            "SELECT DISTINCT ON (a.pair) a.pair, a.answer, a.seen_revision, a.mine_after, h.cloud_head, h.own_head "
+            "FROM version_answer a JOIN unnest(%s::uuid[], %s::uuid[], %s::uuid[]) h(pair, own_head, cloud_head) "
+            "ON h.pair = a.pair WHERE a.undone_at IS NULL ORDER BY a.pair, a.at DESC, a.id DESC",
+            ([r[0] for r in found], [r[8] for r in found], [r[9] for r in found])).fetchall():
+        if kind == "keep" and seen == cloud_head and after == own_head:
+            kept.add(pair)
+        elif kind == "keep":
+            kept_before[pair] = (seen, after)        # a side moved since: the refused values still count (read-10)
     out = []
     for pair, mine, cloud, own, cloud_body, n, own_status, cloud_status, _, _ in found:
         hist = history.get(cloud, [])
@@ -241,11 +247,25 @@ def rows(conn, crystal) -> list[dict]:
                 base = next((p for _, p in hist[:at] if _key(p) in later), hist[at][1])
         if base is None:
             base = next((p for _, p in hist if _key(p) in mine_keys.get(mine, set())), None)
+        what = "kept" if pair in kept else classify(base, own, cloud_body)
+        if what in ("changed", "newer") and pair in kept_before:
+            seen, after = kept_before[pair]
+            if _refused(next((p for w, p in hist if w == seen), None), own_at.get(after), own, cloud_body):
+                what = "clash"           # neither «Отправить» nor «Обновить» brings back a value the person refused
         out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
-                    "base": base, "what": "kept" if pair in kept else classify(base, own, cloud_body),
+                    "base": base, "what": what,
                     "own_status": own_status,
                     "cloud_status": cloud_status})
     return out
+
+
+def _refused(seen: dict | None, kept: dict | None, own: dict, cloud: dict) -> bool:
+    """«Оставить мою» still holds a field (read-10 exchange-cards-2): the cloud text seen then and the own text kept
+    differ there, and neither card has changed that field since."""
+    if seen is None or kept is None:
+        return False
+    s, k, o, c = (_fields(_wire(b)) for b in (seen, kept, own, cloud))
+    return any(s.get(f) != k.get(f) and o.get(f) == k.get(f) and c.get(f) == s.get(f) for f in s.keys() | k.keys())
 
 
 def shared(conn, pair_id, cloud_revision) -> None:
