@@ -311,7 +311,7 @@ def test_a_file_whose_place_another_cloud_crystal_holds_is_sent(two):
     (a.docs / "a.md").write_text(text, encoding="utf-8")
     first = objects.ingest(a.conn, a.store, a.docs, "a.md", agent=a.agent)
     other = uuid7()                                     # первый облачный кристалл: место — у объекта его копии
-    a.conn.execute("INSERT INTO remote (id, name, url, token) VALUES (%s, 'другой', 'https://other.example', 'amt_x')",
+    a.conn.execute("INSERT INTO remote (id, name, url, token) VALUES (%s, 'other', 'https://other.example', 'amt_x')",
                    (other,))
     a.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local')",
                    (first.object_id, other))
