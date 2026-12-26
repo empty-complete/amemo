@@ -61,14 +61,13 @@ package is pinned to an exact version in `package.json`; the server holds the sa
 
 Checked on 26 December 2026:
 
-| Package             | Version  | Licence on npm | Run-time dependencies               | Used for                                   |
-| ------------------- | -------- | -------------- | ----------------------------------- | ------------------------------------------ |
-| `yjs`               | 13.6.33  | MIT            | `lib0`                              | the shared document of the text            |
-| `y-codemirror.next` | 0.3.6    | MIT            | `lib0` (peers: yjs, @codemirror/*)  | the CodeMirror 6 editor bound to the text  |
-| `y-protocols`       | 1.0.7    | MIT            | `lib0` (peer: yjs)                  | cursors and names of the others            |
-| `lib0`              | 0.2.121  | MIT            | `isomorphic.js`                     | encoding of the above                      |
-| `isomorphic.js`     | 0.2.5    | MIT            | none                                | the same code in the browser and in tests  |
+| Package             | Version | Licence on npm | Run-time dependencies              | Used for                                  |
+| ------------------- | ------- | -------------- | ---------------------------------- | ----------------------------------------- |
+| `yjs`               | 13.6.33 | MIT            | `lib0`                             | the shared document of the text           |
+| `y-codemirror.next` | 0.3.6   | MIT            | `lib0` (peers: yjs, @codemirror/*) | the CodeMirror 6 editor bound to the text |
+| `y-protocols`       | 1.0.7   | MIT            | `lib0` (peer: yjs)                 | cursors and names of the others           |
+| `lib0`              | 0.2.121 | MIT            | `isomorphic.js`                    | encoding of the above                     |
+| `isomorphic.js`     | 0.2.5   | MIT            | none                               | the same code in the browser and in tests |
 
 All are Copyright (c) Kevin Jahns and contributors. They make no network requests of their own: the app sends the
 changes through its own channel (`POST /api/v1/live`).
-

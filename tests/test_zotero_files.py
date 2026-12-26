@@ -200,3 +200,13 @@ def test_switched_off_zotero_is_not_asked_where_the_file_is(kb, store, docs, zot
     assert objects.locate(kb, store, object_id, n) == zotero.file_path(FILE)    # по подсказке
     assert zotero.requests == []
     assert objects.file_state(kb, store, object_id, n) == "in_place"
+
+
+def test_a_file_from_zotero_is_read_by_programs_only_with_the_box_for_ai(kb, store, docs, zotero):
+    """zotero-2: a file read from Zotero had no place of the person, so programs read its text and bytes without the
+    box «Для AI»."""
+    read_all(kb, store, docs, zotero)
+    object_id, _, _ = version_of(kb, FILE)
+    assert objects.person_only(kb, object_id) is True
+    objects.set_agents(kb, object_id, True, by=PERSON)
+    assert objects.person_only(kb, object_id) is False

@@ -256,15 +256,16 @@ def _who(conn, agent: str | None, person=None, credit: Mapping | None = None) ->
     writer = credit.get("writer")
     if isinstance(writer, str) and writer.startswith("model:"):
         agent = writer
-    name = None
+    name, uid = None, None
     if person is not None:
         row = conn.execute("SELECT name FROM person WHERE uid = %s", (person,)).fetchone()
-        name = row[0] if row else None
+        name, uid = (row[0], str(person)) if row else (None, None)
     if name is None and agent and agent.startswith("person:"):
-        name = (identity.find(conn, agent) or {}).get("name")
+        found = identity.find(conn, agent) or {}
+        name, uid = found.get("name"), found.get("uid") and str(found["uid"])
     shown = agent is not None and not agent.startswith("person:") and visibility.current() is None
     model = agent if shown else None
-    return {"name": name, "others": name is None and model is None, "agent": model,
+    return {"name": name, "uid": uid if name else None, "others": name is None and model is None, "agent": model,
             "observed_model": credit.get("observed_model") if shown else None,
             "effort": credit.get("effort") if shown else None}
 

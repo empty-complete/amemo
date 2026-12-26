@@ -489,6 +489,7 @@
     "foot": "revision {{revision}}",
     "source_view": "Record source",
     "agent_view": "The record as AI receives it",
+    "card_rejected": "The card did not pass the check.",
     "not_found": "No record {{ref}}",
     "restored": "restore of revision {{n}}",
     "same_as_now": "Same as the current one",
@@ -1584,6 +1585,7 @@
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",
       "key_needed": "The private key is needed.",
+      "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
@@ -1783,7 +1785,8 @@
       "job_running": "This job is running already.",
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
-      "records": "Records cite the file."
+      "records": "Records cite the file.",
+      "other_file": "This is another file."
     }
   },
   "roles": {

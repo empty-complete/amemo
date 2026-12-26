@@ -215,6 +215,7 @@ export function ConnectDialog({
         rebuilt: seen?.rebuilt ? rebuilt : null,
         name: shownName.trim() || null,
         everywhere,
+        member: seen?.member?.uid ?? null,
         keep,
       });
       setCode("");
@@ -260,10 +261,10 @@ export function ConnectDialog({
     ? null
     : seen.connected
       ? t("team.already")
-      : seen.you
-        ? t("team.you_author", { count: seen.you.author })
-        : seen.member?.name
-          ? t("team.you_there", { name: seen.member.name })
+      : seen.member?.name
+        ? t("team.you_there", { name: seen.member.name })
+        : seen.you
+          ? t("team.you_author", { count: seen.you.author })
           : seen.detached
             ? t("team.detached")
             : null;

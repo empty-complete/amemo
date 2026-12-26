@@ -103,7 +103,75 @@ def from_file(conn, store, object_id, n: int, *, agent: str, file: Path | None =
                        "WHERE o.id = %s AND v.n = %s AND o.kind = 'file'", (object_id, n)).fetchone()
     if row is None:
         return None
-    return _write(conn, store, [(object_id, n, row[0] or "", row[1], file)], agent=agent)[0]
+    atom_id = _write(conn, store, [(object_id, n, row[0] or "", row[1], file)], agent=agent)[0]
+    try:
+        by_pattern(conn, store, atom_id, agent=agent, file=file)
+    except Exception:                                   # noqa: BLE001 — шаг 1 необязателен: карточка уже есть
+        log.info("the pattern step of a card failed", exc_info=True)
+    return atom_id
+
+
+def _pages(conn, store, payload: dict, file: Path | None) -> tuple[str, str, str, str, str | None]:
+    """(первая, вторая, последняя страница, XMP, самый крупный текст первой страницы) собственного файла карточки.
+    Текст — из object_text, иначе из самого файла (PyMuPDF); без файла и текста — пустые строки."""
+    src = next((s for s in payload.get("sources") or [] if not s.get("quote")
+                and str(s.get("object", "")).startswith("obj:")), None)
+    if src is None:
+        return "", "", "", "", None
+    object_id, n = src["object"][4:], src.get("object_version") or 1
+    if file is None:
+        try:
+            file = objects.locate(conn, store, object_id, n)
+        except (objects.ObjectError, OSError):
+            file = None
+    digest = src.get("digest")
+    rows = dict(conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND (page <= 2 OR page = "
+                             "(SELECT max(page) FROM object_text WHERE digest = %s))", (digest, digest)).fetchall()) \
+        if digest else {}
+    first, second = rows.get(1, ""), rows.get(2, "")
+    last = rows[max(rows)] if rows and max(rows) > 2 else ""
+    xmp, title = "", None
+    if file is not None and file.suffix.lower() == ".pdf":
+        xmp = pdf_info(file).get("xmp", "")
+        try:
+            import pymupdf
+            with pymupdf.open(file) as doc:
+                if not rows and doc.page_count:
+                    first = doc[0].get_text()
+                    second = doc[1].get_text() if doc.page_count > 1 else ""
+                    last = doc[doc.page_count - 1].get_text() if doc.page_count > 2 else ""
+                if doc.page_count:
+                    title = _largest(doc[0].get_text("dict"))
+        except Exception:                               # noqa: BLE001 — нечитаемый файл: образец без него
+            log.info("the first pages are not readable", exc_info=True)
+    return first, second, last, xmp, title
+
+
+def _largest(page: dict) -> str | None:
+    """Самый крупный текст страницы — отрезки самого большого размера, по порядку (5.6, шаг 1)."""
+    spans = [(round(s.get("size", 0), 1), s.get("text", "")) for b in page.get("blocks", [])
+             for line in b.get("lines", []) for s in line.get("spans", []) if s.get("text", "").strip()]
+    if not spans:
+        return None
+    top = max(size for size, _ in spans)
+    text = " ".join(" ".join(t for size, t in spans if size == top).split())
+    return text if 3 <= len(text) <= 300 else None
+
+
+def by_pattern(conn, store, atom_id, *, agent: str, file: Path | None = None) -> dict:
+    """Шаг 1, по образцу и без сети: XMP, первые две страницы и последняя (литература 5.6). Поля пишутся с
+    происхождением pattern по правилам 5.4: пустое и более слабое (file) — заменяется, поле человека — предложение.
+    Угаданное название карточек не объединяет: ключ title из pattern недоверенный (5.8)."""
+    from . import card_proposals
+    from .cite import patterns
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+    if row is None:
+        return {"written": [], "proposal": None}
+    first, second, last, xmp, title = _pages(conn, store, row[0], file)
+    patch = patterns.find(first, second, last, xmp=xmp, title=title)
+    if not patch:
+        return {"written": [], "proposal": None}
+    return card_proposals.machine(conn, store, atom_id, patch, "pattern", agent=agent)
 
 
 def create_all(conn, store, *, agent: str, limit: int = CREATE_STEP) -> dict:

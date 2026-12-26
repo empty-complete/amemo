@@ -363,6 +363,15 @@ def locate(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | 
     версии — ObjectError not_found, версия без файла — ObjectError invalid, байтов нигде нет — NotHere."""
     object_id = object_uuid(object_id)
     found, _ = _find(conn, store, object_id, n, among=among, ask_zotero=True)
+    if (found is None and among is None and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+            and not _team_server(conn)):
+        # the place does not answer: the same name and size, then the same digest, in the same folder, the documents
+        # folder and the folders of other known files (lit-9, 6.5); only outside a transaction: it writes the place
+        from . import moved
+        try:
+            found = moved.relocate(conn, store, object_id, n)
+        except (moved.MovedError, OSError):
+            found = None
     if found is None:
         raise NotHere(f"obj:{object_id}: no copy of version {n} and no file with its content in the documents folder")
     return found
@@ -686,6 +695,9 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
                         "ON CONFLICT DO NOTHING", rows)
     if got.pages is None:
         return None
+    if numbers is None:
+        from . import same_text
+        same_text.remember(conn, digest, got.pages)        # the fast path of «the same text» (lit-9, 6.6)
     count = got.total if numbers is not None else len(got.pages)
     read = numbers if numbers is not None else list(range(1, count + 1))
     if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is not None:
@@ -814,8 +826,8 @@ def add_zotero_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *,
 
 def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     """Правило 4 раздела 6.2: содержимое, текст и лист этого файла — только человеку. Личная база; файл человек
-    добавил не из папки документов (место, которое записал человек, и ни одного пути в папке документов); галочки
-    «Для AI» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) — как раньше: False."""
+    добавил не из папки документов (место, которое записал человек, или место Zotero, и ни одного пути в папке
+    документов); галочки «Для AI» нет. Сервер команды, файлы обмена и подборки (у них нет места человека) — как раньше: False."""
     try:
         object_id = object_uuid(object_id)
     except ValueError:
@@ -823,10 +835,14 @@ def person_only(conn: psycopg.Connection, object_id: uuid.UUID | str) -> bool:
     if _team_server(conn) or conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is None:
         return False
     row = conn.execute(
-        "SELECT EXISTS (SELECT 1 FROM object_place WHERE object_id = %s AND kind = 'path' "
-        "AND starts_with(coalesce(added_by, ''), 'person:')), "
+        # a file from Zotero is the person's as well (9.4, 11.2): programs read it only with «Для AI»; a Zotero place
+        # found by md5 for a file of the exchange or a kept attachment does not close it
+        "SELECT EXISTS (SELECT 1 FROM object_place WHERE object_id = %s AND (kind = 'path' "
+        "AND starts_with(coalesce(added_by, ''), 'person:') OR kind = 'zotero' "
+        "AND NOT EXISTS (SELECT 1 FROM sync_object WHERE object_id = %s) "
+        "AND NOT EXISTS (SELECT 1 FROM object_copy WHERE object_id = %s))), "
         "EXISTS (SELECT 1 FROM object_path WHERE object_id = %s), "
-        "EXISTS (SELECT 1 FROM object_agents WHERE object_id = %s)", (object_id, object_id, object_id)).fetchone()
+        "EXISTS (SELECT 1 FROM object_agents WHERE object_id = %s)", (object_id,) * 5).fetchone()
     return bool(row[0]) and not row[1] and not row[2]
 
 

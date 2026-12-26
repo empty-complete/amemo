@@ -85,6 +85,7 @@ def _relay_with_reader(monkeypatch):
     monkeypatch.setattr(relay, "_remote", lambda crystal: ("lab", "u", "t", crystal, True, "remote"))
     monkeypatch.setattr(relay, "wire", lambda r, local: f"wire-{local}")
     monkeypatch.setattr(relay, "local", lambda r, wires: {w: w.removeprefix("wire-") for w in wires})
+    monkeypatch.setattr(relay, "ids", lambda r, value, inward: value)
     asked = []
     reader.ask = lambda body: asked.append(body) or (200, {"room": "R", "key": "K"})
     return relay, reader, asked
