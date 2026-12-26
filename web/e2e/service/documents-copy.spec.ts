@@ -22,7 +22,8 @@ test("«Хранить копию» and «Убрать копию» on the page 
   await page.getByLabel("Путь").fill(file);
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  await page.getByRole("link", { name: "glazing-test", exact: true }).click();
+  // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
+  await page.getByRole("link", { name: "Glazing unit test report, thermal resistance", exact: true }).click();
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё", exact: true }).click();
   const kept = page.waitForResponse(
