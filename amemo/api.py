@@ -1963,7 +1963,7 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
-                    digest=None) -> dict:
+                    digest=None, store: ObjectStore | None = None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
@@ -1980,7 +1980,7 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
-                        digest=digest)
+                        digest=digest, store=store)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только

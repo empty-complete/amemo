@@ -1553,7 +1553,8 @@
       "copy_not_live": "This record is not copied",
       "copy_file_missing": "The file has not arrived yet. Copy after the exchange",
       "settings": "The settings file cannot be changed",
-      "edition_not_in_documents": "This edition's file is not in the documents folder"
+      "edition_not_in_documents": "This edition's file is not in the documents folder",
+      "file_missing": "This edition's file is not here"
     }
   },
   "roles": {
