@@ -227,10 +227,20 @@ def _known_file(conn, md5: str | None) -> tuple[uuid.UUID, int, str] | None:
     return (row[0], row[1], row[2]) if row else None
 
 
+def _sent_card(conn, library: str, item_key: str) -> uuid.UUID | None:
+    """The card amemo itself sent as this item (zotero_sent, design 9.6): read back, it is that card, not a new one
+    (cards-zotero-1)."""
+    row = conn.execute("SELECT atom_id FROM zotero_sent WHERE library = %s AND item_key = %s AND sent_at IS NOT NULL "
+                       "ORDER BY sent_at LIMIT 1", (library, item_key)).fetchone()
+    return records.follow(conn, row[0]) if row else None
+
+
 def _card_of(conn, library: str, item_key: str) -> uuid.UUID | None:
     row = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND item_key = %s AND atom_id IS NOT NULL "
                        "LIMIT 1", (library, item_key)).fetchone()
-    return records.follow(conn, row[0]) if row else None        # a joined card leads to the card that stays
+    if row is None:
+        return _sent_card(conn, library, item_key)
+    return records.follow(conn, row[0])                         # a joined card leads to the card that stays
 
 
 def _body(bib: dict, label: str, own: tuple | None, ref: str) -> dict:
@@ -458,7 +468,9 @@ def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | No
     """Карточка элемента и версия, которую amemo видел в последний раз (строка элемента или вложения без родителя)."""
     row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s "
                        "AND atom_id IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
-    return (records.follow(conn, row[0]), row[1]) if row else (None, None)
+    if row is None:
+        return _sent_card(conn, library, item_key), None
+    return records.follow(conn, row[0]), row[1]
 
 
 def _norm_title(value) -> str:

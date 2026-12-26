@@ -313,3 +313,41 @@ def test_files_cut_off_after_their_attachments_were_made_still_go(kb, store, doc
     with zotero.sending():
         assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
     assert kb.execute("SELECT file FROM zotero_sent WHERE atom_id = %s", (atom,)).fetchone()[0] == "stored"
+
+
+def test_cards_zotero_1_a_refresh_after_send_knows_the_items_amemo_made(kb, store, docs, zotero):
+    """design 9.6: «Обновить» knows an item amemo created by zotero_sent; it made a second card for each one."""
+    ready(kb, store, docs, zotero)
+    card(kb, store, docs, {"type": "report", "title": "A report amemo sent to Zotero"})
+    zotero.window = "allow"
+    with zotero.sending():
+        assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
+    assert read.read(kb, store, docs, agent=PERSON, base=zotero.base)["new"] == 0
+    assert kb.execute("SELECT count(*) FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.kind = 'document' "
+                      "AND c.payload->'bib'->>'title' = %s", ("A report amemo sent to Zotero",)).fetchone()[0] == 1
+
+
+def test_cards_zotero_2_the_published_copy_of_a_card_does_not_go_as_a_second_item(kb, store, docs, zotero):
+    """Publishing makes a second card in the cloud crystal; both went to Zotero, each with the file."""
+    import uuid
+    from versions_support import cloud_crystal, twin
+    mine = uuid.UUID(str(card(kb, store, docs, {"type": "report", "title": "A report published to the cloud"})))
+    copy = twin(kb, mine, cloud_crystal(kb))
+    assert [a for a, _ in send._cards(kb, None) if a in (mine, copy)] == [mine]
+    assert [a for a, _ in send._cards(kb, [copy])] == [mine]
+
+
+def test_cards_zotero_4_the_window_of_one_card_acts_only_on_its_own_waiting_file(kb, store, docs, zotero):
+    """«Без файлов» in the window of one card set every waiting file of the library to none."""
+    ready(kb, store, docs, zotero)
+    one = card(kb, store, docs, {"type": "report", "title": "The first waiting file"},
+               file=pdf(docs, "first.pdf", "The first waiting file."))
+    two = card(kb, store, docs, {"type": "report", "title": "The second waiting file"},
+               file=pdf(docs, "second.pdf", "The second waiting file."))
+    zotero.window = "allow"
+    with zotero.sending():
+        assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 2
+    assert send.preview(kb, store, records=[one], base=zotero.base)["waiting"] == 1
+    send.files(kb, store, mode="none", records=[one], base=zotero.base)
+    assert dict(kb.execute("SELECT atom_id::text, file FROM zotero_sent").fetchall()) == {
+        str(one): "none", str(two): "asked"}

@@ -20,7 +20,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import backup, copies, doc_jobs, objects, team
+from .. import backup, cloud_file, copies, doc_jobs, objects, sync, team, view_cache
 from ..catalyst.dispatch import Refused
 from ..ocfl_store import StoreError
 from . import problems, session
@@ -44,6 +44,10 @@ def _problem(exc: Exception) -> problems.Problem:
         if exc.code == "other_file":
             return problems.Problem(409, "other_file", "the file changed while it was copied")
         return problems.Problem(exc.status, exc.code, str(exc))
+    if isinstance(exc, view_cache.ViewError):
+        status, code = {"taken": (404, "file_taken"), "closed": (403, "file_closed"), "other_file": (409, "other_file"),
+                        "too_large": (413, "too_large")}.get(exc.code, (503, "offline"))
+        return problems.Problem(status, code, str(exc))
     if isinstance(exc, Refused):
         return problems.Problem(exc.status, exc.code, exc.code)
     if isinstance(exc, doc_jobs.JobError):
@@ -61,7 +65,8 @@ def _own(conn) -> None:
 async def _run(request, call):
     try:
         return JSONResponse(await _call(request, call), headers={"Cache-Control": "no-store"})
-    except (copies.CopyError, doc_jobs.JobError, objects.ObjectError, StoreError, Refused) as exc:
+    except (copies.CopyError, doc_jobs.JobError, objects.ObjectError, StoreError, Refused,
+            view_cache.ViewError) as exc:
         raise _problem(exc) from None
 
 
@@ -72,7 +77,59 @@ async def keep_endpoint(request):
 
     def call(conn):
         _own(conn)
-        return copies.keep(conn, request.app.state.store, oid, n, by=agent)
+        kept = copies.keep(conn, request.app.state.store, oid, n, by=agent)
+        # bytes of the view cache became a copy (lit-31): the cache lets them go
+        digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (oid, n)).fetchone()
+        if digest and digest[0] and view_cache.file_of(digest[0]) is not None:
+            view_cache.drop(conn, digest[0])
+        return kept
+
+    return await _run(request, call)
+
+
+def view_cloud(conn, store, oid, n: int) -> dict:
+    """«Открыть» файл облачного кристалла (lit-31): байты здесь — ничего не качается; иначе — в кэш просмотра."""
+    state = objects.file_state(conn, store, oid, n)
+    if state is None:
+        raise objects.ObjectError("this version has no file", code="not_found")
+    if state in ("copy", "in_place", "no_place"):
+        return {"state": state}
+    digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (oid, n)).fetchone()[0]
+    cloud = cloud_file.view(conn, oid, digest)
+    if cloud is None:
+        raise objects.ObjectError("the file is not here and no cloud crystal holds it", code="not_found")
+    if not cloud["stored"]:
+        raise view_cache.ViewError("the author took the file back", code="taken")
+    with conn.transaction():
+        view_cache.open_(conn, sync.get(conn, cloud["remote"]), digest)
+    return {"state": "in_cloud"}
+
+
+async def view_endpoint(request):
+    session.person_only(request, "Opening a file of a cloud crystal")
+    oid, n = _version(request)
+
+    def call(conn):
+        _own(conn)
+        return view_cloud(conn, request.app.state.store, oid, n)
+
+    return await _run(request, call)
+
+
+async def taken_endpoint(request):
+    session.person_only(request, "Removing a copy")
+    try:
+        oid = objects.object_uuid(request.path_params["id"])
+    except ValueError:
+        raise problems.Problem(404, "not_found", "no such object") from None
+    body = await _body(request)
+    if set(body) != {"remove"} or not isinstance(body["remove"], bool):
+        raise problems.Problem(422, "invalid_request", "send {remove: true|false}")
+    agent = request.state.agent
+
+    def call(conn):
+        _own(conn)
+        return cloud_file.settle(conn, request.app.state.store, oid, remove=body["remove"], by=agent)
 
     return await _run(request, call)
 
@@ -176,4 +233,6 @@ ROUTES = [
     Route(API + "/objects/{id}/versions/{n}/copy", keep_endpoint, methods=["POST"]),
     Route(API + "/objects/{id}/versions/{n}/copy", forget_endpoint, methods=["DELETE"]),
     Route(API + "/documents/copies/remove", remove_endpoint, methods=["POST"]),
+    Route(API + "/objects/{id}/versions/{n}/view", view_endpoint, methods=["POST"]),
+    Route(API + "/objects/{id}/taken", taken_endpoint, methods=["POST"]),
 ]

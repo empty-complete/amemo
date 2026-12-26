@@ -307,6 +307,19 @@ fieldset.docs-filters__set {
   color: var(--muted);
 }
 
+/* lit-31: a file of a cloud crystal — who sent it, the line before «Забрать файл», «Автор забрал файл: N» */
+.cloud-file__from,
+.cloud-file__ask,
+.cloud-file__taken {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: var(--s-xs) 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 /* lit-9: «Указать», «Найти» and the actions under «Ещё» */
 .file-block__find {
   display: grid;

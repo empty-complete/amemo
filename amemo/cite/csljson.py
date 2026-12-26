@@ -10,15 +10,12 @@ from . import citekeys
 
 def write(cards: list[dict], *, paths: dict[str, list[str]] | None = None) -> str:
     """Файл .json: cards — [{id, bib, key}]; paths не пишутся (в CSL-JSON для них нет поля)."""
-    taken: set[str] = set()
     items = []
-    for card in cards:
+    for card, names in citekeys.names_of(cards):
         bib = dict(card.get("bib") or {})
-        key = card.get("key") if citekeys.valid(card.get("key")) else None
-        key = key if key and key not in taken else citekeys.make(bib, taken)
-        taken.add(key)
         bib.setdefault("type", "document")
-        items.append({"id": key, **{k: v for k, v in bib.items() if k != "id"}, "citation-key": key})
+        for key in names:           # the same item under each other name the article may cite (files-lists-6)
+            items.append({"id": key, **{k: v for k, v in bib.items() if k != "id"}, "citation-key": key})
     return json.dumps(items, ensure_ascii=False, indent=2) + "\n"
 
 

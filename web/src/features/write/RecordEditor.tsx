@@ -23,7 +23,7 @@ import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
-import { dropDraft, saveDraft } from "./drafts";
+import { dropDraft, holdSignIn, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
 import { KindPicker } from "./KindPicker";
 import { fetchMentions, useMentionKind } from "./mentionKind";
@@ -487,6 +487,9 @@ export function RecordEditor(p: RecordEditorProps) {
     if (dirty.current) setAsking(true);
     else p.onCancel();
   };
+
+  // while its text is unsaved, a lost sign-in does not cover this editor (SignIn)
+  useEffect(() => holdSignIn(() => dirty.current), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

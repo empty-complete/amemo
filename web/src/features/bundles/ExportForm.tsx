@@ -20,12 +20,13 @@ import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
 import { useKindVocab } from "../crystals/kindVocab";
+import "../documents/i18n/load";
 
 type Status = components["schemas"]["Status"];
 const STATUSES: Status[] = ["verified", "auto_verified", "needs_review", "draft", "deprecated", "superseded"];
 type Result = {
   id: string;
-  summary: { format?: string; counts?: Record<string, number>; warnings?: string[] };
+  summary: { format?: string; counts?: Record<string, number>; warnings?: string[]; missing_files?: number };
   download: string;
   report: string | null;
 };
@@ -116,7 +117,8 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
   );
   const [since, setSince] = useState("");
   // «Поделиться» — подборка, которую другой человек импортирует целиком: с исходными файлами
-  const [withFiles, setWithFiles] = useState(true);
+  // «Приложить файлы» (lit-31, literature 10.1): the bytes of files only with this tick, off
+  const [withFiles, setWithFiles] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<Result | null>(null);
@@ -176,6 +178,9 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
                 objects: c.objects ?? 0,
               })}
         </p>
+        {!!res.summary.missing_files && (
+          <p className="muted">{t("docs_cloud.missing", { count: res.summary.missing_files })}</p>
+        )}
         {!!res.summary.warnings?.length && (
           <>
             <h3>{t("bundles.warnings")}</h3>
@@ -270,10 +275,7 @@ export function ExportForm({ refs, share = false }: { refs?: string[]; share?: b
         </fieldset>
       )}
       <Check className="chk bpreset" checked={withFiles} onChange={(on) => setWithFiles(on)}>
-        <span>
-          <strong>{t("bundles.with_files")}</strong>
-          <span className="muted">{t("bundles.with_files_hint")}</span>
-        </span>
+        <strong>{t("docs_cloud.do.attach")}</strong>
       </Check>
       <Check className="chk bpreset" checked={md} onChange={(on) => setFormat(on ? "markdown" : "bundle")}>
         <span>

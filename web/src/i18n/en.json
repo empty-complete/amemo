@@ -912,7 +912,8 @@
       "conflict": "Not saved: its key belongs to another record",
       "rejected": "Not saved: the service refused it",
       "changed": "Not saved: a newer version exists",
-      "held": "Not saved"
+      "held": "Not saved",
+      "together": "Shared text not saved"
     }
   },
   "quick": {
@@ -1448,7 +1449,8 @@
     "enter": "Sign in",
     "rejected": "The token did not work. Ask the owner for a new one.",
     "leave": "Sign out",
-    "leave_note": "You can sign in again only with a new link."
+    "leave_note": "You can sign in again only with a new link.",
+    "text_here": "The text in the editor stays here. Save it after signing in."
   },
   "updates": {
     "title": "Version and updates",
@@ -1550,6 +1552,7 @@
       "external_source": "The source is a web page or a message: the place is not checked",
       "source_error": "Text extraction failed",
       "source_unchecked": "Source not checked",
+      "source_not_here": "File not here",
       "numbers_unchecked": "Nothing to check the numbers against: the sources have no fragment",
       "label_long": "The label is over 80 characters: put the claim in the text",
       "edition_filled": "The edition is filled in from the file",
@@ -1834,7 +1837,9 @@
       "import_format": "This is not a .bib, .ris or .json file.",
       "import_slow": "The file takes too long to read.",
       "export_changed": "The file was changed elsewhere.",
-      "not_yours": "Only the person who sent the file or an administrator can take it back."
+      "not_yours": "Only the person who sent the file or an administrator can take it back.",
+      "file_taken": "The author took the file back.",
+      "file_closed": "The file is closed."
     }
   },
   "roles": {

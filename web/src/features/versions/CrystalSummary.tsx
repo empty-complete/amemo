@@ -226,7 +226,7 @@ function Summary({ crystal, place, onLeave }: Place) {
     return (
       <div className="vsum vsum--row">
         <p>{parts.length || docs ? parts.join(" ") : t("versions.summary.line_quiet")}</p>
-        <DocumentLines crystal={crystal.id} documents={d.documents} />
+        <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />
         {differ > 0 && (
           <Button size="sm" variant="ghost" onPress={() => setOpen(true)}>
             {t("versions.summary.open")}
@@ -247,7 +247,7 @@ function Summary({ crystal, place, onLeave }: Place) {
             : t("versions.summary.all_same")}
         </p>
       )}
-      <DocumentLines crystal={crystal.id} documents={d.documents} />
+      <DocumentLines crystal={crystal.id} documents={d.documents} onLeave={onLeave} />
       {differ > 0 && (
         <ul className="vsum__rows">
           {ROWS.filter((r) => c[r.key] > 0).map((r) => (
