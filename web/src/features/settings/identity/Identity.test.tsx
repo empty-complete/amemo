@@ -218,7 +218,7 @@ test("«Новый ключ»: the two lines, then a new id and the former one u
   await user.click(await screen.findByRole("menuitem", { name: "Новый ключ" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("Новые записи получат новый id.")).toBeInTheDocument();
-  expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument(); // «Прежний украден» comes with net-6
+  expect(within(dialog).getByRole("checkbox", { name: "Прежний украден" })).not.toBeChecked(); // net-6
   await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
   expect(await within(region).findByText(shownId(SAMPLE_IDS.renewed))).toBeInTheDocument();
   expect(within(region).getByText(`раньше: ${shownId(SAMPLE_IDS.made).slice(0, 4)}`)).toBeInTheDocument();

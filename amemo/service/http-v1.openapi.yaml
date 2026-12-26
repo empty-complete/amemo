@@ -1010,7 +1010,7 @@ paths:
     post:
       tags: [session]
       operationId: openKeyWindow
-      summary: "A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Every POST /identity/* that touches the private key also wants X-Amemo-Door: the value of the file door in the keys folder, readable only by the system user of this service (the desktop app reads it); without it 403 door — a cookie of a shared computer alone does not open a key. Off on a team server"
       requestBody:
         required: true
         content:
@@ -1019,7 +1019,7 @@ paths:
               type: object
               required: [for]
               properties:
-                for: { type: string, enum: [save, words, enter, new] }
+                for: { type: string, enum: [save, words, enter, new, revoke, mine] }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -1188,6 +1188,60 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/computers/{key}/revoke:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, minLength: 43, maxLength: 43 } }
+    post:
+      tags: [session]
+      operationId: revokeComputer
+      summary: "«Revoke»: the tokens of this computer key and those that came from them are closed at once on every connected server (a server out of reach keeps the crystal in closing, every exchange retries); with the secret (open, or opener) a cancel is signed and goes to every server. The answer: per crystal closed or waiting, signed, after (simple_password or key_was_open). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                crystals: { type: array, items: { type: string, format: uuid }, description: "Only these crystals; none — all" }
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/computers/{key}/mine:
+    parameters:
+      - { name: key, in: path, required: true, schema: { type: string, minLength: 43, maxLength: 43 } }
+    post:
+      tags: [session]
+      operationId: confirmComputer
+      summary: "«Is “Laptop” yours?»: yes signs the computer statement with the id of this person and sends it at once; no writes nothing. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window, yes]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                yes: { type: boolean }
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -4798,6 +4852,73 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /team/ids:
+    get:
+      tags: [team]
+      operationId: listTeamIds
+      summary: "«New ids» (feature keys): ids that wait — first ones quietly, accepted by themselves after 7 days; same — one id of several members. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamIds" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/ids/{uid}:
+    parameters:
+      - { name: uid, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [team]
+      operationId: decideTeamId
+      summary: "«Accept» (bound; the previous accepted id — replaced with a signed replace, barred without) or «Decline» (barred; the tokens of its computers are closed). Administrator"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, accept]
+              additionalProperties: false
+              properties:
+                id: { type: string }
+                accept: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamIds" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/ids:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: listRemoteTeamIds
+      summary: "GET /team/ids of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/ids/{uid}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: uid, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [team]
+      operationId: decideRemoteTeamId
+      summary: "POST /team/ids/{uid} of the team server. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, accept]
+              additionalProperties: false
+              properties:
+                id: { type: string }
+                accept: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /crystals/{id}/team/settings:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -4884,6 +5005,47 @@ paths:
       summary: "Team server: the format of exchange, the base, the last position of the change log and the role of the token. Reader"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncState" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /sync/keys:
+    get:
+      tags: [sync]
+      operationId: getSyncKeys
+      summary: "Team server (feature keys): the ids of the signed-in person in this crystal, the computers, the statements and the public keys; keys_mark as in GET /sync/state. The person (no model, no token for AI)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncKeys" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [sync]
+      operationId: putSyncKeys
+      summary: "Team server (feature keys): present the id, computers, cancels and replaces of the signed-in person. Cancels first; person only for the uid of the token; the first statement of a token counts as its join (how by its invitation), later ones as put (waiting). Writes access_token.key. Nothing new — no change log row. More than 20 computers, or 5 new a day — 429 too_many. The person (no model, no token for AI)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [statements]
+              properties:
+                statements: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/SignedEnvelope" } }
+                public: { type: object, additionalProperties: { type: string } }
+                stolen: { type: boolean }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results, ids, keys_mark]
+                properties:
+                  results: { type: array, items: { type: string, enum: [kept, same, refused] } }
+                  ids: { type: array, items: { $ref: "#/components/schemas/KeyIdState" } }
+                  keys_mark: { type: string }
+                  changed: { type: boolean }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
   /sync/changes:
@@ -6882,6 +7044,68 @@ components:
               from: { type: string }
               to: { type: string }
         definitions: { type: object, additionalProperties: true }
+    SignedEnvelope:
+      type: object
+      required: [signed, sig]
+      properties:
+        signed: { type: string, maxLength: 4096 }
+        sig: { type: string }
+        sig_to: { type: string }
+    KeyIdState:
+      type: object
+      required: [id, state]
+      properties:
+        id: { type: string }
+        state: { type: string, enum: [waiting, bound, replaced, barred] }
+        since: { type: [string, "null"], format: date-time }
+    SyncKeys:
+      type: object
+      required: [ids, computers, statements, public, keys_mark]
+      properties:
+        ids: { type: array, items: { $ref: "#/components/schemas/KeyIdState" } }
+        computers:
+          type: array
+          items:
+            type: object
+            required: [key, id, signed]
+            properties:
+              key: { type: string }
+              id: { type: string }
+              label: { type: [string, "null"] }
+              seen: { type: [string, "null"], format: date-time }
+              signed: { type: boolean }
+              cancelled: { type: [string, "null"], format: date-time }
+              join: { type: string }
+        statements: { type: array, items: { $ref: "#/components/schemas/SignedEnvelope" } }
+        public: { type: object, additionalProperties: { type: string } }
+        keys_mark: { type: string }
+    TeamIds:
+      type: object
+      required: [waiting, same]
+      properties:
+        waiting:
+          type: array
+          items:
+            type: object
+            required: [uid, id, shown, first, stolen]
+            properties:
+              uid: { type: string, format: uuid }
+              name: { type: [string, "null"] }
+              id: { type: string }
+              shown: { type: string }
+              computer: { type: [string, "null"] }
+              since: { type: [string, "null"], format: date-time }
+              first: { type: boolean }
+              days: { type: [integer, "null"] }
+              stolen: { type: boolean }
+        same:
+          type: array
+          items:
+            type: object
+            required: [id, uids]
+            properties:
+              id: { type: string }
+              uids: { type: array, items: { type: string, format: uuid } }
     SyncState:
       type: object
       required: [format, base, crystal, last, mark, role]
@@ -6905,8 +7129,17 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»)"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
+        key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
+        keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present" }
+        team_ids:
+          type: object
+          description: "Administrator only (feature keys): how many ids wait for the administrator, the last one and its name (the point «Новый id»)"
+          properties:
+            waiting: { type: integer }
+            last: { type: [string, "null"], format: date-time }
+            name: { type: [string, "null"] }
         team:
           type: object
           description: "Administrator only: the last person who joined by a member's invitation (the point «Новый участник»)"
@@ -7489,13 +7722,33 @@ components:
           properties:
             state: { type: string, enum: [none, open, locked, absent, missing, no_work], description: "none — no key; open — not saved; locked — saved under a password; absent — not on this computer; missing — the key of the base is not here; no_work — signatures do not work on this computer" }
             saved: { type: [string, "null"], format: date-time }
+            made: { type: [string, "null"], format: date-time, description: "When the private key was made here (net-6: the point «Сохраните личный ключ» waits until the next day)" }
         was:
           type: array
           description: "Former ids of this person here"
           items: { type: object, required: [id, shown], properties: { id: { type: string }, shown: { type: string } } }
-        waiting: { type: array, items: { type: object }, description: "Crystals where the id waits (net-6)" }
-        computers: { type: array, items: { type: object }, description: "Computers of the person (net-6)" }
-        asks: { type: array, items: { type: object }, description: "Questions about ids (net-6)" }
+        waiting:
+          type: array
+          description: "Crystals where the id waits (net-6)"
+          items: { type: object, required: [crystal], properties: { crystal: { type: string, format: uuid }, name: { type: [string, "null"] } } }
+        computers:
+          type: array
+          description: "Computers of the person (net-6): this one, others, not vouched (ask), revoked with a signature (revoked) or without (closed); waiting — crystals where the closing still waits for a connection"
+          items:
+            type: object
+            required: [key, this, state]
+            properties:
+              key: { type: string }
+              label: { type: [string, "null"] }
+              this: { type: boolean }
+              since: { type: [string, "null"] }
+              state: { type: string, enum: [this, other, ask, revoked, closed] }
+              revoked: { type: [string, "null"] }
+              waiting: { type: array, items: { type: string } }
+        asks:
+          type: array
+          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer"
+          items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, name: { type: [string, "null"] } } }
         personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
 
     KeyOpener:
@@ -7584,6 +7837,13 @@ components:
             pass_on: { type: boolean, description: "«Приглашают: все» on the server" }
             joined: { type: [integer, "null"], description: "Administrator only: the number of the last log row of a person who joined by a member's invitation (the point «Новый участник»); the app remembers the one it saw" }
             name: { type: [string, "null"], description: "The name of that person" }
+            ids:
+              type: ["object", "null"]
+              description: "Administrator only (feature keys): ids that wait for the administrator (the point «Новый id»)"
+              properties:
+                waiting: { type: integer }
+                last: { type: [string, "null"], format: date-time }
+                name: { type: [string, "null"] }
           description: "From the last exchange; null for an older server or before the first exchange"
 
     TeamInvitationPreview:

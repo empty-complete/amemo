@@ -731,6 +731,9 @@ class _Apply:
                           "named_by = EXCLUDED.named_by WHERE person.agent IS NULL AND EXCLUDED.name IS NOT NULL "
                           "AND (person.name IS NULL OR person.named_by = EXCLUDED.named_by)",
                           {"u": d["uid"], "n": d.get("name"), "c": self.remote.crystal})
+        if "keys" in d:                          # net-6: каждое утверждение проверяется здесь
+            from . import person_keys
+            person_keys.take_person_keys(self.conn, _uuid(d["uid"], "person.uid"), self.remote.crystal, d["keys"])
 
     def changeset(self, d: dict) -> None:
         if d.get("person") is not None:
@@ -2182,6 +2185,10 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         set_state(conn, remote.id, e.state, str(e))
         raise
     _send_name(conn, remote, transport, state)
+    # ключи (net-6): до отправки текстов — у читателя тоже; сервер без отметки keys не получает ни одного поля
+    from . import person_keys
+    person_keys.retry_closing(conn, remote, transport)
+    person_keys.send(conn, remote, transport, state)
     failed = None
     if remote.cursor == 0 or conn.execute("SELECT 1 FROM sync_known WHERE remote = %s AND NOT confirmed LIMIT 1",
                                           (remote.id,)).fetchone():

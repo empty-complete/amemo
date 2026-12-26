@@ -1,0 +1,114 @@
+// «Компьютеры» (net-6): every row of the list; both results of «Отозвать» — the key was saved: «Пароль простой?»; never
+// saved: «Ключ был открыт», and «Новый ключ» opens with «Прежний украден» ticked; «Ноутбук ваш?» «Да» signs.
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { db } from "../../../mocks/db";
+import session from "../../../mocks/fixtures/session.json";
+import { keyMock, SAMPLE_IDS } from "../../../mocks/keys";
+import { server } from "../../../mocks/node";
+import { renderWithApp } from "../../../test/render";
+import { SettingsView } from "../SettingsView";
+
+const KEY = (c: string) => c.repeat(42) + "A";
+const rows = () => [
+  { key: KEY("a"), label: "Рабочий", this: true, since: "2026-12-24T10:00:00Z", state: "this", waiting: [] },
+  {
+    key: KEY("b"),
+    label: "Ноутбук",
+    this: false,
+    since: "2026-12-03T10:00:00Z",
+    state: "other",
+    waiting: [],
+  },
+  { key: KEY("c"), label: "Планшет", this: false, since: "2026-12-05T10:00:00Z", state: "ask", waiting: [] },
+  {
+    key: KEY("d"),
+    label: "Старый",
+    this: false,
+    since: "2026-11-01T10:00:00Z",
+    state: "revoked",
+    revoked: "2026-12-20T10:00:00Z",
+    waiting: [],
+  },
+  {
+    key: KEY("e"),
+    label: "Дача",
+    this: false,
+    since: "2026-11-02T10:00:00Z",
+    state: "closed",
+    waiting: ["Кухня"],
+  },
+];
+
+async function list(state: "open" | "locked" = "open") {
+  Object.assign(db.key, {
+    state,
+    id: SAMPLE_IDS.made,
+    saved: state === "locked" ? "2026-12-24T10:02:00Z" : null,
+  });
+  keyMock.computers = rows();
+  server.use(
+    http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true, person: db.person })),
+  );
+  await renderWithApp(<SettingsView />);
+  const region = screen.getByRole("region", { name: "Профиль" });
+  return within(region).findByRole("list", { name: "Компьютеры" });
+}
+
+afterEach(() => keyMock.reset());
+
+test("each row: this one, another with «Отозвать», «ваш?» with «Да» and «Нет», revoked, closed and waiting", async () => {
+  const ul = await list();
+  const items = within(ul).getAllByRole("listitem");
+  expect(items[0]).toHaveTextContent(/Рабочий · этот · с 24 декабря/);
+  expect(within(items[0] as HTMLElement).queryByRole("button")).not.toBeInTheDocument();
+  expect(items[1]).toHaveTextContent(/Ноутбук · с 3 декабря/);
+  expect(within(items[1] as HTMLElement).getByRole("button", { name: "Отозвать" })).toBeInTheDocument();
+  expect(items[2]).toHaveTextContent("Планшет ваш?");
+  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Да" })).toBeInTheDocument();
+  expect(within(items[2] as HTMLElement).getByRole("button", { name: "Нет" })).toBeInTheDocument();
+  expect(items[3]).toHaveTextContent(/Старый · отозван 20 декабря/);
+  expect(items[4]).toHaveTextContent("Дача · Доступ закрыт");
+  expect(items[4]).toHaveTextContent("ждёт связи: Кухня");
+});
+
+test("«Да» on «Планшет ваш?» signs the computer", async () => {
+  const user = userEvent.setup();
+  const ul = await list();
+  await user.click(within(ul).getByRole("button", { name: "Да" }));
+  await screen.findByText(/Планшет · с 5 декабря/);
+  expect(keyMock.sent).toEqual([{ path: `mine/${KEY("c")}`, body: expect.objectContaining({ yes: true }) }]);
+});
+
+test("«Отозвать» of a saved key: the result per crystal and «Пароль простой?»; the password goes as the opener", async () => {
+  const user = userEvent.setup();
+  const ul = await list("locked");
+  await user.click(within(ul).getByRole("button", { name: "Отозвать" }));
+  const dialog = await screen.findByRole("dialog", { name: "Отозвать: Ноутбук" });
+  expect(within(dialog).getByText("Доступ закроется сразу.")).toBeInTheDocument();
+  await user.type(dialog.querySelector("input[type=password]") as HTMLElement, "липа-Кедр-47-ольха");
+  await user.click(within(dialog).getByRole("button", { name: "Отозвать" }));
+  expect(await within(dialog).findByText("Лаборатория: закрыто")).toBeInTheDocument();
+  expect(within(dialog).getByText("Кухня: ждёт связи")).toBeInTheDocument();
+  expect(within(dialog).getByText("Другие закройте там")).toBeInTheDocument();
+  expect(within(dialog).getByText("Пароль простой?")).toBeInTheDocument();
+  expect(keyMock.sent[0]?.body.opener).toEqual({ password: "липа-Кедр-47-ольха" });
+});
+
+test("«Отозвать» of a key never saved: «Ключ был открыт», and «Новый ключ» opens with «Прежний украден» ticked", async () => {
+  keyMock.after = "key_was_open";
+  const user = userEvent.setup();
+  const ul = await list("open");
+  await user.click(within(ul).getByRole("button", { name: "Отозвать" }));
+  let dialog = await screen.findByRole("dialog");
+  expect(dialog.querySelector("input[type=password]")).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Отозвать" }));
+  expect(await within(dialog).findByText("Ключ был открыт")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
+  dialog = await screen.findByRole("dialog", { name: "Новый ключ" });
+  expect(within(dialog).getByRole("checkbox", { name: "Прежний украден" })).toBeChecked();
+  await user.click(within(dialog).getByRole("button", { name: "Новый ключ" }));
+  await screen.findByText(/раньше:/);
+  expect(keyMock.sent.at(-1)).toEqual({ path: "new", body: expect.objectContaining({ stolen: true }) });
+});
