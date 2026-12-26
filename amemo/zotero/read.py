@@ -445,16 +445,28 @@ def _same_work(conn, library: str, bib: dict, md5s: list) -> uuid.UUID | None:
     Похожее одним названием — не она: новая карточка и обычная пара."""
     from rapidfuzz import fuzz
 
+    kind, title = bib.get("type") or "document", _norm_title(bib.get("title"))
+
+    def agrees(payload) -> bool:
+        old = payload.get("bib") if isinstance(payload, dict) and isinstance(payload.get("bib"), dict) else {}
+        old_kind = old.get("type") or "document"
+        if old_kind != kind and "document" not in (old_kind, kind):
+            return False
+        return not (title and old.get("title") and fuzz.ratio(title, _norm_title(old.get("title"))) < 90)
+    # the same file: only a card whose items are all gone, of the same type and title — a fingerprint recognises a
+    # file and never makes two works one card (5.8)
     for md5 in [m for m in md5s if isinstance(m, str)]:
-        row = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND md5 = %s AND gone_at IS NOT NULL "
-                           "AND atom_id IS NOT NULL LIMIT 1", (library, md5)).fetchone()
-        if row:
-            return row[0]
+        rows = conn.execute(
+            "SELECT DISTINCT r.atom_id, r.payload FROM zotero_item z JOIN atom_current r ON r.atom_id = z.atom_id "
+            "WHERE z.library = %s AND z.md5 = %s AND z.gone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM zotero_item l "
+            "WHERE l.atom_id = z.atom_id AND l.gone_at IS NULL)", (library, md5)).fetchall()
+        for atom_id, payload in rows:
+            if agrees(payload):
+                return atom_id
     gone = conn.execute(
         "SELECT DISTINCT r.atom_id, r.payload FROM zotero_item z JOIN atom_current r ON r.atom_id = z.atom_id "
         "WHERE z.library = %s AND z.gone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM zotero_item l WHERE "
         "l.atom_id = z.atom_id AND l.gone_at IS NULL)", (library,)).fetchall()
-    kind, title = bib.get("type") or "document", _norm_title(bib.get("title"))
     for atom_id, payload in gone:
         old = payload.get("bib") if isinstance(payload, dict) and isinstance(payload.get("bib"), dict) else {}
         old_kind = old.get("type") or "document"
