@@ -1165,9 +1165,11 @@ class Activity:
 
 class Track:
     """Промежуточный слой ASGI над Activity. Не считаются: поток событий MCP (GET /mcp висит всегда), /health (его
-    опрашивает compose) и GET /api/v1/updates (его опрашивает веб, пока ждёт перезапуска)."""
+    опрашивает compose), GET /api/v1/updates (его опрашивает веб, пока ждёт перезапуска) и поток «кто правит»
+    (GET /api/v1/live). Посылки канала (POST /api/v1/live) считаются: обновление их ждёт."""
 
-    QUIET = frozenset({("GET", "/mcp"), ("GET", "/health"), ("GET", "/api/v1/updates")})
+    QUIET = frozenset({("GET", "/mcp"), ("GET", "/health"), ("GET", "/api/v1/updates"),
+                       ("GET", "/api/v1/live")})   # an open stream of who edits does not hold an update back
 
     def __init__(self, app, *, activity: Activity) -> None:
         self.app = app

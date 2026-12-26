@@ -4728,6 +4728,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader */
+        get: operations["getLive"];
+        put?: never;
+        /** A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 512 KB — 413 */
+        post: operations["postLive"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/editing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who edits which record of the whole crystal, for a client whose stream did not open. On the own amemo: for the crystal named, with local record ids. Person only. Reader */
+        get: operations["getLiveEditing"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The own amemo: the unsaved shared texts on this computer; the rule of deletion is applied on the way. Person only. Not on a team server */
+        get: operations["listLiveDrafts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/live/drafts/{ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        /** The own amemo: the unsaved shared text of a record: {payload, slot, room, key, base {id, n}, version, dirty, left, at}. Person only */
+        get: operations["getLiveDraft"];
+        /** The own amemo: keep the unsaved shared text of a record in <state>/live/<record>.json (0600), at most 1 MiB. Person only */
+        put: operations["putLiveDraft"];
+        post?: never;
+        /** The own amemo: «Удалить» the unsaved shared text of a record. Person only */
+        delete: operations["deleteLiveDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync/state": {
         parameters: {
             query?: never;
@@ -5267,6 +5340,84 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        LiveMessage: {
+            /** @enum {string} */
+            type: "beat" | "editing" | "ask" | "answer" | "room.join" | "room.resume" | "room.change" | "room.at" | "room.set" | "room.aware" | "room.freeze" | "room.leave";
+            /** @description The open stream (a team server) */
+            conn?: string;
+            /** @description room.*: the id of the room */
+            room?: string;
+            /** @description room.join, room.resume: the key of the room */
+            key?: string;
+            /** @description room.join, room.resume, answer: the Yjs client id of the editor */
+            client?: number;
+            /** @description room.change, room.freeze: a Yjs update, base64 */
+            update?: string;
+            /** @description answer: the stream that asked */
+            to?: string;
+            /** @description answer */
+            yes?: boolean;
+            /** @description answer (the first yes), room.resume: {base: revision id, payload, slot, client} */
+            share?: Record<string, never>;
+            /** @description room.at: the fields this editor holds */
+            hold?: string[];
+            /** @description room.set: the whole value of the field */
+            value?: unknown;
+            /** @description room.aware: cursor and selection, base64, at most 4 KiB */
+            state?: string;
+            /**
+             * Format: uuid
+             * @description The crystal (the own amemo)
+             */
+            crystal?: string;
+            /** @description The tab that marks (the own amemo): its marks go off when it closes */
+            tab?: string;
+            /** @description The id of the record (editing) */
+            record?: string;
+            /** @description editing: true — I edit it, false — I stopped */
+            on?: boolean;
+        };
+        LiveDraft: {
+            ref?: string;
+            crystal?: string | null;
+            room?: string | null;
+            key?: string | null;
+            base?: {
+                id?: string;
+                n?: number;
+            } | null;
+            payload: Record<string, never>;
+            slot?: string | null;
+            version?: number | null;
+            dirty?: boolean | null;
+            left?: unknown[] | null;
+            at?: string | null;
+        };
+        /** @description POST /live answer and room.freeze: {room, key} or {room, version, base, with, touched, unknown} */
+        LiveRoomAnswer: {
+            room?: string;
+            key?: string;
+            version?: number;
+            base?: number;
+            with?: string[];
+            touched?: boolean;
+            unknown?: boolean;
+        };
+        LiveEditing: {
+            editing: {
+                record: string;
+                people: {
+                    /** Format: uuid */
+                    uid: string;
+                    name?: string | null;
+                    /** Format: date-time */
+                    since?: string;
+                    room?: string | null;
+                    /** @description Only for the reader's own uid: the other computer */
+                    device?: string | null;
+                }[];
+            }[];
+        };
         TeamDefinition: {
             id: string;
             name: string;
@@ -6973,6 +7124,13 @@ export interface components {
             restore_revision?: number;
             /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей */
             base_revision?: number | null;
+            /** @description Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main */
+            together?: {
+                room: string;
+                version: number;
+            };
+            /** @description The own amemo: a text once written together, now saved alone; it goes without a signature and the field never leaves this computer */
+            room?: string;
         };
         /** @description Связь пакета /submit — LinkPayload схемы v1; лишних полей схема не принимает (отказ — 422) */
         LinkProposal: {
@@ -9924,6 +10082,11 @@ export interface components {
             line: string;
             /** @description Number within its line: the screen says «Моя 5», «Лаборатория 5», never a bare number */
             n: number;
+            /** @description A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна» */
+            together?: {
+                with: string[];
+                more: boolean;
+            };
             /** @description Two for a merge; a parent this login cannot read is left out */
             parents: string[];
             /** Format: date-time */
@@ -19391,6 +19554,189 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLive: {
+        parameters: {
+            query?: {
+                /** @description The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent */
+                crystal?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stream of events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    postLive: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveMessage"];
+            };
+        };
+        responses: {
+            /** @description answer, room.freeze: the server's answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveRoomAnswer"];
+                };
+            };
+            /** @description Taken */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLiveEditing: {
+        parameters: {
+            query?: {
+                /** @description The own amemo only: the crystal */
+                crystal?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveEditing"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listLiveDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        drafts: {
+                            ref?: string;
+                            crystal?: string | null;
+                            label?: unknown;
+                            at?: string | null;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getLiveDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveDraft"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putLiveDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveDraft"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ref: string;
+                        /** @enum {string} */
+                        saved: "device";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteLiveDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

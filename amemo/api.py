@@ -906,9 +906,15 @@ def _changes(conn: psycopg.Connection, result: dict) -> dict:
         events.append(event)
     labels = _labels(conn, [event["ref"] for event in events if "ref" in event])
     signatures = credits.revisions(conn, [e["id"] for e in events if e["type"] == "revision"])
+    # a revision of a shared text: «Борис, вместе: Анна» (atom_revision.together, 0065); names as the server set them
+    together = dict(conn.execute(
+        "SELECT id::text, together FROM atom_revision WHERE together IS NOT NULL AND id = ANY(%s::uuid[])",
+        ([e["id"] for e in events if e["type"] == "revision"],)).fetchall()) if events else {}
     for event in events:
         if event["type"] == "revision":
             event["credit"] = signatures[event["id"]]
+            if str(event["id"]) in together:
+                event["together"] = together[str(event["id"])]
         if event.get("ref") in labels:
             event["label"] = labels[event["ref"]]["label"]
     return {"ref": result["ref"], "since": result["since"], "until": result["until"], "events": events}
@@ -3526,7 +3532,8 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
-           quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None) -> dict:
+           quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
+           together: dict | None = None) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -3582,11 +3589,17 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "server cites files of the team crystal (obj:), not a path on this device — "
                                          "a new file goes with a new record")
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
+            # a shared text (spec «Сейчас», «Запись общего текста»): together {room, version} goes to the server as
+            # it is (the base is the room's, not renumbered); the field room — a text written together, now saved
+            # alone — never leaves this computer. Either one means: no signature of the person
+            shared_text = any(isinstance(p, dict) and ("room" in p or "together" in p) for p in proposals)
+            proposals = [{k: v for k, v in p.items() if k != "room"} if isinstance(p, dict) else p for p in proposals]
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
-            sign_as = "author" if typed else "agent" if agent.startswith("model:") else "sender"
+            sign_as = None if shared_text else \
+                "author" if typed else "agent" if agent.startswith("model:") else "sender"
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
-            if isinstance(result, dict) and result.get("changeset_id"):
+            if isinstance(result, dict) and result.get("changeset_id") and not shared_text:
                 from . import text_signatures
                 text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
             _catch_up(conn, remote, store)
@@ -3598,7 +3611,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if client_key is None:
         result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                          activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                         quotes=quotes)
+                         quotes=quotes, together=together)
         _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         return result
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
@@ -3619,7 +3632,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         try:
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                             quotes=quotes)
+                             quotes=quotes, together=together)
             _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
@@ -3683,7 +3696,8 @@ CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evi
 
 def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
             reason=None, activity: uuid.UUID | None = None, provider=None,
-            crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict") -> dict:
+            crystal: uuid.UUID | None = None, person_status: str = "verified", quotes: str = "strict",
+            together: dict | None = None) -> dict:
     """Submitted: check.submit пакета от агента сессии (агент в теле не принимается — его здесь и нет).
 
     proposals — [{target, payload, record_id?, base_revision?, distinct_from?}], links — тела связей, reason — причина
@@ -3733,7 +3747,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             distinct = _scrub(distinct, f"{where}.distinct_from", removed, strip=True, secrets=[])
             warnings += _private_removed(label, removed)
         items.append(check.Proposal(target=target, payload=payload, record_id=record_id, base_revision=base,
-                                    distinct_from=distinct, restore_revision=restore))
+                                    distinct_from=distinct, restore_revision=restore,
+                                    together=(together or {}).get(len(items))))
     bodies = []
     for i, link in enumerate(links):
         removed, found = [], []
@@ -3747,7 +3762,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
             warnings += _secret_like("", [("reason", kinds)])
         reason = cleaned or None
     # сервер команды: правка от устаревшей ревизии — расхождение, а не отказ (спецификация синхронизации)
-    on_stale = "diverge" if team.initialised(conn) else "reject"
+    # a shared text is written from its room's base only: stale is a refusal (room_moved), not a divergence
+    on_stale = "diverge" if team.initialised(conn) and together is None else "reject"
     # агент-модель не создаёт вторую запись той же вещи (спецификация дубликатов): отказ same_thing; человек — подсказка
     same_thing = "refuse" if agent.startswith("model:") else "warn"
     result = check.submit(conn, store, docs, items, bodies, agent=agent, activity=activity, reason=reason,

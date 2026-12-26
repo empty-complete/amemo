@@ -104,6 +104,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     # «Новое» командного кристалла — читатель (только то, что он и так может открыть); отметку «прочитано» двигает
     # только сам человек: модель (X-Amemo-Agent) — 403
     ("GET", f"{V}/crystals/{{id}}/news"): R, ("POST", f"{V}/crystals/{{id}}/read"): _r(READER, person=True),
+    # канал «сейчас» («Сейчас», «Адреса»): поток, посылки и список «кто правит» — только человек; читателю — beat
+    ("GET", f"{V}/live"): _r(READER, person=True), ("POST", f"{V}/live"): _r(READER, person=True),
+    ("GET", f"{V}/live/editing"): _r(READER, person=True),
+    ("GET", f"{V}/live/drafts"): DEV, ("GET", f"{V}/live/drafts/{{ref}}"): DEV,
+    ("PUT", f"{V}/live/drafts/{{ref}}"): DEV, ("DELETE", f"{V}/live/drafts/{{ref}}"): DEV,
     # синхронизация: журнал, состояние и файлы командного кристалла — читателю (то же, что /records и /history)
     ("GET", f"{V}/sync/state"): R, ("GET", f"{V}/sync/changes"): R, ("GET", f"{V}/sync/objects/{{digest}}"): R,
     # подборка наружу — чтение; скачивание — только своей (api.bundle_download сверяет владельца-токен)
@@ -316,6 +321,7 @@ FEATURES: dict[str, tuple[str, str]] = {
     "team_log": ("GET", f"{V}/team/log"),
     "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
     "publish": ("POST", f"{V}/crystals/{{id}}/publish"), "documents": ("GET", f"{V}/settings/documents"),
+    "live": ("GET", f"{V}/live"),
 }
 
 

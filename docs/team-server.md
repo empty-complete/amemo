@@ -549,6 +549,43 @@ One record that two servers hold (one bundle on both, or a record published into
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
 rows until the person says «Одна запись» or «Разные записи».
 
+### Who edits
+
+When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that
+record at once, readers too; «Анна, Борис правят» for several. Only the pencil is told, never reading: opening a
+record sends nothing. The pencil sends the id of the record and nothing of its text. It never locks the record:
+anyone may edit beside, and «Своя версия» makes an own record of it in one press. When another saves while the
+editor is open, the editor stays: «Запись изменилась: Анна» · «Объединить».
+
+The channel is `GET /api/v1/live` (`text/event-stream`, feature `live` in `GET /api/v1/sync/state`) and
+`POST /api/v1/live`; a client whose stream does not open reads `GET /api/v1/live/editing` every 10 s. It is for
+people only: a model, `X-Amemo-Agent` and a token for AI get 403. Everything of it lives in the memory of the server
+process: nothing is written to the database, the log or a backup. Limits: 100 streams per server, 6 per person,
+4 records a person edits at once, 10 messages a second. A revoked token or a removed member loses the stream within
+5 s. Each own amemo holds one stream per server, however many tabs are open, and closes it 30 s after the last tab;
+a crystal kept in brief or disconnected is never asked. After any change on the server the stream says `look`, and
+the own amemo exchanges with that server at once instead of waiting for its 30-second turn; each server has its own
+exchange and its own pause, so a silent server holds back no other. Caddy passes the stream as it is
+(`Cache-Control: no-transform`); the Caddyfile needs no change.
+
+### One text for two people
+
+Two members may write one record together (feature `together`). One asks («Вместе?»), the one who edits answers, and
+the server opens a room: the text of the record as a Yjs document (pycrdt on the server, yjs in the app), its other
+fields as whole values, each held by one person at a time. Messages `ask`, `answer` and `room.*` go through
+`POST /api/v1/live`; the room's changes and cursors come back through the stream. Only people in the room receive
+them; a reader never enters one. The writer freezes a version (`room.freeze`) and sends it with
+`together {room, version}` in `POST /api/v1/submit`: the revision is the writer's, and `atom_revision.together` names
+who typed with them (`with`) and whether letters of unknown people are in it (`more`, after a break). Someone who
+typed and erased is not named. A model or a token for AI gets 403 `person_required`.
+
+A room lives only in the memory of the server process: nothing of it is written to the database, the log or a
+backup. It closes 15 minutes after its last person left, and with every restart of the server; the own amemo then
+makes it again from the text on the screen, merged, never put in place of the room's. A revision written from
+outside while a room is open is merged into it; a single field in dispute keeps the room's value and every editor
+sees «Не вошло». Limits: 50 rooms per server, 20 people per room, 512 KiB of text, 30 changes a second per stream.
+A text with a `<private>` mark is refused before the room keeps or sends it (422 `private_mark`).
+
 ## Known limits
 
 These are known and accepted for now. Plan around them.

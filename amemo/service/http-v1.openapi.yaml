@@ -5240,6 +5240,76 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /live:
+    get:
+      tags: [sync]
+      operationId: getLive
+      summary: "The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader"
+      parameters:
+        - { name: crystal, in: query, required: false, schema: { type: array, items: { type: string, format: uuid } }, style: form, explode: true, description: "The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent" }
+      responses:
+        "200": { description: "The stream of events", content: { text/event-stream: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [sync]
+      operationId: postLive
+      summary: "A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 512 KB — 413"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LiveMessage" } } }
+      responses:
+        "200": { description: "answer, room.freeze: the server's answer", content: { application/json: { schema: { $ref: "#/components/schemas/LiveRoomAnswer" } } } }
+        "204": { description: Taken }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live/editing:
+    get:
+      tags: [sync]
+      operationId: getLiveEditing
+      summary: "Who edits which record of the whole crystal, for a client whose stream did not open. On the own amemo: for the crystal named, with local record ids. Person only. Reader"
+      parameters:
+        - { name: crystal, in: query, required: false, schema: { type: string, format: uuid }, description: "The own amemo only: the crystal" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LiveEditing" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live/drafts:
+    get:
+      tags: [sync]
+      operationId: listLiveDrafts
+      summary: "The own amemo: the unsaved shared texts on this computer; the rule of deletion is applied on the way. Person only. Not on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [drafts], properties: { drafts: { type: array, items: { type: object, properties: { ref: { type: string }, crystal: { type: [string, "null"] }, label: {}, at: { type: [string, "null"] } } } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live/drafts/{ref}:
+    parameters:
+      - { name: ref, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [sync]
+      operationId: getLiveDraft
+      summary: "The own amemo: the unsaved shared text of a record: {payload, slot, room, key, base {id, n}, version, dirty, left, at}. Person only"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LiveDraft" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [sync]
+      operationId: putLiveDraft
+      summary: "The own amemo: keep the unsaved shared text of a record in <state>/live/<record>.json (0600), at most 1 MiB. Person only"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LiveDraft" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [ref, saved], properties: { ref: { type: string }, saved: { type: string, enum: [device] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [sync]
+      operationId: deleteLiveDraft
+      summary: "The own amemo: «Удалить» the unsaved shared text of a record. Person only"
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Problem" }
+
   /sync/state:
     get:
       tags: [sync]
@@ -5903,6 +5973,74 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    LiveMessage:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [beat, editing, ask, answer, room.join, room.resume, room.change, room.at, room.set, room.aware, room.freeze, room.leave] }
+        conn: { type: string, description: "The open stream (a team server)" }
+        room: { type: string, description: "room.*: the id of the room" }
+        key: { type: string, description: "room.join, room.resume: the key of the room" }
+        client: { type: integer, description: "room.join, room.resume, answer: the Yjs client id of the editor" }
+        update: { type: string, description: "room.change, room.freeze: a Yjs update, base64" }
+        to: { type: string, description: "answer: the stream that asked" }
+        "yes": { type: boolean, description: "answer" }
+        share: { type: object, description: "answer (the first yes), room.resume: {base: revision id, payload, slot, client}" }
+        hold: { type: array, items: { type: string }, description: "room.at: the fields this editor holds" }
+        value: { description: "room.set: the whole value of the field" }
+        state: { type: string, description: "room.aware: cursor and selection, base64, at most 4 KiB" }
+        crystal: { type: string, format: uuid, description: "The crystal (the own amemo)" }
+        tab: { type: string, description: "The tab that marks (the own amemo): its marks go off when it closes" }
+        record: { type: string, description: "The id of the record (editing)" }
+        on: { type: boolean, description: "editing: true — I edit it, false — I stopped" }
+    LiveDraft:
+      type: object
+      required: [payload]
+      properties:
+        ref: { type: string }
+        crystal: { type: [string, "null"] }
+        room: { type: [string, "null"] }
+        key: { type: [string, "null"] }
+        base: { type: [object, "null"], properties: { id: { type: string }, n: { type: integer } } }
+        payload: { type: object }
+        slot: { type: [string, "null"] }
+        version: { type: [integer, "null"] }
+        dirty: { type: [boolean, "null"] }
+        left: { type: [array, "null"], items: {} }
+        at: { type: [string, "null"] }
+    LiveRoomAnswer:
+      type: object
+      description: "POST /live answer and room.freeze: {room, key} or {room, version, base, with, touched, unknown}"
+      properties:
+        room: { type: string }
+        key: { type: string }
+        version: { type: integer }
+        base: { type: integer }
+        with: { type: array, items: { type: string, format: uuid } }
+        touched: { type: boolean }
+        unknown: { type: boolean }
+    LiveEditing:
+      type: object
+      required: [editing]
+      properties:
+        editing:
+          type: array
+          items:
+            type: object
+            required: [record, people]
+            properties:
+              record: { type: string }
+              people:
+                type: array
+                items:
+                  type: object
+                  required: [uid]
+                  properties:
+                    uid: { type: string, format: uuid }
+                    name: { type: [string, "null"] }
+                    since: { type: string, format: date-time }
+                    room: { type: [string, "null"] }
+                    device: { type: [string, "null"], description: "Only for the reader's own uid: the other computer" }
     TeamDefinition:
       type: object
       additionalProperties: false
@@ -7738,6 +7876,8 @@ components:
         signature: { $ref: "#/components/schemas/SignedEnvelope", description: "An edit forwarded to a team server with features signatures: the claim text over this payload (net-11). Taken out before the client_key digest; the text is written whatever the signature" }
         restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
+        together: { type: object, required: [room, version], properties: { room: { type: string }, version: { type: integer } }, description: "Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main" }
+        room: { type: string, description: "The own amemo: a text once written together, now saved alone; it goes without a signature and the field never leaves this computer" }
 
     LinkProposal:
       type: object
@@ -10415,6 +10555,7 @@ components:
         id: { type: string, format: uuid, description: "Revision id (local)" }
         line: { type: string, description: "VersionLine.id" }
         n: { type: integer, minimum: 1, description: "Number within its line: the screen says «Моя 5», «Лаборатория 5», never a bare number" }
+        together: { type: object, required: ["with", more], properties: { with: { type: array, items: { type: string } }, more: { type: boolean } }, description: "A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна»" }
         parents: { type: array, items: { type: string, format: uuid }, description: "Two for a merge; a parent this login cannot read is left out" }
         at: { type: string, format: date-time }
         who: { $ref: "#/components/schemas/VersionPerson" }
