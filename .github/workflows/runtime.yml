@@ -5,6 +5,7 @@ name: runtime
 # со смысловым поиском из архива модели без сети к Hugging Face, doctor, бэкап, остановка базы.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["tools/runtime.py", ".github/workflows/runtime.yml", "pyproject.toml", "amemo/localpg.py", "gate/**",
             "amemo/cli/commands/local.py", "amemo/embed.py", "tools/pinned.py", "constraints/**"]
   workflow_dispatch:
@@ -24,11 +25,13 @@ jobs:
   # amemo-gate win_amd64 for amemo[web] in the runtime (gate.yml). Its own artifact name: in a release run release.yml
   # has already uploaded gate-wheels, and a second upload of that name fails the run after PyPI (review R26)
   gate:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     uses: ./.github/workflows/gate.yml
     with:
       artifact: gate-wheels-runtime
 
   wheels:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +59,7 @@ jobs:
           retention-days: 7
 
   windows:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     needs: [wheels, gate]
     runs-on: windows-latest
     defaults:

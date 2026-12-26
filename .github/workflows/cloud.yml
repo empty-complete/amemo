@@ -8,11 +8,10 @@ name: cloud
 # workflow before anything is published.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["amemo/**", "docker-compose.team.yml", "deploy/team/**", "Dockerfile", ".env.team.example",
             "docs/team-server.md", "pyproject.toml", "web/python/**", "tests/cloud/**", ".github/workflows/cloud.yml",
             "tools/image_version.py", "tools/pinned.py", "constraints/**"]
-  push:
-    branches: [main]
   workflow_dispatch:
   workflow_call:
 
@@ -36,6 +35,7 @@ env:
 
 jobs:
   cloud:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -90,6 +90,7 @@ jobs:
   # last version on PyPI (the checkout may name one not yet published), measured, started only up to a healthy
   # service over HTTPS.
   cloud-release:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -147,6 +148,7 @@ jobs:
         run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
 
   cloud-upgrade:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:

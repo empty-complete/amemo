@@ -1,9 +1,7 @@
 name: web
 on:
-  push:
-    branches: [main]
-    paths: ["web/**", "docs/api/**", "amemo/**", "pyproject.toml", "tools/seed_sample.py", "tools/check_ui_wheel.py", ".github/workflows/web.yml"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["web/**", "docs/api/**", "amemo/**", "pyproject.toml", "tools/seed_sample.py", "tools/check_ui_wheel.py", ".github/workflows/web.yml"]
 
 # A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
@@ -15,6 +13,7 @@ concurrency:
 
 jobs:
   web:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45       # a hang stops here; the job takes about 23 minutes (e2e on the development server)
     defaults:
@@ -64,6 +63,7 @@ jobs:
   # веб на настоящей службе (часть H): колёса amemo и amemo-web в чистом окружении, /ui по правилам службы,
   # e2e на образце «метеостанция» (tools/seed_sample.py)
   web-service:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30       # a hang stops here; the job takes about 8 minutes
     services:

@@ -1,10 +1,14 @@
 name: ci
-# main and tags on push; a branch only through its pull request, so a PR commit is tested once
+# main and tags on push; a branch only through its pull request, so a PR commit is tested once. A draft runs
+# nothing here (the jobs skip); the round starts when the pull request is ready. By hand (workflow_dispatch, once
+# before a tag) also the scale and timing tests (job scale).
 on:
   push:
     branches: [main]
     tags: ["**"]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 
 # A newer push to a pull request cancels the run it replaces; runs on main, tags, schedules and manual runs each
 # get a group of their own and are never cancelled. The workflow name keeps a called run (workflow_call) apart from
@@ -14,12 +18,51 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # which of the jobs upgrade, docker and windows the change can concern: the files changed by the pull request; a
+  # push to main runs none of them (its pull request ran them), a tag or a run by hand all of them
+  changes:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      upgrade: ${{ steps.paths.outputs.upgrade }}
+      docker: ${{ steps.paths.outputs.docker }}
+      windows: ${{ steps.paths.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: paths
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = push ] && [ "$REF_TYPE" = branch ]; then
+            files=""
+          elif [ "$REF_TYPE" = tag ] || [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ] \
+             || ! files=$(git diff --name-only "$BASE" HEAD); then
+            files=everything
+          fi
+          printf '%s\n' "$files"
+          common='^(everything$|amemo/|pyproject\.toml$|constraints/|\.github/workflows/ci\.yml$)'
+          for job in upgrade docker windows; do
+            case $job in
+              upgrade) own='^tools/(upgrade_check|check_pack_versions)\.py$' ;;
+              docker) own='^(Dockerfile$|\.dockerignore$|docker-compose[^/]*\.yml$|\.env\.team\.example$|web/|deploy/)' ;;
+              windows) own='^(tools/windows_smoke\.py$|gate/|tools/gate\.py$|docs/install-agent\.md$)' ;;
+            esac
+            if grep -Eq "$common|$own" <<<"$files"; then echo "$job=true"; else echo "$job=false"; fi | tee -a "$GITHUB_OUTPUT"
+          done
+
   # A job that hangs is stopped at timeout-minutes, well above its usual time (tests: 14 to 20 minutes before
   # pytest-xdist); a test that runs longer than 300 s prints the stacks of its process (faulthandler_timeout), so the
   # log shows where it hangs.
   # the suite in parts that run at the same time, each with its own database (tools/test_shard.py); the checks that are
   # not pytest run once, in part 1. The required check is the job test below: it passes only when every part passed
   tests:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -97,16 +140,16 @@ jobs:
           wc -l part.txt
           mapfile -t files < <(xargs -a part.txt ls -S)      # largest files first: none of them starts last
           set +e
-          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -n 2 --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -n 2 --dist loadfile -m "not serial and not scale" "${files[@]}" | tee pytest.log
           first=${PIPESTATUS[0]}
-          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m serial "${files[@]}" | tee -a pytest.log
+          pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m "serial and not scale" "${files[@]}" | tee -a pytest.log
           second=${PIPESTATUS[0]}
           set -e
           echo "not serial: $first, serial: $second"      # serial 5: none of these files has a serial test
           if [ "$first" != 0 ] || { [ "$second" != 0 ] && [ "$second" != 5 ]; }; then exit 1; fi
       - name: Every collected test of this part ran once
         if: ${{ !cancelled() && steps.pytest.conclusion != 'skipped' }}
-        run: python tools/check_ran.py part.txt ran.txt
+        run: python tools/check_ran.py part.txt ran.txt "not scale"
       - name: Restore tests ran on PostgreSQL 18
         run: |
           grep -qx tests/test_backup_restore.py part.txt || { echo "these tests are in another part"; exit 0; }
@@ -140,7 +183,7 @@ jobs:
   # the name of the required check of the branch rules
   test:
     needs: tests
-    if: always()
+    if: ${{ always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -151,10 +194,36 @@ jobs:
           echo "tests: $RESULT"
           [ "$RESULT" = success ]
 
+  # the tests marked scale (a bound on time or size: tens of thousands of records, elapsed time), which fail on a slow
+  # runner and hold up the round of a pull request: only by hand (workflow_dispatch), once before a tag, one at a time
+  scale:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m scale tests
+
   # обновление у пользователей: базу создаёт выпущенный amemo (колесо этой версии с PyPI, свой venv), затем этот код
   # готовит её (db.prepare) — как служба и приложение после обновления. Перед этим — быстрая проверка: пакет, чьё
   # содержимое для базы изменилось с последнего выпуска, обязан поднять версию (tools/check_pack_versions.py)
   upgrade:
+    needs: changes
+    if: ${{ needs.changes.outputs.upgrade == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -209,6 +278,8 @@ jobs:
 
   # образ службы: обе цели Dockerfile, служба из compose отвечает /health и проходит amemo doctor
   docker:
+    needs: changes
+    if: ${{ needs.changes.outputs.docker == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -239,6 +310,8 @@ jobs:
   # winget PostgreSQL.PostgreSQL.18), pgvector из исходников (nmake, MSVC), роль и база amemo — как в «Role and
   # database»; колесо ветки — через uv tool install, как у пользователя; затем tools/windows_smoke.py
   windows:
+    needs: changes
+    if: ${{ needs.changes.outputs.windows == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 30
     env:

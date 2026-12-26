@@ -6,9 +6,7 @@ name: gate
 # release run names its own, since one run may upload a name only once).
 on:
   pull_request:
-    paths: ["gate/**", "tools/gate.py", "amemo/service/gate.sha256.json", ".github/workflows/gate.yml"]
-  push:
-    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     paths: ["gate/**", "tools/gate.py", "amemo/service/gate.sha256.json", ".github/workflows/gate.yml"]
   workflow_dispatch:
   workflow_call:
@@ -34,6 +32,7 @@ defaults:
 
 jobs:
   gate:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

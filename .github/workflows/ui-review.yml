@@ -5,9 +5,14 @@ name: ui-review
 # ui-review-<тема>-<окно>). Падает, если служба не поднялась, сцена не нашла свой элемент (failed-<сцена>.png) или
 # ширина содержимого изменилась, когда страница стала прокручиваться (failures в layout-shift.json), запрос страницы
 # остался без ответа дольше 4 с (slow в scenes.json) или медиана GET-запроса страниц выше 2 с (request-times.json).
+# On a pull request that can change a screen: light desktop and dark phone. By hand (workflow_dispatch, once before a
+# tag): all four, joined into the artifact ui-review.
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ["web/**", "amemo/**", "pyproject.toml", "tools/seed_*.py", "tools/sample*/**", "tools/time_requests.py",
+            ".github/workflows/ui-review.yml"]
 
 permissions:
   contents: read
@@ -18,13 +23,15 @@ concurrency:
 
 jobs:
   shots:
+    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 45       # a hang stops here; the job takes about 16 minutes with the scenes one after another
     strategy:
       fail-fast: false
       matrix:
-        theme: [light, dark]
-        viewport: [desktop, phone]
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch'
+          && '[{"theme":"light","viewport":"desktop"},{"theme":"light","viewport":"phone"},{"theme":"dark","viewport":"desktop"},{"theme":"dark","viewport":"phone"}]'
+          || '[{"theme":"light","viewport":"desktop"},{"theme":"dark","viewport":"phone"}]') }}
     services:
       db:
         image: pgvector/pgvector:0.8.1-pg18
@@ -157,7 +164,7 @@ jobs:
 
   artifact:
     needs: shots
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/upload-artifact/merge@v4
