@@ -60,7 +60,9 @@ export function CardForm({
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language.startsWith("en") ? "en" : "ru";
-  const [code, setCode] = useState(() => typeOf(bib, types));
+  // only the person's own choice of type: a type accepted meanwhile shows at once and is not turned back
+  const [chosen, setCode] = useState<string | null>(null);
+  const code = chosen ?? typeOf(bib, types);
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [people, setPeople] = useState<Record<string, Name[]>>({});
   const [more, setMore] = useState(false);
@@ -70,7 +72,7 @@ export function CardForm({
 
   /** The body to save: the chosen type and only the fields the person touched. */
   const result = (): Bib => {
-    let next = code === typeOf(bib, types) ? { ...bib } : withType(bib, code, types);
+    let next = chosen === null || chosen === typeOf(bib, types) ? { ...bib } : withType(bib, chosen, types);
     for (const [field, text] of Object.entries(texts))
       if (text !== textOf(field, bib[field]))
         next = setField(next, field, parseField(field, text, bib[field]));

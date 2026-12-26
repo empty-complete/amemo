@@ -122,6 +122,23 @@ def test_fixes_server_4_a_new_file_in_my_version_goes_with_it(uploaded):
     assert again["digest"] != preview["digest"]
 
 
+def test_read7_files_lists_4_an_unticked_document_in_my_version_stays_here(uploaded):
+    """«Отправить мою версию» with a newly cited PDF: no tick, so the version of the file leaves with stored false,
+    nothing is uploaded and «Files that leave» does not name it."""
+    from amemo import objects
+    from samples import make_pdf
+    b, p = uploaded["b"], uploaded["ps"][1]
+    make_pdf(b.docs / "Отчёт.pdf", ["Сопротивление теплопередаче"])
+    obj = objects.ingest(b.conn, b.store, b.docs, "Отчёт.pdf", agent=b.agent)
+    edit_mine(b, p, {"attachments": [{"object": f"obj:{obj.object_id}", "object_version": obj.n}]})
+    preview, _ = preview_and_send(b, p, objects=b.store)
+    assert preview["files"] == []
+    unit = next(s for s in reversed(b.transport.sent) if s["path"].endswith("/sync/push"))
+    [version] = [v for o in unit["json"]["units"][0]["objects"] for v in o["versions"]]
+    assert version["digest"] == obj.digest and version["stored"] is False
+    assert not any(s["method"] == "PUT" and s["path"].endswith(obj.digest) for s in b.transport.sent)
+
+
 def test_fixes_server_7_a_lost_answer_is_kept_and_the_proposal_is_mine(uploaded):
     b, p = uploaded["b"], uploaded["ps"][0]
     edit_mine(b, p, {"label": {"ru": "Потерянный ответ"}})

@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, live, private, records
+from . import authorship, canon, cards, limits, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -1021,11 +1021,14 @@ class _Apply:
         from . import text_signatures
         if d.get("signatures"):
             text_signatures.take(self.conn, local, d["signatures"])
-        if d.get("witnesses"):                          # lit-30a: also to a revision that is already here
-            from . import witness
-            witness.take_doc(self.conn, local, _uuid(d["id"], "revision.id"), d["witnesses"])
         if new:
             text_signatures.unsigned(self.conn, self.remote.crystal, local, complete=self.complete)
+
+    def _witnesses(self, d: dict, local) -> None:
+        """lit-30a: the witnesses of checks in a revision document, placed by its source rows (witness.take_doc)."""
+        if d.get("witnesses"):
+            from . import witness
+            witness.take_doc(self.conn, local, _uuid(d["id"], "revision.id"), d["witnesses"])
 
     def revision(self, d: dict) -> None:
         wire = _uuid(d["id"], "revision.id")
@@ -1054,6 +1057,7 @@ class _Apply:
                                                     d["reviewed_at"], local))
                 self.project(record_id)
             self._signatures(d, local)
+            self._witnesses(d, local)                   # lit-30a: also to a revision that is already here
             self._credit(d, local)
             self.known(local, "revision")
             page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
@@ -1121,6 +1125,8 @@ class _Apply:
                  Jsonb(s["selectors"]) if s.get("selectors") is not None else None, s.get("quote"),
                  edition, s.get("role"), s.get("verdict"), s.get("page"), s.get("anchor"),
                  s.get("checked_at")))
+        # after the sources: a witness is placed by the source rows of its revision (read-7 witness-programs-2)
+        self._witnesses(d, local)
         self.project(record_id)
         self.known(local, "revision")
 
@@ -2113,6 +2119,7 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     for object_id, n in conn.execute("SELECT object_id, object_version FROM source WHERE atom_revision_id = ANY(%s)",
                                      (unit["revisions"],)).fetchall():
         cited.add((object_id, n))
+    by_source = {o for o, _ in cited}
     for rec in recs:
         for a in rec[3].get("attachments") or []:
             if isinstance(a, dict) and isinstance(a.get("object"), str) and isinstance(a.get("object_version"), int):
@@ -2160,7 +2167,11 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
             if optional and meta["kind"] == "file" and dg:
                 # files_optional (lit-29): the number of pages, and stored false for a file the person chose not to
                 # send (cloud_file.send, written by the publication) — its bytes stay here
-                version |= {"pages": pages, "stored": send is not False}
+                # A document (cited by a source, or of a document type) without a choice stays here: the rule «a
+                # file only with its tick» holds in the service for every road — a record written straight into the
+                # crystal by a program, the command line (read-7 files-lists-0)
+                version |= {"pages": pages, "stored": send is True or (send is None and not is_document(
+                    meta.get("name"), object_id in by_source))}
             elif send is False and dg:
                 return {}, [], ("server_too_old", "the server of this cloud crystal is older and cannot take a record "
                                                   "without its file: ask its administrator to update amemo there — "
@@ -2174,6 +2185,9 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     # wire ids only (amemo/sync_ids.py): rows of this crystal that got a local id leave with the server's id
     if witnessing and unit.get("witnesses"):
         witnesses += _own_witnesses(conn, remote, ids, unit["witnesses"])
+    # never more than the server takes in one unit: the records always go, whatever happens to the witnesses
+    # (read-7 witness-programs-4)
+    witnesses = witnesses[:limits.WITNESSES_UNIT]
     body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_,
             **({"witnesses": witnesses} if witnesses else {})}
     unit["wire_hashes"] = hashes
@@ -2204,6 +2218,14 @@ def _held_there(conn, remote: Remote, object_id, n) -> bool:
         "(SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id AND k.remote = so.remote "
         "AND k.confirmed WHERE s.object_id = so.object_id AND s.object_version = %s))",
         (object_id, remote.id, n)).fetchone() is not None
+
+
+def is_document(name: str | None, cited_by_source: bool) -> bool:
+    """A file whose bytes go only with its own tick (lit-31, literature 6.9 and 10.1): cited by a source, or of a
+    document type by its name (places.DOCUMENT_TYPES). Other attachments (pictures of notes) go as before."""
+    from . import places
+    from pathlib import PurePosixPath
+    return cited_by_source or PurePosixPath(name or "").suffix.lower() in places.DOCUMENT_TYPES
 
 
 def _same_file(path, digest: str) -> bool:
@@ -3667,6 +3689,16 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
+def _refuse_other_cloud(conn, name: str, start, crystal) -> None:
+    """A record of another cloud crystal is never moved out of it by publishing (net-2): its own version is
+    published instead, and both crystals keep their row."""
+    from .versions import family
+    away = family.other_cloud_of(conn, start, crystal)
+    if away:
+        raise SyncError(f"{', '.join(f'atm:{a}' for a in away[:5])} lies in another cloud crystal: publish your own "
+                        f"version of it to {name}", code="cloud_elsewhere", status=409)
+
+
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
             digest: str | None = None, transport: Transport | None = None, store=None, mark: bool = True,
             files: dict | None = None) -> dict:
@@ -3685,6 +3717,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
     cloud_file.send в этой же транзакции, и отправка читает его оттуда, даже после перезапуска службы. Не названный
     отпечаток уходит с байтами, как раньше; предпросмотр с тем же files даёт тот же digest."""
     from . import card_sync, crystals, outgoing
+    from .versions import family
 
     from .sync_ids import held
     if files is not None and (not isinstance(files, dict) or not all(
@@ -3712,6 +3745,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # one lock for the chain, the bodies, the digest and the move (review outgoing-3): an edit saved between the
         # preview and the click changes the digest and is refused here; one saved after waits for this transaction
         records._lock_many(conn, [("atom", a) for a in sorted(start, key=str)])
+        _refuse_other_cloud(conn, name, start, remote.crystal)
         there = sorted(held(conn, remote.crystal, start), key=str)
         if there:
             raise SyncError(f"the crystal {name} already has a version of "
@@ -3732,9 +3766,11 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                     targets.add(_safe_uuid(ref[4:]))
             published = held(conn, remote.crystal, targets - chosen)
             cited_cards = cards.card_ids(conn, targets - chosen - set(published))
+            # a record of another cloud crystal never leaves it by a link (net-2): only a link the crystal holds goes
+            away = set(family.other_cloud_of(conn, targets - chosen - set(published), remote.crystal))
             for t in targets:
                 home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
-                if home is None or t in chosen or t in published:
+                if home is None or t in chosen or t in published or t in away:
                     continue                  # in the cloud crystal or its version is there: counts as published
                 if t in cited_cards:
                     documents.add(t)          # a copy leaves, the own card stays at home
@@ -3845,6 +3881,17 @@ def file_choice(conn, remote: Remote, ids, files: dict | None) -> dict | None:
             "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
             "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
         out.setdefault(digest, False)
+    # a document attached to a note (role «attachment», no source row) is off too; pictures stay on (read-7
+    # files-lists-5, literature 6.9: the rule follows the type of the file, not its role)
+    for digest, name in conn.execute(
+            "SELECT DISTINCT v.digest, o.original_name FROM atom_current c "
+            "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.payload->'attachments') = 'array' "
+            "THEN c.payload->'attachments' ELSE '[]'::jsonb END) x "
+            "JOIN object_version v ON 'obj:' || v.object_id::text = x->>'object' AND v.n::text = x->>'object_version' "
+            "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
+            "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
+        if is_document(name, False):
+            out.setdefault(digest, False)
     return out or None
 
 
@@ -4077,7 +4124,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
     from .sync_ids import held
+    from .versions import family
     start = [records.resolve(conn, ref)[1] for ref in refs]
+    _refuse_other_cloud(conn, name, start, remote.crystal)
     there = sorted(held(conn, remote.crystal, set(start)), key=str)
     if there:
         # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
@@ -4094,10 +4143,11 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
                 out.add(_safe_uuid(ref[4:]))
         # a record of the cloud crystal or whose version is already there counts as published, as in publish
         published = held(conn, remote.crystal, out)
+        away = set(family.other_cloud_of(conn, out - set(published), remote.crystal))   # stays there, as in publish
         personal = set()
         for t in out:
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is not None and t != atom_id and t not in published:
+            if home is not None and t != atom_id and t not in published and t not in away:
                 personal.add(t)
         cited[atom_id] = cards.card_ids(conn, personal)       # own cards leave as copies, not as a chain (10.8)
         return personal - cited[atom_id]
@@ -4123,7 +4173,6 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     # the mark (net-2): which records would carry marks of other cloud crystals, and their names for the box
     # «Отметка: есть и в кристалле …»; a server without the feature gets no field and shows no box
     marking = server_has(conn, remote.crystal, "same")
-    from .versions import family
     names = cloud_names(conn) if marking else {}
 
     def row(a, *, refers: bool = False) -> dict:

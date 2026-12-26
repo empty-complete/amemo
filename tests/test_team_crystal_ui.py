@@ -455,7 +455,7 @@ def test_connect_previews_then_joins_and_says_what_failed(server_, world, kb, pg
     assert seen["connected"] is False
     with pytest.raises(api.Forbidden):
         api.remote_connect(pg2, agent="model:x", url="https://team.example.org", code=made["code"])
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: None)
     done = api.remote_connect(pg2, agent=agent, url="https://team.example.org", code=made["code"], label="Команда")
     assert done["crystal"]["name"] == "Команда" and done["role"] == "member"
     again = team.invite(kb, role="reader")
@@ -494,7 +494,7 @@ def test_the_same_code_again_after_a_lost_answer_connects_from_amemo_itself(clie
     # without the repeats of _join (proven in test_remote_bounds): the person connects again by hand
     monkeypatch.setattr(remote, "RETRY_WAITS", ())
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: None)
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: None)
     agent, url = "person:gleb", "https://team.example.org"
     made = team.invite(kb, role="member")
 
@@ -575,7 +575,7 @@ def test_a_failure_recording_the_connection_keeps_nothing_and_revokes_the_token(
 def test_a_failure_setting_the_crystal_up_leaves_a_visible_unfinished_connection(
         server_, world, kb, pg2, monkeypatch, failure):
     _, made = _gleb(server_, kb, pg2, monkeypatch)
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: (_ for _ in ()).throw(failure))
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: (_ for _ in ()).throw(failure))
     with pytest.raises(remote.RemoteError) as unfinished:
         api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"], label="Команда")
     assert unfinished.value.code == "connect_unfinished"
@@ -587,7 +587,7 @@ def test_a_failure_setting_the_crystal_up_leaves_a_visible_unfinished_connection
     monkeypatch.undo()
     created = {}
 
-    def attach_ok(conn, name, transport=None):
+    def attach_ok(conn, name, transport=None, **kw):
         crystal = conn.execute("SELECT crystal FROM remote WHERE name = %s", (name,)).fetchone()[0]
         conn.execute("INSERT INTO crystal (id, name) VALUES (%s, 'Команда')", (crystal,))
         conn.execute("UPDATE remote SET base = %s WHERE name = %s", (crystal, name))

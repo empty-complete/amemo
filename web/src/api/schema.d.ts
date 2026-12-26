@@ -8522,6 +8522,8 @@ export interface components {
                 /** @description The number of that log row */
                 joined: number | null;
                 name: string | null;
+                /** @description Requests for access that wait for an answer (feature ask, net-14; the point «Заявки: N») */
+                asks?: number;
             };
         };
         /** @description Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
@@ -9508,6 +9510,8 @@ export interface components {
                 joined: number | null;
                 /** @description The name of that person */
                 name: string | null;
+                /** @description Administrator only (feature ask, net-14): requests for access that wait for an answer (the point «Заявки: N») */
+                asks?: number;
                 /** @description Administrator only (feature keys): ids that wait for the administrator (the point «Новый id») */
                 ids?: {
                     waiting?: number;
@@ -12009,6 +12013,8 @@ export interface components {
             dot: boolean;
             /** @description A cloud row: the rows of other cloud crystals that are the same record (net-2) */
             family?: components["schemas"]["FamilyMember"][];
+            /** @description The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others */
+            held?: string[];
             exposes?: components["schemas"]["VersionExposure"];
             can: {
                 update: boolean;

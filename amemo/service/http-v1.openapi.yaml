@@ -8973,6 +8973,7 @@ components:
           properties:
             joined: { type: [integer, "null"], description: "The number of that log row" }
             name: { type: [string, "null"] }
+            asks: { type: integer, minimum: 0, description: "Requests for access that wait for an answer (feature ask, net-14; the point «Заявки: N»)" }
     SyncDocument:
       type: object
       required: [type]
@@ -9873,6 +9874,7 @@ components:
             pass_on: { type: boolean, description: "«Приглашают: все» on the server" }
             joined: { type: [integer, "null"], description: "Administrator only: the number of the last log row of a person who joined by a member's invitation (the point «Новый участник»); the app remembers the one it saw" }
             name: { type: [string, "null"], description: "The name of that person" }
+            asks: { type: integer, minimum: 0, description: "Administrator only (feature ask, net-14): requests for access that wait for an answer (the point «Заявки: N»)" }
             ids:
               type: ["object", "null"]
               description: "Administrator only (feature keys): ids that wait for the administrator (the point «Новый id»)"
@@ -12143,6 +12145,7 @@ components:
                 parts: { type: integer, minimum: 0, description: "My record was split: its parts do not follow the cloud" }
         dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now" }
         family: { type: array, items: { $ref: "#/components/schemas/FamilyMember" }, description: "A cloud row: the rows of other cloud crystals that are the same record (net-2)" }
+        held: { type: array, items: { type: string, format: uuid }, description: "The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others" }
         exposes: { $ref: "#/components/schemas/VersionExposure" }
         can:
           type: object
