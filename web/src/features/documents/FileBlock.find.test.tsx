@@ -30,14 +30,16 @@ const view = (state: string) =>
     logical_paths: [],
   }) as unknown as ObjectView;
 
+/** The page of the file: the object is read again by bind, as after the find. */
+let bind: (o: ObjectView) => void = () => {};
+function Page() {
+  const [o, setO] = useState(view("not_found"));
+  bind = setO;
+  return <FileBlock o={o} type="PDF" owner />;
+}
+
 test("the answer of «Найти» stays after the file it found is bound", async () => {
   server.use(http.post("*/api/v1/documents/find", () => HttpResponse.json({ bound: 1, found: 1, total: 3 })));
-  let bind: (o: ObjectView) => void = () => {};
-  function Page() {
-    const [o, setO] = useState(view("not_found"));
-    bind = setO;
-    return <FileBlock o={o} type="PDF" owner />;
-  }
   await renderWithApp(<Page />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: ru.docs.file.do.find }));
