@@ -23,6 +23,7 @@ import psycopg
 from pgvector import HalfVector
 from pgvector.psycopg import register_vector
 
+from . import cards
 from .ids import uuid7
 from .search import _FRESH_TEXT_HASH, SEARCH_TEXT_VERSION, _hash_params
 
@@ -254,6 +255,10 @@ def register_model(conn: psycopg.Connection, provider: EmbeddingProvider) -> dic
     return _model_json(_model_row(conn, model_id))
 
 
+# карточка, которую никто не цитирует, вектора не получает (литература 5.7): ни досчёт, ни покрытие её не считают
+_NOT_QUIET = f"d.record_id NOT IN ({cards.QUIET_SQL})"
+
+
 def _documents_with_embeddings(conn: psycopg.Connection, model_id) -> list[tuple]:
     from . import visibility
 
@@ -261,7 +266,8 @@ def _documents_with_embeddings(conn: psycopg.Connection, model_id) -> list[tuple
         "SELECT d.target, d.record_id, d.revision_id, d.document, e.text_hash, e.dims "
         "FROM search_document d LEFT JOIN embedding e ON e.target = d.target "
         "AND e.revision_id = d.revision_id AND e.model_id = %s "
-        f"WHERE {visibility.record_sql('d.record_id')} ORDER BY d.target, d.record_id", (_model_id(model_id),)).fetchall()
+        f"WHERE {visibility.record_sql('d.record_id')} AND {_NOT_QUIET} ORDER BY d.target, d.record_id",
+        (_model_id(model_id),)).fetchall()
 
 
 def _current(rows: list[tuple], dims: int) -> tuple[list[tuple], list[tuple]]:
@@ -339,6 +345,8 @@ def embed_revision(conn: psycopg.Connection, target: Target, revision_id, model_
               "text_hash": digest, "embedded": False}
     if row[4] == digest and row[5] == model[3]:
         return result
+    if conn.execute(f"SELECT %s::uuid IN ({cards.QUIET_SQL})", (row[1],)).fetchone()[0]:
+        return result                     # карточка, которую никто не цитирует (литература 5.7)
     selected = get_provider(provider)
     if selected is None:
         return result
@@ -371,7 +379,7 @@ KEEP_LOCK = 0x616D656D00000002          # ключ pg_advisory_lock: один д
 _NOT_FRESH = f"(e.revision_id IS NULL OR e.dims <> %(dims)s OR NOT ({_FRESH_TEXT_HASH}))"
 _STALE_FROM = ("FROM search_document d LEFT JOIN embedding e ON e.target = d.target "
                "AND e.revision_id = d.revision_id AND e.model_id = %(model_id)s "
-               f"WHERE {_NOT_FRESH}")
+               f"WHERE {_NOT_FRESH} AND {_NOT_QUIET}")
 
 
 def _stale_params(model) -> dict:

@@ -1,0 +1,81 @@
+"""Карточка публикуется копией (литература 10.8; lit-14b; П10.30, П10.37). Тесты с базой идут только в CI."""
+import inspect
+
+from amemo import bundle, cards, crystals, outgoing, records, sync
+from sync_support import publish
+from test_service_write import MD, QUOTE, fact
+
+pytest_plugins = ["test_team_service", "sync_support"]
+
+HOME = {"keyword": "ветер, снег", "accessed": {"date-parts": [[2026, 12, 1]]}, "URL": "http://192.168.1.10/sp20.pdf"}
+
+
+def file_of(member):
+    (member.docs / "Заметки").mkdir(parents=True, exist_ok=True)
+    (member.docs / MD).write_text(f"# Узел\n\n## Кронштейн\n\n{QUOTE}\n", encoding="utf-8")
+    from amemo import objects
+    return objects.ingest(member.conn, member.store, member.docs, MD, agent=member.agent)
+
+
+def own_card_and_fact(member):
+    version = file_of(member)
+    own = {"object": version.ref, "object_version": version.n, "digest": version.digest}
+    card = member.write({"kind": "document", "label": {"ru": "СП 20.13330.2016 Нагрузки и воздействия"},
+                         "bib": {"type": "standard", "number": "СП 20.13330.2016", "title": "Нагрузки и воздействия",
+                                 **HOME}, "sources": [own]}, crystal=member.personal)["records"][0]["record_id"]
+    quote = fact(sources=[{**own, "selectors": [{"type": "heading", "value": "Кронштейн"}], "quote": QUOTE}])
+    note = member.write(quote, crystal=member.personal)["records"][0]["record_id"]
+    body = member.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
+    assert body["sources"][0]["edition"] == f"atm:{card}"          # карточка держит цитату (задвижки нет)
+    return str(card), str(note)
+
+
+def test_p10_37_the_preview_names_the_card_and_exactly_the_fields_that_stay_at_home(two):
+    a = two["a"]
+    card, note = own_card_and_fact(a)
+    preview = sync.publish_preview(a.conn, a.name, [f"atm:{note}"])
+    [doc] = preview["documents"]
+    assert doc["ref"] == f"atm:{card}" and doc["chain"] is False
+    assert doc["stays"] == ["keyword", "accessed", "URL"]
+    assert preview["missing"] == []                                  # карточка — не личная запись цепочки
+
+
+def test_p10_30_the_record_leaves_with_a_copy_of_its_card_and_the_own_card_stays_whole(two):
+    a, server = two["a"], two["server"]
+    card, note = own_card_and_fact(a)
+    done = publish(a, [note])
+    [copy] = [c[4:] for c in done["documents"]]
+    assert copy != card
+    a.exchange()
+    # дома: своя карточка в своём кристалле, с полями, что не уходят; пара found = publish
+    home, payload = a.conn.execute("SELECT a.crystal, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                                   "WHERE a.id = %s", (card,)).fetchone()
+    assert str(home) == str(a.personal) and payload["bib"]["keyword"] == HOME["keyword"]
+    assert a.conn.execute("SELECT found FROM version_pair WHERE mine = %s", (card,)).fetchall() == [("publish",)]
+    # на сервере: запись и копия, ссылка edition — на копию, поля дома не пришли
+    there = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (note,)).fetchone()[0]
+    assert there["sources"][0]["edition"] == f"atm:{copy}"
+    cloud = server.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (copy,)).fetchone()[0]
+    assert cloud["bib"]["title"] == "Нагрузки и воздействия" and not set(HOME) & set(cloud["bib"])
+    # «Обновить» меняет свою карточку; облачная — только по «Отправить»
+    records.commit(a.conn, [records.Item("atom", {**payload, "bib": {**payload["bib"], "title": "Нагрузки"}},
+                                         uuid_of(card))], agent="person:alex")
+    assert a.conn.execute("SELECT payload->'bib'->>'title' FROM atom_current WHERE atom_id = %s",
+                          (copy,)).fetchone()[0] == "Нагрузки и воздействия"
+    # второй кристалл — вторая копия и вторая пара; повтор в тот же кристалл ничего не добавляет
+    second = crystals.create(a.conn, "Второй", agent="person:alex")["id"]
+    other = cards.publish_copy(a.conn, second, card, agent="person:alex")
+    assert other not in (uuid_of(card), uuid_of(copy))
+    assert cards.publish_copy(a.conn, second, card, agent="person:alex") == other
+    assert a.conn.execute("SELECT count(*) FROM version_pair WHERE mine = %s", (card,)).fetchone()[0] == 2
+
+
+def test_no_lit_12b_gate_is_left():
+    for module in (cards, outgoing, bundle):
+        assert "lit-14b" not in inspect.getsource(module)
+    assert not hasattr(cards, "CARD_HOLDS")
+
+
+def uuid_of(text):
+    import uuid
+    return uuid.UUID(str(text))

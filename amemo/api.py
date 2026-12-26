@@ -2171,8 +2171,89 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
         raise
 
 
+ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links"), ("DELETE", "about/links/"),
+               ("PUT", "about/owner"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
+
+
+def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
+    """An administrator's change of the page of a connected crystal (net-8): the same path of its server, with the
+    token of this computer; the server decides the rights. A changed page is kept here at once."""
+    from . import about, sync
+
+    _person_crystals(agent, "changes the page of a crystal")
+    head, tail = path, ""
+    for named in ("about/links/", "neighbours/"):
+        if path.startswith(named):
+            head, tail = named[:-1], path[len(named):]
+    if (method, f"{head}/" if tail else head) not in ABOUT_PATHS:
+        raise BadRequest(f"{method} {path}: not a route of the crystal page")
+    if tail:
+        try:
+            tail = str(uuid.UUID(tail))
+        except ValueError:
+            raise BadRequest(f"{method} {path}: the id must be a UUID") from None
+    remote = _remote_of(conn, crystal_id)
+    target = f"/api/v1/{head}" + (f"/{tail}" if tail else "")
+    out = sync.forward(conn, remote, method, target, body, agent=agent)
+    if method == "PUT" and isinstance(out, dict) and "hash" in out:
+        about.store(conn, remote.crystal, out)
+    return out
+
+
+def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> dict:
+    """«Обновить»: the page of a connected crystal from its server, kept in remote.about. A server without about —
+    the page built from the copy; no connection — the kept page with no_connection."""
+    from . import about, sync
+
+    _person_crystals(agent, "reads the page of a crystal")
+    remote = _remote_of(conn, crystal_id)
+    if not sync.server_has(conn, remote.crystal, "about"):
+        return about.kept(conn, remote.crystal)
+    try:
+        page = sync.forward(conn, remote, "GET", "/api/v1/about", None, agent=agent)
+    except sync.SyncError as e:
+        if e.status in (401, 403) or e.state == "revoked":
+            return {**about.kept(conn, remote.crystal), "closed": True}
+        return {**about.kept(conn, remote.crystal), "no_connection": True}
+    kept = about.store(conn, remote.crystal, page)
+    return {**kept, "role": remote.role, "url": remote.url, "kept": False}
+
+
+def _about_link(link) -> tuple[str, str]:
+    """https://<address>/about#<code> → (the address, the code)."""
+    from urllib.parse import urlsplit
+    if not isinstance(link, str) or len(link) > 400 or "#" not in link:
+        raise BadRequest("link: https://<address>/about#<code> is required")
+    url, code = link.split("#", 1)
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.netloc or parts.path.rstrip("/") not in ("/about", ""):
+        raise BadRequest("link: https://<address>/about#<code> is required")
+    return f"https://{parts.netloc}", code
+
+
+def about_look(link) -> dict:
+    """The page behind a pasted crystal link, read through remote.outside(): https only, no token, small answers."""
+    from . import remote as remote_
+    base, code = _about_link(link)
+    page = remote_.outside("POST", f"{base}/api/v1/about/look", {"link": code})
+    if not isinstance(page, dict):
+        raise BadRequest("the server did not answer with a page")
+    return {**page, "url": base, "link": link}
+
+
+def about_neighbour_look(conn: psycopg.Connection, crystal_id, neighbour_id, *, agent: str) -> dict:
+    """The page of a neighbour as a person with its link sees it: the neighbour's own server is asked directly; the
+    server that introduced it is asked only for the list of neighbours. Nothing is kept."""
+    _person_crystals(agent, "looks at a neighbour")
+    stored = conn.execute("SELECT r.about FROM remote r WHERE r.crystal = %s", (uuid.UUID(str(crystal_id)),)).fetchone()
+    for n in ((stored or [None])[0] or {}).get("neighbours") or []:
+        if n.get("id") == str(neighbour_id):
+            return about_look(n["link"] if "#" in n["link"] else f"{n['url']}/about#{n['link']}")
+    raise BadRequest("no such neighbour on the kept page: refresh the page first")
+
+
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
-                    digest=None, store: ObjectStore | None = None) -> dict:
+                    digest=None, store: ObjectStore | None = None, mark=True) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
@@ -2184,12 +2265,14 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest("with_links: true or false")
     if digest is not None and not isinstance(digest, str):
         raise BadRequest("digest: the digest of the publish preview (a string)")
+    if not isinstance(mark, bool):
+        raise BadRequest("mark: true or false")
     # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
-                        digest=digest, store=store)
+                        digest=digest, store=store, mark=mark)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только
@@ -3449,14 +3532,21 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
-           quotes: str = "strict") -> dict:
+           quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
     lock of the key. A rejected batch stores no receipt (its rejected changeset is still kept).
 
     crystal — the crystal of the new records of the batch (amemo.crystals); None — the main one. It is checked
-    before the batch: no such crystal — CrystalError not_found, a merged one — retired."""
+    before the batch: no such crystal — CrystalError not_found, a merged one — retired.
+
+    net-11: `signature` of a proposal is taken out before anything else (a repeat must be the same request, and a
+    signature differs every time) and kept on the revision it signs (text_signatures.keep; signer — the person of
+    the token on a team server). typed — the person typed the texts in the editor of their own service
+    (http_v1.submit after session.person_only, drafts.deliver): the batch is marked written_here author, and an edit
+    of a cloud record leaves signed as author."""
+    signatures, proposals = _take_signatures(proposals)
     crystal = _crystal(conn, crystal)
     from . import visibility
     if visibility.current() is not None:
@@ -3500,17 +3590,23 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу
             body = {"proposals": sync.server_numbers(conn, proposals), "links": links or [], "reason": reason,
                     **({"client_key": client_key} if client_key else {})}
-            result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent)
+            sign_as = "author" if typed else "agent" if agent.startswith("model:") else "sender"
+            result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
+            if isinstance(result, dict) and result.get("changeset_id"):
+                from . import text_signatures
+                text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
             _catch_up(conn, remote, store)
             return result
         with sync.local_writes(conn, remote):
             return submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                           activity=activity, provider=provider, client_key=client_key, crystal=crystal, routed=True, inferred_destination=inferred_destination,
-                          person_status=person_status, quotes=quotes)
+                          person_status=person_status, quotes=quotes, typed=typed)
     if client_key is None:
-        return _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
-                       activity=activity, provider=provider, crystal=crystal, person_status=person_status,
-                       quotes=quotes)
+        result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
+                         activity=activity, provider=provider, crystal=crystal, person_status=person_status,
+                         quotes=quotes)
+        _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
+        return result
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
     # the crystal is part of the batch only when given: digests of receipts written before it stay the same
@@ -3530,6 +3626,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             result = _submit(conn, store, docs, agent=agent, proposals=proposals, links=links, reason=reason,
                              activity=activity, provider=provider, crystal=crystal, person_status=person_status,
                              quotes=quotes)
+            _after_submit(conn, result, signatures, typed=typed, agent=agent, signer=signer, crystal=crystal)
         except CheckRejected as e:
             rejected = e
         else:
@@ -3538,6 +3635,52 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if rejected is not None:
         raise rejected
     return result
+
+
+def _take_signatures(proposals):
+    """(signatures, proposals): `signature` of each proposal taken out, by its record_id; the proposals without it.
+    A body that is not a list stays as it is (the check refuses it)."""
+    if not isinstance(proposals, list):
+        return {}, proposals
+    signatures: dict[str, tuple[dict, object]] = {}
+    out = []
+    for p in proposals:
+        if isinstance(p, dict) and "signature" in p:
+            if isinstance(p.get("record_id"), str) and isinstance(p["signature"], dict):
+                signatures[p["record_id"]] = (p["signature"], p.get("base_revision"))
+            p = {k: v for k, v in p.items() if k != "signature"}
+        out.append(p)
+    return signatures, out
+
+
+def _after_submit(conn, result: dict, signatures: dict, *, typed: bool, agent: str, signer, crystal) -> None:
+    """net-11, in the transaction of the batch: written_here author for a batch the person typed; signatures that
+    came with an edit kept on the revisions written (kept or refused in result['signatures'])."""
+    from . import text_signatures
+    changeset = _state_id(result.get("changeset_id"))
+    if typed and changeset:
+        text_signatures.written(conn, changeset, "author")
+    if not signatures:
+        return
+    answers: dict[str, str] = {}
+    for rec in result.get("records") or []:
+        given = signatures.get(rec.get("record_id"))
+        if given is None:
+            continue
+        envelope, base_n = given
+        row = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (rec["revision_id"],)).fetchone()
+        if row is None:
+            continue
+        # base — the revision the edit was made from (base_revision is its number here)
+        got = conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = %s",
+                           (rec["record_id"], base_n)).fetchone() \
+            if type(base_n) is int else None
+        base = got[0] if got else None
+        answers[rec["revision_id"]] = text_signatures.keep(
+            conn, uuid.UUID(rec["revision_id"]), envelope, record=rec["record_id"], base=base, wire_body=row[0],
+            person=signer, crystal=crystal, agent_token=not agent.startswith("person:"))
+    if answers:
+        result["signatures"] = answers
 
 
 CREDIT_INPUT_FIELDS = frozenset({"credit", "writer", "role", "writer_role", "evidence", "observed_model",

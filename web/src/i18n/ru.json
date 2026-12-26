@@ -586,7 +586,8 @@
       "only_in_file": "Только в файле",
       "changing": "Меняется",
       "no_access": "Нет доступа",
-      "not_downloaded": "Не скачан"
+      "not_downloaded": "Не скачан",
+      "no_place": "Без места"
     },
     "check": {
       "unchecked": "Не сверено"
@@ -1523,6 +1524,8 @@
       "personal_kind": "Записи этого вида модель пишет только в личный кристалл",
       "record_error": "Пакет не записан",
       "personal_file": "Файла нет в этом кристалле.",
+      "server_too_old": "Обновите сервер.",
+      "card_label_differs": "Название карточки не по правилу.",
       "source_unresolved": "Источник не найден",
       "version_missing": "У файла нет указанной версии",
       "digest_mismatch": "Файл изменился: контрольная сумма не совпадает с версией",
@@ -1580,6 +1583,8 @@
       "no_crystal": "Нет облачного кристалла.",
       "barred": "Этот id здесь отклонён",
       "bad_answer": "По этому адресу нет сервера amemo.",
+      "client_too_old": "Обновите amemo.",
+      "server_too_old": "Обновите сервер.",
       "bad_request": "Неверный запрос",
       "bad_agent": "Неверное имя программы",
       "bad_origin": "Чужой источник запроса",
@@ -1733,9 +1738,9 @@
       "unsent_records": "Записи не отправлены.",
       "update_required": "Обновите amemo.",
       "update_unsafe": "Обновить здесь нельзя.",
+      "same_crystal": "Обе записи в одном кристалле.",
       "used": "Приглашение уже использовано.",
       "version_conflict": "Изменилось. Откройте снова.",
-      "version_elsewhere": "Версия уже в другом месте.",
       "version_moved": "Версия изменилась. Откройте снова.",
       "version_there": "Версия уже там.",
       "role_forbidden": "Ваша роль не даёт это сделать.",
@@ -1750,7 +1755,9 @@
       "path_in_amemo": "Это папка amemo.",
       "not_readable": "Файл не читается.",
       "job_running": "Эта работа уже идёт.",
-      "folder_too_large": "В папке слишком много файлов."
+      "folder_too_large": "В папке слишком много файлов.",
+      "document_cited": "Документ цитируют записи.",
+      "records": "Файл цитируют записи."
     }
   },
   "roles": {
@@ -2155,6 +2162,7 @@
     "project_decline": "Отклонить",
     "project_withdraw": "Отозвать",
     "switcher": "Кристалл",
+    "about_page": "О кристалле",
     "all": "Все кристаллы",
     "count_one": "{{count}} кристалл",
     "count_few": "{{count}} кристалла",

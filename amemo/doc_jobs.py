@@ -179,9 +179,16 @@ def _folder_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
     file = Path(files[i])
     try:
         places.allowed(str(file), forbidden=getattr(ctx, "forbidden", ()))
-        objects.add_file(conn, ctx.store, file, agent=params["agent"], only=objects.COVER_PAGES)
+        got = objects.add_file(conn, ctx.store, file, agent=params["agent"], only=objects.COVER_PAGES)
     except (places.PathRefused, objects.ObjectError, OSError):
         return i + 1, False
+    from . import cards_fill
+    from .catalyst.dispatch import Refused
+    try:
+        # every added file has a card (lit-15, П5.1), also one of a folder
+        cards_fill.from_file(conn, ctx.store, got.version.object_id, got.version.n, agent=params["agent"], file=file)
+    except Refused:
+        pass                                # the file stays added; «Создать» makes its card later
     return i + 1, True
 
 

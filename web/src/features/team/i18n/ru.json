@@ -33,6 +33,7 @@
     "disconnected": "Кристалл «{{name}}» отключён.",
     "sync_off_done": "Синхронизация «{{name}}» выключена.",
     "publish": {
+      "mark": "Отметка: есть и в кристалле «{{crystal}}»",
       "title": "Опубликовать в облачный кристалл",
       "crystal": "Кристалл",
       "loading": "Спрашиваю, на что ссылается запись…",
@@ -154,6 +155,12 @@
         "join_key": "вход по ключу",
         "admit": "участники впущены",
         "name_change": "новое имя",
+        "about_change": "страница изменена",
+        "link_create": "ссылка создана",
+        "link_close": "ссылка закрыта",
+        "neighbour_add": "сосед добавлен",
+        "neighbour_remove": "сосед убран",
+        "owner_change": "новый владелец",
         "pass_on_change": "кто приглашает",
         "token_agent": "токен для AI",
         "key_accept": "id принят",
@@ -237,6 +244,21 @@
     "open": "Открыть",
     "yes": "Да",
     "no": "Нет",
+    "docs_cloud": {
+      "count": "Документы: {{count}}",
+      "stay": "Остаются дома: {{fields}}.",
+      "need": "Участникам нужен amemo 0.1.0a19.",
+      "update": "Обновите сервер.",
+      "field": {
+        "abstract": "аннотация",
+        "note": "заметка",
+        "keyword": "ключевые слова",
+        "accessed": "дата доступа",
+        "citation-key": "метка",
+        "URL": "адрес",
+        "call-number": "шифр"
+      }
+    },
     "ids": {
       "title": "Новые id",
       "first_one": "{{name}} · {{id}} · само через {{count}} день",

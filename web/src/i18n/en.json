@@ -586,7 +586,8 @@
       "only_in_file": "Only in file",
       "changing": "Changing",
       "no_access": "No access",
-      "not_downloaded": "Not downloaded"
+      "not_downloaded": "Not downloaded",
+      "no_place": "No place"
     },
     "check": {
       "unchecked": "Not checked"
@@ -1523,6 +1524,8 @@
       "personal_kind": "A model writes records of this kind only to a personal crystal",
       "record_error": "The batch is not written",
       "personal_file": "The file is not in this crystal.",
+      "server_too_old": "Update the server.",
+      "card_label_differs": "The card title does not follow the rule.",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
       "digest_mismatch": "The file has changed: the checksum does not match the version",
@@ -1580,6 +1583,8 @@
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
+      "client_too_old": "Update amemo.",
+      "server_too_old": "Update the server.",
       "bad_request": "Bad request",
       "bad_agent": "Bad program name",
       "bad_origin": "Foreign request origin",
@@ -1733,9 +1738,9 @@
       "unsent_records": "Records are not sent.",
       "update_required": "Update amemo.",
       "update_unsafe": "Cannot update here.",
+      "same_crystal": "Both records are in one crystal.",
       "used": "The invitation is already used.",
       "version_conflict": "It changed. Open it again.",
-      "version_elsewhere": "The version is elsewhere.",
       "version_moved": "The version changed. Open it again.",
       "version_there": "The version is already there.",
       "role_forbidden": "Your role does not allow this.",
@@ -1750,7 +1755,9 @@
       "path_in_amemo": "This is an amemo folder.",
       "not_readable": "The file cannot be read.",
       "job_running": "This job is running already.",
-      "folder_too_large": "Too many files in the folder."
+      "folder_too_large": "Too many files in the folder.",
+      "document_cited": "Records cite this document.",
+      "records": "Records cite the file."
     }
   },
   "roles": {
@@ -2155,6 +2162,7 @@
     "project_decline": "Decline",
     "project_withdraw": "Withdraw",
     "switcher": "Crystal",
+    "about_page": "About",
     "all": "All crystals",
     "count_one": "{{count}} crystal",
     "count_few": "{{count}} crystals",

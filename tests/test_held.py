@@ -1,0 +1,113 @@
+"""Файлы без пути (литература, lit-8; спецификация, раздел 6.3): П6.8, П6.9, П6.4 (/documents/find), П10.36."""
+import json
+import os
+
+from amemo import backup, places, records
+from amemo.service import tickets
+
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
+       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+ADD = "/api/v1/documents/add"
+BYTES = {"Content-Type": "application/octet-stream"}
+
+
+def _pdf(tag: str) -> bytes:
+    return PDF + f"%{tag}\n".encode()
+
+
+def _client(serve, tmp_path):
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    return client
+
+
+def _drop(client, name, data):
+    got = client.post(ADD, params={"name": name, "source": "drop"}, content=data, headers=BYTES)
+    assert got.status_code == 200, got.text
+    return got.json()["added"][0]
+
+
+def _held_files(tmp_path):
+    root = tmp_path / "state" / "held"
+    return sorted(p.name for p in root.iterdir()) if root.is_dir() else []
+
+
+def test_p6_9_a_dropped_file_found_in_a_known_place_is_in_place_one_in_the_trash_stays_held(
+        serve, pg, tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "TEMP_ROOTS", (tmp_path / "Trash",))
+    (tmp_path / "docs" / "Статьи").mkdir(parents=True)
+    (tmp_path / "docs" / "Статьи" / "обзор.pdf").write_bytes(_pdf("review"))
+    (tmp_path / "Trash").mkdir()
+    (tmp_path / "Trash" / "старое.pdf").write_bytes(_pdf("old"))
+    client = _client(serve, tmp_path)
+    found = _drop(client, "обзор.pdf", _pdf("review"))
+    assert found["state"] == "in_place" and _held_files(tmp_path) == []
+    # the person once pointed at the trash folder: a file found only there keeps its bytes held
+    assert client.post("/api/v1/documents/find", json={"paths": [str(tmp_path / "Trash")]}).json() == {"bound": 0}
+    trash = _drop(client, "старое.pdf", _pdf("old"))
+    assert trash["state"] == "no_place" and len(_held_files(tmp_path)) == 1
+    assert pg.execute("SELECT count(*) FROM object_place WHERE object_id = %s", (trash["id"],)).fetchone()[0] == 1
+
+
+def test_p6_8_held_bytes_survive_a_restart_save_puts_them_in_uploads_delete_keeps_a_cited_file(
+        serve, pg, tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    one = _drop(client, "журнал.pdf", _pdf("journal"))
+    two = _drop(client, "замеры.pdf", _pdf("readings"))
+    assert one["state"] == two["state"] == "no_place" and len(_held_files(tmp_path)) == 2
+    again = _client(serve, tmp_path)                                  # a restart of the service
+    rows = {r["object"]: r for r in again.get("/api/v1/documents").json()["items"]}
+    assert rows[one["id"]]["state"] == rows[two["id"]]["state"] == "no_place"
+    assert again.get("/api/v1/documents/held").json()["count"] == 2
+    # a cited file is not deleted: «Записи: 1»
+    digest = rows[one["id"]]["digest"]
+    records.commit(pg, [records.Item("atom", {"kind": "note", "label": {"ru": "Журнал"}, "body": {"ru": "Запись"},
+                                              "sources": [{"object": f"obj:{one['id']}", "object_version": 1,
+                                                           "digest": digest, "quote": "журнал"}]})],
+                   agent="person:ann")
+    got = again.delete(f"/api/v1/documents/held/{digest}")
+    assert got.status_code == 409 and got.json()["code"] == "records" and got.json()["count"] == 1
+    assert len(_held_files(tmp_path)) == 2
+    other = rows[two["id"]]["digest"]
+    assert again.delete(f"/api/v1/documents/held/{other}").json() == {"deleted": 1}
+    assert len(_held_files(tmp_path)) == 1
+    # «Сохранить»: the held bytes go to «Загрузки», the store of copies stays empty
+    assert again.post("/api/v1/documents/held/save", json={}).json() == {"saved": 1}
+    assert (tmp_path / "docs" / "Загрузки" / "журнал.pdf").read_bytes() == _pdf("journal")
+    assert _held_files(tmp_path) == []
+    store = tmp_path / "objects"
+    assert not store.exists() or not any(p.is_file() for p in store.rglob("*"))
+    rows = {r["object"]: r for r in again.get("/api/v1/documents").json()["items"]}
+    assert rows[one["id"]]["state"] == "in_place"
+    # «Удалить» touches only rows «Без места»
+    assert again.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 0}
+
+
+def test_p6_4_the_ticket_of_pick_folder_works_once(serve, pg, tmp_path):
+    (tmp_path / "folder").mkdir()
+    client = _client(serve, tmp_path)
+    root = tmp_path / "state" / tickets.ADD
+    root.mkdir(parents=True, exist_ok=True)
+    ticket = "0193b7c2-5e1a-7d40-9f2e-0000000000bb"
+    (root / f"{ticket}.ready").write_text(json.dumps({"kind": "folder", "paths": [str(tmp_path / "folder")]}))
+    assert client.post("/api/v1/documents/find", json={"ticket": ticket}).json() == {"bound": 0}
+    got = client.post("/api/v1/documents/find", json={"ticket": ticket})
+    assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"
+    model = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    got = model.post("/api/v1/documents/find", json={"paths": [str(tmp_path / "folder")]})
+    assert got.status_code == 403 and got.json()["code"] == "person_required"      # П6.3
+
+
+def test_p10_36_the_snapshot_carries_the_held_bytes(serve, pg, dsn, tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    _drop(client, "без-места.pdf", _pdf("nowhere"))
+    made = backup.snapshot(dsn, tmp_path / "objects", tmp_path / "snapshots", docs=tmp_path / "docs",
+                           held=tmp_path / "state")
+    held = made["held"]
+    assert len(held) == 1 and made["objects"]["missing"] == []
+    copied = os.path.join(made["path"], "held", held[0]["file"])
+    assert open(copied, "rb").read() == _pdf("nowhere")
