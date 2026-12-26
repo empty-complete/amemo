@@ -42,7 +42,8 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
         id,
         fingerprint: id,
         generation: team.generation,
-        summary: "Review",
+        summary: "Save custom work style",
+        action: change.action,
         before: {},
         files: {},
         matches: [],
@@ -69,6 +70,9 @@ test("two reviewed style copies stay distinct, cancellation leaves the preset an
     await user.click(screen.getByText("Настроить характер"));
     await chooseValue(user, "Инициатива", "medium");
     await user.click(screen.getByRole("button", { name: "Посмотреть изменение" }));
+    // the change in Russian words, not the service's English summary
+    expect(await screen.findByText("Сохранён свой стиль")).toBeInTheDocument();
+    expect(screen.queryByText("Save custom work style")).toBeNull();
     await user.click(
       await screen.findByRole("button", { name: confirm ? "Подтвердить изменение" : "Отменить" }),
     );

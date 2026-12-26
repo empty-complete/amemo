@@ -4959,6 +4959,7 @@ components:
         fingerprint: {"type":"string"}
         generation: {"type":"integer"}
         summary: {"type":"string"}
+        action: {"type":"string","description":"The change: role, temporary, local, select, style, reset, restore, import, package or publish"}
         before: {"type":"object","additionalProperties":{"type":"string"}}
         files: {"type":"object","additionalProperties":{"type":"string"}}
         matches: {"type":"array","items":{"type":"string"}}

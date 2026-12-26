@@ -80,7 +80,9 @@ export function SpecialistEditor({ team, review, initial = "" }: EditorProps & {
       {role && (
         <>
           <p className="muted">
-            {role.purpose}
+            {role.builtin
+              ? t(`teamBuilder.purpose_${role.id}`, { defaultValue: role.purpose })
+              : role.purpose}
             {!role.available && " · " + t("teamBuilder.unavailable")}
           </p>
           {role.archive_suggested && <p>{t("teamBuilder.suggestion")}</p>}

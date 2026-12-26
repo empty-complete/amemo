@@ -4341,6 +4341,8 @@ export interface components {
             fingerprint: string;
             generation: number;
             summary: string;
+            /** @description The change: role, temporary, local, select, style, reset, restore, import, package or publish */
+            action?: string;
             before: {
                 [key: string]: string;
             };

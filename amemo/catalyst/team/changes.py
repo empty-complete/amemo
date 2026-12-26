@@ -278,6 +278,7 @@ def preview(conn, owner, runtime, repo, body, remote_factory=packages.GitHub):
             fingerprint=digest([owner, gen, str(id_), p]),
             generation=gen,
             summary=SUMMARIES[p["action"]],
+            action=p["action"],
             before=portable.documents(before),
             files=portable.documents(p["config"]),
             matches=p["matches"],
