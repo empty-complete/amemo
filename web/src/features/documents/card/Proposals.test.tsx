@@ -84,7 +84,14 @@ test("proposed tags from Zotero show as one line «Теги: 2»", async () => {
     http.get(`/api/v1/documents/${CARD}/proposals`, () =>
       HttpResponse.json({
         items: [
-          { id: P1, card: CARD, origin: "zotero", created: "2026-12-26T10:00:00Z", fields: [], tags: ["a", "b"] },
+          {
+            id: P1,
+            card: CARD,
+            origin: "zotero",
+            created: "2026-12-26T10:00:00Z",
+            fields: [],
+            tags: ["a", "b"],
+          },
         ],
       }),
     ),

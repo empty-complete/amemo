@@ -236,9 +236,7 @@ test("on the page of a team server a record of kind document opens as a note: th
   const record = views[A3];
   let asked = false;
   server.use(
-    http.get("/api/v1/session", () =>
-      HttpResponse.json({ ...session, owner: false, role: "member" }),
-    ),
+    http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false, role: "member" })),
     http.get("*/api/v1/documents/types", () => {
       asked = true;
       return problem(403, "off_in_team");
