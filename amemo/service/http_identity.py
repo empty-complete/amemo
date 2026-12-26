@@ -66,7 +66,7 @@ def fields(conn, agent: str, state) -> dict:
         return keyfile.view(conn, state, uid)
     except keyfile.KeyfileError:
         return {"id": None, "shown": None, "key": {"state": "no_work", "saved": None}, "was": [], "waiting": [],
-                "computers": [], "asks": []}
+                "computers": [], "asks": [], "personal": 0}
 
 
 async def open_window(request: Request) -> JSONResponse:

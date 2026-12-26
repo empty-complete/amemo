@@ -2,6 +2,7 @@
 // по cookie сама — токена нет, заголовка нет. Токен по умолчанию живёт до закрытия вкладки (sessionStorage);
 // «Запомнить на этом устройстве» — localStorage. Сам токен не попадает ни в адрес, ни в журналы.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { problemFromResponse } from "./errors";
 
 const KEY = "amemo.token";
 let token: string | null = read();
@@ -142,11 +143,15 @@ const download = (href: string, name: string) => {
 };
 
 /** Сохранить файл API туда, куда выберет человек: окно «Сохранить как» (File System Access — Chromium и WebView2
- * приложения), иначе — обычная загрузка в «Загрузки». name — имя по умолчанию; без него — из ответа службы.
- * Отмена окна — не ошибка. */
-export async function saveFile(url: string, name?: string): Promise<void> {
+ * приложения), иначе — обычная загрузка в «Загрузки». name — имя по умолчанию; без него — из ответа службы. init —
+ * запрос не GET (файл ключа: POST с паролем в теле). Отмена окна — не ошибка: ответ false — файл не записан; true —
+ * записан или ушёл в обычную загрузку (её отмену браузер не сообщает). */
+export async function saveFile(url: string, name?: string, init?: RequestInit): Promise<boolean> {
   const pick = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  if (!pick && !token) return download(url, name ?? "");
+  if (!pick && !token && !init) {
+    download(url, name ?? "");
+    return true;
+  }
   const choose = async (suggestedName: string) => {
     try {
       return await pick?.call(window, { suggestedName });
@@ -157,17 +162,25 @@ export async function saveFile(url: string, name?: string): Promise<void> {
   };
   // окно выбора — сразу по щелчку: браузер открывает его только в ответ на действие человека
   const early = name ? await choose(name) : undefined;
-  if (early === "cancel") return;
-  const r = await globalThis.fetch(url, { headers: authHeaders(), credentials: "same-origin" });
-  if (r.status === 401) return auth.require();
-  if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
+  if (early === "cancel") return false;
+  const headers = { ...authHeaders(), ...(init?.headers as Record<string, string> | undefined) };
+  const r = await globalThis.fetch(url, { ...init, headers, credentials: "same-origin" });
+  if (r.status === 401) {
+    auth.require();
+    return false;
+  }
+  if (!r.ok) throw await problemFromResponse(r);
   const fileName = name ?? nameFrom(r.headers.get("content-disposition")) ?? "amemo-file";
   const handle = early ?? (await choose(fileName));
-  if (handle === "cancel") return;
-  if (handle && r.body) return r.body.pipeTo(await handle.createWritable());
+  if (handle === "cancel") return false;
+  if (handle && r.body) {
+    await r.body.pipeTo(await handle.createWritable());
+    return true;
+  }
   const href = URL.createObjectURL(await r.blob());
   download(href, fileName);
   setTimeout(() => URL.revokeObjectURL(href), 60_000);
+  return true;
 }
 
 /** Имя файла из Content-Disposition: filename* (UTF-8) важнее простого filename. */

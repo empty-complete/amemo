@@ -5854,6 +5854,8 @@ export interface components {
             computers?: Record<string, never>[];
             /** @description Questions about ids (net-6) */
             asks?: Record<string, never>[];
+            /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
+            personal?: number;
         };
         /** @description What opens a key: the password of the saved key, the 12 words, or a key file with its password */
         KeyOpener: {

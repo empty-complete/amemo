@@ -6825,6 +6825,7 @@ components:
         waiting: { type: array, items: { type: object }, description: "Crystals where the id waits (net-6)" }
         computers: { type: array, items: { type: object }, description: "Computers of the person (net-6)" }
         asks: { type: array, items: { type: object }, description: "Questions about ids (net-6)" }
+        personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
 
     KeyOpener:
       type: object

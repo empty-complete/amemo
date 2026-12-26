@@ -276,7 +276,7 @@ def view(conn, state: Path | str, uid: uuid.UUID) -> dict:
     return {"id": id_, "shown": keys.shown(id_) if id_ else None,
             "key": {"state": found["state"], "saved": found["saved"]},
             "was": [{"id": w, "shown": keys.shown(w)} for w in was if w != id_],
-            "waiting": [], "computers": [], "asks": []}
+            "waiting": [], "computers": [], "asks": [], "personal": personal_records(conn)}
 
 
 # --- сделать ---

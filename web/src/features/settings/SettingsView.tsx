@@ -38,7 +38,7 @@ import { UpdatesSection } from "../updates/UpdatesSection";
 import { useMentionKind } from "../write/mentionKind";
 import { CrystalsSection } from "./CrystalsSection";
 import { DocumentSettings } from "./DocumentSettings";
-import { PersonId } from "./PersonId";
+import { Identity, ServerKeyLine } from "./identity/Identity";
 import { useProfileName } from "./profile";
 import { Row, Switch } from "./Row";
 import {
@@ -474,10 +474,20 @@ function useSections(onMine: () => void): Section[] {
           ),
           render: () => <DisplayName />,
         },
-        // one wide row with the adopt form under it; only the person of their own service has it
+        // «Мой id» and «Личный ключ» (net-5): only the person of their own amemo; a server page says one line
         ...(session.data?.agent.startsWith("person:") && session.data.local
-          ? [{ id: "person-id", label: t("settings.id"), wide: true, render: () => <PersonId /> }]
-          : []),
+          ? [
+              {
+                id: "person-key",
+                label: t("identity.key"),
+                hint: t("identity.my_id"),
+                wide: true,
+                render: () => <Identity />,
+              },
+            ]
+          : session.data?.role
+            ? [{ id: "person-key", label: t("identity.key"), render: () => <ServerKeyLine /> }]
+            : []),
         { id: "language", label: t("settings.language"), render: () => <Language /> },
         { id: "updates", label: t("updates.title"), wide: true, render: () => <UpdatesSection /> },
         { id: "about", label: t("settings.s_about"), wide: true, render: () => <About /> },
