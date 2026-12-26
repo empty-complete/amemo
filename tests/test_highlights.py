@@ -26,6 +26,23 @@ def test_p9_8_highlights_saved_in_the_pdf_are_read_without_zotero(tmp_path):
     assert got[0]["comment"] == "the main figure" and got[0]["page_label"] == "34"
 
 
+def test_read5_pages6_a_pdf_with_many_marks_is_read_within_limits(tmp_path, monkeypatch):
+    path = make(tmp_path / "many.pdf", PAGES, [
+        (2, "lose a third of the heat", None, "highlight"),
+        (3, "in January", None, "underline")])
+    monkeypatch.setattr(highlights, "_CACHE", {})
+    monkeypatch.setattr(highlights, "MAX_ANNOTS", 1)
+    assert [h["text"] for h in highlights.of_pdf(path)] == ["lose a third of the heat"]
+    monkeypatch.setattr(highlights, "_CACHE", {})
+    monkeypatch.setattr(highlights, "MAX_ANNOTS", 2000)
+    monkeypatch.setattr(highlights, "DEADLINE", -1.0)          # time is up before the first page
+    assert highlights.of_pdf(path) == []
+    monkeypatch.setattr(highlights, "DEADLINE", 4.0)
+    assert highlights.of_pdf(path) == []                       # the same file is not read again: the answer is kept
+    monkeypatch.setattr(highlights, "_CACHE", {})
+    assert len(highlights.of_pdf(path)) == 2
+
+
 def test_p9_8_missing_fields_of_a_zotero_highlight_do_not_stop_the_reading():
     bare = annotations.parse({"key": "H2J3K4L5", "version": 3, "data": {
         "itemType": "annotation", "parentItem": "P2Q3R4S5", "annotationText": "brackets lose a third"}})

@@ -57,37 +57,72 @@ def _hex(color) -> str | None:
     return "#" + "".join(f"{max(0, min(255, round(c * 255))):02x}" for c in color)
 
 
+# a PDF from outside must not hold a thread and a connection of the service for minutes (read-5 pages-6): at most so
+# many annotations a file and quadrilaterals an annotation, texts cut as in annotations.py, a few seconds in all
+MAX_ANNOTS = 2000
+MAX_QUADS = 200
+TEXT_MAX = 20000
+DEADLINE = 4.0
+_CACHE: dict[tuple, list[dict]] = {}
+_CACHE_SIZE = 16
+
+
 def of_pdf(file: Path) -> list[dict]:
     """Выделения и подчёркивания, сохранённые в PDF: текст под четырёхугольниками выделения (слова, центр которых в
     нём), страница файла (с единицы), печатная (подпись страницы), комментарий и цвет. Битый или зашифрованный PDF —
-    пустой список: это не ошибка Zotero и не повод ронять карточку."""
+    пустой список: это не ошибка Zotero и не повод ронять карточку. Пределы MAX_ANNOTS, MAX_QUADS и DEADLINE: сверх
+    них — то, что успели прочесть; ответ помнится по пути, размеру и времени файла."""
+    try:
+        st = Path(file).stat()
+        key = (str(file), st.st_size, st.st_mtime_ns)
+    except OSError:
+        return []
+    if key in _CACHE:
+        return [dict(h) for h in _CACHE[key]]
+    out = _read_pdf(file)
+    if len(_CACHE) >= _CACHE_SIZE:
+        _CACHE.pop(next(iter(_CACHE)))
+    _CACHE[key] = out
+    return [dict(h) for h in out]
+
+
+def _read_pdf(file: Path) -> list[dict]:
+    import time
+
     import pymupdf
 
     out: list[dict] = []
+    until = time.monotonic() + DEADLINE
+    seen = 0
     try:
         with pymupdf.open(file) as doc:
             if not doc.is_pdf or doc.needs_pass:
                 return []
             for page in doc:
+                if seen >= MAX_ANNOTS or time.monotonic() > until:
+                    break
                 annots = list(page.annots(types=(pymupdf.PDF_ANNOT_HIGHLIGHT, pymupdf.PDF_ANNOT_UNDERLINE)))
                 if not annots:
                     continue
                 words = page.get_text("words")
                 for annot in annots:
-                    verts = annot.vertices or []
+                    seen += 1
+                    if seen > MAX_ANNOTS or time.monotonic() > until:
+                        break
+                    verts = (annot.vertices or [])[:MAX_QUADS * 4]
                     rects = [pymupdf.Quad(verts[i:i + 4]).rect for i in range(0, len(verts) - 3, 4)] or [annot.rect]
                     picked = []
                     for w in words:
                         cx, cy = (w[0] + w[2]) / 2, (w[1] + w[3]) / 2
                         if any(r.x0 <= cx <= r.x1 and r.y0 <= cy <= r.y1 for r in rects):
                             picked.append(w[4])
-                    text = " ".join(picked).strip()
+                    text = " ".join(picked).strip()[:TEXT_MAX]
                     if not text:
                         continue
                     info = annot.info or {}
                     out.append({
                         "page": page.number + 1, "page_label": page.get_label() or None, "text": text,
-                        "comment": (info.get("content") or "").strip() or None,
+                        "comment": (info.get("content") or "").strip()[:TEXT_MAX] or None,
                         "color": _hex((annot.colors or {}).get("stroke")),
                         "kind": "highlight" if annot.type[0] == pymupdf.PDF_ANNOT_HIGHLIGHT else "underline"})
     except (RuntimeError, ValueError, OSError, pymupdf.mupdf.FzErrorBase):
