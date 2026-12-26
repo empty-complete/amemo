@@ -137,16 +137,22 @@ def test_an_unsent_batch_is_reverted_at_home(local, two):
 
 
 def test_a_link_the_server_has_is_not_withdrawn_and_says_why(two):
-    a = two["a"]
-    first, second = rid(a.write(doc("Первая"))), rid(a.write(doc("Вторая")))
-    a.write(links=[{"rel": "see_also", "src": f"atm:{first}", "dst": f"atm:{second}"}])
+    a, server = two["a"], two["server"]
+    # both records and their link in one batch: the link is made here, and the test fails if it is not
+    made = a.write(doc("Первая", ref="@p"), doc("Вторая", ref="@q"),
+                   links=[{"rel": "see_also", "src": "@p", "dst": "@q"}])
+    first, second = (uuid.UUID(str(r["record_id"])) for r in made["records"])
     a.exchange()
-    link = a.conn.execute("SELECT id FROM link WHERE src_atom = %s AND dst_atom = %s", (first, second)).fetchone()
-    if link is None:
-        pytest.skip("no semantic link between two cloud records here")
+    link = a.conn.execute("SELECT id FROM link WHERE src_atom = %s AND dst_atom = %s AND rel = 'see_also'",
+                          (first, second)).fetchone()
+    assert link is not None, "the batch did not make the link between the two cloud records"
+    assert a.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (link[0],)).fetchone(), "the server has no link"
+    assert server.execute("SELECT 1 FROM link WHERE src_atom = %s AND dst_atom = %s AND rel = 'see_also'",
+                          (first, second)).fetchone()
     with pytest.raises(api.Conflict) as e:
         api.link_withdraw(a.conn, link[0], agent=a.agent, can_write=True, owner=a.agent, reason="не нужна")
     assert e.value.code == "cloud_link"
+    assert a.conn.execute("SELECT retired_at FROM link WHERE id = %s", (link[0],)).fetchone()[0] is None
 
 
 def test_a_folder_with_cloud_records_is_renamed_on_the_server_only(local, two):
