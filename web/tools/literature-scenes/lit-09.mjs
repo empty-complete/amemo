@@ -6,7 +6,10 @@ export default ({ t, open, shot }) => ({
       (route) => route.fulfill({ json: { not_found: 3, changed: 1 } }),
     );
     await open(page, "/ui/documents");
-    await page.getByRole("button", { name: t("docs.do.more") }).click();
+    await page
+      .locator(".docs-page__head")
+      .getByRole("button", { name: t("docs.do.more") })
+      .click();
     await page.getByRole("button", { name: t("docs.do.check") }).click();
     await page.getByRole("status").first().waitFor();
     await shot(page, "lit09-check-files");

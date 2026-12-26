@@ -2,11 +2,13 @@
 // on the page, the filters and the search, the top lines. The rows come from GET /documents without offset (lit-15):
 // a card by its title, or a file without a card by its name, a page at a time by a cursor. The side panel of
 // documents (DocumentsPanel) still lives beside it; lit-17b takes it away.
+import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, type DragEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { AddDocument } from "./AddDocument";
 import { addBytes } from "./addBytes";
@@ -36,13 +38,13 @@ function More() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
-    <span className="docs-more">
+    <span className="docs-menu">
       <Button size="sm" variant="ghost" aria-expanded={open} onPress={() => setOpen(!open)}>
         <Icon name="more" />
         {t("docs.do.more")}
       </Button>
       {open && (
-        <span className="docs-more__list">
+        <span className="docs-menu__list">
           {ACTIONS.map((Action, i) => (
             <Action key={String(i)} />
           ))}

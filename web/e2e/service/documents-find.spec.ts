@@ -48,7 +48,7 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await expect(block.getByText(/^Найдено 1 из \d+$/)).toBeVisible();
 
   await page.goto("./documents");
-  await page.getByRole("button", { name: "Ещё" }).click();
+  await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Проверить файлы" }).click();
   await expect(page.getByText(/^Не найдено: \d+ · Изменилось: \d+$/)).toBeVisible();
 });

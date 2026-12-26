@@ -267,8 +267,8 @@ fieldset.docs-filters__set {
   display: grid;
   gap: var(--s-xs);
 }
-.docs-more,
-.docs-more__list,
+.docs-menu,
+.docs-menu__list,
 .docs-action {
   display: inline-flex;
   flex-wrap: wrap;
