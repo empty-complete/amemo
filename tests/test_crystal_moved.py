@@ -69,6 +69,14 @@ def test_an_old_a_foreign_a_plain_or_a_future_statement_is_refused(change, code)
     assert e.value.code == code
 
 
+@pytest.mark.parametrize("n", [0, 2**31, 3_000_000_000])
+def test_read6_a_move_number_outside_an_integer_is_refused(n):
+    owner = _pair()
+    with pytest.raises(about.AboutError) as e:
+        about.judge_moved(statement(owner, n=n), owner_id=owner.id(), crystal=CRYSTAL, moved_n=None)
+    assert e.value.code == "bad_request"
+
+
 def test_a_pasted_address_must_be_the_one_of_the_statement():
     owner = _pair()
     with pytest.raises(about.AboutError) as e:
@@ -204,3 +212,13 @@ def test_go_there_previews_and_connects_the_same_row_at_the_new_address(kb, monk
         (rid, "https://new.example.org", "new")
     assert kb.execute("SELECT count(*) FROM sync_outbox WHERE remote = %s AND state = 'unsent'",
                       (rid,)).fetchone()[0] == unsent
+
+
+def test_read6_a_hostile_page_does_not_take_the_crystal_list_away(kb):
+    from amemo import api
+    thief = _pair()
+    lab, _ = _connected(kb, thief.id())
+    kb.execute("UPDATE remote SET url = 'https://new.example.org' WHERE crystal = %s", (lab,))
+    about.store(kb, lab, {"hash": "h2", "moved": statement(thief, crystal=lab, n=3_000_000_000)})
+    listed = {c["id"]: c for c in api.crystal_list(kb)["crystals"]}
+    assert listed[str(lab)]["remote"]["moved"] is None
