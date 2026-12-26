@@ -1,0 +1,73 @@
+{
+ "about": "Expected lines of elsevier-with-titles.csl for tests/fixtures/cite/cards.json in the order of the style (language words: English; Russian too for the styles without their own language). Checked by hand against the description of the style.",
+ "en": [
+  [
+   "article_ru",
+   "[1] А.Н. Колмогоров, Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса, Доклады Академии наук СССР 30 (1941) 299–303."
+  ],
+  [
+   "article_en",
+   "[2] J.D. Watson, F.H.C. Crick, Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid, Nature 171 (1953) 737–738. https://doi.org/10.1038/171737a0."
+  ],
+  [
+   "book_1",
+   "[3] Г.М. Фихтенгольц, Курс дифференциального и интегрального исчисления, 8th ed., Физматлит, Москва, 2003."
+  ],
+  [
+   "book_3",
+   "[4] I. Goodfellow, Y. Bengio, A. Courville, Deep learning, MIT Press, Cambridge, MA, 2016."
+  ],
+  [
+   "book_4",
+   "[5] T.H. Cormen, C.E. Leiserson, R.L. Rivest, C. Stein, Introduction to algorithms, 3rd ed., MIT Press, Cambridge, MA, 2009."
+  ],
+  [
+   "book_5",
+   "[6] A. Gelman, J.B. Carlin, H.S. Stern, D.B. Dunson, A. Vehtari, D.B. Rubin, Bayesian data analysis, 3rd ed., CRC Press, Boca Raton, 2013."
+  ],
+  [
+   "chapter",
+   "[7] C.A.R. Hoare, Notes on data structuring, in: Structured Programming, Academic Press, London, 1972: pp. 83–174."
+  ],
+  [
+   "paper",
+   "[8] S. Brin, L. Page, The anatomy of a large-scale hypertextual Web search engine, in: Seventh International World Wide Web Conference, Brisbane, 1998: pp. 107–117."
+  ],
+  [
+   "standard",
+   "[9] СП 20.13330.2016 Нагрузки и воздействия, (2018)."
+  ],
+  [
+   "thesis",
+   "[10] C.E. Shannon, A symbolic analysis of relay and switching circuits, Master's thesis, Massachusetts Institute of Technology, 1940."
+  ],
+  [
+   "thesis_abstract",
+   "[11] Г.Я. Перельман, Седловые поверхности в евклидовых пространствах, автореферат диссертации на соискание ученой степени кандидата физико-математических наук, 1990."
+  ],
+  [
+   "report",
+   "[12] V. Bush, Science, the endless frontier: a report to the President, United States Government Printing Office, Washington, 1945."
+  ],
+  [
+   "patent",
+   "[13] A.G. Bell, Improvement in telegraphy, 174465, 1876."
+  ],
+  [
+   "law",
+   "[14] 152-ФЗ О персональных данных, 2006."
+  ],
+  [
+   "webpage",
+   "[15] Научная электронная библиотека eLIBRARY.RU, (n.d.). https://elibrary.ru/ (accessed December 24, 2026)."
+  ],
+  [
+   "deposited",
+   "[16] М.П. Иванова, Расчёт стеклянных рёбер на устойчивость, (2001)."
+  ],
+  [
+   "sparse",
+   "[17] Записка о кристаллах, (n.d.)."
+  ]
+ ]
+}

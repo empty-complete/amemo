@@ -60,6 +60,7 @@ NOT_ENUM = {
     ("object_held", "source"),
     ("file_request", "host"), ("file_request", "state"),
     ("doc_job", "state"),
+    ("bib_style", "origin"),  # стиль списка (0075): из коробки или добавлен человеком — местная таблица
     ("catalyst_destination", "purpose"),
     ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено

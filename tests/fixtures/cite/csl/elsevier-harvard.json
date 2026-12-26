@@ -1,0 +1,73 @@
+{
+ "about": "Expected lines of elsevier-harvard.csl for tests/fixtures/cite/cards.json in the order of the style (language words: English; Russian too for the styles without their own language). Checked by hand against the description of the style.",
+ "en": [
+  [
+   "law",
+   "152-ФЗ О персональных данных, 2006. Собрание законодательства Российской Федерации."
+  ],
+  [
+   "patent",
+   "Bell, A.G., 1876. Improvement in telegraphy. 174465."
+  ],
+  [
+   "paper",
+   "Brin, S., Page, L., 1998. The anatomy of a large-scale hypertextual Web search engine, in: Seventh International World Wide Web Conference. Brisbane, pp. 107–117."
+  ],
+  [
+   "report",
+   "Bush, V., 1945. Science, the endless frontier: a report to the President. United States Government Printing Office, Washington."
+  ],
+  [
+   "book_4",
+   "Cormen, T.H., Leiserson, C.E., Rivest, R.L., Stein, C., 2009. Introduction to algorithms, 3rd ed. MIT Press, Cambridge, MA."
+  ],
+  [
+   "book_5",
+   "Gelman, A., Carlin, J.B., Stern, H.S., Dunson, D.B., Vehtari, A., Rubin, D.B., 2013. Bayesian data analysis, 3rd ed. CRC Press, Boca Raton."
+  ],
+  [
+   "book_3",
+   "Goodfellow, I., Bengio, Y., Courville, A., 2016. Deep learning. MIT Press, Cambridge, MA."
+  ],
+  [
+   "chapter",
+   "Hoare, C.A.R., 1972. Notes on data structuring, in: Structured Programming. Academic Press, London, pp. 83–174."
+  ],
+  [
+   "thesis",
+   "Shannon, C.E., 1940. A symbolic analysis of relay and switching circuits (Master's thesis). Massachusetts Institute of Technology, Cambridge, MA."
+  ],
+  [
+   "article_en",
+   "Watson, J.D., Crick, F.H.C., 1953. Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid. Nature 171, 737–738. https://doi.org/10.1038/171737a0"
+  ],
+  [
+   "sparse",
+   "Записка о кристаллах, n.d."
+  ],
+  [
+   "deposited",
+   "Иванова, М.П., 2001. Расчёт стеклянных рёбер на устойчивость."
+  ],
+  [
+   "article_ru",
+   "Колмогоров, А.Н., 1941. Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса. Доклады Академии наук СССР 30, 299–303."
+  ],
+  [
+   "webpage",
+   "Научная электронная библиотека eLIBRARY.RU [WWW Document], n.d. URL https://elibrary.ru/ (accessed 12.24.26)."
+  ],
+  [
+   "thesis_abstract",
+   "Перельман, Г.Я., 1990. Седловые поверхности в евклидовых пространствах (автореферат диссертации на соискание ученой степени кандидата физико-математических наук). Ленинград."
+  ],
+  [
+   "standard",
+   "СП 20.13330.2016 Нагрузки и воздействия, 2018."
+  ],
+  [
+   "book_1",
+   "Фихтенгольц, Г.М., 2003. Курс дифференциального и интегрального исчисления, 8th ed. Физматлит, Москва."
+  ]
+ ]
+}
