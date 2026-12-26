@@ -96,8 +96,9 @@ export function Lookup({
     mutationFn: async (chosen: Pick[]) =>
       data(await api.POST("/documents/lookup/apply", { body: { job: job ?? "", picks: chosen } })),
     onSuccess: (r) => {
-      void client.invalidateQueries({ queryKey: ["documents"] });
-      void client.invalidateQueries({ queryKey: ["document-card"] });
+      // the open card reads its fields from ["record"] and its proposals from ["card-proposals"] (documents-pages-4)
+      for (const key of [["documents"], ["document-card"], ["record"], ["card-proposals"]])
+        void client.invalidateQueries({ queryKey: key });
       if (r.refused.length) {
         setRefused(r.refused);
         setPicks([]);

@@ -128,6 +128,31 @@ test("one card with one sure match shows the reference line with Correct and Not
   expect(screen.getByText("Отозвана")).toBeInTheDocument();
 });
 
+test("«Верно» reads the open card and its proposals again (documents-pages-4)", async () => {
+  server.use(
+    http.post("/api/v1/documents/lookup", async ({ request }) => {
+      const body = (await request.json()) as { search?: boolean; job?: string };
+      if (!body.search && !body.job)
+        return HttpResponse.json({ recipients: [{ to: "doi", count: 1 }], cards: 1 });
+      return HttpResponse.json({
+        job: { ...job("done"), total: 1, done: 1 },
+        results: [{ card: card(1), label: {}, state: "found", to: "doi", candidates: [candidate(1, true)] }],
+      });
+    }),
+    http.post("/api/v1/documents/lookup/apply", () =>
+      HttpResponse.json({ written: 1, proposals: 0, skipped: 0, cards: [card(1)], refused: [] }),
+    ),
+  );
+  const closed = vi.fn();
+  const { client } = await renderWithApp(<Lookup cards={[card(1)]} onClose={closed} />);
+  const asked = vi.spyOn(client, "invalidateQueries");
+  await userEvent.click(await screen.findByRole("button", { name: "Искать" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Верно" }));
+  await waitFor(() => expect(closed).toHaveBeenCalled());
+  const keys = asked.mock.calls.map(([f]) => JSON.stringify((f as { queryKey?: unknown })?.queryKey));
+  expect(keys).toEqual(expect.arrayContaining(['["record"]', '["card-proposals"]']));
+});
+
 test("a running set opened by its job shows the count and «Стоп» in the window, and a press outside keeps it", async () => {
   // text-lookup-2: the count and «Стоп» were only in the job bar behind the window; a press there closed the
   // window, and the answers of the job could be reached no more
