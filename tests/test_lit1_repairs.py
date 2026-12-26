@@ -197,3 +197,20 @@ def test_an_export_goes_through_without_an_edition_that_is_gone_and_names_it(kb,
     assert made["counts"]["files"] == 1 and "узел.md v1" in made["warnings"][0]
     with zipfile.ZipFile(tmp_path / "notes.zip") as z:
         assert (docs / MD).read_bytes() in [z.read(n) for n in z.namelist()]
+
+
+# --- lost-3, readers-4: личная база становится сервером команды ---
+
+def test_team_init_copies_the_files_in_place_and_names_what_it_could_not(kb, store, docs):
+    from amemo import team
+    kept = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    (docs / "отчёт.md").write_text("# Отчёт\n\nПервая.\n", encoding="utf-8")
+    old = objects.ingest(kb, store, docs, "отчёт.md", agent=PERSON)
+    (docs / "отчёт.md").write_text("# Отчёт\n\nВторая.\n", encoding="utf-8")
+    new = objects.ingest(kb, store, docs, "отчёт.md", agent=PERSON)
+    result = team.init(kb, store=store, agent=PERSON)
+    assert sorted((v["object"], v["n"]) for v in result["not_copied"]) == \
+        [(str(old.object_id), 1), (str(new.object_id), 2)]                   # v1 ушла, v2 не встаёт следом
+    assert objects.file_state(kb, store, kept.object_id, 1) == "copy"
+    # версия до режима команды читается по известному пути
+    assert objects.file_state(kb, store, new.object_id, 2) == "in_place"

@@ -564,11 +564,12 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
     документов (object_path). Только в личной базе: на сервере команды байты всегда копия."""
     from . import team
 
-    if team.initialised(conn):
-        return set()
+    # на сервере команды — только версии, записанные до режима команды (их файл мог остаться на месте, lost-3)
+    before = ("AND v.recorded_at < (SELECT (value ->> 'since')::timestamptz FROM meta WHERE key = 'team')"
+              if team.initialised(conn) else "")
     return {(str(object_id), n) for object_id, n in conn.execute(
         "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND EXISTS (SELECT 1 FROM "
-        "object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest)")}
+        "object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) " + before)}
 
 
 def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, versions: list[dict],

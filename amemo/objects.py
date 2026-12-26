@@ -303,7 +303,9 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
         found = _copy_file(store, other, m, digest)
         if found is not None:
             return found, "copy"
-    if not _team_server(conn):
+    if not _team_server(conn) or _before_team(conn, object_id, n):
+        # сервер команды читает папку документов только для версий, записанных до режима команды, и только по
+        # известному пути (object_path), никогда по пути из запроса (рецензия lost-3)
         found = _in_docs(conn, store.docs, digest, size, None if among is None else [object_id, *among])
         if found is not None:
             return found, "in_place"
@@ -822,6 +824,40 @@ def message(conn: psycopg.Connection, title: str) -> Version:
 def _team_server(conn) -> bool:
     from . import team
     return team.initialised(conn)
+
+
+def _before_team(conn, object_id: uuid.UUID, n: int) -> bool:
+    """Версия записана до того, как база стала сервером команды (meta.team.since)."""
+    row = conn.execute("SELECT v.recorded_at < (SELECT (value ->> 'since')::timestamptz FROM meta WHERE key = 'team') "
+                       "FROM object_version v WHERE v.object_id = %s AND v.n = %s", (object_id, n)).fetchone()
+    return bool(row and row[0])
+
+
+def copy_in_place(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> list[dict]:
+    """Перед режимом команды: каждая версия, найденная на месте, — копией в хранилище, по порядку номеров, пока номера
+    идут подряд (хранилище держит версии подряд). Ответ — версии, которые скопировать не удалось: {object, n, name}.
+    Отказа нет: старая редакция часто ушла навсегда (рецензия lost-3, readers-4)."""
+    _require_autocommit(conn)
+    left: list[dict] = []
+    with conn.transaction():
+        _lock(conn)
+        init_store(conn, store)
+        rows = conn.execute("SELECT v.object_id, v.n, v.digest, o.original_name FROM object_version v "
+                            "JOIN object o ON o.id = v.object_id WHERE v.digest IS NOT NULL "
+                            "ORDER BY v.object_id, v.n").fetchall()
+        for object_id, n, digest, name in rows:
+            if _copy_file(store, object_id, n, digest) is not None:
+                continue
+            found, how = _find(conn, store, object_id, n)
+            if found is not None and store.head(object_id) == n - 1:
+                try:
+                    store.add_version(object_id, n, found, name or "file", digest, user=agent,
+                                      message="amemo team init: the file in place is copied")
+                    continue
+                except StoreError:
+                    pass
+            left.append({"object": str(object_id), "n": n, "name": name})
+    return left
 
 
 def require_accepted(conn, path: str) -> None:

@@ -167,11 +167,17 @@ def state(conn: psycopg.Connection) -> dict:
     return {"team": True, "since": since, "admins": admins, "admin_invitations": pending, "members": members}
 
 
-def init(conn: psycopg.Connection, *, days: int | None = None) -> dict:
+def init(conn: psycopg.Connection, *, days: int | None = None, store=None, agent: str = "person:admin") -> dict:
     """Включить режим команды и создать первое приглашение администратора (код — в ответе, один раз). Режим уже
-    включён и есть действующий администратор или ждущее приглашение администратора — ничего нового: состояние."""
+    включён и есть действующий администратор или ждущее приглашение администратора — ничего нового: состояние.
+    store — хранилище с папкой документов: до включения файлы на месте копируются в него (сервер отдаёт участникам
+    копии); not_copied в ответе — версии, которые скопировать не удалось."""
     db.require_autocommit(conn)
     fresh = False
+    not_copied: list[dict] = []
+    if store is not None and not initialised(conn):
+        from . import objects
+        not_copied = objects.copy_in_place(conn, store, agent=agent)
     with conn.transaction():
         _lock(conn)
         if not initialised(conn):
@@ -193,9 +199,9 @@ def init(conn: psycopg.Connection, *, days: int | None = None) -> dict:
         _lock(conn)
         now = state(conn)
         if now["admins"] or now["admin_invitations"]:
-            return {**now, "created": False}
+            return {**now, "created": False, "not_copied": not_copied}
         made = _invite(conn, role="admin", member=None, expires=_expires(days, None), actor=None)
-    return {**state(conn), "created": True, "invitation": made}
+    return {**state(conn), "created": True, "invitation": made, "not_copied": not_copied}
 
 
 # --- приглашения ---
