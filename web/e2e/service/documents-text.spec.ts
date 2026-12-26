@@ -25,7 +25,7 @@ test("«Забыть текст» on a document and «Забыть лишний�
   // the card is named by the largest text of its first page (lit-20)
   await page.getByRole("link", { name: "Wind survey of the site, three winter months", exact: true }).click();
   const block = page.getByRole("region", { name: "Файл" });
-  await block.getByRole("button", { name: "Ещё" }).click();
+  await block.getByRole("button", { name: "Ещё", exact: true }).click();
   await block.getByRole("button", { name: "Забыть текст" }).click();
   const forgotten = page.waitForResponse((r) => r.url().includes("/forget-text") && r.ok());
   await block.getByRole("button", { name: "Забыть", exact: true }).click();

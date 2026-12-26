@@ -8,7 +8,7 @@
 -- bib_import: one imported file, for the person's own memory of it (name, format, encoding, entries).
 -- Both are tables of this computer only: they go to the backup with the base, never to an exchange or a cloud crystal.
 CREATE TABLE bib_export (
-    id            uuid PRIMARY KEY,
+    id            uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     place         text NOT NULL CHECK (place <> ''),
     host          text NOT NULL CHECK (host IN ('win', 'wsl', 'posix')),
     format        text NOT NULL CHECK (format IN ('bibtex', 'ris', 'csl')),
@@ -19,7 +19,7 @@ CREATE TABLE bib_export (
 );
 
 CREATE TABLE bib_import (
-    id         uuid PRIMARY KEY,
+    id         uuid PRIMARY KEY CHECK (id::text ~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab]'),
     file_name  text NOT NULL,
     format     text NOT NULL CHECK (format IN ('bibtex', 'ris', 'csl')),
     encoding   text NOT NULL,

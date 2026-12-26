@@ -40,6 +40,8 @@ def test_digest_layout_keeps_one_object_per_fingerprint_and_drops_it(tmp_path):
 
 
 def test_p6_15_version_3_is_kept_without_1_and_2_and_two_documents_share_one_copy(pg, store, tmp_path):
+    from amemo import db
+    db.prepare(pg)              # a base of a person keeps files in place: versions 1 and 2 edited away are no lost copy
     file = make_pdf(tmp_path / "work" / "отчёт.pdf", [PAGE])
     v1 = _add(pg, store, file)
     for text in ("<p>Вторая редакция отчёта.</p>", "<p>Третья редакция отчёта, итог.</p>"):

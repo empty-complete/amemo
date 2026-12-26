@@ -30,11 +30,15 @@ _URL_CODES = {ch: f"%{ord(ch):02X}" for ch in "\\{}^ "}
 
 
 def _letter(ch: str, path: bool = False) -> str:
+    if path:
+        # a path as it is on the disk, or JabRef and Zotero cannot open it (C:\\a_b\\é.pdf): only a brace would
+        # break the entry
+        return _TEX[ch] if ch in "{}" else ch
     if ch in _LETTER:
         return _LETTER[ch]
     if ch in _SPECIAL:
         return _SPECIAL[ch]
-    if ch in _TEX and not (path and ch == "\\"):
+    if ch in _TEX:
         return _TEX[ch]
     if ord(ch) < 128 or translit.has_cyrillic(ch):
         return ch
@@ -50,7 +54,8 @@ def _letter(ch: str, path: bool = False) -> str:
 
 
 def tex(text, path: bool = False) -> str:
-    """Текст поля: знаки & % _ # $ экранированы, \\ { } ~ ^ — словами TeX, латинская буква со знаком — командой."""
+    """Текст поля: знаки & % _ # $ экранированы, \\ { } ~ ^ — словами TeX, латинская буква со знаком — командой.
+    path — путь файла: всё как есть, кроме фигурных скобок."""
     return "".join(_letter(ch, path) for ch in str(text or "").replace("\n", " ").strip())
 
 

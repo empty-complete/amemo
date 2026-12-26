@@ -4,6 +4,8 @@ itself. П4.13, П10.13, П10.26, П10.28, the main road of П10.1 with the serv
 server). The tests run only in CI."""
 import hashlib
 
+import pytest
+
 from amemo import objects, records, sync
 from sync_support import doc
 from test_service_write import V1
@@ -47,7 +49,7 @@ def test_a_record_whose_file_is_not_sent_arrives_with_an_honest_state_and_no_byt
     # П10.28: the choice is written by the publication itself and survives a restart before the sending
     assert a.conn.execute("SELECT send FROM cloud_file WHERE digest = %s", (version.digest,)).fetchone() == (False,)
     a.exchange()
-    assert not [s for s in a.transport.sent if s["method"] == "PUT"]          # no bytes left
+    assert not [s for s in a.transport.sent if s["method"] == "PUT" and "/sync/objects/" in s["path"]]   # no bytes
     [wire] = objects_sent(a)
     assert wire["versions"][0]["stored"] is False and wire["versions"][0]["digest"] == version.digest
     assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (version.digest,)).fetchone() == (None,)
@@ -156,11 +158,13 @@ def test_a_choice_not_to_send_does_not_go_to_an_older_server(two):
     a = two["a"]
     older_server(a)
     record, version = cite(a)
-    publish(a, record, files={version.digest: False})
+    # the click itself is refused with the reason, before anything waits in the outbox (outgoing.batch)
+    with pytest.raises(sync.SyncError) as refused:
+        publish(a, record, files={version.digest: False})
+    assert refused.value.code == "server_too_old"
     a.exchange()
     assert not objects_sent(a)
-    report = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone()
-    assert report[0] == "rejected" and report[1]["issues"][0]["code"] == "server_too_old"
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone() == (0,)
 
 
 # --- П4.13, П10.26 ---

@@ -84,6 +84,9 @@ def test_export_lists_3_tex_signs_of_a_card_never_run_or_break_the_file():
     assert "doi = {10.1/x%7D,%20note=%7Bhi}" in text and "url = {https://x.org/a%20b%5Cc}" in text
     card = {"id": "atm:1", "bib": CARDS["book_3"], "key": "k"}
     assert "file = {C:\\Users\\u\\Deep.pdf}" in bibtex.write([card], paths={"atm:1": ["C:\\Users\\u\\Deep.pdf"]})
+    # a path is written as it is on the disk: \\_ or a TeX accent would point other programs to no file
+    assert "file = {/home/u/my_notes/Café & 50%.pdf}" in bibtex.write(
+        [card], paths={"atm:1": ["/home/u/my_notes/Café & 50%.pdf"]})
 
 
 def test_export_lists_7_an_edited_book_keeps_its_editors():

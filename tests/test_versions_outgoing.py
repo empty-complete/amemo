@@ -441,7 +441,7 @@ def test_file_names_are_listed(two, tmp_path):
     rid = personal(a, doc("С файлом", attachments=[{"object": f"obj:{obj.object_id}", "object_version": obj.n}]))
     built = outgoing.build(a.conn, rid, crystal=a.crystal)
     assert [f["name"] for f in built["files"]] == ["Смета.md"]
-    assert set(built["files"][0]) == {"object", *outgoing.OBJECT_FIELDS}
+    assert set(built["files"][0]) == {"object", *outgoing.OBJECT_FIELDS, "send"}    # send: the choice of lit-29
 
 
 def test_the_digest_is_the_same_for_the_same_text():
@@ -634,8 +634,8 @@ def test_two_records_cite_one_file_and_the_second_is_published_after_the_first_w
 
 @pytest.mark.parametrize("readable", [True, False])
 def test_sending_lost_records_again_takes_their_files(two, monkeypatch, readable):
-    """life-11: a record the server lost goes back with its file; when the file cannot go, the answer says so and
-    does not list the record as sent."""
+    """life-11: a record the server lost goes back with its file; when the file cannot be read here, a server with
+    files_optional takes the record without the bytes (lit-29, c72bb214: a file not here does not hold a record)."""
     from amemo import objects
 
     a, server = two["a"], two["server"]
@@ -665,8 +665,7 @@ def test_sending_lost_records_again_takes_their_files(two, monkeypatch, readable
         assert on_server is not None
         assert server.execute("SELECT 1 FROM object WHERE id = %s", (obj.object_id,)).fetchone() is not None
     else:
-        assert done["resent"] == [] and on_server is None
-        assert [(f["ref"], f["code"]) for f in done["failed"]] == [(f"atm:{gone}", "file_missing")]
+        assert done["resent"] == [f"atm:{gone}"] and done["failed"] == [] and on_server is not None
 
 
 @pytest.mark.parametrize("seed", [3, 17, 2026])

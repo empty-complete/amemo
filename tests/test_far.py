@@ -181,9 +181,9 @@ def test_a_disconnected_crystal_is_not_brief_and_gets_no_words(kb, monkeypatch):
 
 def test_an_unfinished_connection_of_a18_is_finished_in_full(kb, monkeypatch):
     # the update gives the row of 0.1.0a18 sync = false: nobody chose «кратко», so «Завершить» makes a copy
-    cid, base = uuid.uuid4(), uuid.uuid4()
+    cid, base = uuid7(), uuid7()
     kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role) VALUES "
-               "(%s, 'store', 'https://team.example', 't', %s, 'Склад', 'member')", (uuid.uuid4(), cid))
+               "(%s, 'store', 'https://team.example', 't', %s, 'Склад', 'member')", (uuid7(), cid))
     wire = Wire({"/api/v1/sync/state": (200, {"format": sync.FORMAT, "base": str(base), "crystal": str(cid)})})
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
     assert api.remote_finish(kb, "store", agent=PERSON)["keep"] == "full"
@@ -194,10 +194,10 @@ def test_brief_in_the_connect_window_never_copies_and_never_hides_an_old_copy(kb
     from amemo import remote
     from versions_support import cloud_crystal, write
     # an unfinished connection in brief: nobody asks it, «Завершить» sets it up without a copy
-    cid, base = uuid.uuid4(), uuid.uuid4()
+    cid, base = uuid7(), uuid7()
     kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role, sync, sync_state, complete) "
                "VALUES (%s, 'store', 'https://team.example', 't', %s, 'Склад', 'member', false, 'conflict', false)",
-               (uuid.uuid4(), cid))
+               (uuid7(), cid))
     wire = Wire({"/api/v1/sync/state": (200, {"format": sync.FORMAT, "base": str(base), "crystal": str(cid)})})
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
     assert far.search(kb, "ножи", agent=PERSON)["groups"] == [] and wire.requests == []
@@ -228,7 +228,7 @@ def test_the_search_in_others_asks_only_the_named_crystals_and_survives_a_broken
     for name in ("parked", "store"):
         cid = cloud_crystal(kb, name)
         kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync) VALUES "
-                   "(%s, %s, 'https://other.example', 't', %s, 'member', false)", (uuid.uuid4(), name, cid))
+                   "(%s, %s, 'https://other.example', 't', %s, 'member', false)", (uuid7(), name, cid))
         ways[name] = Wire({})
     ways["parked"].request = lambda *a, **kw: Answer(200, b"<html>parked</html>", "text/html")
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
