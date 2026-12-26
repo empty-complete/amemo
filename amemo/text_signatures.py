@@ -428,6 +428,10 @@ def check(conn, revision) -> dict | None:
     rows = conn.execute(
         "SELECT s.person, s.role, s.id, s.key, s.fits, s.why, s.waiting, s.first_seen FROM revision_signature s "
         "WHERE s.revision = %s ORDER BY s.first_seen", (revision,)).fetchall()
+    # people-3: the word of a crystal holds only for its own texts; a bundle's waiting row proves nothing
+    home = conn.execute("SELECT a.crystal FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE r.id = %s",
+                        (revision,)).fetchone()
+    home = home[0] if home else None
     for person, role_, id_, key, fits, why, waiting, first_seen in rows:
         if role_ == "none":
             if why == "elsewhere":
@@ -438,7 +442,8 @@ def check(conn, revision) -> dict | None:
         if fits is None:
             continue                                    # ключ ещё не заверен, unchecked — без пометки
         known = conn.execute("SELECT id, state, since, crystal, seen FROM person_key WHERE person = %s "
-                             "ORDER BY (by = 'import') DESC, since", (person,)).fetchall()   # a bundle's word loses
+                             "AND (crystal = %s OR crystal IS NULL) AND NOT (by = 'import' AND state = 'waiting') "
+                             "ORDER BY (by = 'import') DESC, since", (person, home)).fetchall()  # a bundle's word loses
         mine = {k: (state, since) for k, state, since, _, _ in known}
         if id_ in mine and mine[id_][0] == "barred" and mine[id_][1] < first_seen:
             return {"mark": "unconfirmed", "why": "other_id", "date": None}     # people-1: only texts after it
