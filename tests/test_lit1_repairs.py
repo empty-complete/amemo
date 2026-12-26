@@ -124,7 +124,7 @@ def test_the_check_reads_the_file_in_the_folder_it_was_given(kb, store, docs):
 # --- paths-6: агент не видит полного пути файла ---
 
 def test_an_unreadable_file_is_reported_without_its_full_path(kb, store, docs, monkeypatch):
-    def locked(path):
+    def locked(path, suffix=None):
         raise PermissionError(13, "Permission denied", "/home/ann/Документы/заказчик/узел.md")
 
     monkeypatch.setattr(sources, "extract_text", locked)
@@ -200,6 +200,15 @@ def test_an_export_goes_through_without_an_edition_that_is_gone_and_names_it(kb,
         assert (docs / MD).read_bytes() in [z.read(n) for n in z.namelist()]
 
 
+def test_a_snapshot_with_a_damaged_copy_of_a_file_with_a_path_is_refused(pgdb, tmp_path, docs):
+    # second reading (readers-2): the copy is listed in the inventory with its digest, its content file is gone
+    from amemo import backup
+    src = pgdb()
+    store, v1, _ = _a18_base(src, tmp_path, docs)
+    store.content(v1.object_id, 1).unlink()
+    with pytest.raises(backup.BackupError):
+        backup.snapshot(src, store.root, tmp_path / "snap", docs=docs)
+
 # --- lost-3, readers-4: личная база становится сервером команды ---
 
 def test_team_init_copies_the_files_in_place_and_names_what_it_could_not(kb, store, docs):
@@ -210,11 +219,52 @@ def test_team_init_copies_the_files_in_place_and_names_what_it_could_not(kb, sto
     (docs / "отчёт.md").write_text("# Отчёт\n\nВторая.\n", encoding="utf-8")
     new = objects.ingest(kb, store, docs, "отчёт.md", agent=PERSON)
     result = team.init(kb, store=store, agent=PERSON)
-    assert sorted((v["object"], v["n"]) for v in result["not_copied"]) == \
-        [(str(old.object_id), 1), (str(new.object_id), 2)]                   # v1 ушла, v2 не встаёт следом
+    assert sorted((v["object"], v["n"]) for v in result["not_copied"]) == [(str(old.object_id), 1)]   # v1 ушла
     assert objects.file_state(kb, store, kept.object_id, 1) == "copy"
-    # версия до режима команды читается по известному пути
-    assert objects.file_state(kb, store, new.object_id, 2) == "in_place"
+    # v2 стоит в хранилище: тот же файл занял место ушедшей v1 (second reading readers-4)
+    assert objects.file_state(kb, store, new.object_id, 2) == "copy"
+    assert objects.file_state(kb, store, old.object_id, 1) == "not_found"
+
+
+def _server_with_a_gap(dsn, tmp_path, docs):
+    """Personal base: отчёт.md cited, edited in place, cited again (v1 has no bytes); then team init."""
+    from amemo import db, team
+    store = ObjectStore(tmp_path / "objects", docs)
+    conn = db.connect(dsn)
+    db.prepare(conn)
+    (docs / "отчёт.md").write_text("# Отчёт\n\nПервая.\n", encoding="utf-8")
+    objects.ingest(conn, store, docs, "отчёт.md", agent=PERSON)
+    (docs / "отчёт.md").write_text("# Отчёт\n\nВторая.\n", encoding="utf-8")
+    v2 = objects.ingest(conn, store, docs, "отчёт.md", agent=PERSON)
+    team.init(conn, store=store, agent=PERSON)
+    return conn, store, v2
+
+
+def test_a_document_with_a_gone_edition_takes_its_next_edition_on_the_server(pgdb, tmp_path, docs):
+    # second reading r2-lost-3-gap (a), readers-4 (b): 0.1.0a18 took it, lit-1 gave «the next version is 1, not 3»
+    from amemo import backup
+    src = pgdb()
+    conn, store, v2 = _server_with_a_gap(src, tmp_path, docs)
+    with conn:
+        (docs / "отчёт.md").write_text("# Отчёт\n\nТретья.\n", encoding="utf-8")
+        v3 = objects.ingest(conn, store, docs, "отчёт.md", agent=PERSON)
+        assert (v3.object_id, v3.n) == (v2.object_id, 3)
+        assert objects.file_state(conn, store, v3.object_id, 3) == "copy"
+    snap = backup.snapshot(src, store.root, tmp_path / "snap", docs=docs)
+    assert [(v["object"], v["n"]) for v in snap["objects"]["missing"]] == [(str(v2.object_id), 1)]
+
+
+def test_citing_a_kept_file_again_keeps_it_once(pgdb, tmp_path, docs):
+    # second reading r2-lost-3-gap (b): every citation of the path wrote one more «Загрузки/отчёт (k).md»
+    src = pgdb()
+    conn, store, v2 = _server_with_a_gap(src, tmp_path, docs)
+    with conn:
+        for _ in range(3):
+            again = objects.ingest(conn, store, docs, "отчёт.md", agent=PERSON)
+            assert (again.object_id, again.n) == (v2.object_id, 2)
+        assert objects.file_state(conn, store, v2.object_id, 2) == "copy"
+        assert not (docs / objects.UPLOADS).exists()
+        assert conn.execute("SELECT count(*) FROM object_path WHERE object_id = %s", (v2.object_id,)).fetchone()[0] == 1
 
 
 # --- lost-10, readers-8: init следует had_copies ---
@@ -263,3 +313,32 @@ def test_candidates_without_the_file_say_so_and_do_not_fail(kb, store, docs, mon
     with scope.operation(kb, PERSON), pytest.raises(Refused) as e:
         documents.candidates(kb, store, PERSON, version.object_id, rec.revision_id)
     assert e.value.code == "file_not_here"
+
+
+# --- second reading r2-tests-pass-without-repair (readers-11): research with a document whose file is gone ---
+
+def test_research_with_a_document_whose_file_is_gone_is_source_unavailable(kb, store, docs):
+    from amemo.catalyst import research
+    from amemo.catalyst.dispatch import Refused
+
+    class Registry:
+        def __init__(self):
+            self.ops, self.dynamic_connections, self.verify_research_source = {}, {}, None
+
+        def register_operation(self, name, fn):
+            self.ops[name] = fn
+
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+
+    registry = Registry()
+    research.register(registry, store=store)
+    (docs / "ушёл.md").write_text("# Ушёл\n\nТекст.\n", encoding="utf-8")
+    v = objects.ingest(kb, store, docs, "ушёл.md", agent=PERSON)
+    (docs / "ушёл.md").unlink()
+    kb.execute("DELETE FROM object_text WHERE digest = %s", (v.digest,))
+    snap = {"inputs": {"words": "", "url": None, "dynamic": False, "browser_generation": 0,
+                       "documents": [{"object": str(v.object_id), "version": v.n}]}}
+    with pytest.raises(Refused) as e:
+        registry.ops["read_research_sources"](kb, "person:ann", snap, {})
+    assert (e.value.code, e.value.status) == ("source_unavailable", 409)

@@ -681,10 +681,17 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
             if not path.is_file():
                 return "file_missing", used
             head = store.head(object_id)
-            if object_id in created and head >= n:
-                return "object_conflict", used          # the store already holds this number for an unknown object
+            # the store may already hold this number from a unit that was refused or died before its commit (the
+            # rows rolled back, the store did not): the same bytes are taken as they are; only a store ahead of n
+            # with other bytes under n is a conflict (second reading r2-sync-1)
+            held = head >= n and store.version_digest(object_id, n) == digest
+            if object_id in created and head > n and not held:
+                return "object_conflict", used
             conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                          "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, path.stat().st_size))
+            if held and head > n:
+                used.append(path)
+                continue
             if object_id in created:
                 # a record that cites version 2 of a file whose version 1 never left the person's computer: the store
                 # keeps versions in a row, so the same file stands under the missing numbers (stored once, no row

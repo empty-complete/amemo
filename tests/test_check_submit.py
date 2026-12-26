@@ -311,6 +311,7 @@ def test_source_on_old_object_version_is_queued(kb, store, docs):
     note = docs / "Заметки" / "версии.md"
     note.write_text("# Узел\n\n## Кронштейн\n\nКронштейн КБ-14 крепится анкером.\n", encoding="utf-8")
     v1 = objects.ingest(kb, store, docs, "Заметки/версии.md", agent=AGENT)
+    objects.text(kb, store, v1.object_id, 1)          # lit-1: the text read once serves after the file is edited
     note.write_text("# Узел\n\n## Кронштейн\n\nКронштейн КБ-16 крепится двумя анкерами.\n", encoding="utf-8")
     v2 = objects.ingest(kb, store, docs, "Заметки/версии.md", agent=AGENT)
     assert (v1.n, v2.n) == (1, 2)

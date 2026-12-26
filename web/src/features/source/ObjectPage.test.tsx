@@ -55,7 +55,9 @@ test("«Скопировать путь» пишет в буфер и говор
 test("PDF: страница с цитатами и бриф из заметки о файле", async () => {
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
   expect(await screen.findByText("PDF, страница 2, цитат 3")).toBeInTheDocument();
-  expect(await screen.findByRole("region", { name: "О файле" })).toHaveTextContent("раздел 4.2");
+  // the label comes first, the body of the note with a second request
+  const brief = await screen.findByRole("region", { name: "О файле" });
+  await waitFor(() => expect(brief).toHaveTextContent("раздел 4.2"));
 });
 
 test("нет объекта — ошибка словами", async () => {

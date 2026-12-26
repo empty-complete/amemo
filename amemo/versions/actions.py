@@ -539,6 +539,13 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
     crystals.require_active(conn, target)
     wire = conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s", (cloud_id,)).fetchone()[0]
     status = lower("verified", dot["status"]) if dot["status"] in store.LIVE else "needs_review"
+    if objects is not None:
+        # a file the exchange still owes, with no text read: the own version waits, as personal_copy does
+        # (second reading r2-lost-12-own-version)
+        try:
+            api._files_arrived(conn, objects, f"atm:{cloud_id}", dot["payload"])
+        except api.Conflict as e:
+            raise VersionError(str(e), code="copy_file_missing", status=409) from None
     with conn.transaction():
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 17))", (f"own atm:{cloud_id} {target}",))
         # looked for under the lock: two clicks at once make one own version (actions-5); a pair marked «это разные
