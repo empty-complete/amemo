@@ -196,7 +196,19 @@ def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
             conn.execute("DELETE FROM person WHERE uid = %s", (new,))
         conn.execute("UPDATE person SET uid = %s WHERE uid = %s", (new, mine))
         _move_read_marks(conn, mine, new)
+        _move_keys(conn, mine, new)
     return show(conn, agent)
+
+
+def _move_keys(conn, old: uuid.UUID, new: uuid.UUID) -> None:
+    """Ключи человека (person_key, 0061, без внешнего ключа на person) идут за его uid; строка, которая у нового uid
+    уже есть, остаётся одна. Новый uid больше не «другой» (person_was)."""
+    if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] is None:
+        return
+    conn.execute("DELETE FROM person_key o USING person_key n WHERE o.person = %s AND n.person = %s "
+                 "AND o.crystal IS NOT DISTINCT FROM n.crystal AND o.id = n.id", (old, new))
+    conn.execute("UPDATE person_key SET person = %s WHERE person = %s", (new, old))
+    conn.execute("DELETE FROM person_was WHERE uid = %s", (new,))
 
 
 def _move_read_marks(conn, old: uuid.UUID, new: uuid.UUID) -> None:
