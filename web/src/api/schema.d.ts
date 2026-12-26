@@ -16934,6 +16934,11 @@ export interface operations {
                      * @description The duplicate item this decides: it is closed
                      */
                     review_item?: string;
+                    /**
+                     * @description «Другая редакция» for two cards of one work (literature 5.9): each file gets an edition record under the older card, the newer one is merged into it
+                     * @enum {string}
+                     */
+                    answer?: "edition";
                 };
             };
         };
@@ -16948,6 +16953,9 @@ export interface operations {
                         a: string;
                         b: string;
                         reason: string;
+                        /** Format: uuid */
+                        merge?: string;
+                        editions?: string[];
                     };
                 };
             };

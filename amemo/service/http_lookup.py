@@ -61,7 +61,7 @@ async def endpoint(request):
 
     try:
         result = await _call(request, call)
-    except work.Refused as exc:
+    except work.Refusal as exc:
         raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
     except doc_jobs.JobError as exc:
         raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None

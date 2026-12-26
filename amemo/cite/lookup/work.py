@@ -30,7 +30,7 @@ GET = http_get                 # тесты подменяют на записа
 log = logging.getLogger(__name__)
 
 
-class Refused(Exception):
+class Refusal(Exception):
     def __init__(self, code: str, status: int = 422):
         super().__init__(code)
         self.code, self.status = code, status
@@ -40,7 +40,7 @@ def _uuid(value) -> uuid.UUID:
     try:
         return uuid.UUID(str(value))
     except ValueError:
-        raise Refused("invalid_request") from None
+        raise Refusal("invalid_request") from None
 
 
 def _cards(conn, ids: list) -> dict[uuid.UUID, tuple]:
@@ -53,7 +53,7 @@ def _cards(conn, ids: list) -> dict[uuid.UUID, tuple]:
         (wanted, list(cards.RETIRED))).fetchall()
     found = {row[0]: tuple(row[1:]) for row in rows}
     if len(found) != len(set(wanted)):
-        raise Refused("not_found", 404)
+        raise Refusal("not_found", 404)
     return found
 
 
@@ -117,7 +117,7 @@ def one(conn, card, *, by: str, get=None, pacer=None) -> dict:
 def start(conn, ids: list, *, by: str) -> dict:
     """«Искать» на наборе: работа со счётом и «Стоп»."""
     if not ids or len(ids) > MAX_CARDS:
-        raise Refused("invalid_request")
+        raise Refusal("invalid_request")
     found = _cards(conn, ids)
     order = [str(_uuid(i)) for i in dict.fromkeys(ids) if _uuid(i) in found]
     job = doc_jobs.start(conn, KIND, params={"cards": order}, total=len(order), by=by)
@@ -137,7 +137,7 @@ def step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
             atom_id = _uuid(ids[i])
             _, payload, _, _ = _cards(conn, [atom_id])[atom_id]
             result = _one(conn, atom_id, payload)
-        except Refused:
+        except Refusal:
             result = {"card": str(ids[i]), "label": {}, "state": "nothing", "to": None, "candidates": []}
     return {"i": i + 1, "results": [*(cursor.get("results") or []), result]}, _ok(result)
 
@@ -148,7 +148,7 @@ doc_jobs.register(KIND, step)
 def _job(conn, job_id) -> tuple[dict, dict]:
     row = conn.execute("SELECT cursor FROM doc_job WHERE id = %s AND kind = %s", (_uuid(job_id), KIND)).fetchone()
     if row is None:
-        raise Refused("not_found", 404)
+        raise Refusal("not_found", 404)
     return doc_jobs._row(conn, _uuid(job_id)), (row[0] if isinstance(row[0], dict) else {})
 
 
@@ -181,7 +181,7 @@ def write(conn, store, atom_id: uuid.UUID, patch: dict, en_patch: dict, *, origi
         result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent,
                               origins={name: origin for name in written})
         if result.state != "approved":
-            raise Refused("card_rejected")
+            raise Refusal("card_rejected")
     pid = None
     if offers:
         with conn.transaction():
@@ -197,11 +197,11 @@ def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
     chosen: dict[str, dict] = {}
     for pick in picks:
         if not isinstance(pick, dict) or set(pick) != {"card", "candidate"} or type(pick["candidate"]) is not int:
-            raise Refused("invalid_request")
+            raise Refusal("invalid_request")
         card = str(_uuid(pick["card"]))
         found = by_card.get(card)
         if found is None or not 0 <= pick["candidate"] < len(found.get("candidates") or []):
-            raise Refused("not_found", 404)
+            raise Refusal("not_found", 404)
         chosen[card] = found["candidates"][pick["candidate"]]
     written = proposals = skipped = 0
     done = []
@@ -237,7 +237,7 @@ def check_retractions(conn, store, state: Path, *, agent: str, get=None) -> dict
     try:
         rows = rw.download(get)
     except rw.Unavailable as e:
-        raise Refused("lookup_" + e.state, 503) from None
+        raise Refusal("lookup_" + e.state, 503) from None
     meta = rw.save(state, rows)
     dois = _dois(conn)
     hits = rw.retracted({k: v[0] for k, v in dois.items()}, rows)

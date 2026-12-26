@@ -3212,6 +3212,7 @@ paths:
                 b: { type: string }
                 reason: { type: string, description: "How they differ; without it — «marked different in review»" }
                 review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
+                answer: { type: string, enum: [edition], description: "«Другая редакция» for two cards of one work (literature 5.9): each file gets an edition record under the older card, the newer one is merged into it" }
       responses:
         "201":
           description: Remembered
@@ -3224,6 +3225,8 @@ paths:
                   a: { type: string }
                   b: { type: string }
                   reason: { type: string }
+                  merge: { type: string, format: uuid }
+                  editions: { type: array, items: { type: string, format: uuid } }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 

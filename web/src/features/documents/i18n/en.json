@@ -213,6 +213,12 @@
       "keyword": "Keywords",
       "family": "Family name",
       "given": "Given name"
+    },
+    "pair": {
+      "do": {
+        "edition": "Another edition"
+      },
+      "edition_done": "Two editions of one work."
     }
   }
 }
