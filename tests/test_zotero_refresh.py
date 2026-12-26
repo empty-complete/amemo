@@ -202,3 +202,16 @@ def test_the_same_pdf_under_another_work_does_not_take_over_a_living_card(kb, st
     got = refresh(kb, store, docs, zotero)
     assert got["new"] == 1 and card_of(kb, "B9C9D9E9")[0] != report_atom
     assert card_of(kb, REPORT)[2]["bib"]["title"] == report["bib"]["title"]
+
+
+def test_a_key_zotero_gives_later_is_one_more_name_and_the_label_stays(kb, store, docs, zotero):
+    # lists-5: «Обновить» keeps the label amemo made; Zotero's citationKey resolves to the card as an extra name
+    from amemo.cite import citekeys
+    first_read(kb, store, docs, zotero)
+    atom, _, payload = card_of(kb, ARTICLE)
+    label = payload["bib"]["citation-key"]
+    zotero.change(ARTICLE, citationKey="zotero_key_2020", volume="15")
+    refresh(kb, store, docs, zotero)
+    _, _, after = card_of(kb, ARTICLE)
+    assert after["bib"]["citation-key"] == label and after["bib"]["volume"] == "15"
+    assert citekeys.main(kb, atom) == label and citekeys.resolve(kb, "zotero_key_2020") == atom

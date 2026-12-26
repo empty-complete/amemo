@@ -46,17 +46,18 @@ ATTACHED = ("SELECT substr(x->>'object', 5)::uuid FROM atom_current ar, "
             "jsonb_array_elements(CASE WHEN jsonb_typeof(ar.payload->'attachments') = 'array' "
             "THEN ar.payload->'attachments' ELSE '[]'::jsonb END) x WHERE x->>'object' LIKE 'obj:%%'")
 
-# Состояние файла версии из записанного, по порядку раздела 3 (без «Меняется», «Не скачан», «Нет доступа»:
+# Состояние файла версии из записанного, по порядку раздела 3 (придержанные байты — раньше места: место во временной
+# папке или корзине держит байты, и строка — «Без места», held.settle) (без «Меняется», «Не скачан», «Нет доступа»:
 # их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл.
 STATE = """CASE
   WHEN o.id IS NULL THEN 'no_file'
   WHEN o.kind <> 'file' THEN NULL
   WHEN EXISTS (SELECT 1 FROM object_copy c WHERE c.digest = v.digest) THEN 'copy'
+  WHEN EXISTS (SELECT 1 FROM object_held h WHERE h.digest = v.digest) THEN 'no_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path' AND p.gone_at IS NULL)
     THEN 'in_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'zotero' AND p.gone_at IS NULL)
     THEN 'in_zotero'
-  WHEN EXISTS (SELECT 1 FROM object_held h WHERE h.digest = v.digest) THEN 'no_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path') THEN 'not_found'
   WHEN EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) THEN 'not_here'
   WHEN EXISTS (SELECT 1 FROM object_path op WHERE op.object_id = o.id) THEN 'in_place'

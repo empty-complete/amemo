@@ -22,6 +22,7 @@ import { RelativeTime } from "../../ui/RelativeTime";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { usePeopleOn } from "../people/store";
+import { Switch } from "../settings/Row";
 import { settingsWindow } from "../settings/store";
 import { TeamAsks } from "./Asks";
 import { Confirm } from "./Confirm";
@@ -93,10 +94,34 @@ export function TeamSection({
         </>
       )}
       {admin && <NewIds api={api} place={place} />}
+      {admin && fresh && <Outside api={api} place={place} />}
       {admin && invites.known && <WhoInvites api={invites.api} place={place} passOn={invites.passOn} />}
       {(admin || invites.passOn) && <Invitations api={api} place={place} role={role} />}
       {fresh ? <AiToken api={invites.api} onMade={refresh} /> : <ServerOlder />}
       {admin && <Log api={api} place={place} />}
+    </div>
+  );
+}
+
+/** «Чужие визитки: N» with its switch (net-13): cards members bring from other servers. A server without cards
+ * answers with an error — then there is no row. */
+function Outside({ api, place }: { api: TeamApi; place: TeamPlace }) {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const people = useQuery({ queryKey: key(place, "people"), queryFn: api.people, retry: false });
+  const set = useMutation({
+    mutationFn: api.setPeople,
+    onSuccess: (got) => qc.setQueryData(key(place, "people"), got),
+  });
+  if (!people.data) return null;
+  return (
+    <div className="teamsec__part">
+      <Switch
+        label={t("team.section.cards_outside", { n: people.data.count.toLocaleString(i18n.language) })}
+        checked={people.data.brought}
+        disabled={set.isPending}
+        onChange={(on) => set.mutate(on)}
+      />
     </div>
   );
 }

@@ -136,9 +136,15 @@
 }
 /* весь документ: страницы друг под другом, прокрутка внутри панели */
 .pdf__doc {
+  position: relative;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+/* «В запись» под выделением на странице (lit-19) */
+.pdf__pick {
+  position: absolute;
+  z-index: 3;
 }
 .pdf__doc .pdf__page {
   display: grid;

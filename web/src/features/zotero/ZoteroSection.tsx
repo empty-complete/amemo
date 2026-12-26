@@ -60,6 +60,11 @@ export function ZoteroSection() {
       data(await api.POST("/zotero/pick", { body })),
     onSuccess: set,
   });
+  // «Заметки и выделения» (lit-36): only remembered; Zotero is asked by the next «Прочитать»
+  const notes = useMutation({
+    mutationFn: async (on: boolean) => data(await api.PUT("/zotero", { body: { notes: on } })),
+    onSuccess: set,
+  });
   const read = useMutation({
     mutationFn: async () => data(await api.POST("/zotero/read")),
     onSuccess: set,
@@ -99,7 +104,13 @@ export function ZoteroSection() {
         <>
           <ZoteroState line={line} />
           {v.zotero?.state === "ready" && (
-            <Collections whole={v.whole} picked={v.picked} onPick={(choice) => pick.mutate(choice)} />
+            <Collections
+              whole={v.whole}
+              picked={v.picked}
+              notes={v.notes}
+              onPick={(choice) => pick.mutate(choice)}
+              onNotes={(on) => notes.mutate(on)}
+            />
           )}
           <div className="zotero__actions">
             <Button

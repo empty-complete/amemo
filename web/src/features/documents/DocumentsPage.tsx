@@ -11,7 +11,7 @@ import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { AddDocument } from "./AddDocument";
-import { addBytes } from "./addBytes";
+import { addAll } from "./addBytes";
 import { DocumentRow } from "./DocumentRow";
 import { Filters } from "./Filters";
 import { JobBar } from "./JobBar";
@@ -76,10 +76,7 @@ export function DocumentsPage() {
   const client = useQueryClient();
   const [over, setOver] = useState(false);
   const dropped = useMutation({
-    mutationFn: async (files: File[]) => {
-      for (const file of files) await addBytes(file, "drop");
-      return files.length;
-    },
+    mutationFn: (files: File[]) => addAll(files, "drop"),
     onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
   });
   // files dragged from the system (HTML5 drag: the desktop window gives bytes, not a path): amemo finds them on the
@@ -116,7 +113,12 @@ export function DocumentsPage() {
           {t("docs.drop")}
         </p>
       )}
-      {dropped.data ? <p role="status">{t("docs.added", { count: dropped.data })}</p> : null}
+      {dropped.data?.added ? <p role="status">{t("docs.added", { count: dropped.data.added })}</p> : null}
+      {dropped.data?.refused.map((r) => (
+        <p key={r.name} role="alert" className="docs-add__refused">
+          {r.name}: {errorText(r.error, t("chat.offline"))}
+        </p>
+      ))}
       {dropped.error && <p role="alert">{errorText(dropped.error, t("chat.offline"))}</p>}
       {owner && <Filters filter={filter} onFilter={setFilter} onSearch={setSearch} />}
       <SelectionBar
