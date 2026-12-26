@@ -121,6 +121,46 @@ def test_export_lists_6_the_summary_names_the_cards_to_look_at(kb):
     assert documents["look_cards"] == [{"ref": f"atm:{mine}", "label": "Wind"}]
 
 
+def _published(kb, body):
+    """My card, its cloud card with the same text and the silent answer «same» of the publication."""
+    from versions_support import cloud_crystal, twin, write
+    lab = cloud_crystal(kb)
+    mine = write(kb, body)
+    cloud = twin(kb, mine, lab)
+    pair = kb.execute("SELECT id FROM version_pair WHERE mine = %s", (mine,)).fetchone()[0]
+    card_sync.shared(kb, pair, card_sync._cloud_head(kb, cloud))
+    return lab, mine, cloud
+
+
+@pytest.mark.parametrize("theirs", ["13", None])
+def test_keys_cards_0_a_text_both_sides_reached_without_an_answer_is_common(kb, theirs):
+    """Both cards got volume 12 separately (the same look-up, or the answer to «Отправить» was lost), then the
+    colleague put the old text back (None) or wrote 13: the base was the published text, so my 12 read as a change."""
+    from versions_support import cloud_edit, my_edit
+    lab, mine, cloud = _published(kb, card())
+    my_edit(kb, mine, {"bib": {**BIB, "volume": "12"}})
+    cloud_edit(kb, cloud, {"bib": {**BIB, "volume": "12"}})
+    cloud_edit(kb, cloud, {"bib": {**BIB, **({"volume": theirs} if theirs else {})}})
+    assert [r["what"] for r in card_sync.rows(kb, lab)] == ["newer"]
+    assert card_sync.summary(kb, lab)["changed"] == 0
+
+
+def test_keys_cards_2_a_card_kept_against_the_cloud_text_is_neither_sent_nor_updated(kb):
+    """«Оставить мою» made the colleague's text the base, so my older value read as my change and «Отправить» would
+    have sent it over the correction."""
+    from amemo.versions import actions
+    from versions_support import cloud_edit, head, my_edit
+    lab, mine, cloud = _published(kb, card())
+    cloud_edit(kb, cloud, {"bib": {**BIB, "volume": "13"}})
+    assert card_sync.summary(kb, lab)["newer"] == 1
+    actions.keep(kb, f"atm:{mine}", {"with": str(head(kb, cloud)[0])}, agent="person:ann")
+    assert [r["what"] for r in card_sync.rows(kb, lab)] == ["kept"]
+    assert {k: card_sync.summary(kb, lab)[k] for k in ("changed", "newer", "look")} == {
+        "changed": 0, "newer": 0, "look": 0}
+    my_edit(kb, mine, {"bib": {**BIB, "page": "1-10"}})               # an own edit is counted again
+    assert card_sync.summary(kb, lab)["changed"] == 1
+
+
 # --- два компьютера и облачный кристалл (CI: сервер и два участника) ---
 
 def _card_and_note(member, title="Wind loads on facades"):

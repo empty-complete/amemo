@@ -400,6 +400,27 @@ def test_cards_programs_5_changes_made_in_zotero_before_the_first_refresh_reach_
     assert kb.execute("SELECT count(*) FROM card_proposal WHERE atom_id = %s", (talk,)).fetchone()[0] == 0
 
 
+def test_keys_cards_1_a_field_removed_in_amemo_after_sending_does_not_come_back(kb, store, docs, zotero):
+    """The first «Обновить» after «Отправить» compared the unchanged item with the card as it is now, so a DOI the
+    person removed after sending came back from Zotero."""
+    import uuid
+    from amemo import records
+    ready(kb, store, docs, zotero)
+    article = uuid.UUID(str(card(kb, store, docs, {"type": "article-journal", "title": "Brackets in the wind",
+                                                   "language": "en", "DOI": "10.1234/wrong.1"})))
+    zotero.window = "allow"
+    with zotero.sending():
+        assert send.send(kb, store, files="none", base=zotero.base)["created"] >= 1
+    body = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (article,)).fetchone()[0]
+    records.commit(kb, [records.Item("atom", {**body, "bib": {k: v for k, v in body["bib"].items() if k != "DOI"}},
+                                     article)], agent=PERSON)
+    n = kb.execute("SELECT n FROM atom_current WHERE atom_id = %s", (article,)).fetchone()[0]
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert kb.execute("SELECT n, payload->'bib' ? 'DOI' FROM atom_current WHERE atom_id = %s",
+                      (article,)).fetchone() == (n, False)
+    assert kb.execute("SELECT count(*) FROM card_proposal WHERE atom_id = %s", (article,)).fetchone()[0] == 0
+
+
 def test_cards_zotero_2_the_published_copy_of_a_card_does_not_go_as_a_second_item(kb, store, docs, zotero):
     """Publishing makes a second card in the cloud crystal; both went to Zotero, each with the file."""
     import uuid
