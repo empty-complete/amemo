@@ -420,7 +420,14 @@ def allowed(path: str, *, forbidden: tuple = (), side: str | None = None, distro
     try:
         real = target.resolve(strict=True)
     except (OSError, RuntimeError):
-        raise PathRefused(f"{text}: no such file or folder", "path_not_found") from None
+        # a name stored decomposed (й as и + U+0306) on a disk that keeps both forms apart: found by its NFC form
+        found = _by_nfc(target)
+        try:
+            if found is None:
+                raise OSError(text)
+            target, real = found, found.resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise PathRefused(f"{text}: no such file or folder", "path_not_found") from None
     if any(_inside(real, root) or _inside(target, root) for root in forbidden):
         raise PathRefused(f"{text}: a folder of amemo itself", "path_in_amemo")
     if real.is_dir():
