@@ -99,10 +99,7 @@ test("вкладка «Модели»: смысловая проверка и п
   if (!first) throw new Error("нет образцов");
   db.reviewItems.push({ ...first, id: ID(0x70), reason: "semantic", label: "Смысл для модели" });
   await renderWithApp(<ReviewPage state="open" who="model" />, "/review?who=model");
-  expect(await screen.findByRole("tab", { name: /^Модели/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  expect(await screen.findByRole("tab", { name: /^Модели/ })).toHaveAttribute("aria-selected", "true");
   expect(await screen.findByText(/^Модель проверяла /)).toBeInTheDocument();
   const list = await screen.findByRole("listbox", { name: "Очередь проверки" });
   expect(within(list).getAllByRole("option")).toHaveLength(1);
