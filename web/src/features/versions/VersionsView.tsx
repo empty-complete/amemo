@@ -30,7 +30,7 @@ import { layout, type Row } from "./lanes";
 import { legacyGraph, legacyId } from "./legacy";
 import { Pane, WholeText } from "./Pane";
 import { Who } from "./Who";
-import { codeOf, lineName, nodeName, personSpoken, shortDate, versionError } from "./words";
+import { codeOf, lineName, nodeName, personName, personSpoken, shortDate, versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
 
@@ -441,7 +441,15 @@ export function VersionsView({
                       ))}
                     </span>
                     <span className="vrow__meta">
-                      <Who who={n.who} />, {shortDate(n.at, lang)}
+                      {n.together ? (
+                        t(n.together.with.length ? "versions.with" : "versions.with_others", {
+                          who: personName(t, n.who),
+                          names: n.together.with.join(", "),
+                        })
+                      ) : (
+                        <Who who={n.who} />
+                      )}
+                      , {shortDate(n.at, lang)}
                     </span>
                   </span>
                 </ListBoxItem>

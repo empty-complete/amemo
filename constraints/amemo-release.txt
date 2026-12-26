@@ -1187,6 +1187,22 @@ pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementati
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
     # via cffi
+pycrdt==0.14.13 \
+    --hash=sha256:0c3026c1ad9f8656ae57d7a70bc160d977dc722ea507b3d1d52af714cc372dd9 \
+    --hash=sha256:10d31a069ba564b3813fece013e9428f4651a79bfb97521da8f626dd899fbe5d \
+    --hash=sha256:1a41d886d8e9e273f97028010daebaaffa04e630c2118b257bcc617cec3b9ac3 \
+    --hash=sha256:56cbd1091266e9a716f9169c56ca02a93d611c100be88fe39684e63570bfb5e5 \
+    --hash=sha256:5c277d61b6335e7e826a7d1fc3871e9a7e92c24a0b5e9eaeb22696fec1ce8276 \
+    --hash=sha256:7b35689b9eca4b3eddb543e3e12ae2a9b28095628f422012188dd5fa9b45e745 \
+    --hash=sha256:94702b2b1eddeb66516173e8167314d4a9e25fdb6617447e433c39af23f16ef1 \
+    --hash=sha256:96aa74a467d605b749d78311effeac6393aa37d29d8fb932def0551f7e55c21e \
+    --hash=sha256:9722f5c635cc3d49b28481d06216af2efed3983ea5906b54c34cad1699c63f98 \
+    --hash=sha256:a02eed7ee35d79c836251129fe8179ca7ed5b37c9c3a3e2a734d92d64c877027 \
+    --hash=sha256:cbed47427bf9d6f9dd77763749354a7d991f55581d6b917f2823c03095d55988 \
+    --hash=sha256:cf3b8dad54b10966154f034fa445e2f76dcd9d35ba9da95a85de70b6c0f3dfcd \
+    --hash=sha256:e9f1f1c8fec3c8fd48505c705b85cac0bacb00092a01aba6304bea558bc456bc \
+    --hash=sha256:f1f51106bbd41a9a79d23a452d5df6b1664658c4c2afaf0b023df569b93696c0
+    # via -r amemo.in
 pydantic==2.14.4 \
     --hash=sha256:653a2ad9f6d8858529c77c72717d0ea991d6c6837fe683246b2f4b2bbfc3fadc \
     --hash=sha256:7c19f1d46f8accf55a4617a6116e1ade64840870f397b846a2c53fb9019414ba
@@ -1738,7 +1754,9 @@ rpds-py==2026.9.1 \
 sse-starlette==4.0.1 \
     --hash=sha256:6541e721b83e15231fff916d9880249e60a857076ef4366e0006b379584074c5 \
     --hash=sha256:9c17694696fc98f91a5bf2b358c9e2d6c9269e44ad452f4f8feb5c124dcc9e38
-    # via mcp
+    # via
+    #   -r amemo.in
+    #   mcp
 starlette==1.11.2 \
     --hash=sha256:1b1fea89bb142be4c71d5f5570ad4f113a418c5909c5bb351a69a041a4cd89dc \
     --hash=sha256:90b90d0111f9dee1411d613b4a57efb31e6cd8c3f506efddd5f7b15dd32e1aa1

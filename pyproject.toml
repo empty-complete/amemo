@@ -44,6 +44,10 @@ dependencies = [
   # streamable_http_app(), — в следующей минорной версии они могут поменяться без объявления
   "mcp>=2.3,<2.4",
   "mcp-types>=2.3,<2.4",             # mcp_types импортируется напрямую; mcp 2.3 сам требует ту же версию
+  # канал «кто правит» (amemo/service/http_live.py): ответ text/event-stream; ту же версию уже требует mcp
+  "sse-starlette>=3.3,<5",
+  # общий текст двух людей (amemo/live_room.py): документ Yjs на сервере, тот же формат правок, что у yjs в приложении
+  "pycrdt>=0.14.13,<0.15",
 ]
 
 [project.urls]

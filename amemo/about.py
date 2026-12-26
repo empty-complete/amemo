@@ -172,7 +172,8 @@ def look(conn: psycopg.Connection, secret) -> dict | None:
     """The page a person with the link sees, or None: without a link, with a wrong or a closed one the answer and the
     number of statements are the same (the page is built every time)."""
     crystal, name = _crystal(conn)
-    found = link(conn, secret if isinstance(secret, str) else "")
+    # a code that cannot be one asks the base too: the number of statements must not tell it from a wrong one
+    found = link(conn, secret if isinstance(secret, str) and 8 <= len(secret) <= 200 else "-" * 32)
     row = _row(conn, crystal)
     out = _public(conn, crystal, name, row, row["counted"])
     return out if found is not None else None
