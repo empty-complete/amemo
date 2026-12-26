@@ -16,9 +16,10 @@
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 import psycopg
 
@@ -348,3 +349,173 @@ def shown(conn: psycopg.Connection, uid) -> dict:
     everyone = _people(conn)
     p = _find(everyone, str(uid))
     return {**_shown(p), "met": _met(conn, [p["who"]]).get(p["who"], [])}
+
+
+# --- визитка (net-12; спецификация «Люди», раздел «Визитка») ---
+
+CARD_SIGNED_MAX = 4096                   # байт строки signed
+CARD_MAX = 16384                         # байт всей оболочки
+NAME_MAX, ABOUT_MAX, ABOUT_LINES, WAS_MAX = 80, 500, 10, 3
+EPOCH = date(2026, 1, 1)
+YEAR = 365
+
+
+def card_day(n: int) -> date:
+    """День, которому принадлежит номер визитки: дни от 1 января 2026 × 100 + счётчик 0–99."""
+    return EPOCH + timedelta(days=n // 100)
+
+
+def next_n(today: date, before: int | None) -> int:
+    """Номер новой версии своей визитки: день — больший из сегодняшнего и дня прежней, счётчик — следующий.
+    Сотая версия за день — CardError later («Попробуйте завтра»)."""
+    day = (today - EPOCH).days
+    if before is not None and before // 100 >= day:
+        if before % 100 >= 99:
+            raise CardError("a hundred versions in one day: try tomorrow", code="later")
+        return before + 1
+    return day * 100
+
+
+class CardError(ValueError):
+    """Визитка не подходит: code — слово ответа (bad, later, hidden_character, name_too_long, about_too_long)."""
+
+    def __init__(self, message: str, *, code: str = "bad"):
+        super().__init__(message)
+        self.code = code
+
+
+def _plain(text, field: str, limit: int, lines: bool = False) -> str:
+    if not isinstance(text, str):
+        raise CardError(f"{field}: a text is required")
+    try:
+        names.plain(text, lines=lines)
+    except names.NotPlain:
+        raise CardError(f"{field}: a hidden character", code="hidden_character") from None
+    if len(text) > limit:
+        raise CardError(f"{field}: up to {limit} characters", code=f"{field}_too_long")
+    if lines and text.count("\n") >= ABOUT_LINES:
+        raise CardError(f"{field}: up to {ABOUT_LINES} lines", code=f"{field}_too_long")
+    return text
+
+
+def card_fields(claim: dict) -> dict:
+    """Поля утверждения card по правилам «Визитки»: какие поля вместе, пределы и знаки, `n` сходится с `at`.
+    Отдаёт поля для строки people_card; не подходит — CardError bad (или код знака и длины)."""
+    kid, n, at = claim.get("id"), claim.get("n"), claim.get("at")
+    if not isinstance(kid, str) or not ID.match(kid) or type(n) is not int or n <= 0 or not isinstance(at, str):
+        raise CardError("id, n and at are required")
+    try:
+        day = date.fromisoformat(at)
+    except ValueError:
+        raise CardError("at: a day, 2026-12-24") from None
+    if len(at) != 10 or card_day(n) != day:
+        raise CardError("n does not belong to the day at")
+    out = {"id": kid, "n": n, "at": day, "gone": False, "name": None, "about": None, "was": None, "now_id": None,
+           "denies": False}
+    if claim.get("gone") is True:
+        if set(claim) - {"v", "set", "what", "at", "id", "n", "gone", "key"}:
+            raise CardError("a revocation carries only id, n and at")
+        return {**out, "gone": True}
+    if "key" in claim:
+        raise CardError("key only in a revocation")
+    if "now" in claim:
+        if not ID.match(str(claim["now"])) or claim["now"] == kid or {"name", "about", "not"} & set(claim):
+            raise CardError("a pointer carries only now")
+        return {**out, "now_id": claim["now"]}
+    name = _plain(claim.get("name"), "name", NAME_MAX).strip()
+    if not name:
+        raise CardError("name: 1 to 80 characters")
+    about = _plain(claim.get("about", ""), "about", ABOUT_MAX, lines=True)
+    was = claim.get("was") or []
+    if len(was) > WAS_MAX or any(not ID.match(w) or w == kid for w in was):
+        raise CardError(f"was: up to {WAS_MAX} other ids")
+    return {**out, "name": name, "about": about or None, "was": was or None, "denies": claim.get("not") is True}
+
+
+def judge_card(envelope, public: bytes, *, today: date | None = None) -> tuple[str, dict | None]:
+    """Проверка чужой или своей визитки, по порядку раздела «Визитка»: пределы, `keys.check(…, "card")`, поля и знаки,
+    `n` и `at`. Ответ: ("fits", поля), ("bad", None), ("unchecked", None) — набор или поле незнакомы, хранить нельзя;
+    ("aside", поля) — подпись верна, а день больше чем на сутки впереди своих часов: отложить."""
+    from . import keys
+
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("signed"), str):
+        return "bad", None
+    if len(envelope["signed"].encode("utf-8")) > CARD_SIGNED_MAX or len(str(envelope).encode("utf-8")) > CARD_MAX:
+        return "bad", None
+    verdict = keys.check(envelope, "card", public)
+    if verdict == keys.BAD:
+        return "bad", None
+    claim = keys.parse_signed(envelope["signed"]) or {}
+    try:
+        fields = card_fields(claim)
+    except CardError:
+        return "bad", None
+    if verdict != keys.FITS and claim.get("set") != keys.SET:
+        return "unchecked", None             # набор незнаком: не хранится; незнакомое поле — известные берутся
+    if fields["at"] > (today or date.today()) + timedelta(days=1):
+        return "aside", fields
+    return "fits", fields
+
+
+def newer(n: int, signed: str, than_n: int | None, than_signed: str | None) -> bool:
+    """Побеждает больший `n`; при равном — больший SHA-256 строки signed."""
+    if than_n is None:
+        return True
+    if n != than_n:
+        return n > than_n
+    digest = hashlib.sha256(signed.encode("utf-8")).hexdigest()
+    return than_signed is not None and digest > hashlib.sha256(than_signed.encode("utf-8")).hexdigest()
+
+
+def keep_card(conn: psycopg.Connection, envelope: dict, public: bytes, fields: dict, *, source=None,
+              brought_by=None, proof: str | None = None) -> str:
+    """Положить проверенную визитку (judge_card → fits): `kept`, `same` или `older` (здесь новее или стоит порог).
+    Новая версия получает новый seq под блокировкой транзакции: меньший номер не появится после большего."""
+    signed = envelope["signed"]
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('amemo.people_seq'))")
+        row = conn.execute("SELECT n, signed FROM people_card WHERE id = %s FOR UPDATE", (fields["id"],)).fetchone()
+        if row is not None and row[1] == signed:
+            return "same"
+        if row is not None and not newer(fields["n"], signed, row[0], row[1]):
+            return "older"
+        from . import keys
+
+        values = (fields["n"], fields["at"], fields["gone"], signed, keys._unb64url(envelope["sig"]), public, proof,
+                  fields["name"], fields["about"], names.fold(fields["name"] or "") or None, fields["was"],
+                  fields["now_id"], fields["denies"], source, brought_by)
+        conn.execute(
+            "INSERT INTO people_card (id, n, at, gone, signed, sig, public, proof, name, about, name_key, was, now_id, "
+            "denies, source, brought_by) VALUES (%s, " + ", ".join(["%s"] * 15) + ") ON CONFLICT (id) DO UPDATE SET "
+            "n = EXCLUDED.n, at = EXCLUDED.at, gone = EXCLUDED.gone, signed = EXCLUDED.signed, sig = EXCLUDED.sig, "
+            "public = EXCLUDED.public, proof = EXCLUDED.proof, name = EXCLUDED.name, about = EXCLUDED.about, "
+            "name_key = EXCLUDED.name_key, was = EXCLUDED.was, now_id = EXCLUDED.now_id, denies = EXCLUDED.denies, "
+            "got_at = now(), seq = nextval('people_seq'), until = NULL, "
+            "source = coalesce(people_card.source, EXCLUDED.source), brought_by = EXCLUDED.brought_by",
+            (fields["id"], *values))
+    return "kept"
+
+
+def threshold(conn: psycopg.Connection, kid: str, *, today: date | None = None) -> None:
+    """Убрать визитку и оставить порог: id и `n` на 365 дней; версия не новее порога не принимается."""
+    conn.execute("UPDATE people_card SET signed = NULL, sig = NULL, public = NULL, proof = NULL, name = NULL, "
+                 "about = NULL, name_key = NULL, was = NULL, now_id = NULL, denies = false, brought_by = NULL, "
+                 "until = %s WHERE id = %s", ((today or date.today()) + timedelta(days=YEAR), kid))
+
+
+def sign_own(pair, kid: str, *, name: str | None = None, about: str = "", was=(), n: int, today: date,
+             gone: bool = False, now: str | None = None, denies: bool = False) -> dict:
+    """Своя визитка, подписанная ключом человека (keys.sign_claim): обычная, отзыв (gone) или указатель (now).
+    Поля сначала проходят те же правила, что чужая визитка."""
+    from . import keys
+
+    claim: dict = {"what": "card", "at": today.isoformat(), "id": kid, "n": n}
+    if gone:
+        claim["gone"] = True
+    elif now:
+        claim["now"] = now
+    else:
+        claim |= {"name": (name or "").strip(), **({"about": about} if about else {}),
+                  **({"was": list(was)} if was else {}), **({"not": True} if denies else {})}
+    card_fields({"v": keys.VERSION, "set": keys.SET, **claim})
+    return keys.sign_claim(pair, claim)

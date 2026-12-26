@@ -58,8 +58,9 @@ SCHEMA: dict[str, dict[str, tuple[bool, str]]] = {
     "witness": {"uid": (REQ, "str"), "id": (REQ, "str"), "key": (REQ, "str"), "record": (REQ, "str"),
                 "text": (REQ, "str"), "source": (REQ, "str"), "digest": (REQ, "str"), "quote": (REQ, "str"),
                 "verdict": (REQ, "str"), "page": (OPT, "str|int")},
-    "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (REQ, "str"), "about": (OPT, "str"),
-             "was": (OPT, "str|strs"), "now": (OPT, "str|strs"), "not": (OPT, "str|strs"), "gone": (OPT, "true"),
+    # name is absent in a revocation (gone) and in a pointer (now): amemo/people.py checks which fields go together
+    "card": {"id": (REQ, "str"), "n": (REQ, "int"), "name": (OPT, "str"), "about": (OPT, "str"),
+             "was": (OPT, "strs"), "now": (OPT, "str"), "not": (OPT, "true"), "gone": (OPT, "true"),
              "key": (OPT, "str")},
     "crystal": {"crystal": (REQ, "str"), "url": (REQ, "str"), "was": (OPT, "str"), "n": (REQ, "int"),
                 "id": (REQ, "str")},
