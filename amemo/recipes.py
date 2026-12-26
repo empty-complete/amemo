@@ -641,6 +641,43 @@ def _version_edges(conn: psycopg.Connection, refs, rels: frozenset[str] | None, 
     return out
 
 
+def _version_map(conn: psycopg.Connection, refs, others: dict) -> tuple[list[dict], dict]:
+    """_version_edges (every kind of link) and _version_degrees from one read of the links of the nodes and their
+    versions: the lines are those with both ends among them, the degree of a node with versions counts all of its
+    distinct (direction, far end, rel) as _version_degrees does."""
+    from .versions import view as versions_view
+    ids = _ref_ids(refs)
+    into = {f"atm:{v}": ids[n] for v, n in others.items()}
+    owner = {**{r: r for r in refs}, **into}
+    edges = _graph_edges(conn, list(owner), None)
+    outside = {e[k] for e in edges for k in ("src", "dst")} - set(owner)
+    far = {f"atm:{a}": f"atm:{b}" for a, b in versions_view.shown_as(
+        conn, {uuid.UUID(x.split(":", 1)[1]) for x in outside}).items()} if outside and others else {}
+    with_versions = {ids[n] for n in others.values()}
+    found: dict[str, set] = {r: set() for r in with_versions}
+    inner = []
+    for edge in edges:
+        src, dst = edge["src"], edge["dst"]
+        if src in owner and dst in owner:
+            inner.append(edge)
+        for near, other, direction in ((src, dst, "out"), (dst, src, "in")):
+            node = owner.get(near)
+            if node in found:
+                end = owner.get(other) or far.get(other, other)
+                if end != node:
+                    found[node].add((direction, end, edge["rel"]))
+    inner.sort(key=lambda e: (e["src"] in into or e["dst"] in into))      # stable: the nodes' own links first
+    seen, out = set(), []
+    for edge in inner:
+        src, dst = owner[edge["src"]], owner[edge["dst"]]
+        key = (src, dst, edge["rel"])
+        if src == dst or key in seen:
+            continue
+        seen.add(key)
+        out.append({**edge, "src": src, "dst": dst})
+    return out, {uuid.UUID(node.split(":", 1)[1]): len(links) for node, links in found.items()}
+
+
 def _version_degrees(conn: psycopg.Connection, others: dict) -> dict:
     """degree (UUID → number) of the nodes that have other versions (others: version → node, versions_of): the
     distinct (direction, far end, rel) of the links of all its versions, a far end folded as the lines are (a
@@ -1081,9 +1118,15 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
         from .versions import view as versions_view
         others = versions_view.versions_of(conn, _ref_ids(nodes))
         degrees = {record_id: degree for _, record_id, degree, *_ in rows}
-        degrees.update(_version_degrees(conn, others))
+        if rels is None and others:
+            # every kind of link drawn: one read of the links of the nodes and their versions gives both the lines
+            # and the degree (the full map of the home page reads its 40 000 nodes once, not twice)
+            edges, again = _version_map(conn, list(nodes), others)
+            degrees.update(again)
+        else:
+            degrees.update(_version_degrees(conn, others))
+            edges = _version_edges(conn, list(nodes), rels, others)
         _graph_marks(conn, nodes, degrees)
-        edges = _version_edges(conn, list(nodes), rels, others)
     else:
         _graph_marks(conn, nodes, {record_id: degree for _, record_id, degree, *_ in rows})
         edges = _graph_edges(conn, list(nodes), rels, inner=True) if nodes else []
