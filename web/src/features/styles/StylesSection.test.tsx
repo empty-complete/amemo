@@ -20,6 +20,15 @@ const style = (id: string, name: string) => ({
   own_locale: false,
 });
 
+// stands for an open «Список»: its lines live under the key ["reference-list", …]
+function OpenList({ ask }: { ask: () => string }) {
+  const list = useQuery({
+    queryKey: ["reference-list", { folder: "Статья" }, { style: "nature" }],
+    queryFn: async () => ask(),
+  });
+  return <p>{list.data}</p>;
+}
+
 test("«Убрать», «Стиль убран.» and «Вернуть»; an open list asks again; the last style has no «Убрать»", async () => {
   let table = [style("nature", "Nature"), style("ieee", "IEEE")];
   let asked = 0;
@@ -35,22 +44,15 @@ test("«Убрать», «Стиль убран.» and «Вернуть»; an op
       return HttpResponse.json({ styles: table, last: "nature" });
     }),
   );
-  // stands for an open «Список»: its lines live under the key ["reference-list", …]
-  function OpenList() {
-    const list = useQuery({
-      queryKey: ["reference-list", { folder: "Статья" }, { style: "nature" }],
-      queryFn: async () => {
-        asked += 1;
-        return `[1] A ${asked}`;
-      },
-    });
-    return <p>{list.data}</p>;
-  }
+  const ask = () => {
+    asked += 1;
+    return `[1] A ${asked}`;
+  };
   const user = userEvent.setup();
   await renderWithApp(
     <>
       <StylesSection />
-      <OpenList />
+      <OpenList ask={ask} />
     </>,
   );
   expect(await screen.findByText("[1] A 1")).toBeInTheDocument();
