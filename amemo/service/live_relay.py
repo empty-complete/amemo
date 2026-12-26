@@ -432,6 +432,12 @@ class Relay:
             holder = self.room_tabs.get(local)
             if holder is not None and holder != tab and holder in self.tabs:
                 raise live.Refused(409, "open_elsewhere", "this shared text is open in another tab")
+        if kind == "room.leave" and tab is not None and isinstance(body.get("room"), str):
+            # the tab leaves its room (also after a save): the record is open in no tab, its questions go to all
+            # (read-9 live-screens-4)
+            gone = self.room_ids.get(body["room"])
+            if gone is not None and self.room_tabs.get(gone) == tab:
+                del self.room_tabs[gone]
         status, answer = reader.ask(out)
         if status >= 400:
             code = answer.get("code") if isinstance(answer, dict) else None
@@ -440,6 +446,9 @@ class Relay:
                                else "the server refused")
         if local is not None and tab is not None and kind in ("answer", "room.resume", "room.join"):
             self.room_tabs[local] = tab
+            room = answer.get("room") if isinstance(answer, dict) else None
+            if isinstance(room, str):
+                self.room_ids[room] = local              # so that its room.leave frees the tab
         return answer if isinstance(answer, dict) else status
 
     def ids(self, reader: Reader, value, *, inward: bool):
