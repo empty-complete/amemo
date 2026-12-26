@@ -78,7 +78,8 @@ def test_publishing_the_own_version_into_a_second_crystal_keeps_the_first_row(tw
     assert set(family.holding(b.conn, c)) == {first, b.crystal}
     # the record taken out of the second crystal leaves the first as it was
     was = b.conn.execute("SELECT status FROM atom WHERE id = %s", (c,)).fetchone()[0]
-    b.conn.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (m,))
+    with sync.local_writes(b.conn):
+        b.conn.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (m,))
     assert b.conn.execute("SELECT crystal, status FROM atom WHERE id = %s", (c,)).fetchone() == (first, was)
 
 

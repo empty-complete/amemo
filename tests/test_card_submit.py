@@ -75,7 +75,8 @@ def test_a_patch_without_bib_keeps_the_card(kb, store, docs):
                                                      base_revision=n)], agent=BOT)
     assert result.state == "approved", result.report["issues"]
     after = _now(kb, card)[0]
-    assert after["bib"] == BIB and after["summary_plain"] == {"ru": "О станциях."}
+    assert {k: v for k, v in after["bib"].items() if k != "citation-key"} == BIB
+    assert after["summary_plain"] == {"ru": "О станциях."}
 
 
 def test_a_program_changes_nothing_outside_bib_of_a_checked_card(kb, store, docs):
@@ -120,7 +121,7 @@ def test_a_program_making_a_card_of_a_checked_record_waits_for_the_person(kb, st
                                                             "basis": "author", "body": {"ru": "Своё."},
                                                             "summary_plain": {"ru": "Кратко."}})], agent=PERSON)
     assert made.state == "approved", made.report["issues"]
-    note = uuid.UUID(made.records[0]["record_id"])
+    note = uuid.UUID(str(made.records[0]["record_id"]))
     assert kb.execute("SELECT status FROM atom WHERE id = %s", (note,)).fetchone()[0] == "verified"
     _, n = _now(kb, note)
     result = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "label": {"ru": "x"},

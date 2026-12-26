@@ -2147,14 +2147,25 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
             "keep": keep}
 
 
-def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None) -> dict:
+def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None, moved=False) -> dict:
     """«Подключить» у кристалла этой базы без подключения (net-10): вход по ключу по запомненному адресу или
-    crystal.mirror. url — только адрес, уже проверенный вызывающим (утверждение переезда, net-17), никогда не адрес из
-    запроса страницы. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт», «Сервер восстановлен»)."""
-    from . import key_join, remote
+    crystal.mirror. url — только адрес, уже проверенный вызывающим, никогда не адрес из запроса страницы. moved —
+    «Перейти» (net-17): адрес берётся из утверждения переезда, проверенного по запомненному id владельца
+    (about.moved: со своего сервера или вставленный человеком и подтверждённый утверждением); нет такого — 400
+    address_unknown, запроса наружу нет. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт»,
+    «Сервер восстановлен»); у moved — нет: там остаётся код приглашения."""
+    from . import about, key_join, remote
 
     _person_crystals(agent, "connects a team crystal")
+    if not isinstance(moved, bool):
+        raise BadRequest("moved: true or false")
     crystal = _uuid_param(crystal_id, "crystal")
+    if moved:
+        found = about.moved(conn, crystal)
+        if not found:
+            raise remote.RemoteError("no checked statement of a new address is here", code="address_unknown",
+                                     status=400)
+        return _key_connect(conn, found["url"], crystal, agent=agent, moved=True)
     where = remote.base_url(url) if url is not None else key_join.address_of(conn, crystal)
     return _key_connect(conn, where, crystal, agent=agent)
 
@@ -2170,13 +2181,13 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
     return _key_connect(conn, where, _uuid_param(crystal, "crystal"), agent=agent)
 
 
-def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str) -> dict:
+def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str, moved: bool = False) -> dict:
     from . import key_join, remote, sync
 
     try:
-        made = key_join.connect(conn, url, crystal, agent=agent)
+        made = key_join.connect(conn, url, crystal, agent=agent, moved=moved)
     except remote.RemoteError as e:
-        if e.code in ("restored", "key_refused"):
+        if e.code in ("restored", "key_refused") and not moved:
             key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
         raise
     try:
@@ -2595,17 +2606,18 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
 
 def _files_arrived(conn, store: ObjectStore, source: str, payload: dict) -> None:
     """Файл, который обмен ещё должен принести (объект пришёл с сервера), без копии и без прочитанного текста —
-    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно."""
+    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно. Файл,
+    которого обмен не принесёт (документ источника, lit-31; файл без байтов на сервере, lit-29), не ждут: цитата
+    получает вердикт «нет файла» (copies-files-2)."""
+    from . import sync
     for src in payload.get("sources") or []:
         ref, n = src.get("object"), src.get("object_version")
         if not isinstance(ref, str) or not ref.startswith("obj:") or not isinstance(n, int):
             continue
         oid = objects.object_uuid(ref)
-        row = conn.execute("SELECT v.digest FROM object_version v WHERE v.object_id = %s AND v.n = %s AND EXISTS ("
-                           "SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled')",
-                           (oid, n)).fetchone()
-        if row is None or row[0] is None:
+        if not sync.brings(conn, oid, n):
             continue
+        row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (oid, n)).fetchone()
         if conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (row[0],)).fetchone() is not None:
             continue
         if objects.file_state(conn, store, oid, n) == "not_found":

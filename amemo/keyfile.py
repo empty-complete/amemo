@@ -329,6 +329,15 @@ def _public(conn, secret: bytes) -> str:
     return id_
 
 
+def _vouch(conn, doc: dict, uid: uuid.UUID, secret: bytes) -> None:
+    """The secret is open on one action: sign `computer` for this computer (spec «Ввести ключ»), or a locked key
+    never lets this computer log in by key (read-7 keys-people-1)."""
+    from . import person_keys
+
+    computer = keys.derive(_bytes(doc["computer"]["secret"], COMPUTER_SECRET), "computer")
+    person_keys.vouch_this(conn, uid, secret, computer)
+
+
 def _bind(conn, uid: uuid.UUID, id_: str, by: str = "here") -> None:
     """id становится своим: прежняя строка own — replaced (next_id — новый), новая — own. На строке, которая
     становится своей, не остаётся заявления против неё: next_signed, next_sig, next_sig_to и stolen сбрасываются."""
@@ -660,8 +669,10 @@ def saved(conn, state: Path | str, uid: uuid.UUID, document: dict, password: Any
                 or keys.derive(opened_["secret"], "identity").id() != person["id"]:
             raise KeyfileError("changed", "the key changed while the file was being saved: save again")
         if person["state"] == "open":
-            doc["person"] = _person_locked(document, made=person.get("made"))
-            write(state, doc)
+            with conn.transaction():
+                _vouch(conn, doc, uid, opened_["secret"])
+                doc["person"] = _person_locked(document, made=person.get("made"))
+                write(state, doc)
     return view(conn, state, uid)
 
 
@@ -853,7 +864,8 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
                 return {**base, "case": "place", "name": entered["name"] or _name(conn, uid),
                         "count": _records(conn, uid)}
             _place(conn, state, uid, entered)
-            return {**base, "case": "place", "done": True, "identity": view(conn, state, uid)}
+            return {**base, "case": "place", "done": True, "identity": view(conn, state, uid),
+                    "join": _offer(conn, uid, entered["crystals"])}
         raise KeyfileError("same_key", "this key is already here")
     if own_id is not None and (_accepted(conn, own_id) or _former_here(conn, uid, id_)):
         return _before(conn, state, uid, entered, own_id, own, yes, base)
@@ -881,7 +893,33 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
         with conn.transaction():
             _public(conn, entered["secret"])
             _bind(conn, uid, id_, by="import")
-    return {**base, "case": case, "done": True, "identity": view(conn, state, uid)}
+            _vouch(conn, doc, uid, entered["secret"])
+    return {**base, "case": case, "done": True, "identity": view(conn, state, uid),
+            "join": _offer(conn, uid, entered["crystals"])}
+
+
+def _offer(conn, uid: uuid.UUID, crystals: list[dict]) -> list[dict]:
+    """The crystals of the entered key file: their pairs (address, crystal) are good for the login by key for 10 minutes
+    (key_join.offer, in memory only), so POST /remotes/key takes the address of the file and never one of a page. One
+    row per crystal; connected — this computer is connected to it already. Nothing goes out before «Подключить»."""
+    from . import key_join, remote, sync
+
+    rows, pairs = [], []
+    for c in crystals:
+        try:
+            url = remote.base_url(c.get("url") if isinstance(c.get("url"), str) else "")
+            crystal = str(uuid.UUID(str(c.get("id"))))
+        except (remote.RemoteError, ValueError):
+            continue
+        if any(r["id"] == crystal for r in rows):
+            continue
+        pairs.append((url, crystal))
+        here = conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> '' "
+                            "AND coalesce(sync_state, '') <> ALL(%s)", (crystal, list(sync.STOPPED))).fetchone()
+        rows.append({"id": crystal, "name": c.get("name") if isinstance(c.get("name"), str) else "", "url": url,
+                     "connected": here is not None})
+    key_join.offer(pairs, uid=str(uid))
+    return rows
 
 
 def _place(conn, state, uid: uuid.UUID, entered: dict) -> None:
@@ -896,6 +934,7 @@ def _place(conn, state, uid: uuid.UUID, entered: dict) -> None:
         with conn.transaction():
             _public(conn, entered["secret"])
             _bind(conn, uid, entered["id"], by="import")
+            _vouch(conn, doc, uid, entered["secret"])
 
 
 def _take_uid(conn, agent: str, uid: uuid.UUID, other: uuid.UUID | None) -> uuid.UUID:

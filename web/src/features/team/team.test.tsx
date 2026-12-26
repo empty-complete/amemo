@@ -652,3 +652,34 @@ test("a member's icon, name and mark stay together, so the icon never sits alone
   expect(who.querySelector("svg")).not.toBeNull();
   expect(within(who).getByText("вы")).toBeInTheDocument();
 });
+
+test("«Перейти» by key: one press, no code, the service takes the checked address; refused — the code window", async () => {
+  const user = userEvent.setup();
+  const sent: unknown[] = [];
+  let refuse = false;
+  server.use(
+    http.post(`/api/v1/crystals/${TEAM}/remote/key`, async ({ request }) => {
+      sent.push(await request.json());
+      if (refuse)
+        return HttpResponse.json(
+          { type: "about:blank", title: "key_refused", status: 403, code: "key_refused" },
+          { status: 403, headers: { "content-type": "application/problem+json" } },
+        );
+      return HttpResponse.json(
+        { name: "team", crystal: { id: TEAM, name: "Команда" }, role: "member" },
+        { status: 201 },
+      );
+    }),
+  );
+  connectTeam({ moved: { url: "https://new.example.org", host: "new.example.org", n: 1, from: "server" } });
+  const { unmount } = await renderWithApp(<CrystalsSection />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Перейти" }));
+  await waitFor(() => expect(sent).toEqual([{ moved: true }])); // no address from the page
+  expect(screen.queryByRole("dialog")).toBeNull();
+  unmount();
+  refuse = true;
+  await renderWithApp(<CrystalsSection />);
+  await user.click(within(await teamRow()).getByRole("button", { name: "Перейти" }));
+  expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByDisplayValue("https://new.example.org")).toBeInTheDocument();
+});

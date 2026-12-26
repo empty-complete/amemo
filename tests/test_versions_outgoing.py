@@ -441,7 +441,7 @@ def test_file_names_are_listed(two, tmp_path):
     rid = personal(a, doc("С файлом", attachments=[{"object": f"obj:{obj.object_id}", "object_version": obj.n}]))
     built = outgoing.build(a.conn, rid, crystal=a.crystal)
     assert [f["name"] for f in built["files"]] == ["Смета.md"]
-    assert set(built["files"][0]) == {"object", *outgoing.OBJECT_FIELDS, "send"}    # send: the choice of lit-29
+    assert set(built["files"][0]) == {"object", *outgoing.OBJECT_FIELDS, "digests", "send"}   # send: the choice of lit-29
 
 
 def test_the_digest_is_the_same_for_the_same_text():

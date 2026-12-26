@@ -1634,6 +1634,26 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     return {"applied": applied, "batches": batches}
 
 
+# the versions fetch_files asks for (v: object_version, so: its sync_object): a file the server holds no bytes of (sent
+# without them, lit-29) is not asked for, it would answer not_sent; the file of a document (cited by a source) is not
+# fetched by itself any more (lit-31, literature 10.5): «Открыть» brings it into the view cache. Pictures of notes
+# (attachments) come as before
+_FETCHED = (
+    "NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
+    "AND cf.stored IS FALSE) "
+    "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
+    "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
+    "jsonb_build_object('object', 'obj:' || v.object_id::text))))")
+
+
+def brings(conn: psycopg.Connection, object_id, n: int) -> bool:
+    """The exchange will still bring the file of this version of a pulled object: fetch_files asks for it."""
+    return conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM object_version v JOIN sync_object so ON so.object_id = v.object_id "
+        f"AND so.origin = 'pulled' WHERE v.object_id = %s AND v.n = %s AND v.digest IS NOT NULL AND {_FETCHED})",
+        (object_id, n)).fetchone()[0]
+
+
 def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, store) -> int:
     """Содержимое файлов копии, которого ещё нет в хранилище (кроме файлов документов, lit-31: их приносит
     «Открыть» в кэш просмотра; картинки заметок — как раньше): GET /sync/objects/{digest} во временный файл, сверка
@@ -1651,14 +1671,7 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         "JOIN object o ON o.id = v.object_id JOIN sync_object so ON so.object_id = v.object_id AND so.remote = %s "
         "WHERE v.digest IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sync_fetch f WHERE f.remote = %s "
         "AND f.digest = v.digest AND f.next_at > now()) "
-        # a file the server holds no bytes of (sent without them, lit-29) is not asked for: it would answer not_sent
-        "AND NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
-        "AND cf.stored IS FALSE) "
-        # the file of a document (cited by a source) is not fetched by itself any more (lit-31, literature 10.5):
-        # «Открыть» brings it into the view cache. Pictures of notes (attachments) come as before
-        "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
-        "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
-        "jsonb_build_object('object', 'obj:' || v.object_id::text)))) "
+        f"AND {_FETCHED} "
         # of the person's own object only versions the server holds: those cited by a revision it confirmed. A
         # private edition, never published, is not asked for: its digest does not leave (review lost-7)
         "AND (so.origin = 'pulled' OR EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "

@@ -163,10 +163,15 @@ def join(conn: psycopg.Connection, proof, *, device=None, server: str | None, ad
         except (TypeError, ValueError):
             raise _invalid("uid") from None
         id_, key = claim.get("id"), claim["key"]
-        # присланные отзывы — до решения: отозванный ключ не входит даже своим последним доказательством
+        # присланные отзывы — до решения: отозванный ключ не входит даже своим последним доказательством. Отзыв id
+        # или ключа, которых этот сервер у этого uid не знает (прежний id до «Новый ключ»), решения не меняет и
+        # пропускается (read-7 keys-people-2)
         for env in statements:
             if isinstance(env, dict) and (keys.parse_signed(env.get("signed")) or {}).get("what") == "cancel":
-                person_keys.apply_cancel(conn, uid, env)
+                try:
+                    person_keys.apply_cancel(conn, uid, env)
+                except person_keys.KeysRefused:
+                    continue
         member = conn.execute("SELECT m.role, p.name, p.agent FROM member m JOIN person p ON p.uid = m.person "
                               "WHERE m.person = %s AND m.removed_at IS NULL", (uid,)).fetchone()
         if member is None or not keys.valid_id(id_):
@@ -300,10 +305,12 @@ def proof(conn: psycopg.Connection, state, uid: uuid.UUID, *, server: str, cryst
 
 
 def _server_can(conn, url: str, crystal, opener) -> bool:
-    """Сервер знает вход по ключу: отметка join_key последнего обмена, иначе предпросмотр без кода."""
+    """Сервер знает вход по ключу: отметка join_key последнего обмена с этим же адресом, иначе предпросмотр без кода
+    (переехавший кристалл: отметки прежнего сервера о новом ничего не говорят)."""
     from . import remote
 
-    row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+    row = conn.execute("SELECT m.value FROM meta m JOIN remote r ON r.crystal::text = %s AND r.url = %s "
+                       "WHERE m.key = %s", (str(crystal), url, f"versions_features:{crystal}")).fetchone()
     if row and isinstance(row[0], list) and FEATURE in row[0]:
         return True
     try:
@@ -316,9 +323,10 @@ def _server_can(conn, url: str, crystal, opener) -> bool:
 
 
 def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: str | None = None,
-            opener=None) -> dict:
+            opener=None, moved: bool = False) -> dict:
     """Войти по ключу на url в crystal и запомнить подключение (remote._store: копия того же кристалла подключается
-    снова). url уже проверен вызывающим (address_of, checked_address или проверенное утверждение переезда)."""
+    снова). url уже проверен вызывающим (address_of, checked_address или проверенное утверждение переезда — тогда
+    moved: копия прежнего адреса переходит на новый, remote.taken сверяет адрес с утверждением ещё раз)."""
     from . import identity, keyfile, person_keys, remote
 
     state = person_keys.HOME[0]
@@ -352,7 +360,7 @@ def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: 
         if named != str(crystal) or (said is not None and str(said) != str(uid)):
             raise remote.RemoteError("the server answered for another crystal or person", code="bad_answer",
                                      status=502)
-        stored = remote._store(conn, url, made, None, agent=agent)
+        stored = remote._store(conn, url, made, None, moved, agent=agent)
     except Exception:
         if not conn.autocommit:
             conn.rollback()
@@ -362,7 +370,6 @@ def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: 
         except remote.RemoteError:
             pass
         raise
-    conn.execute("DELETE FROM meta WHERE key = %s", (f"key_join:{crystal}",))
     stored["member_name"] = (made.get("member") or {}).get("name")
     return stored
 
@@ -373,6 +380,14 @@ def note(conn: psycopg.Connection, crystal, outcome: str) -> None:
     """restored — «Сервер восстановлен, ждёт администратора.»; closed — «Доступ закрыт», новых попыток нет."""
     conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
                  "EXCLUDED.value", (f"key_join:{crystal}", Jsonb({"state": outcome, "at": _iso(_now())})))
+
+
+def forget(conn: psycopg.Connection, crystal, name: str | None = None) -> None:
+    """The crystal is connected again (a link or the login by key: remote._store): the note «Доступ закрыт» or «Сервер
+    восстановлен» and the paused tries go, so a later 401 tries the key again (read-7 keys-people-3)."""
+    conn.execute("DELETE FROM meta WHERE key = %s", (f"key_join:{crystal}",))
+    if name is not None:
+        _TRIES.pop(name, None)
 
 
 def noted(conn: psycopg.Connection, crystal) -> str | None:

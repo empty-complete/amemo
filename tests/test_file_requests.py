@@ -85,7 +85,7 @@ def test_after_no_the_same_file_is_not_asked_again_and_the_program_is_told_so(kb
     """programs-7: «Нет» freed the place and the next repeat made a new open request."""
     paper = tmp_path / "Загрузки" / "статья.pdf"
     _cite(kb, store, docs, paper)
-    kb.execute("UPDATE file_request SET state = 'declined'")
+    kb.execute("UPDATE file_request SET state = 'declined', decided_at = now()")
     again = _cite(kb, store, docs, paper)
     [issue] = [i for i in again.report["issues"] if i["code"] == "add_in_amemo"]
     assert "answered No" in issue["message"]

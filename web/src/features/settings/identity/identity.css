@@ -84,3 +84,21 @@
   margin: 0;
   padding-left: 1.1rem;
 }
+.keydlg__join {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.keydlg__join li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.keydlg__join li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

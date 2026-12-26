@@ -361,6 +361,30 @@ def test_verdict_no_file_without_files(pg, pg2, monkeypatch, store, store2, docs
     assert str(item["record_id"]) == refs["@m"]
 
 
+def test_read8_copies_files_3_a_bundle_without_files_leaves_the_full_backup_possible(pgdb, monkeypatch, store, docs,
+                                                                                    tmp_path):
+    """A bundle made without files (the default) brings a version whose bytes nothing here demands: the full snapshot
+    names it in missing instead of failing on it (reading copies-files-3)."""
+    import psycopg
+    from amemo import backup
+    src, dst = pgdb(), pgdb()
+    mine = ObjectStore(tmp_path / "objects-b", tmp_path / "docs-b")
+    with psycopg.connect(src, autocommit=True) as a, psycopg.connect(dst, autocommit=True) as b:
+        _prepare(a, monkeypatch)
+        _prepare(b, monkeypatch)
+        _seed(a, store, docs)
+        _export(a, store, tmp_path / "bare", with_files=False)
+        bundle.import_(b, mine, tmp_path / "bare", agent=OTHER)
+        # a base that has had its store root, whose old copies the service wrote down at its start
+        mine.init(create=True)
+        b.execute("INSERT INTO meta (key, value) VALUES ('store_made', 'true'::jsonb), ('copies_noted', 'true'::jsonb) "
+                  "ON CONFLICT (key) DO NOTHING")
+        [digest] = {r[0] for r in b.execute("SELECT digest FROM object_version WHERE digest IS NOT NULL")}
+    snap = backup.snapshot(dst, mine.root, tmp_path / "snap", docs=tmp_path / "docs-b")
+    assert digest in {v["digest"] for v in snap["objects"]["missing"]}
+    assert digest not in {v["digest"] for v in snap["objects"]["file_versions"]}
+
+
 def test_object_status_is_carried(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     refs = _seed(pg, store, docs)
