@@ -4,16 +4,16 @@
 -- keeps the hash of what was sent, as it already does for a body whose ids were translated. So when the server
 -- returns the revision, id and hash match and nothing changes here.
 --
--- A revision stays immutable. The one new change allowed: origin_hash set once, from NULL to a value, with every
--- other column the same. Additive and instant; nothing is backfilled.
+-- A revision stays immutable. The one new change allowed: origin_hash set to a value, with every other column the
+-- same. Each sending writes the hash of its own body: a record published to one cloud crystal, brought home and
+-- published to another leaves with another body (review exchange-r4-3). Additive and instant; nothing is backfilled.
 CREATE OR REPLACE FUNCTION amemo_revision_review() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'DELETE' THEN
         RAISE EXCEPTION 'amemo: ревизию нельзя удалить (%)', TG_TABLE_NAME;
     END IF;
-    -- the hash of the body that left for the server, written once when the body is sent (amemo.sync.push)
-    IF TG_TABLE_NAME = 'atom_revision' AND (to_jsonb(OLD)->>'origin_hash') IS NULL
-       AND (to_jsonb(NEW)->>'origin_hash') IS NOT NULL
+    -- the hash of the body that left for the server, written when the body is sent (amemo.sync.push)
+    IF TG_TABLE_NAME = 'atom_revision' AND (to_jsonb(NEW)->>'origin_hash') IS NOT NULL
        AND (to_jsonb(NEW) - 'origin_hash') = (to_jsonb(OLD) - 'origin_hash') THEN
         RETURN NEW;
     END IF;
