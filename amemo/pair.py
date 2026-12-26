@@ -120,6 +120,7 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None) -> 
     The uid of the link is the yes for the device invitations of that uid only (member): a server that names another
     person is still refused. The name of the link becomes the name of the Profile when the uid of the link was taken
     here."""
+    from . import sync
     if connect_one is None:
         from . import api
 
@@ -129,8 +130,9 @@ def connect(conn: psycopg.Connection, link, *, agent: str, connect_one=None) -> 
     rows, made = [], []
     for c in doc["crystals"]:
         name = c.get("name") if isinstance(c.get("name"), str) else None
-        here = conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> ''",
-                            (c["crystal"],)).fetchone()
+        # a revoked or detached connection is joined again (remote.preview counts it as not connected)
+        here = conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> '' "
+                            "AND coalesce(sync_state, '') <> ALL(%s)", (c["crystal"], list(sync.STOPPED))).fetchone()
         if here:
             rows.append({"crystal": c["crystal"], "name": name, "state": "connected"})
             continue

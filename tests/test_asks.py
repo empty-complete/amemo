@@ -1,6 +1,7 @@
 """Заявки (net-14; spec «Доступ», «Заявки»): the sixth request from one address waits for tomorrow; the twenty-first
 by one link pushes out the oldest; the hundred-first is refused; the code is neither in the base nor in the log; the
 same hash a second time changes nothing; «Принять» makes an invitation that the asker's code opens."""
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -17,6 +18,23 @@ def test_the_answer_is_asked_every_five_minutes_the_first_day_then_every_hour_an
     assert asks.due("waiting", now - timedelta(hours=2), now, now) == now + timedelta(minutes=5)
     assert asks.due("waiting", now - timedelta(days=2), now, now) == now + timedelta(hours=1)
     assert asks.due("yes", now, now, now) > now + timedelta(days=365)
+
+
+def test_requests_without_a_sign_in_are_thirty_a_minute_per_address_private_ones_too():
+    from types import SimpleNamespace
+
+    from amemo.service import access, http_asks, problems
+    now = [0.0]
+    app = SimpleNamespace(state=SimpleNamespace(limits=access.Limits(clock=lambda: now[0])))
+    gateway = SimpleNamespace(app=app, state=SimpleNamespace(address="172.30.0.1"))
+    for _ in range(30):
+        http_asks._counted(gateway)
+    with pytest.raises(problems.Problem) as e:
+        http_asks._counted(gateway)
+    assert (e.value.status, e.value.code) == (429, "too_many_requests") and "Retry-After" in e.value.headers
+    http_asks._counted(SimpleNamespace(app=app, state=SimpleNamespace(address="203.0.113.7")))
+    now[0] = 61.0
+    http_asks._counted(gateway)
 
 
 def test_a_code_made_here_leaves_only_as_its_hash():
@@ -52,8 +70,18 @@ def test_the_sixth_request_from_one_address_waits_for_tomorrow(kb, server):
 def test_the_twenty_first_by_one_link_pushes_out_the_oldest(kb, server):
     for n in range(limits.ASKS_BY_LINK + 1):
         _ask(kb, server, n, address=f"198.51.100.{n}")
-    states = [r[0] for r in kb.execute("SELECT state FROM access_ask ORDER BY created_at, id")]
-    assert states[0] == "closed" and states[1:] == ["waiting"] * limits.ASKS_BY_LINK
+    rows = kb.execute("SELECT name, state FROM access_ask ORDER BY created_at, id").fetchall()
+    assert rows[0][0] == "Вера 1" and [s for _, s in rows] == ["waiting"] * limits.ASKS_BY_LINK    # the oldest is gone
+    assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'ask'").fetchone()[0] == 0
+
+
+def test_the_sweep_removes_requests_of_thirty_days(kb, server):
+    for n in range(3):
+        _ask(kb, server, n, address=None)
+    kb.execute("UPDATE access_ask SET expires_at = now() - interval '1 second' WHERE name = 'Вера 0'")
+    kb.execute("UPDATE access_ask SET state = 'no', answered_at = now() - interval '31 days' WHERE name = 'Вера 1'")
+    assert asks.prune(kb) == 2
+    assert [r[0] for r in kb.execute("SELECT name FROM access_ask")] == ["Вера 2"]
 
 
 def test_the_hundred_first_is_refused(kb, server, monkeypatch):
@@ -63,6 +91,15 @@ def test_the_hundred_first_is_refused(kb, server, monkeypatch):
     with pytest.raises(asks.AskError) as e:
         _ask(kb, server, 4, address=None)
     assert e.value.code == "asks_off"
+    kb.execute("UPDATE access_ask SET expires_at = now() - interval '1 second' WHERE name = 'Вера 0'")
+    _ask(kb, server, 5, address=None)                        # an expired request holds no place
+
+
+def test_closing_a_link_closes_its_waiting_requests(kb, server):
+    code, _ = _ask(kb, server, 1)
+    lid = kb.execute("SELECT link FROM access_ask").fetchone()[0]
+    about.link_close(kb, lid, actor=server["admin"])
+    assert asks.look(kb, team.digest(code)) == {"state": "closed"} and asks.listing(kb) == {"asks": []}
 
 
 def test_a_wrong_link_and_a_bad_hash_answer_alike(kb, server):
@@ -90,8 +127,8 @@ def test_accepted_request_lets_the_asker_join_with_its_code(kb, server):
     assert asks.look(kb, team.digest(code)) == {"state": "waiting"}
     assert asks.answer(kb, aid, {"accept": True, "role": "member"}, actor=server["admin"])["state"] == "yes"
     assert asks.look(kb, team.digest(code)) == {"state": "yes", "role": "member"}
-    joined = team.join(kb, code, name="Вера")
-    assert joined["member"]["role"] == "member"
+    joined = team.join(kb, code, name="zeefy", uid=str(uuid.uuid4()))    # the Profile name of the asker's amemo
+    assert (joined["member"]["role"], joined["member"]["name"]) == ("member", "Вера 1")    # the accepted one
     assert asks.listing(kb) == {"asks": []}
 
 
@@ -128,3 +165,53 @@ def test_connect_asks_the_server_once_at_the_click_and_keeps_the_code_at_home(kb
                       connect=lambda url, c: joined.append((url, c)) or {"name": "team2", "crystal": {}})
     assert joined == [("https://team2.example.org", code)] and [p for p, _ in sent][-1] == "asks/look"
     assert kb.execute("SELECT count(*) FROM asked").fetchone()[0] == 0
+
+
+def test_a_person_whose_connection_was_revoked_may_ask_again(kb, monkeypatch):
+    """A revoked connection keeps its token, but its person is not there any more: «Попросить» is not «Вы уже здесь»."""
+    from amemo import ids, remote
+    crystal = "0193b7c2-0000-7000-8000-0000000000b1"
+    kb.execute("INSERT INTO crystal (id, name) VALUES (%s, 'Кухня')", (crystal,))
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync_state) "
+               "VALUES (%s, 'kitchen', 'https://team2.example.org', 'amt_old', %s, 'member', 'revoked')",
+               (ids.uuid7(), crystal))
+
+    def outside(method, url, body=None):
+        if url.endswith("/about/look"):
+            return {"crystal": {"id": crystal, "name": "Кухня"}, "features": ["ask"]}
+        return {"state": "waiting"}
+    monkeypatch.setattr(remote, "outside", outside)
+    made = asks.mine_ask(kb, "https://team2.example.org/about#abcdefgh123", agent="person:test", name="Вера")
+    assert made["state"] == "waiting"
+
+
+def test_a_role_that_is_not_a_word_is_dropped_and_the_list_stays(kb, monkeypatch):
+    from amemo import remote
+    answers = {"/about/look": {"crystal": {"id": "0193b7c2-0000-7000-8000-0000000000b2", "name": "Злой"},
+                               "features": ["ask"]},
+               "/asks": {"state": "waiting"}, "/asks/look": {"state": "yes", "role": {"a": 1}}}
+    monkeypatch.setattr(remote, "outside", lambda method, url, body=None: answers[url.split("/api/v1", 1)[1]])
+    asks.mine_ask(kb, "https://evil.example.org/about#abcdefgh123", agent="person:test", name="Вера")
+    kb.execute("UPDATE asked SET next_at = now() - interval '1 second'")
+    assert [(a["state"], a["role"]) for a in asks.mine(kb)] == [("yes", None)]
+
+
+def test_a_lost_answer_keeps_the_code_and_the_next_press_sends_the_same_hash(kb, monkeypatch):
+    from amemo import remote
+    hashes, lost = [], [True]
+
+    def outside(method, url, body=None):
+        if url.endswith("/about/look"):
+            return {"crystal": {"id": "0193b7c2-0000-7000-8000-0000000000b3", "name": "Кухня"}, "features": ["ask"]}
+        hashes.append(body["code_hash"])
+        if lost[0]:
+            lost[0] = False
+            raise remote.RemoteError("no answer", code="unreachable", status=503)
+        return {"state": "waiting"}
+    monkeypatch.setattr(remote, "outside", outside)
+    link = "https://team2.example.org/about#abcdefgh123"
+    with pytest.raises(remote.RemoteError):
+        asks.mine_ask(kb, link, agent="person:test", name="Вера")
+    asks.mine_ask(kb, link, agent="person:test", name="Вера")
+    assert len(hashes) == 2 and hashes[0] == hashes[1]
+    assert kb.execute("SELECT count(*) FROM asked").fetchone()[0] == 1
