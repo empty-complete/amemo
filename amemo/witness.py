@@ -91,8 +91,14 @@ def _sign(conn, state, server_state, fields: dict) -> dict:
 
 
 def make(conn, state, server_state, *, revision, record_wire, text: str) -> list[dict]:
-    """Свидетельства автора для одной ревизии, которая уходит (sync._unit_body). `text` — ключ версии тела на проводе."""
+    """Свидетельства автора для одной ревизии, которая уходит (sync._unit_body). `text` — ключ версии тела на проводе.
+    Только у ревизии своего пакета: итог у чужой записи в копии — слово сервера, а не своя сверка, и подписывать его
+    своим ключом нельзя (read-7 witness-programs-7)."""
     out = []
+    row = conn.execute("SELECT cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+                       "WHERE r.id = %s", (revision,)).fetchone()
+    if row is None or (row[0] is not None and row[0] not in _mine(conn)[0]):
+        return out
     for position, verdict, page, digest, quote, checked_at in _sources(conn, revision):
         fields = {"record": str(record_wire), "text": text, "source": str(position), "digest": digest,
                   "quote": quote_hash(quote), "verdict": verdict, "page": page, "at": _iso(checked_at)}

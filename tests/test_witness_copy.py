@@ -55,3 +55,24 @@ def test_an_unproved_row_never_replaces_a_fitting_one():
     witness.take_doc(conn, uuid.uuid4(), uuid.uuid4(), [item(OTHER)])
     import inspect
     assert "source_witness.fits <> 'fits' OR EXCLUDED.fits = 'fits'" in inspect.getsource(witness._write)
+
+
+class Sent(Conn):
+    def __init__(self, person):
+        super().__init__()
+        self.person = person
+
+    def execute(self, sql, params=()):
+        if "SELECT cs.person" in sql:
+            return Rows([(self.person,)])
+        if "FROM source s" in sql and "verdict = ANY" in sql:
+            return Rows([(0, "ok", 1, "sha256:" + "ab" * 32, "цитата", None)])
+        return super().execute(sql, params)
+
+
+def test_a_record_of_another_person_leaves_without_my_witness():
+    # read-7 witness-programs-7: sending lost records again signed the checks of others as the sender's own
+    kw = {"revision": uuid.uuid4(), "record_wire": str(uuid.uuid4()), "text": "vk1:x"}
+    assert witness.make(Sent(OTHER), None, None, **kw) == []
+    assert len(witness.make(Sent(ME), None, None, **kw)) == 1
+    assert len(witness.make(Sent(None), None, None, **kw)) == 1
