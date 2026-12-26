@@ -593,7 +593,9 @@
     },
     "check": {
       "unchecked": "Not checked"
-    }
+    },
+    "page_printed": "p. {{n}}",
+    "page_file": "file page {{n}}"
   },
   "card": {
     "tab_card": "Card",
@@ -1528,6 +1530,8 @@
       "personal_file": "The file is not in this crystal.",
       "server_too_old": "Update the server.",
       "card_label_differs": "The card title does not follow the rule.",
+      "card_field_owned": "A person entered this field: the value went to them as a proposal.",
+      "add_in_amemo": "Add the file in Documents.",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
       "digest_mismatch": "The file has changed: the checksum does not match the version",
@@ -1634,6 +1638,7 @@
       "template_invalid": "The kind did not pass the check",
       "task_closed": "The task is already closed",
       "task_claimed": "Another program holds the task",
+      "document_too_large": "The file is too large",
       "too_large": "The file or the request is too large",
       "object_path_taken": "The path is taken by another file",
       "docs_unavailable": "The documents folder is unavailable",

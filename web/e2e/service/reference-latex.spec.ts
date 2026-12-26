@@ -97,7 +97,8 @@ test("a long list shows its count and «Стоп» stops it", async ({ page }) =
   await page.route(
     (url) => /\/api\/v1\/(references\/list|documents\/jobs)\/0190f5d3/.test(url.pathname),
     (route) => {
-      if (route.request().method() === "POST") state = "stopped";
+      if (route.request().method() === "POST")
+        state = route.request().url().endsWith("/continue") ? "running" : "stopped";
       return route.fulfill({ json: route.request().method() === "POST" ? job(state) : { job: job(state) } });
     },
   );
@@ -108,4 +109,6 @@ test("a long list shows its count and «Стоп» stops it", async ({ page }) =
   await expect(dialog.getByText(/^Готово 1\s200 из 5\s000$/)).toBeVisible();
   await dialog.getByRole("button", { name: "Стоп" }).click();
   await expect.poll(() => state).toBe("stopped");
+  await dialog.getByRole("button", { name: "Продолжить" }).click();
+  await expect.poll(() => state).toBe("running");
 });

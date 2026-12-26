@@ -385,6 +385,26 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CardProposals"}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/parts:
+    post:
+      summary: "«Ещё документ»: a card for a range of pages of the card's file; its own source cites the file with {type: part, value: \"120-131\"} in pages of the file, container-title from the card of the whole file. The same range again gives the same card"
+      operationId: documentPart
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["pages"], "properties": {"pages": {"type": "string", "description": "Pages of the file: 120-131"}, "object": {"type": "string", "description": "The file, when the card has several"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["card"], "properties": {"card": {"type": "string", "format": "uuid"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/files:
+    post:
+      summary: "«Ещё файл»: the card cites one more file amemo already knows (a scan and a text PDF, the author's and the publisher's copy). No path is taken here"
+      operationId: documentFile
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["object"], "properties": {"object": {"type": "string"}, "version": {"type": "integer", "minimum": 1}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added"], "properties": {"added": {"type": "boolean", "description": "false — the card already had this file"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/proposals/accept:
     post:
       summary: "Accept proposals: one revision per card. Without edit the value keeps the origin of the proposal, with edit it is the person (person:<uid>). A proposal whose base changed is stale and is not accepted"
@@ -421,6 +441,32 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["created", "left"], "properties": {"created": {"type": "integer"}, "left": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/requests:
+    get:
+      summary: "Open requests of programs for a file (lit-16): a program named a file by an absolute path outside the documents folder (check code add_in_amemo). name is the file name, path the full path, client the name of the program (null: unknown). Nothing is read before «Добавить»"
+      operationId: documentRequests
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FileRequests"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/requests/{id}/accept:
+    post:
+      summary: "«Добавить»: the file is added as by «Добавить» of the person and its document gets «Для AI». A file that cannot be added keeps the request open; the refusal names why (path_not_found, path_not_document, …)"
+      operationId: documentRequestAccept
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object"}}, "refused": {"type": "array", "items": {"type": "object"}}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/requests/{id}/decline:
+    post:
+      summary: "«Нет»: the request is closed; nothing is read"
+      operationId: documentRequestDecline
+      tags: [maintenance]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["declined"], "properties": {"declined": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/remove:
     post:
       summary: "«Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed"
@@ -438,7 +484,7 @@ paths:
       tags: [maintenance]
       requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"ticket": {"type": "string", "format": "uuid"}, "paths": {"type": "array", "minItems": 1, "maxItems": 1, "items": {"type": "string"}}}}}}}
       responses:
-        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}}}}}}
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["bound"], "properties": {"bound": {"type": "integer"}, "found": {"type": "integer", "description": "Documents not found before, found now by fingerprint (lit-9)"}, "total": {"type": "integer", "description": "Documents that were not found (lit-9)"}, "cut": {"type": "boolean", "description": "The search of a held file stopped at the limit of a folder: a narrower folder is needed"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/held:
     get:
@@ -7546,6 +7592,7 @@ components:
     DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
     DocumentFile: {"type": "object", "additionalProperties": false, "required": ["object", "version", "name", "kind", "size", "pages", "digest", "state"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "digest": {"type": ["string", "null"]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}}}
     DocumentCard: {"type": "object", "additionalProperties": false, "required": ["id", "card", "revision", "label", "type", "status", "bib", "bib_en", "bib_by", "records", "proposals", "files"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "type": {"type": ["string", "null"]}, "status": {"type": "string", "enum": ["draft", "checked"]}, "bib": {"type": "object", "additionalProperties": true}, "bib_en": {"type": ["object", "null"], "additionalProperties": true}, "bib_by": {"type": "object", "additionalProperties": {"type": "string"}}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentFile"}}}}
+    FileRequests: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "path", "client", "asked"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "path": {"type": "string"}, "client": {"type": ["string", "null"], "description": "The program that asked (MCP client name), null when unknown"}, "asked": {"type": "string", "format": "date-time"}}}}}}
     DocumentTypes: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["code", "csl", "genre", "name", "fields"], "properties": {"code": {"type": "string"}, "csl": {"type": "string"}, "genre": {"type": ["string", "null"]}, "name": {"type": "object", "additionalProperties": false, "required": ["ru", "en"], "properties": {"ru": {"type": "string"}, "en": {"type": "string"}}}, "fields": {"type": "array", "items": {"type": "string"}}}}}}}
     CardProposal: {"type": "object", "additionalProperties": false, "required": ["id", "card", "origin", "created", "fields"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "origin": {"type": "string", "description": "zotero, import, service, agent, pattern, file"}, "created": {"type": "string", "format": "date-time"}, "fields": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "value", "current"], "properties": {"name": {"type": "string"}, "value": {}, "current": {}, "latin": {}}}}, "tags": {"type": "array", "items": {"type": "string"}}}}
     CardProposals: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/CardProposal"}}}}
@@ -10337,6 +10384,18 @@ components:
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
         cited_by: { type: array, items: { $ref: "#/components/schemas/ObjectCitation" } }
         agents: { type: boolean, description: "У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки" }
+        cards:
+          type: array
+          description: "У файла (lit-19): карточки, которые держат его своим источником; part — диапазон страниц файла («Ещё документ»), short — короткая ссылка"
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, part, short]
+            properties:
+              id: { type: string }
+              label: { type: string }
+              part: { type: [string, "null"] }
+              short: { type: string }
         zotero:
           type: object
           description: "У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API"

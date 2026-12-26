@@ -135,6 +135,10 @@ test("П8.28: a long list shows its count and «Стоп» stops the job", async
       HttpResponse.json({ job: job("running"), missing: [] }, { status: 202 }),
     ),
     http.get("*/api/v1/references/list/:id", () => HttpResponse.json({ job: job(state) })),
+    http.post("*/api/v1/documents/jobs/:id/continue", () => {
+      state = "running";
+      return HttpResponse.json(job("running"));
+    }),
     http.post("*/api/v1/documents/jobs/:id/stop", ({ params }) => {
       stopped.push(String(params.id));
       state = "stopped";
@@ -145,5 +149,14 @@ test("П8.28: a long list shows its count and «Стоп» stops the job", async
   await renderWithApp(<ReferenceWindow source={{ folder: "Статья" }} onClose={() => {}} />);
   expect(await screen.findByText(/^Готово 1\s200 из 5\s000$/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Стоп" }));
+  await waitFor(() => expect(stopped).toEqual(["0190f5d3-1111-7000-8000-000000000001"]));
+  // lists-6: a stopped job is not shown as running; «Продолжить» goes on with it
+  expect(await screen.findByRole("button", { name: "Продолжить" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Стоп" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Продолжить" }));
+  expect(await screen.findByRole("button", { name: "Стоп" })).toBeInTheDocument();
+  // another option while it prints: the running job is stopped before the list is asked again
+  stopped.length = 0;
+  await user.click(screen.getByRole("radio", { name: "По алфавиту" }));
   await waitFor(() => expect(stopped).toEqual(["0190f5d3-1111-7000-8000-000000000001"]));
 });

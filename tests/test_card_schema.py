@@ -20,15 +20,15 @@ def test_p4_8_a_body_with_bib_on_another_kind_is_rejected(kb, store, docs):
     assert any("kind document only" in i["message"] for i in bad), result.report["issues"]
 
 
-def test_the_gate_of_lit_12a_is_gone_and_a_program_still_waits_for_lit_16(kb, store, docs):
-    """Задвижку lit-12a снял lit-12b: карточку человека служба пишет. Тело с bib от программы — до lit-16 отказ."""
+def test_the_gates_of_lit_12a_and_lit_12b_are_gone(kb, store, docs):
+    """Задвижку lit-12a снял lit-12b, временный отказ программе — lit-16: карточку пишут и человек, и программа."""
     result = check.submit(kb, store, docs, [Proposal("atom", document(bib=CARD))], agent=PERSON)
     assert result.state == "approved", result.report["issues"]
     assert not any("document cards are not written yet" in str(i.get("message")) for i in result.report["issues"])
     model = check.submit(kb, store, docs, [Proposal("atom", document(bib={**CARD, "title": "Другая"}))],
                          agent="model:bot")
-    assert model.state == "rejected"
-    assert any("a program does not write a document card yet" in i["message"] for i in model.report["issues"])
+    assert model.state != "rejected", model.report["issues"]
+    assert not any("does not write a document card" in i["message"] for i in model.report["issues"])
 
 
 def test_a_document_without_bib_is_written_as_before(kb, store, docs):

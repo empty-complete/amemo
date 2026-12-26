@@ -34,7 +34,7 @@ export function SourcesEditor({
               {fileType({ object_name: s.object_name, media_type: s.media_type ?? undefined }, i18n.language)}
             </span>
             <span className="src__main">
-              <span className="name">{s.object_name ?? s.object}</span>
+              <span className="name">{s.edition_label ?? s.object_name ?? s.object}</span>
               <span className="place">
                 {[placeText(s.selectors, t), t("source.version", { n: s.object_version })]
                   .filter(Boolean)
