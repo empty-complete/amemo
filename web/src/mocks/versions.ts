@@ -105,6 +105,8 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       total: 1,
       other: null,
       dot: false,
+      // who would read the cloud text in the main personal crystal: the record menu asks (svc2-1)
+      exposes: m.exposes,
       can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
       send_off: null,
     };
