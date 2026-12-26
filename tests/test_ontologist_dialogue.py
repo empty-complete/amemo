@@ -95,3 +95,26 @@ def test_a_proposal_for_a_large_crystal_fits_a_step_answer(monkeypatch):
         "conflicts": [], "revisions": [str(uuid4()) for _ in range(2000)]})
     result = ontologist.propose(None, "owner", {"inputs": {"crystal": home}}, PROPOSAL)
     assert result["preview"]["preview"] and len(json.dumps(result)) <= 64000
+
+
+def test_ontology_in_words_on_a_cloud_crystal_is_refused_before_the_model(monkeypatch):
+    """The server changes the schema of a cloud crystal: a plain refusal at once, not a run held as scope_changed."""
+    from types import SimpleNamespace
+    from uuid import UUID, uuid4
+
+    from amemo import visibility
+    from amemo.catalyst import ontologist
+    from amemo.catalyst.dispatch import Refused
+
+    home = str(uuid4())
+    monkeypatch.setattr(visibility, "current", lambda: frozenset({UUID(home)}))
+    monkeypatch.setattr(visibility, "current_atoms", lambda: None)
+
+    class Conn:
+        def execute(self, sql, args=()):
+            return SimpleNamespace(fetchone=lambda: (1,) if "FROM remote" in sql else None)
+
+    context = {"scope": {"crystals": [home], "atoms": None}, "message": "Образцы для опытов", "sources": []}
+    with pytest.raises(Refused) as refused:
+        ontologist.resolve(Conn(), "owner", context, connections=lambda conn: [])
+    assert refused.value.code == "cloud_ontology"

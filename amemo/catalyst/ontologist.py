@@ -46,6 +46,8 @@ def resolve(conn, owner, context, *, connections=tariffs.candidates):
     crystal = atom_ids(selection["crystals"])[0]
     if visibility.current() != frozenset({UUID(crystal)}) or visibility.current_atoms() is not None:
         raise Refused("scope_unavailable", 403)
+    if conn.execute("SELECT 1 FROM remote WHERE crystal=%s", (crystal,)).fetchone():
+        raise Refused("cloud_ontology", 409)       # the server changes its schema: refused before any model run
     _, doc = _current(conn, crystal)
     known = [{"scheme": c["scheme"], "code": c["code"], "label": c.get("label")} for c in doc["concepts"]]
     known += [{"scheme": c.scheme, "code": c.code} for c in artifact.core().concepts if c.scheme in ("kind", "rel")]
