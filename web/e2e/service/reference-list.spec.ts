@@ -51,9 +51,10 @@ test("П8.30: the list from records, from a folder and from a tag", async ({ pag
   const folder = `Литература ${n}`;
   await card(page, tag, folder);
 
-  await page.goto(`./records?folder=${encodeURIComponent(folder)}`);
-  // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
-  await page.getByRole("checkbox").first().locator("xpath=ancestor::label[1]").click();
+  // a card is no row of the library (literature 5.7): the list shows it under the kind «Документ»
+  await page.goto(`./records?folder=${encodeURIComponent(folder)}&kind=document`);
+  // the box of a row of the records is a plain input (RecordList), pressed itself
+  await page.getByRole("checkbox").first().click();
   await page.getByRole("toolbar").getByRole("button", { name: "Список", exact: true }).click();
   const dialog = await seesTheLine(page);
   const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
