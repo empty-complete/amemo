@@ -297,13 +297,13 @@ def test_read8_copies_files_1_one_file_under_two_objects_leaves_the_server_snaps
     from amemo.ocfl_store import ObjectStore
     a, b, server = two["a"], two["b"], two["server"]
     record, version = cite(a)
-    publish(a, record, files={version.digest: False} if order == "not_then_ticked" else None)
+    publish(a, record, files={version.digest: order != "not_then_ticked"})
     a.exchange()
     if order == "sent_before_the_update":
         server.execute("DELETE FROM sync_file WHERE digest = %s", (version.digest,))
     mine, same = cite(b, "мой протокол.md")
     assert same.digest == version.digest and same.object_id != version.object_id
-    publish(b, mine, files={same.digest: False} if order in ("ticked_then_not", "sent_before_the_update") else None)
+    publish(b, mine, files={same.digest: order not in ("ticked_then_not", "sent_before_the_update")})
     b.exchange()
     if order == "taken_back":
         sync.take_back(a.conn, a.name, version.digest, store=a.store)
