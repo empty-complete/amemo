@@ -208,6 +208,32 @@ def test_a_member_who_names_another_s_id_cannot_take_that_card_off_the_server(kb
         == [boris.id]
 
 
+def test_a_card_named_by_another_crystal_never_replaces_the_known_one_by_date(kb):
+    """signatures-3: кристалл A назвал id X человека раньше, кристалл B позже назвал свой Z и дал визитку Z с датой
+    завтра. На странице — визитка X; визитка Z — отдельно, «по словам: B»."""
+    from datetime import timedelta
+
+    from amemo import crystals
+    from test_person_keys import Who
+    uid = uuid.uuid4()
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, 'Анна')", (uid,))
+    a = uuid.UUID(crystals.create(kb, "Лаборатория", agent="person:test")["id"])
+    b = uuid.UUID(crystals.create(kb, "Чужой", agent="person:test")["id"])
+    real, fake = Who(51), Who(52)
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES "
+               "(%s, %s, %s, 'bound', 'server', now() - interval '2 days', now() - interval '2 days'), "
+               "(%s, %s, %s, 'bound', 'server', now(), now())", (uid, a, real.id, uid, b, fake.id))
+    today = date.today()
+    for who, about, day in ((real, "настоящая", today), (fake, "подменённая", today + timedelta(days=1))):
+        env = people.sign_own(who.pair, who.id, name="Анна", about=about, n=people.next_n(day, None), today=day)
+        verdict, fields = people.judge_card(env, who.pair.public(), today=today)
+        assert verdict == "fits"
+        people.keep_card(kb, env, who.pair.public(), fields)
+    card = people.person(kb, str(uid), None)["card"]
+    assert card["about"] == "настоящая" and card["by"] == "Лаборатория"
+    assert [(o["about"], o["by"]) for o in card["others"]] == [("подменённая", "Чужой")]
+
+
 class _Answer:
     def __init__(self, status, body=None):
         self.status, self._body = status, body

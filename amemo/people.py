@@ -124,18 +124,35 @@ def _people(conn) -> list[dict]:
 
 
 def _cards(conn) -> dict[str, dict]:
-    """Визитки по тому, кому они принадлежат здесь: uid (через person_key) или сам id; новейшая на человека.
-    card: {name, about, at, gone, crystal} — crystal — облачный кристалл, давший её первым."""
+    """Визитки по тому, кому они принадлежат здесь: uid (через person_key) или сам id. card: {name, about, at, gone,
+    crystal, by, others}: crystal — облачный кристалл, давший её первым; by — кристалл, назвавший этот id.
+
+    signatures-3: ids, named by different crystals, never compete by date. The card of a person is the card of the
+    own id, then of the id a crystal named here first (bound, then replaced: a replaced id only when the current
+    one has none); a crystal connected later cannot put its card in place of a known one. The cards of the other
+    ids of the person are in `others`, each with the crystal that named its id («по словам: …»)."""
     rows = conn.execute(
-        "SELECT coalesce(k.person::text, c.id), c.name, c.about, c.at, c.gone, coalesce(r.crystal_name, r.name), "
-        "c.n FROM people_card c LEFT JOIN LATERAL (SELECT person FROM person_key k WHERE k.id = c.id "
-        "AND k.state IN ('own', 'bound', 'replaced') ORDER BY (k.state = 'own') DESC, k.since LIMIT 1) k ON true "
+        "SELECT coalesce(k.person::text, c.id), k.state, k.seen, kc.name, c.name, c.about, c.at, c.gone, "
+        "coalesce(r.crystal_name, r.name), c.n FROM people_card c LEFT JOIN LATERAL (SELECT person, state, seen, "
+        "crystal FROM person_key k WHERE k.id = c.id AND k.state IN ('own', 'bound', 'replaced') "
+        "ORDER BY (k.state = 'own') DESC, k.since LIMIT 1) k ON true LEFT JOIN crystal kc ON kc.id = k.crystal "
         "LEFT JOIN remote r ON r.id = c.source WHERE c.signed IS NOT NULL AND c.now_id IS NULL "
         "ORDER BY c.at, c.n").fetchall()
+    rank = {"own": 0, "bound": 1, None: 1, "replaced": 2}
+    found: dict[str, list] = {}
+    for who, state, seen, by, name, about, at, gone, crystal, _ in rows:
+        card = {"name": name, "about": about, "at": at.isoformat() if at else None, "gone": gone,
+                "crystal": crystal, "by": by}
+        order = (rank.get(state, 1), seen is None, seen.timestamp() if seen is not None else 0.0)
+        found.setdefault(who, []).append((order, card))
     out: dict[str, dict] = {}
-    for who, name, about, at, gone, crystal, _ in rows:
-        out[who] = {"name": name, "about": about, "at": at.isoformat() if at else None, "gone": gone,
-                    "crystal": crystal}
+    for who, cards in found.items():
+        cards.sort(key=lambda x: x[0])
+        first = dict(cards[0][1])
+        others = [c for order, c in cards[1:] if order[0] < 2]      # a replaced id's card: only in place of none
+        if others:
+            first["others"] = others
+        out[who] = first
     return out
 
 
@@ -292,7 +309,7 @@ def person(conn: psycopg.Connection, who, me: str | None) -> dict:
     return {**row, "who": p["who"], "name": p["name"], "num": _shown(p)["num"], "label": p["label"],
             "me": p["who"] == me, "ids": ids, "like": None if p["who"] == me else _like(p, everyone, met),
             "same_id": None, "signed": _signed(conn, uid),
-            "card": {k: card[k] for k in ("name", "about", "at", "gone")} if card else None,
+            "card": _card_view(card),
             "claim": None if p["who"] == me else _claim(conn, p, everyone, met, [i["id"] for i in ids]),
             "claims": _claims_on(conn, [i["id"] for i in ids], p)}
 
@@ -338,6 +355,16 @@ def _claims_on(conn, ids: list[str], p: dict) -> int:
         return 0
     return conn.execute("SELECT count(*) FROM people_card WHERE was && %s::text[] AND signed IS NOT NULL AND NOT gone "
                         "AND NOT (id = ANY(%s::text[]))", (ids, ids)).fetchone()[0]
+
+
+def _card_view(card: dict | None) -> dict | None:
+    """The card of the page: its text, the crystal that named its id (by), and the cards of other ids (others)."""
+    if not card:
+        return None
+    out = {k: card[k] for k in ("name", "about", "at", "gone", "by")}
+    if card.get("others"):
+        out["others"] = [{k: c[k] for k in ("name", "about", "at", "gone", "by")} for c in card["others"]]
+    return out
 
 
 def _signed(conn, uid: str) -> dict | None:
