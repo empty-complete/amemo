@@ -40,8 +40,10 @@ const TOGETHER = [
   ["45-review-duplicate", "50-duplicate-scan"],
   // deviations and the team work records (teamWorkRecords makes them once)
   ["63-deviation-empty", "68-decision-page"],
-  // the profile name (changed and put back), a bundle import, a second migration, projects, adopting a profile
-  ["70-profile-name", "71-profile-adopt"],
+  // the profile name (changed and put back), a bundle import, a second migration, projects
+  ["70-profile-name", "72-migration-folder-dialog"],
+  // the person's key: made in 80, saved with a password in 81, its words shown by that password in 82
+  ["80-key-profile", "83-key-enter"],
 ];
 /** Scenes whose changes to the base the later scenes show: the wizard's first start, the crystals of the sample
  * (ensureCrystals moves records into them; 45-crystal and others only read them), the Obsidian vault moved into
@@ -106,7 +108,6 @@ const SECONDS = {
   "42-team-leave": 6,
   "43-team-records": 17,
   "44-team-publish": 5,
-  "52-team-personal-copy": 4,
   "45-team-divergence": 4,
   "46-team-section": 7,
   "47-team-member": 6,
@@ -158,7 +159,6 @@ const SECONDS = {
   "74-migration-again": 8,
   "73-projects-bind": 8,
   "72-migration-folder-dialog": 7,
-  "71-profile-adopt": 6,
   "41-fx-dictation-voice-silent": 5,
   "41-fx-dictation-voice-quiet": 4,
   "41-fx-dictation-voice-loud": 7,

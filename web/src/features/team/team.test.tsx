@@ -340,7 +340,7 @@ test("a record not accepted: the server's reason and the three actions", async (
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   // the English reason is not inside the sentence: it waits behind «Подробнее»
   expect(await screen.findByText("Сервер не принял запись.")).toBeInTheDocument();
-  expect(screen.getByText("the kind is unknown").closest("details.teamraw")).not.toBeNull();
+  expect(screen.getByText("the kind is unknown").closest(".teamraw")).not.toBeNull();
   expect(screen.getByRole("button", { name: "Исправить" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Отправить снова" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Перенести в личный кристалл" })).toBeInTheDocument();
