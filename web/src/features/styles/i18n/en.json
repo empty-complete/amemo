@@ -1,0 +1,26 @@
+{
+  "styles": {
+    "title": "Styles",
+    "name": "Style",
+    "date": "Date",
+    "do": {
+      "remove": "Remove",
+      "file": "From file",
+      "restore": "Restore defaults",
+      "more": "More styles",
+      "undo": "Undo",
+      "replace": "Replace",
+      "download": "Download"
+    },
+    "removed": "Style removed.",
+    "bad": "The style did not work.",
+    "known": "Already here.",
+    "replace": "Replace the style?",
+    "parent": "Needs the style: {{name}}.",
+    "credit": "Styles by the CSL project, CC BY-SA 3.0",
+    "search": "Search",
+    "from": "The style comes from GitHub.",
+    "nothing": "Nothing found.",
+    "offline": "No connection."
+  }
+}

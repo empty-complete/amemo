@@ -110,3 +110,38 @@ def _reap(job: str) -> None:
 def forget(folder: Path, job: str) -> None:
     for path in _files(Path(folder), job):
         path.unlink(missing_ok=True)
+
+
+def _run_now(payload: dict, answer) -> None:
+    from . import styles
+    try:
+        made = styles.render(payload["cards"], payload["style"], order=payload["order"], lang=payload["language"],
+                             latin=payload.get("latin", False), added=payload.get("added"))
+        answer.send({"ok": made})
+    except Exception as e:      # noqa: BLE001 — чужой стиль падает как угодно
+        answer.send({"failed": getattr(e, "code", "style_broken"), "why": f"{type(e).__name__}: {e}"})
+
+
+def run_now(payload: dict, *, timeout: float) -> dict:
+    """Печать в отдельном процессе с ожиданием не дольше timeout секунд: пробный список нового стиля и список по
+    добавленному стилю без работы (инструмент). Не успел, упал или ответил отказом — StyleBroken; процесс убит."""
+    from .csl import StyleBroken
+    context = multiprocessing.get_context("spawn")
+    mine, theirs = context.Pipe(duplex=False)
+    process = context.Process(target=_run_now, args=(payload, theirs), daemon=True, name="amemo-style-trial")
+    process.start()
+    theirs.close()
+    try:
+        if not mine.poll(timeout):
+            raise StyleBroken(f"the style did not print in {timeout:g} seconds")
+        answer = mine.recv()
+    except EOFError:
+        raise StyleBroken("the print process ended without an answer") from None
+    finally:
+        if process.is_alive():
+            process.kill()
+        process.join(timeout=5)
+        mine.close()
+    if "ok" not in answer:
+        raise StyleBroken(answer.get("why") or answer.get("failed") or "style_broken")
+    return answer["ok"]
