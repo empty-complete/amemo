@@ -28,7 +28,8 @@ MIGRATIONS = ["0001_core.sql", "0002_objects.sql", "0003_packs.sql", "0004_hub.s
               "0050_catalyst_revision.sql", "0051_crystal_ontology.sql",
               "0052_catalyst_team.sql", "0053_catalyst_research.sql", "0054_ontology_references.sql",
               "0055_chat_duplicates.sql", "0056_catalyst_switch.sql", "0057_sync_ontology_stop.sql",
-              "0058_catalyst_revision_runtime.sql", "0059_record_versions.sql", "0060_outgoing_hash.sql"]
+              "0058_catalyst_revision_runtime.sql", "0059_record_versions.sql", "0060_outgoing_hash.sql",
+              "0061_keys.sql"]
 
 
 def test_migration_files_are_listed():
@@ -57,7 +58,7 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_catalyst_revoke_derived", "amemo_credit_sync", "amemo_pin_revision",
                      "amemo_record_ontology_change", "amemo_link_rel_definition", "amemo_init_ontology",
                      "amemo_atom_kind_definition", "amemo_definition_key", "amemo_version_answer_append_only",
-                     "amemo_mirror_object"}
+                     "amemo_mirror_object", "amemo_key_note"}
 
 
 def test_migrate_needs_utf8_database():
