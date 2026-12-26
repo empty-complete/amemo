@@ -1173,10 +1173,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         work = _Apply(conn, remote, [d for d, _ in everything])
         work.page_next = seq
         applied = 0
-        # pipeline mode: a statement whose result is not read does not wait for its answer; each document's
-        # savepoint (conn.transaction) syncs on exit, so an error still belongs to the document that caused it
-        with conn.pipeline():
-            applied = _apply_docs(conn, remote, work, everything, seq, seq_of, inside, objects_)
+        applied = _apply_docs(conn, remote, work, everything, seq, seq_of, inside, objects_)
         count = conn.execute("SELECT count(*) FROM sync_parked WHERE remote = %s", (remote.id,)).fetchone()[0]
         if count > PARKED_MAX:
             raise SyncError(f"{count} documents of the server could not be applied (more than {PARKED_MAX}): the "
@@ -1205,7 +1202,11 @@ def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, i
     and the page is applied again document by document, as before, so what is parked is the same."""
     if len(everything) > 1 and all(pid is None for _, pid in everything):
         try:
-            with conn.transaction():
+            # pipeline mode only for the page's one savepoint: a statement whose result is not read does not wait
+            # for its answer, and any error fails the whole try. The road document by document below runs without
+            # it, as before: there the answer of a statement must be read where it is written (records._refresh
+            # turns a taken key into RecordError, which _Apply.project answers by freeing an unsent holder)
+            with conn.pipeline(), conn.transaction():
                 # the projections of a record (key, kind, edition, search) once at the end of the page, not after
                 # each of its revisions, and without a savepoint of their own: any failure falls back as below
                 work.deferred = {}
