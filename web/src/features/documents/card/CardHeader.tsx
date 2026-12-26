@@ -18,10 +18,12 @@ export function CardHeader({
   onEdit,
 }: {
   card: CardInfo;
-  label: string;
+  /** None inside the page of a record: the note has the title. */
+  label?: string;
   editing: boolean;
   busy?: boolean;
-  onCorrect: () => void;
+  /** None: no «Верно» (a record without bib is not a card yet). */
+  onCorrect?: () => void;
   onEdit: () => void;
 }) {
   const { t } = useTranslation();
@@ -38,9 +40,11 @@ export function CardHeader({
           <span className="card-mark muted">{t("docs.card.incomplete")}</span>
         )}
       </p>
-      <h1 id="card-title" className="title">
-        {label}
-      </h1>
+      {label !== undefined && (
+        <h1 id="card-title" className="title">
+          {label}
+        </h1>
+      )}
       {onlyName ? (
         <p className="muted card-head__line">{t("docs.card.name_only")}</p>
       ) : (
@@ -52,7 +56,7 @@ export function CardHeader({
         )
       )}
       <div className="card-head__do">
-        {card.status !== "checked" && !card.cloud && (
+        {card.status !== "checked" && !card.cloud && onCorrect && (
           <Button size="sm" variant="secondary" onPress={onCorrect} isDisabled={busy}>
             <Icon name="tick" />
             {t("docs.card.do.correct")}
