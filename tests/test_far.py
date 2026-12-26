@@ -7,6 +7,7 @@ import uuid
 import pytest
 
 from amemo import api, far, limits, sync
+from amemo.ids import uuid7
 from amemo.sync import Answer
 
 pytest_plugins = ["test_service_write"]       # фикстуры kb, start
@@ -47,7 +48,7 @@ def brief(kb, monkeypatch, answers: dict | None = None):
     from versions_support import cloud_crystal
     lab = cloud_crystal(kb)
     kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync) VALUES "
-               "(%s, 'lab', 'https://team.example', 't', %s, 'member', false)", (uuid.uuid4(), lab))
+               "(%s, 'lab', 'https://team.example', 't', %s, 'member', false)", (uuid7(), lab))
     wire = Wire(answers or {})
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
     return lab, wire

@@ -200,7 +200,8 @@
       "invite_too_many": "Delete an invitation you do not need.",
       "ai_too_many": "Revoke a token you do not use.",
       "together": "Together with it:",
-      "computers_there": "Computers are in Profile"
+      "computers_there": "Computers are in Profile",
+      "cards_outside": "Cards from outside: {{n}}"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",
@@ -284,6 +285,30 @@
       "waits": "{{crystal}}: waits for the first computer",
       "closed": "{{crystal}}: access closed",
       "new_link": "A new link is needed."
+    },
+    "ask": {
+      "name": "Name",
+      "note": "Message",
+      "do": "Ask",
+      "sent": "Request sent",
+      "off": "Requests are not accepted",
+      "old": "The server is older.",
+      "member": "You are here already",
+      "waiting": "{{crystal}} · waiting",
+      "withdraw": "Withdraw",
+      "accepted": "{{crystal}} · accepted",
+      "declined": "{{crystal}} · declined",
+      "closed": "{{crystal}} · request closed",
+      "drop": "Remove"
+    },
+    "asks": {
+      "title": "Requests: {{count}}",
+      "role": "Role: {{role}}",
+      "accept": "Accept",
+      "decline": "Decline",
+      "by_link": "by the link “{{label}}”",
+      "calls": "Calls themselves: {{name}}",
+      "no_addresses": "The server does not see addresses"
     }
   }
 }

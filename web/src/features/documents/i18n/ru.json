@@ -14,7 +14,8 @@
       "choose": "Выбрать",
       "correct": "Верно",
       "remove": "Убрать",
-      "clear": "Снять"
+      "clear": "Снять",
+      "to_record": "В запись"
     },
     "empty": "Документов нет.",
     "added": "Добавлено: {{count}}",
@@ -30,7 +31,9 @@
         "ai": "Для AI",
         "forget": "Забыть текст",
         "locate": "Указать",
-        "find": "Найти"
+        "find": "Найти",
+        "another_document": "Ещё документ",
+        "another_file": "Ещё файл"
       },
       "fingerprint": "Отпечаток",
       "other": "Это другой файл."
@@ -62,6 +65,7 @@
         "save": "Сохранить",
         "remove": "Удалить"
       },
+      "narrower": "Укажите папку точнее",
       "remove_one": "Удалить {{count}} файл?",
       "remove_few": "Удалить {{count}} файла?",
       "remove_many": "Удалить {{count}} файлов?",
@@ -234,6 +238,15 @@
       },
       "edition_done": "Две редакции одной работы."
     },
+    "request": {
+      "title": "Запросы файлов",
+      "named": "{{client}} просит: {{name}}",
+      "unnamed": "AI просит: {{name}}",
+      "do": {
+        "add": "Добавить",
+        "no": "Нет"
+      }
+    },
     "selected_one": "Выбран {{count}}",
     "selected_few": "Выбрано {{count}}",
     "selected_many": "Выбрано {{count}}",
@@ -244,6 +257,14 @@
       "title_many": "Убрать {{count}} документов?",
       "title_other": "Убрать {{count}} документа?",
       "text": "Текст страниц забудется."
+    },
+    "highlights": {
+      "count": "Выделения: {{count}}",
+      "failed": "Zotero не отдал выделения.",
+      "record": "Запись"
+    },
+    "parts": {
+      "pages": "Страницы"
     }
   }
 }

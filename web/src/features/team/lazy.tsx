@@ -7,3 +7,4 @@ export const ConnectDialog = lazy(() => load().then((m) => ({ default: m.Connect
 export const LeaveDialog = lazy(() => load().then((m) => ({ default: m.LeaveDialog })));
 export const PublishDialog = lazy(() => load().then((m) => ({ default: m.PublishDialog })));
 export const TeamSection = lazy(() => load().then((m) => ({ default: m.TeamSection })));
+export const MyAsks = lazy(() => load().then((m) => ({ default: m.MyAsks })));

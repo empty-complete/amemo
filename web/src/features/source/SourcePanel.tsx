@@ -9,6 +9,7 @@ import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { type Bib, names, openLink, plainText, yearOf } from "../documents/card/bib";
 import { DocumentActions } from "./DocumentActions";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
@@ -58,7 +59,9 @@ export function fileType(
 export function placeText(selectors: unknown[] | undefined, t: TFunction) {
   const parts: string[] = [];
   for (const s of (selectors ?? []) as Selector[]) {
-    if (s.type === "page") parts.push(t("source.page", { n: s.label ?? s.value }));
+    // печатная страница — «с. 114», без подписи — «стр. файла 3» (7.2): сверка читает страницу файла
+    if (s.type === "page")
+      parts.push(s.label ? t("source.page_printed", { n: s.label }) : t("source.page_file", { n: s.value }));
     else if (s.type === "slide") parts.push(t("source.slide", { n: s.label ?? s.value }));
     else if (s.type === "sheet") parts.push(t("source.sheet", { name: s.value }));
     else if (s.type === "range") parts.push(String(s.value));
@@ -132,6 +135,35 @@ function SheetSource({ s }: { s: Source }) {
     (c) => c.range,
   );
   return <SheetPreview id={s.object} version={s.object_version} sheets={sheets} cited={cited} />;
+}
+
+/** The card that holds the cited file (lit-19): the source reads «Иванов, 2020, с. 12»; when the file is not here,
+ * the DOI or address of the work is a link that opens only on a press, nothing is asked before (П6.32). */
+function CardLine({ s }: { s: Source }) {
+  const { t } = useTranslation();
+  const ref = s.edition?.startsWith("atm:") || s.edition?.startsWith("ent:") ? s.edition : "";
+  const card = useQuery({ ...q.record(ref), enabled: !!ref });
+  const bib = (card.data?.payload as { bib?: Bib } | undefined)?.bib;
+  if (!bib || typeof bib !== "object") return null;
+  const who = names(bib.author ?? bib.editor)[0];
+  const head = (who && (who.family || who.literal)) || plainText(bib["title-short"] ?? bib.title);
+  const pageSel = sel(s, "page");
+  const page = pageSel
+    ? pageSel.label
+      ? t("source.page_printed", { n: pageSel.label })
+      : t("source.page_file", { n: pageSel.value })
+    : "";
+  const link = s.verdict === "no_file" ? openLink(bib) : null;
+  return (
+    <>
+      <p className="srcpanel__card">{[head, yearOf(bib), page].filter(Boolean).join(", ")}</p>
+      {link && (
+        <a className="srcpanel__link" href={link} target="_blank" rel="noreferrer noopener">
+          {link}
+        </a>
+      )}
+    </>
+  );
 }
 
 /** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
@@ -239,6 +271,7 @@ export function SourcePanel({
         </div>
         <VerdictText verdict={s.verdict} />
         {s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>}
+        <CardLine s={s} />
       </header>
       <div className="srcpanel__view">
         <Viewer key={`${s.object}-${active}`} s={s} />
