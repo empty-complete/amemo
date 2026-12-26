@@ -329,3 +329,279 @@ def test_an_answer_to_the_join_that_did_not_arrive_whole_says_connect_again(serv
         remote.add(pg, url, "c" * 64, agent="person:gleb")
     assert e.value.code == "unreachable" and "same code" in str(e.value), str(e.value)
     assert pg.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+
+
+# --- net-1: remote.outside() — сервер без подключения («Доступ», «Адреса»; общая страница, раздел 10) ---
+# Сервер — настоящий https на 127.0.0.1 с сертификатом теста (openssl), клиент верит только ему (context=).
+
+import json
+import socket
+import ssl
+import subprocess
+
+from amemo import limits, settings
+
+
+@pytest.fixture(scope="module")
+def tls_files(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("tls")
+    cert, key = folder / "cert.pem", folder / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1",
+                    "-addext", "subjectAltName=IP:127.0.0.1,DNS:two.test", "-keyout", str(key), "-out", str(cert)],
+                   check=True, capture_output=True)
+    return cert, key
+
+
+@pytest.fixture
+def tls(tls_files):
+    """make(handler) → (адрес https://127.0.0.1:порт, список полученных запросов: путь и заголовки)."""
+    cert, key = tls_files
+    server_side = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_side.load_cert_chain(cert, key)
+    started = []
+
+    def make(handler):
+        seen = []
+
+        class Recorded(handler):
+            def parse_request(self):
+                ok = super().parse_request()
+                if ok:
+                    seen.append({"path": self.path, "headers": dict(self.headers)})
+                return ok
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Recorded)
+        server.daemon_threads = True
+        server.socket = server_side.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        started.append(server)
+        return f"https://127.0.0.1:{server.server_port}", seen
+    yield make
+    for server in started:
+        server.shutdown()
+
+
+@pytest.fixture
+def trust(tls_files):
+    return ssl.create_default_context(cafile=str(tls_files[0]))
+
+
+def _json(status: int, payload, headers=()):
+    body = json.dumps(payload).encode()
+
+    class Handler(_Quiet):
+        def _send(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            self.send_response(status)
+            for name, value in headers:
+                self.send_header(name, value)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except OSError:
+                pass
+        do_GET = do_POST = _send
+    return Handler
+
+
+LOCAL = ("127.0.0.1",)
+
+
+def test_outside_asks_a_listed_private_name_and_sends_no_authorization(tls, trust):
+    url, seen = tls(_json(200, {"crystal": "kitchen"}))
+    assert remote.outside("POST", f"{url}/api/v1/asks/look", {"code_hash": "x"}, private=LOCAL,
+                          context=trust) == {"crystal": "kitchen"}
+    assert [r["path"] for r in seen] == ["/api/v1/asks/look"]
+    assert not any(name.lower() == "authorization" for name in seen[0]["headers"])
+    assert "token" not in remote.outside.__code__.co_varnames       # и передать токен некуда
+
+
+def test_outside_refuses_http_without_a_request(serve):
+    hits = []
+
+    class Counted(_Quiet):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+    url = serve(Counted)
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{url}/api/v1/about", private=LOCAL)
+    assert e.value.code == "not_https" and hits == []
+
+
+def test_outside_refuses_a_private_address_without_a_request(tls, trust):
+    url, seen = tls(_json(200, {}))
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{url}/api/v1/about", private=(), context=trust)
+    assert e.value.code == "address_private" and seen == []
+
+
+@pytest.mark.parametrize("address,public", [
+    ("93.184.216.34", True), ("2606:2800:220:1:248:1893:25c8:1946", True),
+    ("10.0.0.5", False), ("192.168.1.1", False), ("172.30.0.2", False), ("127.0.0.1", False), ("::1", False),
+    ("169.254.169.254", False), ("fe80::1", False), ("fec0::2", False), ("fd00::1", False), ("100.64.0.1", False), ("0.0.0.0", False),
+    ("::ffff:10.0.0.5", False), ("::ffff:127.0.0.1", False), ("2002:0a00:0005::1", False), ("224.0.0.1", False),
+    ("64:ff9b::a00:1", False), ("64:ff9b::5db8:d822", True), ("64:ff9b:1::1", False),   # NAT64: IPv4 внутри
+])
+def test_public_address_unwraps_ipv4_inside_ipv6(address, public):
+    assert remote.public_address(address) is public
+
+
+def _names(answers):
+    """getaddrinfo с заданными ответами по очереди вызовов (последний повторяется); calls — сколько раз спросили."""
+    calls = []
+
+    def getaddrinfo(host, port, *a, **kw):
+        calls.append(host)
+        found = answers[min(len(calls), len(answers)) - 1]
+        return [(socket.AF_INET6 if ":" in ip else socket.AF_INET, socket.SOCK_STREAM, 6, "", (ip, port))
+                for ip in found]
+    return getaddrinfo, calls
+
+
+def _no_connect(monkeypatch):
+    tried = []
+
+    def connect(self, address):                  # outside() connects a socket to the checked address itself
+        tried.append(address[0])
+        raise OSError("no network in this test")
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    return tried
+
+
+def test_outside_refuses_a_name_with_one_private_answer_among_several(monkeypatch):
+    getaddrinfo, calls = _names([["93.184.216.34", "10.0.0.5"]])
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    tried = _no_connect(monkeypatch)
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", "https://two.example/api/v1/about", private=())
+    assert e.value.code == "address_private" and tried == []
+
+
+def test_outside_connects_to_the_address_it_checked(monkeypatch):
+    """Имя разрешается один раз: второй ответ (частный, подмена DNS между проверкой и соединением) не спрошен."""
+    getaddrinfo, calls = _names([["93.184.216.34"], ["127.0.0.1"]])
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    tried = _no_connect(monkeypatch)
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", "https://rebind.example/api/v1/about", private=())
+    assert e.value.code == "unreachable"
+    assert tried == ["93.184.216.34"] and calls == ["rebind.example"]
+
+
+def test_outside_ends_a_slow_name_lookup_at_the_deadline(monkeypatch):
+    def slow(*a, **kw):
+        time.sleep(3)
+        return []
+    monkeypatch.setattr(socket, "getaddrinfo", slow)
+    monkeypatch.setattr(limits, "OUTSIDE_DEADLINE", 0.5)
+    started = time.monotonic()
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", "https://slow.example/a", private=())
+    assert time.monotonic() - started < 2 and e.value.code == "unreachable" and "too slowly" in str(e.value)
+
+
+def test_outside_does_not_follow_a_redirect(tls, trust):
+    target, reached = tls(_json(200, {"crystal": "elsewhere"}))
+    url, seen = tls(_json(302, {}, headers=[("Location", f"{target}/api/v1/about")]))
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{url}/api/v1/about", private=LOCAL, context=trust)
+    assert e.value.code == "http_302" and len(seen) == 1 and reached == []
+
+
+def test_outside_reads_at_most_64_kib(tls, trust):
+    fits, _ = tls(_json(200, {"x": "a" * (limits.OUTSIDE_MAX - 100)}))
+    assert len(remote.outside("GET", f"{fits}/a", private=LOCAL, context=trust)["x"]) == limits.OUTSIDE_MAX - 100
+    large, _ = tls(_json(200, {"x": "a" * (65 << 10)}))             # 65 КБ: больше 64 КиБ
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{large}/a", private=LOCAL, context=trust)
+    assert e.value.code == "bad_answer"
+    refusal, _ = tls(_json(409, {"code": "c" * (65 << 10)}))         # и тело отказа
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{refusal}/a", private=LOCAL, context=trust)
+    assert e.value.code == "bad_answer"
+
+
+def test_outside_keeps_the_code_of_a_refusal(tls, trust):
+    url, _ = tls(_json(403, {"code": "ask_closed", "detail": "the link is closed"}))
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("POST", f"{url}/api/v1/asks", {"name": "Anna"}, private=LOCAL, context=trust)
+    assert e.value.code == "ask_closed" and e.value.status == 403
+
+
+@pytest.mark.parametrize("handler", [_SlowHead, _SlowBody, _SlowStatus], ids=["headers", "body", "status-line"])
+def test_outside_ends_a_slow_answer_at_the_deadline(tls, trust, monkeypatch, handler):
+    monkeypatch.setattr(limits, "OUTSIDE_DEADLINE", 1.0)
+    url, _ = tls(handler)
+    started = time.monotonic()
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{url}/api/v1/about", private=LOCAL, context=trust)
+    assert time.monotonic() - started < 5
+    assert e.value.code == "unreachable" and "too slowly" in str(e.value)
+
+
+def test_outside_takes_the_private_names_from_settings(tls, trust, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("AMEMO_CONFIG", raising=False)
+    monkeypatch.delenv("AMEMO_OUTSIDE_PRIVATE", raising=False)
+    assert settings.load().outside_private == ()                   # по умолчанию пусто
+    url, seen = tls(_json(200, {"ok": True}))
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{url}/a", context=trust)
+    assert e.value.code == "address_private" and seen == []
+    monkeypatch.setenv("AMEMO_OUTSIDE_PRIVATE", "other.amemo.test")  # имя не из списка — отказ
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"{url}/a", context=trust)
+    assert e.value.code == "address_private" and seen == []
+    monkeypatch.setenv("AMEMO_OUTSIDE_PRIVATE", "other.amemo.test, 127.0.0.1")
+    assert settings.load().outside_private == ("other.amemo.test", "127.0.0.1")
+    assert remote.outside("GET", f"{url}/a", context=trust) == {"ok": True} and len(seen) == 1
+
+
+def test_outside_private_must_be_names(tmp_path):
+    with pytest.raises(settings.SettingsError):
+        settings.load({"HOME": str(tmp_path), "AMEMO_OUTSIDE_PRIVATE": "https://team.example"})
+
+
+@pytest.mark.parametrize("url", ["https://[x", "https://[::1/a", "https://127.0.0.1:99999/a", "https://a..b/a"])
+def test_outside_calls_a_broken_address_a_bad_address(url):
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", url, private=LOCAL)
+    assert e.value.code == "bad_address"
+
+
+def test_outside_encodes_a_path_and_a_query_outside_ascii(tls, trust):
+    url, seen = tls(_json(200, {"ok": True}))
+    assert remote.outside("GET", f"{url}/страница с пробелом?имя=Анна&x=%41", private=LOCAL, context=trust) == \
+        {"ok": True}
+    assert seen[0]["path"] == ("/%D1%81%D1%82%D1%80%D0%B0%D0%BD%D0%B8%D1%86%D0%B0%20%D1%81%20%D0%BF%D1%80%D0%BE%D0"
+                               "%B1%D0%B5%D0%BB%D0%BE%D0%BC?%D0%B8%D0%BC%D1%8F=%D0%90%D0%BD%D0%BD%D0%B0&x=%41")
+
+
+def test_outside_tries_the_next_address_when_the_first_refuses_to_connect(tls, trust, monkeypatch):
+    """У имени два адреса, первый не принимает соединения (на 127.0.0.2 этот порт никто не слушает): второй — тот
+    же срок, тот же запрос, сертификат по имени."""
+    url, seen = tls(_json(200, {"ok": True}))
+    port = int(url.rsplit(":", 1)[1])
+    getaddrinfo, calls = _names([["127.0.0.2", "127.0.0.1"]])
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    assert remote.outside("GET", f"https://two.test:{port}/a", private=("two.test",), context=trust) == {"ok": True}
+    assert len(seen) == 1 and calls == ["two.test"]
+
+
+def test_outside_closes_the_socket_that_tls_refused(serve):
+    url = serve(_answer(200, b"{}"))
+    port = int(url.rsplit(":", 1)[1])
+    opened = []
+
+    class Refusing:
+        verify_mode, check_hostname = ssl.CERT_REQUIRED, True   # what HTTPSConnection reads on 3.12
+
+        def wrap_socket(self, sock, server_hostname=None):
+            opened.append(sock)
+            raise ssl.SSLError("refused by the test")
+    with pytest.raises(remote.RemoteError) as e:
+        remote.outside("GET", f"https://127.0.0.1:{port}/a", private=LOCAL, context=Refusing())
+    assert e.value.code == "unreachable" and len(opened) == 1 and opened[0].fileno() == -1

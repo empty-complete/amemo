@@ -84,3 +84,81 @@ def test_l2_combining_marks_stay_inside_a_word():
 def test_l3_catalyst_merges_under_a_program_agent():
     from amemo import duplicates, identity, merges
     assert merges.CATALYST.startswith(identity.SERVICE_PREFIX) and duplicates.CATALYST == merges.CATALYST
+
+
+# --- net-1: names.plain и names.fold («Люди», раздел «Имена») ---
+
+@pytest.mark.parametrize("text", [
+    "Анна Петрова", "Anna-Maria O'Neil", "李小龙", "Zoë", "Ελένη", "José María", "Лаборатория №5 (2026)",
+    "R&D · Кухня", "😀 Ann", "देवनागरी", "e\u0301\u0302\u0303",        # три диакритики после буквы — можно
+])
+def test_plain_lets_ordinary_names_through(text):
+    assert names.plain(text) == text
+
+
+@pytest.mark.parametrize("text,index", [
+    ("An\u200bna", 2),            # Cf: пробел нулевой ширины
+    ("An\u00adna", 2),            # Cf: мягкий перенос
+    ("Anna\u202e", 4),            # Cf: смена направления
+    ("Anna\u00a0P", 4),           # Zs: не обычный пробел
+    ("Anna\u2028P", 4),           # Zl
+    ("Anna\tP", 4),               # Cc
+    ("Anna\nP", 4),               # перевод строки — только в «О себе»
+    ("Anna\U000f0000", 4),        # Co: частный знак
+    ("Anna\u0378", 4),            # Cn: не назначен в Unicode этого Python
+    ("A\u034fnna", 1),            # Default_Ignorable: соединитель графем (Mn)
+    ("\u115fAnna", 0), ("A\u1160", 1), ("A\u17b4", 1), ("A\u17b5", 1), ("\u3164", 0), ("\uffa0", 0),
+    ("A\u180b", 1), ("A\u180c", 1), ("A\u180d", 1), ("A\u180f", 1),
+    ("A\ufe00", 1), ("A\ufe0f", 1), ("A\U000e0100", 1), ("A\U000e01ef", 1),
+    ("\u2800", 0),                # пустой знак Брайля
+    ("\u0301Anna", 0),            # диакритика не после буквы
+    ("1\u0301", 1),
+    ("A \u0301", 2),
+    ("e\u0301\u0302\u0303\u0304", 4),   # четвёртая подряд
+])
+def test_plain_refuses_hidden_characters_and_loose_marks(text, index):
+    with pytest.raises(names.NotPlain) as e:
+        names.plain(text)
+    assert e.value.index == index
+
+
+def test_plain_allows_a_line_break_only_with_lines():
+    assert names.plain("Химик.\nЛюблю горы.", lines=True) == "Химик.\nЛюблю горы."
+    with pytest.raises(names.NotPlain):
+        names.plain("Химик.\r\nЛюблю горы.", lines=True)
+    with pytest.raises(names.NotPlain):
+        names.plain("\n\u0301", lines=True)          # после перевода строки диакритика снова не после буквы
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Анна", "анна"),
+    ("Anna", "ANNA"),
+    ("Аnnа", "Anna"),                    # кириллические «А» и «а» среди латиницы
+    ("Наташа", "наташа"),
+    ("Zoë", "Zoe"),
+    ("Алёна", "Алена"),
+    ("José", "JOSE"),
+    ("Ｊｏｓｅ", "Jose"),                 # NFKD: полная ширина
+    ("An\u200bna", "Anna"),              # невидимое выброшено до сравнения
+    ("A\ufe0fnna", "Anna"),
+    ("Anna  Petrova", "anna petrova"),
+    ("Anna\u00a0Petrova", "Anna Petrova"),
+    ("Anna-Petrova", "Anna Petrova"),     # не буква и не цифра — пробел
+    ("ΑΝΝΑ", "ANNA"),                    # греческие заглавные
+    ("Βοb", "Bob"),                      # греческие «Β» и «ο»
+    ("Strauß", "STRAUSS"),
+])
+def test_fold_makes_lookalike_names_equal(a, b):
+    assert names.fold(a) == names.fold(b)
+
+
+@pytest.mark.parametrize("a,b", [
+    ("Анна", "Анну"), ("Anna", "Anne"), ("Иван", "Ивана"), ("Anna 2", "Anna 3"), ("Ли", "Лю"),
+])
+def test_fold_keeps_different_names_different(a, b):
+    assert names.fold(a) != names.fold(b)
+
+
+def test_fold_is_lowercase_latin_for_lookalikes_and_collapses_spaces():
+    assert names.fold("  Аnnа · ВОРОН  ") == "anna bopoh"
+    assert names.fold("") == ""
