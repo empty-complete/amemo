@@ -32,7 +32,10 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
   const tag = randomUUID().slice(0, 6);
   // «Верно»: a new card is a draft; the filter «Черновики» no longer shows it after
   await addByPath(page, `verify-${tag}.pdf`);
-  await page.getByRole("checkbox", { name: `verify-${tag}` }).locator(LABEL).click();
+  await page
+    .getByRole("checkbox", { name: `verify-${tag}` })
+    .locator(LABEL)
+    .click();
   await bar(page).getByRole("button", { name: "Верно" }).click();
   await expect(bar(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Черновики" }).click();
@@ -58,7 +61,10 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
 
   // a document no record cites leaves the list
   await addByPath(page, `spare-${tag}.pdf`);
-  await page.getByRole("checkbox", { name: `spare-${tag}` }).locator(LABEL).click();
+  await page
+    .getByRole("checkbox", { name: `spare-${tag}` })
+    .locator(LABEL)
+    .click();
   await bar(page).getByRole("button", { name: "Убрать" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Убрать" }).click();
   await expect(row(page, `spare-${tag}`)).toHaveCount(0);
@@ -71,7 +77,10 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
   await expect(held).toBeVisible();
   await addByPath(page, `placed-${tag}.pdf`);
   await held.getByRole("checkbox").locator(LABEL).click();
-  await page.getByRole("checkbox", { name: `placed-${tag}` }).locator(LABEL).click();
+  await page
+    .getByRole("checkbox", { name: `placed-${tag}` })
+    .locator(LABEL)
+    .click();
   await expect(bar(page)).toContainText("Выбрано 2");
   await bar(page).getByRole("button", { name: "Удалить" }).first().click();
   await expect(bar(page)).toContainText("Удалить 1 файл?");
