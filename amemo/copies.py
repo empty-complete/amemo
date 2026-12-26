@@ -116,10 +116,11 @@ def _fresh(file: Path) -> str | None:
         return None
 
 
-def elsewhere(conn, store: ObjectStore, digest: str) -> Path | None:
+def elsewhere(conn, store: ObjectStore, digest: str, *, quick: bool = False) -> Path | None:
     """Место вне хранилища, где лежит этот отпечаток и которое считается: записанные места вида path и пути папки
     документов; папки amemo, временные папки и корзины не считаются (places.counts), как и сам корень хранилища и
-    придержанные байты. Файл читается заново."""
+    придержанные байты. Файл читается заново; quick — для счёта перед «Убрать копии»: размер и время те же, что у
+    записанного места, — без чтения (само удаление читает заново)."""
     from . import held, objects, places
 
     seen: set[str] = set()
@@ -148,9 +149,48 @@ def elsewhere(conn, store: ObjectStore, digest: str) -> Path | None:
         seen.add(str(real))
         if any(real.is_relative_to(r.resolve()) for r in roots if r is not None) or not places.counts(real):
             continue
-        if real.is_file() and _fresh(real) == digest:
+        if real.is_file() and (_quick(conn, real, digest) if quick else _fresh(real) == digest):
             return real
     return None
+
+
+def _quick(conn, file: Path, digest: str) -> bool:
+    from . import objects
+    size = conn.execute("SELECT max(size) FROM object_version WHERE digest = %s", (digest,)).fetchone()[0]
+    return objects._file_digest(file, size) == digest
+
+
+def drive(path: Path) -> str:
+    """Диск места для строки «Останутся на дисках: C:, D:.»: буква диска (и /mnt/c из WSL) или точка монтирования."""
+    text = str(path)
+    if len(text) >= 2 and text[1] == ":":
+        return text[0].upper() + ":"
+    parts = Path(text).parts
+    if len(parts) >= 3 and parts[1] == "mnt" and len(parts[2]) == 1:
+        return parts[2].upper() + ":"
+    at = Path(text)
+    while not at.is_mount() and at.parent != at:
+        at = at.parent
+    return str(at)
+
+
+def preview(conn: psycopg.Connection, store: ObjectStore) -> dict:
+    """Перед «Убрать копии»: сколько уйдёт («Уберём 180.»), скольких больше нигде нет («34 больше нигде нет.») и на
+    каких дисках останутся файлы («Останутся на дисках: C:, D:.»). Без записи; места — по размеру и времени."""
+    will, nowhere, drives = 0, 0, set()
+    for object_id, n in _copied_versions(conn, store, None):
+        digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                              (object_id, n)).fetchone()[0]
+        got = where(conn, store, digest)
+        if got is None:
+            continue
+        found = [elsewhere(conn, store, d, quick=True) for d in _holder_digests(store, got[0], got[1])]
+        if all(f is not None for f in found):
+            will += 1
+            drives.update(drive(f) for f in found if f is not None)
+        else:
+            nowhere += 1
+    return {"will": will, "nowhere": nowhere, "drives": sorted(drives)}
 
 
 # --- «Хранить копию» ---

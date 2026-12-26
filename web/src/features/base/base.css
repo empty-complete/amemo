@@ -135,3 +135,17 @@
   font-family: var(--mono);
   font-size: var(--t-meta);
 }
+
+/* the backup from the screen (lit-10b): the box «С файлами», «Сделать бэкап» and the notice once */
+.backup-files__do,
+.backup-files__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+}
+.backup-files__notice {
+  padding: var(--s-sm) var(--s-md);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+}

@@ -588,6 +588,22 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/copies:
+    get:
+      summary: "«Копии: 214 файлов, 3,1 ГБ»: copies in the store, one per fingerprint, and their size (lit-10b)"
+      operationId: documentCopies
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["files", "bytes"], "properties": {"files": {"type": "integer"}, "bytes": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/copies/preview:
+    get:
+      summary: "Before «Убрать копии»: how many go («Уберём 180.»), how many exist nowhere else («34 больше нигде нет.») and the drives the files stay on («Останутся на дисках: C:, D:.»); nothing is written (lit-10b)"
+      operationId: documentCopiesPreview
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["will", "nowhere", "drives"], "properties": {"will": {"type": "integer"}, "nowhere": {"type": "integer"}, "drives": {"type": "array", "items": {"type": "string"}}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/copies/remove:
     post:
       summary: "«Убрать копии»: a work with a count and «Стоп»; each copy goes by the rule of «Убрать копию», a copy that exists nowhere else is counted as failed and stays (lit-10a)"
@@ -3999,6 +4015,23 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Base" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /backups/outside:
+    get:
+      summary: "Files a backup without «С файлами» leaves outside: the notice «Бэкап без файлов: 4 812.» (lit-10b)"
+      operationId: backupOutside
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["outside_files"], "properties": {"outside_files": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /backups/snapshot:
+    post:
+      summary: "«Сделать бэкап» from the screen, only the person: a full snapshot; with_files («С файлами», off by default) carries the files from their places, and after a restore they are copies (lit-10b)"
+      operationId: backupSnapshot
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"with_files": {"type": "boolean"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["name", "created_at", "outside_files", "carried", "missing"], "properties": {"name": {"type": "string"}, "created_at": {"type": "string"}, "outside_files": {"type": "integer"}, "carried": {"type": "integer"}, "missing": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /backups:
     get:
       tags: [base]

@@ -1,5 +1,6 @@
 // lit-10a. «Хранить копию» beside «Только в файле» on the source panel: every source of the record reads as a file
 // without text (a scan), so the button stands at the first one.
+// lit-10b. «Копии: …» and «Убрать копии» with its count in the settings; the backup with «С файлами» and the notice.
 const noText = (value) => {
   if (Array.isArray(value)) return value.map(noText);
   if (value && typeof value === "object") {
@@ -10,7 +11,7 @@ const noText = (value) => {
   return value;
 };
 
-export default ({ open, shot }) => ({
+export default ({ t, open, shot }) => ({
   async "lit10-only-in-file"(page) {
     await page.route(
       (url) => url.pathname.startsWith("/api/v1/"),
@@ -31,5 +32,49 @@ export default ({ open, shot }) => ({
       .waitFor({ timeout: 5000 })
       .catch(() => {});
     await shot(page, "lit10-only-in-file");
+  },
+  async "lit10-copies-settings"(page) {
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/documents/copies"),
+      (route) => route.fulfill({ json: { files: 214, bytes: 3_328_599_654 } }),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/documents/copies/preview"),
+      (route) => route.fulfill({ json: { will: 180, nowhere: 34, drives: ["C:", "D:"] } }),
+    );
+    await open(page, "/ui/records");
+    await page
+      .getByRole("navigation", { name: t("nav.sections") })
+      .getByRole("button", { name: /(Профиль|Profile)$/ })
+      .click()
+      .catch(() => {});
+    const settings = page.getByRole("dialog");
+    await settings
+      .getByRole("button", { name: t("docset.title"), exact: true })
+      .press("Enter")
+      .catch(() => {});
+    await settings
+      .getByRole("button", { name: t("docs.copies.do.remove") })
+      .click()
+      .catch(() => {});
+    await settings
+      .getByText(t("docs.copies.will", { count: 180 }))
+      .waitFor({ timeout: 5000 })
+      .catch(() => {});
+    await shot(page, "lit10-copies-settings");
+  },
+  async "lit10-backup-notice"(page) {
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/backups/outside"),
+      (route) => route.fulfill({ json: { outside_files: 4812 } }),
+    );
+    await open(page, "/ui/base");
+    await page.getByText(t("basepage.details")).click();
+    await page
+      .getByRole("status")
+      .first()
+      .waitFor({ timeout: 5000 })
+      .catch(() => {});
+    await shot(page, "lit10-backup-notice");
   },
 });
