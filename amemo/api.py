@@ -590,11 +590,17 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
     summary has its author class."""
     for name, value in (("folder", folder), ("about", about), ("cursor", cursor)):
         _str(value, name)
-    if versions is not None:
-        return _version_list(conn, versions, crystal=crystal, limit=limit, cursor=cursor, owner=owner)
     tags = [tag] if tag is None or isinstance(tag, str) else list(tag)
     for value in tags:
         _str(value, "tag")
+    if versions is not None:
+        # the row of a summary obeys every other filter of the list: the list, its count and «Выбрать все» agree
+        # (flows/F22, show/S14)
+        filters = {"folder": folder or None, "kinds": _record_kinds(conn, target, kind),
+                   "statuses": _statuses(status), "tag": [t for t in tags if t] or None, "about": about or None,
+                   "nested": _bool(nested, "nested", default=True), "author": _author(author)}
+        return _version_list(conn, versions, crystal=crystal, limit=limit, cursor=cursor, owner=owner,
+                             filters=filters)
     page = lookup.list_records(conn, folder=folder or None,
                                kinds=_record_kinds(conn, target, kind), statuses=_statuses(status),
                                tag=[t for t in tags if t] or None, about=about or None,
@@ -613,7 +619,7 @@ def record_list(conn: psycopg.Connection, *, folder=None, kind=None, status=None
 
 
 def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cursor=None,
-                  owner: str | None = None) -> dict:
+                  owner: str | None = None, filters: dict | None = None) -> dict:
     """The records of one row of the summary of a cloud crystal (GET /records?versions=…&crystal=…): own records
     whose version there is newer, mine newer, differs only in sets, needs a look, or was kept."""
     from .versions import store as versions_store
@@ -626,6 +632,11 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
     cid, _ = versions_store.require_cloud(conn, crystal)
     take = _int(limit, "limit", low=1, high=lookup.LIST_LIMIT, default=50)
     keys = versions_view.row_keys(conn, cid, row)
+    filters = {k: v for k, v in (filters or {}).items() if v not in (None, [], "")}
+    if filters and filters != {"nested": True} and keys:
+        # the rows hold own records (personal crystals): the cloud crystal is no filter of theirs
+        allowed = _filtered_ids(conn, [i for _, i in keys], filters, owner=owner)
+        keys = [k for k in keys if str(k[1]) in allowed]
     order = [(str(at.isoformat()) if at is not None else "", str(i)) for at, i in keys]
     start = 0
     if cursor not in (None, ""):
@@ -654,6 +665,19 @@ def _version_list(conn: psycopg.Connection, row, *, crystal=None, limit=None, cu
         if item["ref"] in marks:
             item["other_version"] = marks[item["ref"]]
     return {"items": items, "next_cursor": following, "total": len(refs)}
+
+
+def _filtered_ids(conn: psycopg.Connection, ids: list, filters: dict, *, owner) -> set[str]:
+    """The ids among ids that pass the ordinary filters of the list (lookup.list_records, all pages)."""
+    out: set[str] = set()
+    after = None
+    while True:
+        page = lookup.list_records(conn, ids=ids, limit=lookup.LIST_LIMIT, cursor=after, owner=owner,
+                                   lang=lang.current(), **filters)
+        out.update(item["ref"].split(":", 1)[1] for item in page["items"])
+        after = page["next_cursor"]
+        if after is None:
+            return out
 
 
 def _summaries(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
