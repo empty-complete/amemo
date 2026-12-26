@@ -24,8 +24,8 @@ export const remoteApi = {
   /** What the invitation gives; the code is not spent. */
   preview: async (url: string, code: string) =>
     data(await api.POST("/remotes/preview", { body: { url, code } })),
-  connect: async (url: string, code: string, label: string) =>
-    data(await api.POST("/remotes", { body: { url, code, label } })),
+  connect: async (url: string, code: string, label: string, rebuilt: boolean | null = null) =>
+    data(await api.POST("/remotes", { body: { url, code, label, rebuilt } })),
   /** Finish a connection whose crystal is not set up here yet (GET /crystals, unfinished). */
   finish: async (name: string) => data(await api.POST("/remotes/finish", { body: { name } })),
   disconnect: async (crystal: string) => data(await api.DELETE("/crystals/{id}/remote", path(crystal))),
@@ -59,9 +59,13 @@ export const remoteApi = {
         } as never,
       }),
     ),
-  publish: async (crystal: string, refs: string[], withLinks: boolean) =>
+  /** digest — of the preview the person saw (digest; digest_with_links with withLinks): required. */
+  publish: async (crystal: string, refs: string[], withLinks: boolean, digest: string) =>
     data(
-      await api.POST("/crystals/{id}/publish", { ...path(crystal), body: { refs, with_links: withLinks } }),
+      await api.POST("/crystals/{id}/publish", {
+        ...path(crystal),
+        body: { refs, with_links: withLinks, digest },
+      }),
     ),
 };
 

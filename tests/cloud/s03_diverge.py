@@ -34,7 +34,17 @@ def run(world):
     with step("A takes one text and the divergence closes for both"):
         item = next(i for i in a.get("/api/v1/review/items", reason="divergence", record=ref)
                     if i["state"] in ("queued", "claimed"))
-        a.post(f"/api/v1/review/items/{item['id']}/resolve", {"outcome": "confirmed"})
+        url = f"/api/v1/review/items/{item['id']}/resolve"
+        try:
+            a.post(url, {"outcome": "confirmed"})
+        except HTTPError as e:                           # both changed one place: a choice in each, as the dialog
+            check(e.status == 409 and e.code == "merge_places" and e.body.get("places"),
+                  "accepting a divergence was refused for another reason", e.body)
+            body = e.body
+            shown = {"main": body["main"], "proposal": body["proposal"]} | (
+                {"digest": body["digest"]} if body.get("digest") else {})
+            a.post(url, {"outcome": "confirmed", "choices": {p["path"]: "cloud" for p in body["places"]},
+                         "shown": shown})
         a.exchange()
         b.exchange()
         for m in (a, b):

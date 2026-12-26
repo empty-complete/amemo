@@ -28,7 +28,7 @@ test("шаг выполнен через другое подключение: о
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
   expect(await screen.findByText(/шаг выполнен через другое подключение/)).toHaveClass("muted");
-  expect(screen.queryByText(/исчерпал лимит подписки/)).toBeNull();
+  expect(screen.queryByText(/Лимит Claude Code или Codex исчерпан/)).toBeNull();
 });
 
 test("после ожидания тот же Claude Code выполнил шаг: одна тихая строка «со второй попытки», не «другое подключение»", async () => {
@@ -110,9 +110,7 @@ test("задача закрыта сроком: так и сказано", async
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(
-    await screen.findByText("Задача закрыта: прошёл день с её начала. Запустите её заново."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Задача закрыта: прошли сутки. Запустите снова.")).toBeInTheDocument();
 });
 
 test.each([
@@ -159,6 +157,6 @@ test("ключ подключён, но бюджет 0: сказано подн�
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText(/бюджет равен 0 или израсходован/)).toBeInTheDocument();
-  expect(document.body.textContent).not.toMatch(/подключите ключ API/);
+  expect(await screen.findByText(/На ключ API сегодня нет бюджета/)).toBeInTheDocument();
+  expect(document.body.textContent).not.toMatch(/добавьте ключ API/);
 });

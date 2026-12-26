@@ -263,7 +263,7 @@ test("a migration in progress shows its progress", async () => {
   );
   const { bar: footer } = await bar();
   const item = await within(footer).findByRole("button", {
-    name: "25%: moving notes into “Vault”, 30 of 120. Open crystals",
+    name: "25%: moving into “Vault”, 30 of 120. Open crystals",
   });
   expect(item).toHaveTextContent("25%");
 });

@@ -3,6 +3,7 @@
 import uuid
 
 from amemo import api, sync, tags
+from sync_support import publish
 
 pytest_plugins = ["test_team_service", "sync_support"]
 
@@ -22,7 +23,7 @@ def test_renamed_model_draft_is_published_as_the_model_record(two):
     record_id = uuid.UUID(done["records"][0]["record_id"])
     tags.rename(a.conn, "yfxer", "научка", agent=a.agent)
     assert a.conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0] == 2
-    sync.publish(a.conn, "team", [f"atm:{record_id}"], with_links=False, agent=a.agent)
+    publish(a, [record_id])
     sync.queue_units(a.conn, sync.get(a.conn, "team"))           # the exchange queues them; here — to look first
     assert a.conn.execute("SELECT agent FROM sync_outbox WHERE %s = ANY(records)", (record_id,)).fetchone()[0] == \
         AUTHOR

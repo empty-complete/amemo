@@ -40,7 +40,7 @@ test("итог словами, фильтры приглушают, карточ
   const user = userEvent.setup();
   const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
   expect(await screen.findByText("Карта памяти · 31 атом · 35 связей")).toBeInTheDocument();
-  expect(screen.getByText("Стрелки — по связям · Enter — открыть запись · Esc — снять выбор")).toBeVisible();
+  expect(screen.getByText("Стрелки — по связям · Enter — открыть · Esc — снять выбор")).toBeVisible();
   // the canvas is a lazy part: it may land after the summary
   await user.click(await screen.findByRole("button", { name: "Датчик влажности В-2" }));
   const card = screen.getByRole("region", { name: "Выбранная запись" });
@@ -65,7 +65,7 @@ test("фильтр «Объекты» из адреса приглушает з�
 
 test("пустой кристалл — строка и «Записать заметку»", async () => {
   await renderWithApp(<HomeMap pending={false} project="empty" />, "/");
-  expect(await screen.findByText(/В кристалле пока ничего нет/)).toBeInTheDocument();
+  expect(await screen.findByText(/Кристалл пуст/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Записать заметку" })).toBeInTheDocument();
 });
 
@@ -77,9 +77,7 @@ test("a bounded map reports only the returned atoms, objects and links", async (
     expect(await screen.findByText("Showing 300 of 420 records.")).toBeVisible();
     expect(screen.getByRole("application")).toHaveAccessibleDescription("Showing 300 of 420 records.");
     expect(await screen.findByText("Memory Map · 300 atoms · 299 links")).toBeVisible();
-    expect(
-      screen.getByText("Arrow keys follow links · Enter opens the record · Esc clears selection"),
-    ).toBeVisible();
+    expect(screen.getByText("Arrows follow links · Enter opens · Esc clears")).toBeVisible();
   } finally {
     await act(async () => {
       await i18n.changeLanguage("ru");
