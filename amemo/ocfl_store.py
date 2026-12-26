@@ -248,6 +248,16 @@ class ObjectStore:
         inventory = self._inventory(object_id)
         return int(inventory["head"][1:]) if inventory else 0
 
+    def version_digest(self, object_id: uuid.UUID | str, n: int) -> str | None:
+        """«sha256:…» версии n по инвентарю (без чтения файла) или None, если такой версии в хранилище нет."""
+        try:
+            state = ((self._inventory(object_id) or {}).get("versions", {}).get(f"v{n}", {}) or {}).get("state")
+        except (OSError, ValueError):
+            return None
+        if not state or len(state) != 1:
+            return None
+        return f"sha256:{next(iter(state))}"
+
     def content(self, object_id: uuid.UUID | str, n: int) -> Path:
         """Файл версии n — копия, которую видел источник, даже если файл в папке документов изменили."""
         inventory = self._inventory(object_id)

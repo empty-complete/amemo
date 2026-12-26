@@ -9,6 +9,7 @@ from .catalyst import jobs, scope
 from .catalyst.citations import candidate, reference
 from .catalyst.dispatch import Refused
 from .ids import uuid7
+from .ocfl_store import StoreError
 
 MAX_UPLOAD = 16 * 1024 * 1024
 
@@ -269,7 +270,11 @@ def candidates(conn, store, owner, oid, revision):
     ).fetchall()
     if not rows:
         raise Refused("not_found", 404)
-    pages = objects.text(conn, store, oid, item["version"])
+    try:
+        pages = objects.text(conn, store, oid, item["version"])
+    except (StoreError, OSError):
+        # файла здесь нет и текста не сохранено: понятный ответ, не 500 (рецензия readers-10)
+        raise Refused("file_not_here", 404) from None
     return {
         "version": item["version"],
         "items": [candidate(pages, src.get("quote"), src.get("prefix", ""), src.get("suffix", "")) for (src,) in rows],

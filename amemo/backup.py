@@ -564,27 +564,52 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
     документов (object_path). Только в личной базе: на сервере команды байты всегда копия."""
     from . import team
 
-    if team.initialised(conn):
-        return set()
+    # на сервере команды — только версии, записанные до режима команды (их файл мог остаться на месте, lost-3)
+    # since is written to the second: a version of that last second counts as before
+    before = ("AND date_trunc('second', v.recorded_at) <= (SELECT (value ->> 'since')::timestamptz FROM meta "
+              "WHERE key = 'team')"
+              if team.initialised(conn) else "")
     return {(str(object_id), n) for object_id, n in conn.execute(
         "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND EXISTS (SELECT 1 FROM "
-        "object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest)")}
+        "object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) " + before)}
 
 
-def _split_versions(conn: psycopg.Connection, store: ObjectStore | None,
-                    versions: list[dict]) -> tuple[list[dict], list[dict]]:
-    """(версии с копией, версии вне снимка). Вне снимка — версия без копии в хранилище, у которой есть путь
-    (_outside_candidates); у остальных копия обязана быть, как раньше: её отсутствие найдёт _check_store."""
-    from .objects import _copy_file
+def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, versions: list[dict],
+                    finder: ObjectStore | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+    """(версии с копией, версии вне снимка, из них не найденные нигде). Вне снимка — версия без своей копии в
+    хранилище (копия другой редакции под тем же номером — не её, рецензия lost-2), у которой есть путь
+    (_outside_candidates); у остальных копия обязана быть, как раньше: её отсутствие найдёт _check_store. Версия, чья
+    копия в хранилище числится с тем же digest, а файла нет, остаётся в проверяемых: повреждённую копию найдёт
+    _check_store (readers-2). finder — хранилище, знающее папку документов: им версии вне снимка ищутся на месте;
+    не нашлась ни копией, ни на месте — в третий список (missing) с именем файла."""
+    from .objects import _copy_file, _find
 
     candidates = _outside_candidates(conn)
-    kept, outside = [], []
+    kept, outside, missing = [], [], []
     for v in versions:
-        if (v["object"], v["n"]) in candidates and (store is None or _copy_file(store, v["object"], v["n"]) is None):
+        own = store is not None and _copy_file(store, v["object"], v["n"], v["digest"]) is not None
+        listed = store is not None and store.version_digest(v["object"], v["n"]) == v["digest"]
+        if (v["object"], v["n"]) in candidates and not own and not listed:
             outside.append(v)
         else:
             kept.append(v)
-    return kept, outside
+    for v in outside:
+        found = None
+        if finder is not None:
+            try:
+                found, _ = _find(conn, finder, uuid.UUID(v["object"]), v["n"])
+            except (StoreError, OSError, ValueError):
+                found = None
+        if found is None:
+            row = conn.execute("SELECT original_name FROM object WHERE id = %s", (v["object"],)).fetchone()
+            missing.append({**v, "name": row[0] if row else None})
+    return kept, outside, missing
+
+
+def _names(versions: list[dict], limit: int = 5) -> str:
+    """Версии для сообщения: «имя v2, имя v1 …»."""
+    shown = [f"{v.get('name') or 'obj:' + str(v['object'])} v{v['n']}" for v in versions[:limit]]
+    return ", ".join(shown) + (f" and {len(versions) - limit} more" if len(versions) > limit else "")
 
 
 def _check_store(root: Path, versions: list[dict], what: str) -> None:
@@ -616,8 +641,11 @@ def snapshots(snapshot_dir: Path) -> list[dict]:
     return out
 
 
-def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None) -> dict:
-    """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога."""
+def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None,
+             docs: Path | None = None) -> dict:
+    """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога.
+    docs — папка документов: версии без копии ищутся в ней; не найденные нигде идут в список missing манифеста.
+    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4)."""
     name, created_at = _stamp(now)
     snapshot_dir, objects_root = Path(snapshot_dir), Path(objects_root)
     target, tmp = snapshot_dir / name, snapshot_dir / f"{name}.tmp"
@@ -641,7 +669,14 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                 def copy_objects(conn):
                     # в снимке дампа; версии без копии с путём в папке документов в снимок не входят (lit-1)
                     store = ObjectStore(objects_root) if objects_root.exists() else None
-                    versions, outside = _split_versions(conn, store, _file_versions(conn))
+                    finder = ObjectStore(objects_root, docs)
+                    versions, outside, missing = _split_versions(conn, store, _file_versions(conn), finder)
+                    rooted = (objects_root / "0=ocfl_1.1").is_file()
+                    if not rooted and missing:
+                        raise BackupError(
+                            f"{objects_root}: no store root, and {len(missing)} file versions are found neither as a "
+                            f"copy nor in the documents folder ({_names(missing)}): connect the volume of the store; "
+                            "if its copies are really gone, run amemo init --new-store")
                     if store is not None:
                         with store._locked():
                             files = _copy_tree(objects_root, tmp / "objects")
@@ -652,7 +687,7 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                         (tmp / "objects").mkdir()
                         files = []
                     lock.execute("SELECT pg_advisory_unlock(%s)", (OBJECTS_LOCK,))   # pg_dump читает тот же снимок
-                    state.update(locked=False, versions=versions, outside=outside, files=files)
+                    state.update(locked=False, versions=versions, outside=outside, missing=missing, files=files)
 
                 dump = _dump(dsn, tmp / "pg", name, created_at, during=copy_objects)
             finally:
@@ -664,7 +699,7 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                 "dump": {"manifest": f"pg/{Path(dump['manifest']).name}",
                          "sha256": _sha256(Path(dump["manifest"]))},
                 "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"],
-                            "outside": state["outside"]}}
+                            "outside": state["outside"], "missing": state["missing"]}}
         _write_json(tmp / "manifest.json", data)
         os.replace(tmp, target)
         _fsync(snapshot_dir)
@@ -907,7 +942,8 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                     objects_root.rmdir()
                 os.replace(tmp, objects_root)
             report["objects"] = {"root": str(objects_root), "file_versions": len(snap["objects"]["file_versions"]),
-                                 "outside": len(snap["objects"]["outside"])}
+                                 "outside": len(snap["objects"]["outside"]),
+                                 "missing": list(snap["objects"].get("missing") or [])}
     except BaseException:
         if tmp is not None:
             shutil.rmtree(tmp, ignore_errors=True)
