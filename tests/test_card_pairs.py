@@ -119,6 +119,14 @@ def test_a_join_the_person_undid_is_not_made_again_by_the_next_save(kb, store, d
     body = kb.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (b,)).fetchone()
     payload = {k: v for k, v in body[1].items() if k != "bib_by"}
     payload["bib"] = {**payload["bib"], "issue": "3"}
-    edited = check.submit(kb, store, docs, [Proposal("atom", payload, record_id=b, base_revision=body[0])], agent=PERSON)
+    edit = Proposal("atom", payload, record_id=b, base_revision=body[0])
+    edited = check.submit(kb, store, docs, [edit], agent=PERSON)
     assert edited.state == "approved", edited.report["issues"]
     assert status(kb, b) != "superseded" and pairs(kb, a, b) == 1
+
+
+def test_a_join_that_would_add_values_to_a_checked_card_is_only_proposed(kb, store, docs):
+    a = card(kb, store, docs, ARTICLE)
+    kb.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (a,))
+    b = card(kb, store, docs, {**ARTICLE, "volume": "12"})
+    assert status(kb, b) != "superseded" and status(kb, a) == "verified" and pairs(kb, a, b) == 1

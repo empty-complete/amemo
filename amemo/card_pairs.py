@@ -175,6 +175,9 @@ def meet(conn, atom_id, *, agent: str) -> dict:
                 "(survivor = %s AND retired = %s)) LIMIT 1",
                 (older["id"], newer["id"], newer["id"], older["id"])).fetchone():
             what = "pair"                  # the person undid this join: it is only proposed again (same-work-4)
+        if what == "merge" and older["status"] == "verified" and merges.plan(
+                older["payload"], newer["payload"], f"atm:{older['id']}", f"atm:{newer['id']}")["changes"]:
+            what = "pair"                  # a checked card gets no new values from a machine (5.4, same-work-7)
         if what == "merge" and not duplicates.distinct(conn, older["id"], newer["id"]):
             try:
                 merges.merge(conn, older["id"], newer["id"], agent=agent, rule="chosen")
