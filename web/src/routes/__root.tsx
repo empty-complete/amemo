@@ -1,12 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { createRootRoute, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { q } from "../api/queries";
 import { menuStore } from "../app/shell/menu";
 import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
 import { DocsNotice } from "../features/documents/Notice";
+import { personPage, usePersonPage } from "../features/people/store";
 import { useSettingsWindow } from "../features/settings/store";
 import { StatusBar } from "../features/statusbar/StatusBar";
 import { OfferedConnect } from "../features/team/offer";
@@ -25,6 +28,22 @@ function SettingsLazy() {
   return open != null ? (
     <Suspense fallback={null}>
       <SettingsWindow />
+    </Suspense>
+  ) : null;
+}
+
+const PersonPage = lazy(() => import("../features/people/PersonPage"));
+
+/** The page of one person (net-4) loads only when a name was pressed; names are pressable only for the person of
+ * their own app. */
+function PersonLazy() {
+  const session = useQuery(q.session());
+  const own = !!(session.data?.local && session.data.agent.startsWith("person:") && !session.data.role);
+  useEffect(() => personPage.enable(own), [own]);
+  const who = usePersonPage();
+  return who != null ? (
+    <Suspense fallback={null}>
+      <PersonPage />
     </Suspense>
   ) : null;
 }
@@ -134,6 +153,7 @@ function Shell() {
       <SettingsLazy />
       {/* inside the router: the summary of the connect dialog holds router links */}
       <OfferedConnect />
+      <PersonLazy />
       <SignIn />
     </div>
   );

@@ -291,6 +291,7 @@ CLOUD = {
     "review_enqueue": {"forwarded", "here"}, "revert_changeset": {"forwarded", "here"},
     "review_resolve": {"forwarded"}, "review_withdraw": {"forwarded"}, "merge_records": {"forwarded"},
     "merge_undo_record": {"forwarded"}, "mark_distinct": {"forwarded"}, "crystal_kinds_set": {"forwarded"},
+    "crystal_about_forward": {"forwarded"}, "crystal_about_fresh": {"forwarded"},
     "remote_team": {"forwarded"}, "crystal_read": {"forwarded"}, "crystal_news": {"forwarded"},
     "link_withdraw": {"here", "refused"}, "crystal_move": {"here", "refused"},
     "crystal_publish": {"here"}, "crystal_sync": {"here"},

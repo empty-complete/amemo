@@ -1,0 +1,115 @@
+"""Документы и их карточки, служба (литература, lit-15): П5.1, П4.9, П5.19, П6.25. Тесты идут только в CI."""
+import pymupdf
+import pytest
+
+from amemo import cards_fill, check, document_list, objects, visibility
+from amemo.check import Proposal
+from test_service_write import PERSON, V1
+
+pytest_plugins = ["test_service_write"]
+
+
+def pdf(path, *, title=None, text="Ветровая нагрузка на фасад определяется по своду правил."):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), text)
+    if title:
+        doc.set_metadata({"title": title})
+    doc.save(path)
+    doc.close()
+    return path
+
+
+def cards_count(kb) -> int:
+    return kb.execute("SELECT count(*) FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+                      "WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> 'deprecated'").fetchone()[0]
+
+
+def rows(kb, store, **kw) -> dict:
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        return document_list.rows(kb, store, **kw)
+
+
+def test_p5_1_every_added_file_has_a_card_also_when_only_its_name_is_known(start, tmp_path):
+    client = start(person=True)
+    titled = pdf(tmp_path / "elsewhere" / "wind.pdf", title="Ветер в городе")
+    bare = pdf(tmp_path / "elsewhere" / "scan_0042.pdf", text="")
+    got = client.post(f"{V1}/documents/add", json={"paths": [str(titled), str(bare)]})
+    assert got.status_code == 200, got.text
+    assert all(a["card"] for a in got.json()["added"])
+    by_doi = client.post(f"{V1}/documents/add", json={"identifier": "https://doi.org/10.1234/Wind.5"})
+    assert by_doi.status_code == 200, by_doi.text
+    assert len(by_doi.json()["cards"]) == 1
+    listed = client.get(f"{V1}/documents").json()
+    labels = {r["label"]: r for r in listed["items"]}
+    assert {"Ветер в городе", "scan_0042", "10.1234/wind.5"} <= set(labels)
+    assert all(r["card"] and r["status"] == "draft" for r in labels.values())
+    assert labels["10.1234/wind.5"]["state"] == "no_file" and labels["Ветер в городе"]["state"] == "in_place"
+    card = client.get(f"{V1}/documents/{labels['Ветер в городе']['card']}").json()
+    assert card["bib"]["title"] == "Ветер в городе" and card["bib_by"]["title"] == "file"     # самое слабое
+    assert card["files"][0]["name"] == "wind.pdf"
+
+
+def test_p4_9_the_service_makes_no_card_for_old_files_and_create_makes_them_all(kb, store, docs, tmp_path):
+    for i in range(3):
+        objects.add_file(kb, store, pdf(tmp_path / f"old{i}.pdf", text=f"Старый файл номер {i}."), agent=PERSON)
+    page = rows(kb, store)
+    assert cards_count(kb) == 0 and page["no_card"] == 3
+    assert sorted(r["label"] for r in page["items"] if r["card"] is None) == ["old0.pdf", "old1.pdf", "old2.pdf"]
+    assert cards_fill.create_all(kb, store, agent=PERSON, limit=2) == {"created": 2, "left": 1}
+    assert cards_fill.create_all(kb, store, agent=PERSON) == {"created": 1, "left": 0}
+    page = rows(kb, store)
+    assert cards_count(kb) == 3 and page["no_card"] == 0
+    assert sorted(r["label"] for r in page["items"]) == ["old0", "old1", "old2"]
+
+
+def test_p5_19_a_file_held_by_an_old_edition_gets_no_second_record(kb, store, docs, tmp_path):
+    file = pdf(tmp_path / "sp20.pdf", text="СП 20.13330.2016 Нагрузки и воздействия.")
+    v = objects.add_file(kb, store, file, agent=PERSON).version
+    edition = {"ref": "@e", "kind": "edition", "label": {"ru": "СП 20.13330.2016 с изм. 1–6"},
+               "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest}]}
+    result = check.submit(kb, store, docs, [Proposal("atom", edition)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    before = kb.execute("SELECT count(*) FROM atom").fetchone()[0]
+    again = objects.add_file(kb, store, file, agent=PERSON).version
+    held = cards_fill.from_file(kb, store, again.object_id, again.n, agent=PERSON, file=file)
+    assert str(held) == str(result.records[0]["record_id"])
+    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == before and cards_count(kb) == 0
+
+
+def test_p6_25_remove_refuses_a_cited_document_and_otherwise_keeps_file_copy_and_held_bytes(kb, store, docs,
+                                                                                            tmp_path):
+    text = "Ветровая нагрузка на фасад определяется по своду правил."
+    cited = pdf(tmp_path / "cited.pdf", text=text)
+    a = objects.add_file(kb, store, cited, agent=PERSON).version
+    card_a = cards_fill.from_file(kb, store, a.object_id, a.n, agent=PERSON, file=cited)
+    note = {"ref": "@n", "kind": "document", "label": {"ru": "Заметка о фасаде"},
+            "sources": [{"object": f"obj:{a.object_id}", "object_version": a.n, "digest": a.digest, "quote": text,
+                         "selectors": [{"type": "page", "value": "1"}]}]}
+    assert check.submit(kb, store, docs, [Proposal("atom", note)], agent=PERSON).state == "approved"
+    with pytest.raises(document_list.Cited) as refused:
+        document_list.remove(kb, [str(card_a)], agent=PERSON)
+    assert refused.value.records == 1
+    assert kb.execute("SELECT status FROM atom WHERE id = %s", (card_a,)).fetchone()[0] == "auto_verified"
+    # не цитируют: карточка выходит из оборота, место ушло, текст забыт, файл на диске цел
+    free = pdf(tmp_path / "free.pdf", text="Каталог анкеров для навесных фасадов.")
+    b = objects.add_file(kb, store, free, agent=PERSON).version
+    card_b = cards_fill.from_file(kb, store, b.object_id, b.n, agent=PERSON, file=free)
+    # единственная копия: файл старой базы, байты только в хранилище
+    old = pdf(tmp_path / "old.pdf", text="Отчёт об испытаниях кронштейнов.")
+    c = objects.store_file(kb, store, old, "old.pdf", agent=PERSON)
+    old.unlink()
+    card_c = cards_fill.from_file(kb, store, c.object_id, c.n, agent=PERSON)
+    assert next(r for r in rows(kb, store)["items"] if r["card"] == str(card_c))["state"] == "copy"
+    # придержанные байты того же файла
+    kb.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, 'free.pdf', 1, 'drop', "
+               "now())", (b.digest,))
+    assert document_list.remove(kb, [str(card_b), str(card_c)], agent=PERSON) == {"removed": 2}
+    listed = {r["card"] for r in rows(kb, store)["items"]}
+    assert str(card_b) not in listed and str(card_c) not in listed and str(card_a) in listed
+    assert kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
+                      (b.object_id,)).fetchone()[0] == 0
+    assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (b.digest,)).fetchone()[0] == 0
+    assert free.read_bytes().startswith(b"%PDF")
+    assert store.head(c.object_id) == 1 and objects.locate(kb, store, c.object_id, 1).is_file()
+    assert kb.execute("SELECT count(*) FROM object_held WHERE digest = %s", (b.digest,)).fetchone()[0] == 1

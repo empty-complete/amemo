@@ -25,6 +25,7 @@ import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ShellDemoRouteImport } from './routes/shell-demo'
 import { Route as AtomRefRouteImport } from './routes/atom/$ref'
+import { Route as CrystalIdRouteImport } from './routes/crystal.$id'
 import { Route as EntityRefRouteImport } from './routes/entity/$ref'
 import { Route as LabCrystalRouteImport } from './routes/lab.crystal'
 import { Route as ObjectIdRouteImport } from './routes/object/$id'
@@ -110,6 +111,11 @@ const AtomRefRoute = AtomRefRouteImport.update({
   path: '/atom/$ref',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CrystalIdRoute = CrystalIdRouteImport.update({
+  id: '/crystal/$id',
+  path: '/crystal/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EntityRefRoute = EntityRefRouteImport.update({
   id: '/entity/$ref',
   path: '/entity/$ref',
@@ -148,6 +154,7 @@ export interface FileRoutesByFullPath {
   '/settings': typeof SettingsRoute
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
+  '/crystal/$id': typeof CrystalIdRoute
   '/entity/$ref': typeof EntityRefRoute
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
@@ -170,6 +177,7 @@ export interface FileRoutesByTo {
   '/settings': typeof SettingsRoute
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
+  '/crystal/$id': typeof CrystalIdRoute
   '/entity/$ref': typeof EntityRefRoute
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
@@ -193,6 +201,7 @@ export interface FileRoutesById {
   '/settings': typeof SettingsRoute
   '/shell-demo': typeof ShellDemoRoute
   '/atom/$ref': typeof AtomRefRoute
+  '/crystal/$id': typeof CrystalIdRoute
   '/entity/$ref': typeof EntityRefRoute
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
@@ -217,6 +226,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shell-demo'
     | '/atom/$ref'
+    | '/crystal/$id'
     | '/entity/$ref'
     | '/lab/crystal'
     | '/object/$id'
@@ -239,6 +249,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shell-demo'
     | '/atom/$ref'
+    | '/crystal/$id'
     | '/entity/$ref'
     | '/lab/crystal'
     | '/object/$id'
@@ -261,6 +272,7 @@ export interface FileRouteTypes {
     | '/settings'
     | '/shell-demo'
     | '/atom/$ref'
+    | '/crystal/$id'
     | '/entity/$ref'
     | '/lab/crystal'
     | '/object/$id'
@@ -284,6 +296,7 @@ export interface RootRouteChildren {
   SettingsRoute: typeof SettingsRoute
   ShellDemoRoute: typeof ShellDemoRoute
   AtomRefRoute: typeof AtomRefRoute
+  CrystalIdRoute: typeof CrystalIdRoute
   EntityRefRoute: typeof EntityRefRoute
   LabCrystalRoute: typeof LabCrystalRoute
   ObjectIdRoute: typeof ObjectIdRoute
@@ -404,6 +417,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AtomRefRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/crystal/$id': {
+      id: '/crystal/$id'
+      path: '/crystal/$id'
+      fullPath: '/crystal/$id'
+      preLoaderRoute: typeof CrystalIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/entity/$ref': {
       id: '/entity/$ref'
       path: '/entity/$ref'
@@ -452,6 +472,7 @@ const rootRouteChildren: RootRouteChildren = {
   SettingsRoute: SettingsRoute,
   ShellDemoRoute: ShellDemoRoute,
   AtomRefRoute: AtomRefRoute,
+  CrystalIdRoute: CrystalIdRoute,
   EntityRefRoute: EntityRefRoute,
   LabCrystalRoute: LabCrystalRoute,
   ObjectIdRoute: ObjectIdRoute,

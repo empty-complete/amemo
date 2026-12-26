@@ -2,6 +2,7 @@
 points of the coordinator): every test fails without its fix."""
 import json
 import uuid
+from pathlib import Path
 
 import pytest
 
@@ -449,18 +450,21 @@ def test_an_own_version_is_paired_again_when_its_cloud_row_comes_back(two):
     assert b.conn.execute("SELECT cloud FROM version_pair WHERE id = %s", (pair_id,)).fetchone()[0] == row
 
 
-def test_a_record_that_is_a_version_in_another_cloud_crystal_is_not_published(two):
+def test_a_record_that_is_a_version_in_another_cloud_crystal_is_published_and_its_pair_sleeps(two):
+    """net-2: the refusal version_elsewhere is gone. The record is published; its pair with crystal y sleeps (the
+    own side lies in a cloud crystal now), so the row of y is listed by itself, not hidden under the published row."""
     from versions_support import cloud_crystal, write
+    from amemo.versions import view
 
     b = two["b"]
     m = write(b.conn, doc("Своя"), agent=b.agent)
     y = cloud_crystal(b.conn, "y")
     cy = write(b.conn, doc("Своя"), crystal=y)
     store.make_pair(b.conn, m, y, cy, cy, "id")
-    for call in (lambda: sync.publish_preview(b.conn, "team", [f"atm:{m}"]),
-                 lambda: sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest="x",
-                                      transport=b.transport)):
-        with pytest.raises(sync.SyncError) as e:
-            call()
-        assert e.value.code == "version_elsewhere"
-    assert crystal_of(b.conn, m) != b.crystal
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{m}"])
+    sync.publish(b.conn, "team", [f"atm:{m}"], with_links=False, agent=b.agent, digest=preview["digest"],
+                 transport=b.transport)
+    assert crystal_of(b.conn, m) == str(b.crystal)
+    shown = b.conn.execute(f"SELECT {view.folded_sql('a')} FROM atom a WHERE a.id = %s", (cy,)).fetchone()[0]
+    assert shown
+    assert "version_elsewhere" not in Path(sync.__file__).read_text(encoding="utf-8")

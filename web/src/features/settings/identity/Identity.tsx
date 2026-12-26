@@ -13,6 +13,7 @@ import { InfoTip } from "../../../ui/InfoTip";
 import { Icon } from "../../../ui/icons";
 import { useCopy } from "../../../ui/useCopy";
 import { IDENTITY, isStale, type KeyState, keyError, type Identity as Shown } from "./api";
+import { Computers } from "./Computers";
 import { EnterKey } from "./EnterKey";
 import { NewKey } from "./NewKey";
 import { SaveKey } from "./SaveKey";
@@ -32,6 +33,7 @@ export function Identity() {
   });
   const copy = useCopy(t("identity.copy_failed"));
   const [open, setOpen] = useState<Open>(null);
+  const [stolen, setStolen] = useState(false);
   const [note, setNote] = useState("");
   const settle = (next: Shown | null, line: string) => {
     if (next) qc.setQueryData(IDENTITY, next);
@@ -84,6 +86,11 @@ export function Identity() {
   const menu = state === "open" || state === "locked" || state === "absent";
   return (
     <>
+      {shown && (me.data.waiting ?? []).length > 0 && (
+        <span className="muted settings__note">
+          {(me.data.waiting ?? []).map((w) => t("identity.waiting", { crystal: w.name ?? "" })).join(" · ")}
+        </span>
+      )}
       {shown && (
         <div className="settings__row settings__row--flush settings__row--id">
           <span>
@@ -162,6 +169,14 @@ export function Identity() {
           )}
         </span>
       </div>
+      <Computers
+        me={me.data}
+        onChange={() => void qc.invalidateQueries({ queryKey: IDENTITY })}
+        onNewKey={(was) => {
+          setStolen(was);
+          setOpen("new");
+        }}
+      />
       <span role="status" className="muted settings__note">
         {copy.message || note || (make.error ? keyError(make.error, t) : "")}
       </span>
@@ -177,7 +192,19 @@ export function Identity() {
           onDone={settle}
         />
       )}
-      {open === "new" && <NewKey onClose={() => setOpen(null)} onDone={(next) => settle(next, "")} />}
+      {open === "new" && (
+        <NewKey
+          stolen={stolen}
+          onClose={() => {
+            setStolen(false);
+            setOpen(null);
+          }}
+          onDone={(next) => {
+            setStolen(false);
+            settle(next, "");
+          }}
+        />
+      )}
     </>
   );
 }

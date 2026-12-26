@@ -11,7 +11,7 @@ import time
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api, documents, objects, team, visibility
+from .. import api, document_list, documents, objects, team, visibility
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from . import problems, session
@@ -142,7 +142,15 @@ async def endpoint(request):
             if path.endswith("/graph"):
                 return documents.atoms(conn, principal, oid, graph=True)
             if oid and not path.endswith("/atoms"):
-                return documents.document(conn, principal, oid, store=state.store)
+                # the id of a card first, then of a file (lit-15): a file without a card stays a row by its name
+                card = document_list.card(conn, state.store, oid)
+                return card if card is not None else documents.document(conn, principal, oid, store=state.store)
+            if not oid and "offset" not in request.query_params:
+                # the rows of the page Documents (lit-15); with offset — the earlier list for the side panel
+                query = request.query_params
+                return document_list.rows(conn, state.store, filter_=query.get("filter", "all"),
+                                          q=query.get("q", ""), cursor=query.get("cursor"),
+                                          limit=query.get("limit"))
             try:
                 offset = int(request.query_params.get("offset", "0"))
                 if not 0 <= offset < 2**31:
