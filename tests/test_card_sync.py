@@ -48,6 +48,25 @@ def test_both_sides_merge_by_fields_and_only_the_same_field_is_to_look_at():
 pytest_plugins = ["test_service_write", "test_team_service", "sync_support"]
 
 
+HOME = {"abstract": "at home", "note": "mine", "keyword": "wind", "accessed": {"date-parts": [[2026, 1, 2]]},
+        "citation-key": "wind2020", "URL": "http://intranet.local/wind"}
+
+
+def test_export_lists_0_taking_the_cloud_card_keeps_the_home_fields_of_the_own_card(kb):
+    from amemo import cards
+    from amemo.versions import actions
+    from versions_support import cloud_crystal, cloud_edit, head, twin, write
+    lab = cloud_crystal(kb)
+    mine = write(kb, card({**BIB, **HOME}))
+    sent = cards.wire(head(kb, mine)[2])
+    cloud = twin(kb, mine, lab, sent)
+    rev = cloud_edit(kb, cloud, {"bib": {**sent["bib"], "title": "Wind loads on glass facades"}})
+    actions.take(kb, f"atm:{mine}", {"revision": str(rev), "head": str(head(kb, mine)[0])}, agent="person:ann")
+    bib = head(kb, mine)[2]["bib"]
+    assert bib["title"] == "Wind loads on glass facades"
+    assert {k: bib.get(k) for k in HOME} == HOME
+
+
 def _write(kb, store, docs, bib, crystal=None):
     """Карточка человека; в кристалл crystal она пишется сразу: встреча lit-21 идёт только внутри одного кристалла."""
     from amemo import check
