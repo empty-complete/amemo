@@ -37,8 +37,8 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   await page.getByLabel("Путь").fill(file);
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  // the row shows the card (lit-15): without PDF properties its title is the file name without the extension
-  const row = page.getByRole("link", { name: "field-journal", exact: true });
+  // the row shows the card (lit-15); without PDF properties its title is the largest text of the first page (lit-20)
+  const row = page.getByRole("link", { name: "Field journal of station MS-1", exact: true });
   await expect(row).toBeVisible();
   await row.click();
   const block = page.getByRole("region", { name: "Файл", exact: true });
@@ -76,7 +76,7 @@ test("the desktop app adds by a ticket of its dialog and shows the file in its f
   await expect(page.getByLabel("Путь")).toHaveCount(0);
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  await page.getByRole("link", { name: "calibration", exact: true }).click();
+  await page.getByRole("link", { name: "Calibration of sensor T-1", exact: true }).click();
   const block = page.getByRole("region", { name: "Файл", exact: true });
   await block.getByRole("button", { name: "В папке" }).click();
   await expect

@@ -13,14 +13,18 @@ const pdf = (text: string) =>
       "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
 
+// a card takes its title from the largest text of the first page (lit-20)
+const LETTER = "Letter about the terms of supply";
+const CATALOGUE = "Catalogue of anchors 2024";
+
 test("documents of any kind in one list: a filter, the search, a DOI without a file, «Создать»", async ({
   page,
 }) => {
   const folder = mkdtempSync(join(tmpdir(), "amemo-list-"));
   const letter = join(folder, "supply-letter.pdf");
   const catalogue = join(folder, "anchor-catalogue.pdf");
-  writeFileSync(letter, pdf("Letter about the terms of supply"));
-  writeFileSync(catalogue, pdf("Catalogue of anchors 2024"));
+  writeFileSync(letter, pdf(LETTER));
+  writeFileSync(catalogue, pdf(CATALOGUE));
   await page.goto("./documents");
   const path = page.getByLabel("Путь");
   for (const file of [letter, catalogue]) {
@@ -33,15 +37,15 @@ test("documents of any kind in one list: a filter, the search, a DOI without a f
   const doi = page.locator(".docs-row", { hasText: "10.1234/wind.2020.1" });
   await expect(doi).toBeVisible();
   await expect(doi.getByText("Без файла")).toBeVisible();
-  await expect(page.getByRole("link", { name: "supply-letter", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: LETTER, exact: true })).toBeVisible();
   // a filter: nothing of these is lost on disk
   await page.getByRole("button", { name: "Не найдены" }).click();
-  await expect(page.getByRole("link", { name: "supply-letter", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: LETTER, exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Все" }).click();
   // the search
   await page.getByRole("searchbox", { name: "Поиск" }).fill("anchor");
-  await expect(page.getByRole("link", { name: "anchor-catalogue", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "supply-letter", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: CATALOGUE, exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: LETTER, exact: true })).toHaveCount(0);
   await page.getByRole("searchbox", { name: "Поиск" }).fill("");
   // the files of the sample have no card until «Создать»
   const top = page.locator(".docs-top", { hasText: "Без карточки" });
