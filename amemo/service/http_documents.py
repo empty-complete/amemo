@@ -54,7 +54,7 @@ def _ticket_root(state, name):
     return root
 
 
-def reveal_ticket(conn, state, docs, oid, version, item):
+def reveal_ticket(conn, state, docs, oid, version, item, store=None):
     """«Show in folder»: the service itself finds the file of this edition at its recorded place or in the documents
     folder — same size and SHA-256 as the edition — and leaves its path for the desktop app under a single-use ticket. The page never sends
     a path, and the object store is never shown: without such a file the answer is edition_not_in_documents."""
@@ -64,7 +64,7 @@ def reveal_ticket(conn, state, docs, oid, version, item):
         api._check_object_version(conn, oid, version)
     if version > item["version"]:
         raise Refused("version_conflict", 409)
-    file = objects.edition_file(conn, docs, oid, version)
+    file = objects.edition_file(conn, docs, oid, version, forbidden=(store.root,) if store is not None else ())
     if file is None:
         raise Refused("edition_not_in_documents", 409)
     root = _ticket_root(state, "document-reveal")
@@ -136,6 +136,7 @@ async def endpoint(request):
                     oid,
                     body["version"],
                     documents.document(conn, principal, oid),
+                    state.store,
                 )
             if "revision" in request.path_params:
                 return documents.candidates(conn, state.store, principal, oid, request.path_params["revision"])
