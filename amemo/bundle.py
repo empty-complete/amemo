@@ -417,7 +417,10 @@ def _copy_files(conn, store, rows: list[dict], dst: Path) -> list[str]:
                 continue
             try:
                 shutil.copyfile(objects.locate(conn, store, o["id"], v["n"]), target)
-            except objects.NotHere:
+            except objects.NotHere as e:
+                if objects.volume_away(conn, store):
+                    raise BundleError(f"obj:{o['id']} version {v['n']}: the file is not copied from the store: "
+                                      f"{_reason(e)}") from e
                 missing.append(f"{o.get('original_name') or 'obj:' + str(o['id'])} v{v['n']}")
                 target.unlink(missing_ok=True)
                 continue

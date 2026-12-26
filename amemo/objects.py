@@ -358,6 +358,12 @@ def had_copies(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = T
     return False
 
 
+def volume_away(conn: psycopg.Connection, store: ObjectStore) -> bool:
+    """Корня хранилища нет, а у базы есть версия, которой locate не находит: это неподключённый том, а не ушедший
+    файл (как у бэкапа и ответа 503); экспорт тогда отказывает, а не идёт молча без файлов."""
+    return not (store.root / "0=ocfl_1.1").is_file() and had_copies(conn, store)
+
+
 def not_here(conn: psycopg.Connection, store: ObjectStore) -> int:
     """Сколько версий файлов locate не находит ни копией, ни на месте (для сообщений init и doctor)."""
     count = 0
@@ -852,7 +858,9 @@ def copy_in_place(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -
     left: list[dict] = []
     with conn.transaction():
         _lock(conn)
-        init_store(conn, store)
+        # the person turns the base into a team server: the root is made even when an old edition is gone (had_copies
+        # cannot tell a lost copy from a file edited in place until lit-10a); what is not copied is listed
+        store.init(create=True)
         rows = conn.execute("SELECT v.object_id, v.n, v.digest, o.original_name FROM object_version v "
                             "JOIN object o ON o.id = v.object_id WHERE v.digest IS NOT NULL "
                             "ORDER BY v.object_id, v.n").fetchall()
