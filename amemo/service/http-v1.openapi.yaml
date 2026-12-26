@@ -1357,6 +1357,153 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /people/cards:
+    get:
+      tags: [team]
+      operationId: listCards
+      summary: "Business cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service"
+      parameters:
+        - { name: after, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cards, next, more]
+                properties:
+                  cards: { type: array, items: { $ref: "#/components/schemas/CardEnvelope" } }
+                  next: { type: integer }
+                  more: { type: boolean }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: putCards
+      summary: "Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an AI. 404 on the own service"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cards]
+              properties:
+                cards: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/CardEnvelope" } }
+                mine: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: { type: string, enum: [kept, same, older, later, removed, "off", bad, wait, other] }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/cards/me:
+    delete:
+      tags: [team]
+      operationId: removeOwnCards
+      summary: "Remove the cards of this person's ids by the token; a threshold stays (id and n for 365 days). A person, not an AI. 404 on the own service"
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [removed], properties: { removed: { type: integer } } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/people/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, minLength: 43, maxLength: 43 } }
+    delete:
+      tags: [team]
+      operationId: closeTeamPerson
+      summary: "«Remove from server»: the card goes, the id is closed — nobody lays or brings it here; access log people_close. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardClosed" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: openTeamPerson
+      summary: "Open the id again; access log people_open. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardClosed" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me:
+    get:
+      tags: [session]
+      operationId: getOwnCard
+      summary: "The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [session]
+      operationId: keepCardDraft
+      summary: "The draft of the own card {about, where, was}: nothing is signed or sent. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                about: { type: string }
+                where: { type: array, items: { type: string, format: uuid } }
+                was: { type: array, items: { type: string }, maxItems: 3 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardDraft" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/show:
+    post:
+      tags: [session]
+      operationId: showOwnCard
+      summary: "«Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. no-store. Only the person of the app; off on a team server"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/remove:
+    post:
+      tags: [session]
+      operationId: removeOwnCard
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open (else a threshold stays here and the servers drop it by the token). Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /people/{who}:
     parameters:
       - { name: who, in: path, required: true, schema: { type: string }, description: "A person id of 43 characters or a uid" }
@@ -5161,6 +5308,28 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/team/people/{card}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: card, in: path, required: true, schema: { type: string, minLength: 43, maxLength: 43 } }
+    delete:
+      tags: [team]
+      operationId: closeRemoteTeamPerson
+      summary: "DELETE /team/people/{id} of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: openRemoteTeamPerson
+      summary: "PUT /team/people/{id} of the team server; the body is an empty object. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /crystals/{id}/team/settings:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -7611,9 +7780,10 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
+        people: { type: integer, description: "The last number of the list of business cards (feature people): a client reads the list only when it grew" }
         keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present" }
         team_ids:
           type: object
@@ -8089,6 +8259,59 @@ components:
         num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1 («Анна (2)»)" }
         label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" }
 
+    CardDraft:
+      type: object
+      properties:
+        about: { type: string }
+        where: { type: array, items: { type: string } }
+        was: { type: array, items: { type: string } }
+
+    OwnCard:
+      type: object
+      required: [id, draft, card, crystals, name_changed]
+      properties:
+        id: { type: [string, "null"] }
+        draft: { $ref: "#/components/schemas/CardDraft" }
+        card:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [name, about, at, gone]
+              properties:
+                name: { type: [string, "null"] }
+                about: { type: [string, "null"] }
+                at: { type: [string, "null"], format: date }
+                gone: { type: boolean }
+        crystals:
+          type: array
+          items:
+            type: object
+            required: [remote, crystal, want, result]
+            properties:
+              remote: { type: string, format: uuid }
+              crystal: { type: string }
+              want: { type: boolean }
+              result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection" }
+              older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
+        name_changed: { type: boolean }
+
+    CardEnvelope:
+      type: object
+      description: "A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer"
+      required: [signed, sig, public]
+      properties:
+        signed: { type: string, maxLength: 4096 }
+        sig: { type: string }
+        public: { type: object, additionalProperties: { type: string } }
+        computer: { type: object, additionalProperties: true }
+
+    CardClosed:
+      type: object
+      required: [id, closed]
+      properties:
+        id: { type: string }
+        closed: { type: boolean }
+
     PersonMet:
       type: object
       required: [crystal, host]
@@ -8158,7 +8381,17 @@ components:
                     why: { type: string, enum: [name] }
                     since: { type: [string, "null"], format: date }
             same_id: { type: "null", description: "Comes with the ids of people (net-6)" }
-            card: { type: "null", description: "Comes with business cards (net-12)" }
+            card:
+              description: "The business card of this person held here (net-12); gone — revoked: «Card not shown»"
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [name, about, at, gone]
+                  properties:
+                    name: { type: [string, "null"] }
+                    about: { type: [string, "null"] }
+                    at: { type: [string, "null"], format: date }
+                    gone: { type: boolean }
 
     Identity:
       type: object

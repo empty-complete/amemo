@@ -1389,6 +1389,8 @@ def restart(conn: psycopg.Connection, remote: Remote) -> None:
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, retry = false, complete = false, "
                      "journal_end = NULL WHERE id = %s", (remote.id,))
+        from . import people_net                     # список визиток этого сервера — тоже с начала
+        people_net.forget(conn, remote.id)
 
 
 def retry_parked(conn: psycopg.Connection, remote: Remote) -> int:
@@ -2328,6 +2330,9 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
     from . import person_keys
     person_keys.retry_closing(conn, remote, transport)
     person_keys.send(conn, remote, transport, state)
+    # визитки (net-12): после ключей — сервер знает id, своя визитка ложится; без отметки people запросов нет
+    from . import people_net
+    people_net.exchange(conn, remote, transport, state)
     failed = None
     if remote.cursor == 0 or conn.execute("SELECT 1 FROM sync_known WHERE remote = %s AND NOT confirmed LIMIT 1",
                                           (remote.id,)).fetchone():

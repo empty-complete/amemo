@@ -1,0 +1,48 @@
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { peopleMock } from "../../mocks/people";
+import { renderWithApp } from "../../test/render";
+import Card from "./Card";
+import ru from "./i18n/ru.json";
+
+const w = ru.people.card;
+beforeEach(() => peopleMock.reset());
+
+test("not shown · «Показать»: no box is ticked, the window says one line, the card shows where it was chosen", async () => {
+  const user = userEvent.setup();
+  await renderWithApp(<Card name="Анна Петрова" />);
+  expect(await screen.findByText(w.not_shown)).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: w.show }));
+  const dialog = await screen.findByRole("dialog", { name: w.title });
+  expect(within(dialog).getByText("Анна Петрова")).toBeInTheDocument();
+  expect(within(dialog).getByText(w.line)).toBeInTheDocument();
+  const boxes = within(dialog).getAllByRole("checkbox");
+  expect(boxes.every((b) => !(b as HTMLInputElement).checked)).toBe(true);
+  const go = within(dialog).getByRole("button", { name: w.show });
+  expect(go).toBeDisabled();
+  await user.type(within(dialog).getByRole("textbox", { name: w.about }), "Лаборатория, lab.example.org");
+  await user.click(within(dialog).getByRole("checkbox", { name: "Кухня" }));
+  await user.click(go);
+  expect(await screen.findByText(`Кухня · ${w.waits}`)).toBeInTheDocument();
+  expect(peopleMock.own.draft.about).toBe("Лаборатория, lab.example.org");
+});
+
+test("a locked secret asks for the password; «Убрать» asks one line and no password", async () => {
+  const user = userEvent.setup();
+  peopleMock.own.locked = true;
+  await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.show }));
+  const dialog = await screen.findByRole("dialog", { name: w.title });
+  await user.click(within(dialog).getByRole("checkbox", { name: "Лаборатория" }));
+  await user.click(within(dialog).getByRole("button", { name: w.show }));
+  const pass = await within(dialog).findByLabelText(w.password);
+  await user.type(pass, "липа-Кедр-47-ольха");
+  await user.click(within(dialog).getByRole("button", { name: w.show }));
+  await user.click(await screen.findByRole("button", { name: w.remove }));
+  const ask = await screen.findByRole("dialog", { name: w.remove_title });
+  expect(within(ask).getByText(w.remove_line)).toBeInTheDocument();
+  expect(within(ask).queryByLabelText(w.password)).toBeNull();
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  await waitFor(() => expect(screen.getByText(w.not_shown)).toBeInTheDocument());
+  act(() => undefined);
+});

@@ -2130,7 +2130,9 @@ TEAM_INVITE_PATHS = {("POST", "tokens"), ("POST", "tokens/revoke"), ("GET", "set
 TEAM_NAMED = {"tokens/revoke"}                   # пути с именем, а не UUID, во второй части
 # «Новые id» (net-6): администратор принимает и отклоняет id участников
 TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
-TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS
+# «Люди» (net-12): администратор убирает визитку с сервера и закрывает id, открывает снова; хвост — id из 43 знаков
+TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/")}
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,
@@ -2147,7 +2149,11 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
     named = path in TEAM_NAMED and (method, path) in TEAM_PATHS
     if not named and (method, head + ("/" if tail else "")) not in TEAM_PATHS:
         raise BadRequest(f"{method} team/{path}: not a team route")
-    if tail and not named:
+    if tail and head == "people":
+        from . import people
+        if not people.ID.match(tail):
+            raise BadRequest(f"{method} team/{path}: the id must be 43 characters")
+    elif tail and not named:
         # участник, приглашение и токен называются UUID: «.», «..» и всё прочее сюда не попадает
         try:
             tail = str(uuid.UUID(tail))

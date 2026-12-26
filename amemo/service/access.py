@@ -169,6 +169,10 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
     # ключи людей (net-6): свои id и компьютеры — сам человек любой роли, токеном человека; «Новые id» — администратор
     ("GET", f"{V}/sync/keys"): _r(READER, person=True), ("PUT", f"{V}/sync/keys"): _r(READER, person=True),
+    # визитки (net-12, amemo/service/http_people.py): список и своя визитка — человеку, не агенту
+    ("GET", f"{V}/people/cards"): _r(READER, person=True), ("PUT", f"{V}/people/cards"): _r(READER, person=True),
+    ("DELETE", f"{V}/people/cards/me"): _r(READER, person=True),
+    ("DELETE", f"{V}/team/people/{{id}}"): A, ("PUT", f"{V}/team/people/{{id}}"): A,
     ("GET", f"{V}/team/ids"): A, ("POST", f"{V}/team/ids/{{uid}}"): A,
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
@@ -274,6 +278,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
+    ("PUT", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,
@@ -288,6 +294,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/people/{{who}}"): LOC, ("POST", f"{V}/people/{{who}}/return"): LOC,
     ("POST", f"{V}/people/{{who}}/one"): LOC, ("DELETE", f"{V}/people/{{who}}/one"): LOC,
     ("POST", f"{V}/people/{{who}}/apart"): LOC,
+    # своя визитка (net-12): черновик, «Показать», «Убрать»
+    ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
+    ("POST", f"{V}/people/me/remove"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,

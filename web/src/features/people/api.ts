@@ -58,3 +58,22 @@ export function crystalsOf(met: PersonRow["met"]): string {
 
 /** The page of one person as the service answers it (GET /people/{who}). */
 export type PersonPage = Awaited<ReturnType<ReturnType<typeof people.one>["queryFn"]>>;
+
+export type OwnCard = components["schemas"]["OwnCard"];
+export type KeyOpener = components["schemas"]["KeyOpener"];
+export const OWN_CARD = [...PEOPLE, "me"] as const;
+
+export const ownCard = {
+  queryKey: OWN_CARD,
+  queryFn: async () => data(await api.GET("/people/me")),
+};
+
+export async function keepDraft(body: { about: string; where: string[]; was?: string[] }) {
+  return data(await api.PUT("/people/me", { body }));
+}
+export async function showCard(opener?: KeyOpener) {
+  return data(await api.POST("/people/me/show", { body: opener ? { opener } : {} }));
+}
+export async function removeCard() {
+  return data(await api.POST("/people/me/remove"));
+}

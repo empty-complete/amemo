@@ -33,8 +33,9 @@ FORMAT = "amem.sync/1"
 # («Общий текст», «Запись общего текста»); объявлена последней, когда запись общего текста работает целиком
 # cards — тела карточек документов (bib, bib_en, bib_by) и поле checked у карточки в push (литература 10.5);
 # keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
+# people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
-            "same", "about", "neighbours", "cards", "signatures", "live", "together")
+            "same", "about", "neighbours", "cards", "signatures", "live", "together", "people")
 # signatures — подпись текста у записи push и у предложения /submit, signatures документа ревизии (net-11)
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
 # отвечают этим форматом — клиент 0.1.0a18 говорит «обновите amemo» и ждёт; клиенту a19 — всегда FORMAT
@@ -138,7 +139,13 @@ def state(conn: psycopg.Connection, role: str | None, name: str | None = None, f
     return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
             "mark": str(mark) if mark else None, "role": role, "name": name,
             "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES), **_team_state(conn, role),
-            **_keys_state(conn, crystal, role, person), **_about_state(conn)}
+            **_keys_state(conn, crystal, role, person), **_about_state(conn), **_people_state(conn)}
+
+
+def _people_state(conn: psycopg.Connection) -> dict:
+    """Номер people: последнее значение people_seq — клиент читает список, только когда он больше прочитанного."""
+    from . import people_net
+    return people_net.server_state(conn)
 
 
 def _keys_state(conn: psycopg.Connection, crystal, role: str | None, person) -> dict:

@@ -58,6 +58,10 @@ ABOUT_LINKS = 20                # открытых ссылок на стран�
 NEIGHBOURS = 50                 # соседей у кристалла
 ABOUT_COUNT_EVERY = 3600        # секунд: число записей и частые темы страницы считаются не чаще
 
+# --- визитки («Люди», «Как визитки едут», «Адреса») ---
+CARD_VERSIONS_A_DAY = 10        # новых версий своей визитки, которые сервер берёт за сутки; дальше later
+CARD_PUTS_A_MINUTE = 10         # запросов PUT /people/cards человека в минуту; дальше 429 too_many
+
 
 def address_key(address: str, prefix: int = MINUTE_PREFIX) -> str:
     """Ключ предела по адресу: IPv4 (и IPv4 внутри IPv6) — адрес, IPv6 — сеть /prefix; не адрес — как есть."""
