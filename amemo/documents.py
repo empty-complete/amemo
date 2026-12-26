@@ -217,8 +217,9 @@ def replace(conn, store, owner, oid, expected, attachment):
                 path.write_bytes(raw)
                 if store.head(oid) == n - 1:
                     objects.init_store(conn, store)
-                    store.add_version(oid, n, path, item["name"], digest, user=owner,
-                                      message="Owner replaced the document")
+                    from . import copies
+                    copies.add(conn, store, oid, n, path, item["name"], digest, user=owner,
+                               message="Owner replaced the document", origin="attachment")
                 elif objects.to_uploads(conn, store.docs, oid, path, item["name"], digest, at) is None:
                     # the store keeps versions in a row, and earlier versions lie in place without a copy: the new
                     # file goes to the uploads folder of the documents folder; without that folder nothing is lost
@@ -262,7 +263,7 @@ def consequences(conn, owner, oid, body):
                 (oid, item["version"], url, body["action"] == "archive"),
             )
         return dict(
-            fingerprint=fp, allowed=allowed, version=item["version"], revisions=len(rows), bytes_freed=0, url=url
+            fingerprint=fp, allowed=allowed, version=item["version"], revisions=len(rows), url=url
         )
 
 

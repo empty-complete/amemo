@@ -5,6 +5,7 @@ import { Button } from "@heroui/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../api/client";
+import { ApiError } from "../../api/errors";
 import { draftFile } from "../write/drafts";
 import type { SharedText } from "./collab";
 import { userOf } from "./cursors";
@@ -15,7 +16,8 @@ import "./i18n/load";
 /** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
 export const SHOWN = true;
 const RETRY = 5000; // ms: offline, the room is asked again this often
-const KEEP = 1000; // ms: the draft of this computer follows the text this often
+const KEEP = 1000;
+const REBUILD = 1000; // ms between building the editor again and joining the room made again // ms: the draft of this computer follows the text this often
 
 /** The draft of a shared text on this computer (GET/PUT/DELETE /api/v1/live/drafts/{ref}). */
 export interface SharedDraft {
@@ -43,6 +45,9 @@ export interface TogetherInput {
   /** The draft as it is now: its payload — the first text of a room, or the text merged after a break. */
   draft: () => Record<string, unknown>;
   enabled: boolean;
+  /** The text in the editor began from base. false (another saved meanwhile, the merge not taken yet): a room
+   * made from it would take every line of the newer revision as deleted, so «Вместе» waits for the merge. */
+  fresh?: boolean;
 }
 
 export interface Together {
@@ -89,6 +94,7 @@ export function useTogether(i: TogetherInput): Together {
   const crystal = i.crystal;
   const record = id(i.record);
   const can = !!crystal && i.enabled && liveStream.together(crystal);
+  const fresh = i.fresh !== false;
 
   const make = useCallback(
     async (room: string, roomKey: string) => {
@@ -106,13 +112,20 @@ export function useTogether(i: TogetherInput): Together {
           payload: input.current.draft(),
           slot: input.current.slot,
         }),
-        onChange: () => setTick((n) => n + 1),
+        onChange: () => {
+          // the room's id can change (room.open of a room made again): the draft and the save follow it
+          if (current.current === inst) key.current = { room: inst.o.room, key: inst.o.key };
+          setTick((n) => n + 1);
+        },
         onRefused: (code) => setRefused(code),
-        onRebuild: () => {
-          void make(room, roomKey).then((next) => {
-            setShared(next);
-            void next.enter("join");
-          });
+        // the room was made again (a restart, a closed room): its new id, after a pause, so a refusal never loops
+        onRebuild: (again) => {
+          setTimeout(() => {
+            void make(again, roomKey).then((next) => {
+              setShared(next);
+              void next.enter("join");
+            });
+          }, REBUILD);
         },
       });
       key.current = { room, key: roomKey };
@@ -150,7 +163,10 @@ export function useTogether(i: TogetherInput): Together {
   useEffect(() => {
     const inst = shared;
     if (inst?.state !== "offline" || !crystal) return;
-    const timer = setTimeout(() => void inst.enter("join"), liveStream.get(crystal)?.open ? 1000 : RETRY);
+    const timer = setTimeout(
+      () => void inst.enter(inst.retryMode()),
+      liveStream.get(crystal)?.open ? 1000 : RETRY,
+    );
     return () => clearTimeout(timer);
   }, [shared, tick, version, crystal]);
 
@@ -161,7 +177,7 @@ export function useTogether(i: TogetherInput): Together {
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick is every change of the shared text
   useEffect(() => {
     const inst = shared;
-    if (!inst || !key.current?.room || inst.state === "joining") return;
+    if (!inst || !key.current?.room || !inst.keepable()) return;
     const timer = setTimeout(() => {
       const share = { payload: input.current.draft(), slot: input.current.slot };
       const body: SharedDraft = {
@@ -177,7 +193,10 @@ export function useTogether(i: TogetherInput): Together {
         left: inst.left,
         at: new Date().toISOString(),
       };
-      void api.PUT("/live/drafts/{ref}", { params: { path: { ref: record } }, body: body as never });
+      // a refused keeping (no service, a private mark): the text is still in the editor and in the browser
+      void api
+        .PUT("/live/drafts/{ref}", { params: { path: { ref: record } }, body: body as never })
+        .catch(() => undefined);
     }, KEEP);
     return () => clearTimeout(timer);
   }, [shared, tick, record, crystal]);
@@ -186,9 +205,12 @@ export function useTogether(i: TogetherInput): Together {
   useEffect(() => {
     if (!i.enabled || shared) return;
     let gone = false;
-    void api.GET("/live/drafts/{ref}", { params: { path: { ref: record } } }).then(({ data }) => {
-      if (!gone && data && typeof data === "object") setUnsaved(data as unknown as SharedDraft);
-    });
+    void api
+      .GET("/live/drafts/{ref}", { params: { path: { ref: record } } })
+      .then(({ data }) => {
+        if (!gone && data && typeof data === "object") setUnsaved(data as unknown as SharedDraft);
+      })
+      .catch(() => undefined); // 404: no unsaved shared text here
     return () => {
       gone = true;
     };
@@ -211,11 +233,11 @@ export function useTogether(i: TogetherInput): Together {
 
   const drop = () => {
     setUnsaved(null);
-    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } });
+    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
   };
 
   const ask =
-    can && !shared && !waiting
+    can && fresh && !shared && !waiting
       ? () => {
           setApart(null);
           setWaiting(true);
@@ -233,6 +255,14 @@ export function useTogether(i: TogetherInput): Together {
       void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: false });
       return;
     }
+    const open = current.current;
+    if (open && open.state !== "closed") {
+      // already in the room: a yes only lets the third one in; this text stays, whatever the answer (another
+      // member may have let her in first: 409 no_question changes nothing here)
+      void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: true });
+      return;
+    }
+    if (!input.current.fresh && input.current.fresh !== undefined) return; // after the merge only
     // the first yes makes the room from this draft: the server opens it to this stream (room.open)
     void make("", "").then(async (inst) => {
       setShared(inst);
@@ -264,26 +294,57 @@ export function useTogether(i: TogetherInput): Together {
     links: { src: string; dst: string; rel: string }[] = [],
   ) => {
     const inst = current.current;
-    if (!inst || !key.current) return "failed" as const;
-    const frozen = await inst.freeze();
-    if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
-    const { data, error, response } = await api.POST("/submit", {
-      body: {
-        proposals: [
-          {
-            target: "atom",
-            record_id: record,
-            payload: payload as never,
-            together: { room: key.current.room, version: frozen.json.version },
-          },
-        ],
-        links: links as never,
-      },
-    });
-    if (error) return response.status === 409 ? ("moved" as const) : ("failed" as const);
-    // saved: the draft of this computer goes (rules 1 and 2 of the deletion also run on the service)
-    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } });
-    return (data as { same?: string } | undefined)?.same === "main" ? ("same" as const) : ("saved" as const);
+    const room = key.current?.room;
+    if (!inst || !room) return "failed" as const;
+    const slot = input.current.slot;
+    // the client throws on every refusal (ApiError): caught here, so the editor never stays busy
+    const submit = (proposal: Record<string, unknown>) =>
+      api
+        .POST("/submit", { body: { proposals: [proposal as never], links: links as never } })
+        .catch((e: unknown) => (e instanceof ApiError ? e : new ApiError(0, "")));
+    type Sent = Awaited<ReturnType<typeof submit>>;
+    const refusal = (sent: Sent) =>
+      sent instanceof ApiError
+        ? { status: sent.status, code: sent.code }
+        : sent.error
+          ? { status: sent.response.status, code: (sent.error as { code?: string }).code }
+          : null;
+    const done = (sent: Sent) => {
+      const no = refusal(sent);
+      if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
+      // saved: the draft of this computer goes (rules 1 and 2 of the deletion also run on the service)
+      void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
+      return (sent as { data?: { same?: string } }).data?.same === "main"
+        ? ("same" as const)
+        : ("saved" as const);
+    };
+    // a plain edit from the room's base, without a signature (room): a field the room never takes, or the text
+    // moved under the save twice; the server's check of the revision stops it if another saved meanwhile
+    const alone = async () =>
+      done(
+        await submit({
+          target: "atom",
+          record_id: record,
+          payload,
+          ...(inst.baseN ? { base_revision: inst.baseN } : {}),
+          room,
+        }),
+      );
+    // the title, tags and properties changed here go into the room first: the frozen version holds them
+    if (!(await inst.putFields(payload, slot))) return alone();
+    for (let tries = 0; tries < 2; tries++) {
+      const frozen = await inst.freeze();
+      if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
+      const sent = await submit({
+        target: "atom",
+        record_id: record,
+        payload: inst.roomPayload(slot), // the room's fields and text: what the other one changed stays
+        together: { room, version: frozen.json.version },
+      });
+      const no = refusal(sent);
+      if (!(no?.status === 409 && no.code === "room_text")) return done(sent);
+    }
+    return alone();
   };
 
   const leave = () => {
@@ -292,7 +353,23 @@ export function useTogether(i: TogetherInput): Together {
     key.current = null;
   };
 
-  return { shared, tick, question, waiting, apart, ask, answer, save, leave, refused, unsaved, goOn, drop };
+  // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
+  const shown = question && (fresh || (shared && shared.state !== "closed")) ? question : null;
+  return {
+    shared,
+    tick,
+    question: shown,
+    waiting,
+    apart,
+    ask,
+    answer,
+    save,
+    leave,
+    refused,
+    unsaved,
+    goOn,
+    drop,
+  };
 }
 
 /** The line of «Вместе» above the editor: the question, the waiting, the people, the state of the connection. */

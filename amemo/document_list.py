@@ -46,17 +46,18 @@ ATTACHED = ("SELECT substr(x->>'object', 5)::uuid FROM atom_current ar, "
             "jsonb_array_elements(CASE WHEN jsonb_typeof(ar.payload->'attachments') = 'array' "
             "THEN ar.payload->'attachments' ELSE '[]'::jsonb END) x WHERE x->>'object' LIKE 'obj:%%'")
 
-# Состояние файла версии из записанного, по порядку раздела 3 (без «Меняется», «Не скачан», «Нет доступа»:
+# Состояние файла версии из записанного, по порядку раздела 3 (придержанные байты — раньше места: место во временной
+# папке или корзине держит байты, и строка — «Без места», held.settle) (без «Меняется», «Не скачан», «Нет доступа»:
 # их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл.
 STATE = """CASE
   WHEN o.id IS NULL THEN 'no_file'
   WHEN o.kind <> 'file' THEN NULL
   WHEN EXISTS (SELECT 1 FROM object_copy c WHERE c.digest = v.digest) THEN 'copy'
+  WHEN EXISTS (SELECT 1 FROM object_held h WHERE h.digest = v.digest) THEN 'no_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path' AND p.gone_at IS NULL)
     THEN 'in_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'zotero' AND p.gone_at IS NULL)
     THEN 'in_zotero'
-  WHEN EXISTS (SELECT 1 FROM object_held h WHERE h.digest = v.digest) THEN 'no_place'
   WHEN EXISTS (SELECT 1 FROM object_place p WHERE p.object_id = o.id AND p.kind = 'path') THEN 'not_found'
   WHEN EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) THEN 'not_here'
   WHEN EXISTS (SELECT 1 FROM object_path op WHERE op.object_id = o.id) THEN 'in_place'
@@ -69,7 +70,8 @@ RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current
   AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
   AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND cs.edition_id = d.card)))"""
 
-# Строки двух родов. Карточка и старая запись document: объект — первый собственный источник-файл.
+# Строки двух родов. Карточка, старая запись document и редакция без текущей edition_of (5.9): объект — первый
+# собственный источник-файл.
 ROWS = """
 WITH held AS (""" + HELD + """), attached AS (""" + ATTACHED + """),
 d AS (
@@ -79,7 +81,9 @@ d AS (
   FROM atom a JOIN atom_current r ON r.atom_id = a.id
   LEFT JOIN LATERAL (SELECT s.object_id, s.object_version FROM source s WHERE s.atom_revision_id = r.id
     AND s.quote IS NULL AND s.object_id IS NOT NULL ORDER BY s.position LIMIT 1) own ON true
-  WHERE a.kind = 'document' AND a.status <> ALL(%(retired)s) AND {atoms}
+  WHERE (a.kind = 'document' OR (a.kind = 'edition' AND NOT EXISTS (SELECT 1 FROM edition e
+      JOIN atom ea ON ea.id = e.edition_of WHERE e.atom_id = a.id AND ea.status <> ALL(%(retired)s))))
+    AND a.status <> ALL(%(retired)s) AND {atoms}
   UNION ALL
   SELECT o.id, NULL, o.id, (SELECT max(n) FROM object_version mv WHERE mv.object_id = o.id),
     coalesce(o.original_name, o.url, ''), NULL, NULL, false
@@ -154,6 +158,16 @@ def _row(rec: dict) -> dict:
             "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest")}
 
 
+def _zotero(conn, found: list[dict], items: list[dict]) -> None:
+    """«В Zotero» на строке: элемент карточки или вложение файла, с корзиной (раздел 9.4); одним запросом."""
+    from .zotero import files as zotero_files
+
+    by_card, by_object = zotero_files.items(conn, [r["card"] for r in found if r["card"]],
+                                            [r["object"] for r in found if r["object"]])
+    for rec, item in zip(found, items):
+        item["zotero"] = by_card.get(rec["card"]) or by_object.get(rec["object"])
+
+
 def _limit(value) -> int:
     if value is None:
         return PAGE
@@ -199,6 +213,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
     names = [c.name for c in cur.description]
     found = [dict(zip(names, row)) for row in cur.fetchall()]
     items = [_row(r) for r in found[:n]]
+    _zotero(conn, found[:n], items)
     return {"items": items, "cursor": items[-1]["id"] if len(found) > n else None,
             "no_card": None if cursor else no_card(conn)}
 
@@ -264,7 +279,15 @@ def card(conn, store, oid) -> dict | None:
             "type": payload["bib"].get("type") or "document",
             "status": "checked" if status == "verified" else "draft", "bib": payload["bib"],
             "bib_en": payload.get("bib_en") if isinstance(payload.get("bib_en"), dict) else None,
-            "bib_by": payload.get("bib_by") or {}, "records": records, "proposals": proposals, "files": files}
+            "bib_by": payload.get("bib_by") or {}, "records": records, "proposals": proposals, "files": files,
+            "zotero": _card_zotero(conn, atom_id, files)}
+
+
+def _card_zotero(conn, atom_id, files: list[dict]) -> dict | None:
+    from .zotero import files as zotero_files
+
+    by_card, by_object = zotero_files.items(conn, [atom_id], [uuid.UUID(f["object"]) for f in files])
+    return by_card.get(atom_id) or next((by_object[o] for o in by_object), None)
 
 
 def remove(conn, ids: list[str], *, agent: str) -> dict:
@@ -280,7 +303,8 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         cards_ = [r[0] for r in conn.execute(
-            "SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND a.kind = 'document' AND a.status <> ALL(%s) AND "
+            "SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND a.kind IN ('document', 'edition') "
+            "AND a.status <> ALL(%s) AND "
             + visibility.sql("a"), (wanted, RETIRED))]
         own = conn.execute(
             "SELECT DISTINCT s.object_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "

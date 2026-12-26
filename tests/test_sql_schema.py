@@ -68,6 +68,9 @@ NOT_ENUM = {
     ("card_key", "kind"), ("card_raw", "format"), ("card_proposal", "state"), ("cite_key", "origin"),
     ("sync_need", "need"),
     ("bib_style", "origin"),  # стиль списка (0075): из коробки или добавлен человеком — местная таблица
+    ("bib_export", "host"),  # запомненный файл экспорта (0074): сторона пути, как у object_place
+    ("bib_export", "format"),  # bibtex, ris, csl
+    ("bib_import", "format"),
     ("catalyst_destination", "purpose"),
     ("catalyst_memory_item", "purpose"),
     ("project_trust", "state"),  # подтверждение привязки репозитория (0038): ждёт, доверено, отклонено

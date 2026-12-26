@@ -9,7 +9,7 @@ import psycopg
 import pymupdf
 from psycopg.conninfo import make_conninfo
 
-from amemo import doc_jobs, objects, sources
+from amemo import db, doc_jobs, objects, places, sources
 
 ADD = "/api/v1/documents/add"
 JOBS = "/api/v1/documents/jobs"
@@ -60,6 +60,7 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
         return real(self, address)
 
     monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # the folder of the tests itself is a temporary one
     folder = tmp_path / "Статьи"
     for i in range(40):
         _pdf(folder / f"{i:02}.pdf", 1, f"article {i}")
@@ -75,6 +76,7 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
 
 
 def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_every_file(pg, store, tmp_path):
+    db.prepare(pg)                                  # every added file gets its card: the kinds of the packs
     folder = tmp_path / "Архив"
     for i in range(30):
         _pdf(folder / f"год-{i % 3}" / f"{i:02}.pdf", 1, f"report {i}")
@@ -82,7 +84,8 @@ def test_p6_7_a_folder_with_subfolders_is_one_job_and_stop_and_continue_add_ever
     files = doc_jobs.folder_files(folder)
     job = doc_jobs.start(pg, "folder", params={"files": files, "agent": "person:ann"}, total=len(files),
                          by="person:ann")
-    while doc_jobs.view(pg)[0]["done"] < 5:
+    while (now := doc_jobs.view(pg)[0])["done"] < 5:
+        assert now["state"] == "running" and not now["failed"], now       # an ended job would turn here for ever
         doc_jobs.tick(pg, ctx, budget=0.01)
     # another service on the same base is at a step: this one takes no file, so no file is counted twice
     with psycopg.connect(make_conninfo(pg.info.dsn, password=pg.info.password), autocommit=True) as other:
@@ -129,3 +132,42 @@ def test_a_reading_of_zotero_in_its_own_thread_is_not_ended_stopped_or_listed_by
     assert pg.execute("SELECT state FROM doc_job WHERE id = %s", (job,)).fetchone()[0] == "running"
     assert doc_jobs.stop(pg, job)["state"] == "running"
     assert all(j["kind"] != "zotero" for j in doc_jobs.view(pg))
+
+
+def test_running_jobs_are_stepped_in_turn_so_a_young_list_job_is_not_starved(monkeypatch):
+    # lists-6: an older folder job used to take every step of a tick; a list started later got none
+    import time
+    import uuid as _uuid
+
+    from amemo import doc_jobs as jobs
+
+    old, young = _uuid.uuid4(), _uuid.uuid4()
+    calls: list[str] = []
+
+    class Rows:
+        def __init__(self, row):
+            self.row = row
+
+        def fetchone(self):
+            return self.row
+
+    class Conn:
+        def execute(self, sql, params=()):
+            if sql.startswith("SELECT id, kind"):
+                skip = set(params[1])
+                for job_id, kind in ((old, "fake-folder"), (young, "fake-list")):
+                    if job_id not in skip:
+                        return Rows((job_id, kind, 0, {}))
+                return Rows(None)
+            return Rows(None)
+
+    def step(name):
+        def run(conn, ctx, params, cursor):
+            calls.append(name)
+            return cursor + 1, True
+        return run
+    monkeypatch.setattr(jobs, "STEPS", {"fake-folder": step("folder"), "fake-list": step("list")})
+    ticks = iter([0.0] * 4 + [10.0] * 10)
+    monkeypatch.setattr(time, "monotonic", lambda: next(ticks))
+    jobs._steps(Conn(), None, deadline=1.0)
+    assert calls[:2] == ["folder", "list"] and calls.count("list") >= 1

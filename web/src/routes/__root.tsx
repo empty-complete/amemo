@@ -8,6 +8,7 @@ import { Sidebar } from "../app/shell/Sidebar";
 import { SignIn } from "../app/shell/SignIn";
 import { useSidebarRail } from "../app/shell/sidebarRail";
 import { TopBar } from "../app/shell/TopBar";
+import { DefaultNames } from "../features/crystals/DefaultNames";
 import { DocsNotice } from "../features/documents/Notice";
 import { personPage, usePersonPage } from "../features/people/store";
 import { useSettingsWindow } from "../features/settings/store";
@@ -157,6 +158,7 @@ function Shell() {
       {/* inside the router: the summary of the connect dialog holds router links */}
       <OfferedConnect />
       <PersonLazy />
+      <DefaultNames />
       <SignIn />
     </div>
   );

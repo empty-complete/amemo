@@ -21,6 +21,7 @@ import {
   plainText,
   setField,
   typeOf,
+  WIRE,
   withType,
 } from "./bib";
 import { cleanNames, Names, NamesView } from "./Names";
@@ -44,6 +45,7 @@ export function CardForm({
   types,
   editing,
   busy,
+  cloud = false,
   onSave,
   onCancel,
 }: {
@@ -51,6 +53,8 @@ export function CardForm({
   types: CardType[];
   editing: boolean;
   busy?: boolean;
+  /** A card of a cloud crystal: a field that never leaves this computer is not offered (design 10.3). */
+  cloud?: boolean;
   onSave?: (bib: Bib) => void;
   onCancel?: () => void;
 }) {
@@ -86,6 +90,7 @@ export function CardForm({
         </div>
       );
     }
+    if (cloud && !WIRE.has(field)) return null;
     if (NAMES.has(field))
       return (
         <div className="card-form__row" key={field} data-field={field}>
@@ -127,7 +132,7 @@ export function CardForm({
     );
   };
 
-  const shownMore = editing ? rest : rest.filter((f) => row(f) !== null);
+  const shownMore = rest.filter((f) => row(f) !== null);
   const label = plainText(bib["citation-key"]);
   return (
     <form
@@ -168,27 +173,27 @@ export function CardForm({
           className="card-form__more"
         >
           {/* the rest is drawn only while open: a closed fold holds no fields */}
-          {more && (editing ? rest.map(row) : <dl className="card-form__list">{shownMore.map(row)}</dl>)}
+          {more && (editing ? shownMore.map(row) : <dl className="card-form__list">{shownMore.map(row)}</dl>)}
         </Fold>
       )}
-      {editing ? (
-        <div className="card-form__row card-form__label" data-field="citation-key">
-          <label htmlFor="card-field-citation-key">{t("docs.card.label")}</label>
-          <input
-            id="card-field-citation-key"
-            className="fld"
-            spellCheck={false}
-            value={texts["citation-key"] ?? label}
-            onChange={(e) => setTexts({ ...texts, "citation-key": e.target.value })}
-          />
-        </div>
-      ) : (
-        label && (
-          <p className="card-form__label muted" data-field="citation-key">
-            {t("docs.card.label")}: <code>{label}</code>
-          </p>
-        )
-      )}
+      {editing
+        ? !cloud && (
+            <div className="card-form__row card-form__label" data-field="citation-key">
+              <label htmlFor="card-field-citation-key">{t("docs.card.label")}</label>
+              <input
+                id="card-field-citation-key"
+                className="fld"
+                spellCheck={false}
+                value={texts["citation-key"] ?? label}
+                onChange={(e) => setTexts({ ...texts, "citation-key": e.target.value })}
+              />
+            </div>
+          )
+        : label && (
+            <p className="card-form__label muted" data-field="citation-key">
+              {t("docs.card.label")}: <code>{label}</code>
+            </p>
+          )}
       {editing && (
         <div className="card-form__do">
           <Button size="sm" type="submit" isDisabled={busy}>

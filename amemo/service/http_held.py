@@ -110,10 +110,11 @@ async def endpoint(request):
             raise Refused("unavailable", 403)
         store = request.app.state.store
         if folder is not None:
-            bound = held.bind_folder(conn, store, Path(folder), agent=agent)
+            cut: list = []
+            bound = held.bind_folder(conn, store, Path(folder), agent=agent, cut=cut)
             # «Найти» (lit-9): documents that are not found, by their fingerprint: «Найдено 214 из 230»
             found, total = moved.find_folder(conn, store, Path(folder), agent=agent)
-            return {"bound": bound, "found": found, "total": total}
+            return {"bound": bound, "found": found, "total": total, "cut": bool(cut)}
         if path.endswith("/save"):
             digests = body.get("digests")
             if set(body) - {"digests"} or (digests is not None and not (

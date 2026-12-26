@@ -635,9 +635,20 @@ def build(runtime: Runtime) -> MCPServer:
             language: Annotated[Literal["en", "ru"], Field(
                 description="language of the words of a CSL style without its own language")] = "en",
             latin: Annotated[bool, Field(description="Latin script for Cyrillic cards (CSL styles)")] = False,
+            format: Annotated[Literal["list", "bibtex", "ris", "csl"], Field(
+                description="list — the printed list; bibtex, ris or csl — the cards as a file, without paths")]
+            = "list",
     ) -> CallToolResult:
         def work(conn, caller):
             from . import http_references
+            if format != "list":
+                from .. import exchange, reference_list
+                source = {k: v for k, v in (("refs", refs), ("keys", keys), ("text", text)) if v}
+                try:
+                    out, count = exchange.text_of(conn, source, format)
+                except exchange.ExchangeError as e:
+                    raise http_references._refuse(reference_list.ListError(e.code, str(e), **e.details)) from None
+                return {"format": format, "text": out, "count": count}
             body = {"refs": refs, "keys": keys, "text": text, "style": style or "elsevier-with-titles",
                     "order": order, "language": language, "latin": latin}
             try:
@@ -649,6 +660,24 @@ def build(runtime: Runtime) -> MCPServer:
                 raise refusal from None
             return {k: out[k] for k in ("style", "order", "language", "lines", "text", "latex", "missing")}
         return await call(ctx, work)
+
+    @server.tool(annotations=READ, description=(
+        "Карточка документа: поля, происхождение, предложения, файл; без ref — 20 черновиков. / A document card: "
+        "fields with origins, open proposals, file facts; page text only where the person allowed AI (5 pages or "
+        "20,000 characters; default first two and last). Without ref: next 20 drafts to fill via amemo_submit."))
+    async def amemo_document(
+            ctx: Context,
+            ref: Annotated[str | None, Field(description=(
+                "atm: of the card, obj: of its file, or a path from the root of the documents folder"))] = None,
+            pages: Annotated[list[int] | None, Field(description="page numbers, at most 5", max_length=5)] = None,
+            cursor: Annotated[str | None, Field(description="cursor of the former answer without ref")] = None,
+    ) -> CallToolResult:
+        def work(conn, caller):
+            from .. import document_tool
+            if ref is None:
+                return document_tool.drafts(conn, cursor=cursor)
+            return document_tool.read(conn, runtime.store, ref, pages=pages)
+        return await call(ctx, work, where=ref)
 
     # --- graph roles (rules graph-roles/1): the service's computed summary and one bridge's witnesses, read in one
     # repeatable-read snapshot; scope is relative to the person of this base (settings.agent), as in amemo_search ---
@@ -1130,7 +1159,7 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles",
          "amemo_graph_bridge", "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
          "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
-         "amemo_references")
+         "amemo_references", "amemo_document")
 
 
 # --- /mcp службы ---

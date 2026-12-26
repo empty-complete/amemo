@@ -4,7 +4,8 @@
 // «Ещё» the fingerprint and «Забыть текст» (lit-11: the text of pages goes for good, quotes stay). A file from Zotero
 // (lit-35) has «В Zotero» (zotero://select opens its item in Zotero) and, while the item lies in Zotero's trash, the
 // line «В корзине Zotero.». On a card (lit-18), when the file is not here, the DOI or the address of the work as a
-// link: it opens in the browser on a press, nothing is asked before (П6.32).
+// link: it opens in the browser on a press, nothing is asked before (П6.32). Under «Ещё» also «Хранить копию» and
+// «Убрать копию» (lit-10a): a copy only by a press; it goes only when the same file lies in a place that counts.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -19,19 +20,14 @@ import { FileLink } from "../../ui/FileLink";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
+import { ZoteroLink } from "../zotero/ZoteroLink";
+import { Parts } from "./card/Parts";
 import { FindFiles } from "./FindFiles";
 import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
 
 type ObjectView = components["schemas"]["ObjectView"];
-type ZoteroPlace = NonNullable<ObjectView["zotero"]>;
-
-/** zotero://select of the item: «library» for the person's own library, «groups/<id>» for a group. */
-function zoteroLink(z: ZoteroPlace): string {
-  const library = z.library === "user" ? "library" : `groups/${z.library.split(":")[1]}`;
-  return `zotero://select/${library}/items/${z.item}`;
-}
 
 /** States of a file that is not on this computer: the card offers the work's link instead. */
 const AWAY = new Set(["not_here", "no_file", "not_found", "in_cloud"]);
@@ -83,6 +79,20 @@ export function FileBlock({
       void client.invalidateQueries({ queryKey: ["around"] });
     },
   });
+  const copy = useMutation({
+    mutationFn: async ({ n, keep }: { n: number; keep: boolean }) => {
+      const params = { params: { path: { id: o.id, n } } };
+      return data(
+        keep
+          ? await api.POST("/objects/{id}/versions/{n}/copy", params)
+          : await api.DELETE("/objects/{id}/versions/{n}/copy", params),
+      );
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["object", o.id] });
+      void client.invalidateQueries({ queryKey: ["documents"] });
+    },
+  });
   const linkLine = link ? (
     <a className="file-block__link" href={link} target="_blank" rel="noreferrer noopener">
       {link}
@@ -99,7 +109,7 @@ export function FileBlock({
   const size = formatSize(last.size, i18n.language);
   const info = o.pages ? t("docs.file.info", { type, pages: o.pages, size }) : `${type} · ${size}`;
   const app = Boolean(desktop()) && owner;
-  const err = open.error ?? reveal.error ?? agents.error ?? forget.error;
+  const err = open.error ?? reveal.error ?? agents.error ?? forget.error ?? copy.error;
   return (
     <section className="widget file-block" aria-label={t("docs.file.title")}>
       <h2>{t("docs.file.title")}</h2>
@@ -118,12 +128,7 @@ export function FileBlock({
             {t("docs.file.do.open")}
           </FileLink>
         )}
-        {o.zotero && (
-          <a className="file-block__zotero" href={zoteroLink(o.zotero)}>
-            <Icon name="archive" />
-            {t("zotero.do.open")}
-          </a>
-        )}
+        {o.zotero && <ZoteroLink place={o.zotero} className="file-block__zotero" />}
         {app && (
           <Button size="sm" variant="ghost" onPress={() => reveal.mutate(last.n)}>
             <Icon name="folder" />
@@ -140,6 +145,7 @@ export function FileBlock({
           {t("docs.file.do.more")}
         </Button>
       </div>
+      {owner && <Parts o={o} />}
       {AWAY.has(last.state ?? "") && linkLine}
       {o.zotero?.trash && <p className="file-block__trash">{t("zotero.trash")}</p>}
       {more && (
@@ -152,6 +158,28 @@ export function FileBlock({
       )}
       {more && owner && (
         <div className="file-block__do">
+          {last.state === "copy" ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => copy.mutate({ n: last.n, keep: false })}
+              isDisabled={copy.isPending}
+            >
+              {t("docs.file.do.drop")}
+            </Button>
+          ) : (
+            (last.state === "in_place" || last.state === "no_place") && (
+              <Button
+                size="sm"
+                variant="ghost"
+                onPress={() => copy.mutate({ n: last.n, keep: true })}
+                isDisabled={copy.isPending}
+              >
+                <Icon name="archive" />
+                {t("docs.file.do.keep")}
+              </Button>
+            )
+          )}
           <Button size="sm" variant="ghost" onPress={() => setForgetting(!forgetting)}>
             <Icon name="trash" />
             {t("docs.file.do.forget")}
@@ -171,6 +199,7 @@ export function FileBlock({
           )}
         </div>
       )}
+      {copy.isSuccess && copy.variables?.keep && <p role="status">{t("docs.file.kept")}</p>}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </section>
   );

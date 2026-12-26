@@ -22,6 +22,9 @@ async function addByPath(page: Page, name: string) {
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
 }
 
+// the app's checkbox keeps its input under the drawn box: the person presses its label (e2e/check.ts)
+const LABEL = "xpath=ancestor::label[1]";
+
 test("«Верно», «Убрать» with a refusal and without, «Удалить» only for rows without a place", async ({
   page,
 }) => {
@@ -29,12 +32,15 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
   const tag = randomUUID().slice(0, 6);
   // «Верно»: a new card is a draft; the filter «Черновики» no longer shows it after
   await addByPath(page, `verify-${tag}.pdf`);
-  await page.getByRole("checkbox", { name: `verify-${tag}` }).check();
+  await page
+    .getByRole("checkbox", { name: `verify-${tag}` })
+    .locator(LABEL)
+    .click();
   await bar(page).getByRole("button", { name: "Верно" }).click();
   await expect(bar(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Черновики" }).click();
   await expect(row(page, `verify-${tag}`)).toHaveCount(0);
-  await page.getByRole("button", { name: "Все" }).click();
+  await page.getByRole("button", { name: "Все", exact: true }).click();
 
   // П6.25: the files of the sample are cited by its records; «Создать» gives them cards, «Убрать» is refused
   const top = page.locator(".docs-top", { hasText: "Без карточки" });
@@ -43,7 +49,7 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
     await expect(top).toHaveCount(0);
   }
   const cited = page.locator(".docs-row", { hasText: "Записи:" }).first();
-  await cited.getByRole("checkbox").check();
+  await cited.getByRole("checkbox").locator(LABEL).click();
   await bar(page).getByRole("button", { name: "Убрать" }).click();
   const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("Убрать 1 документ?");
@@ -55,7 +61,10 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
 
   // a document no record cites leaves the list
   await addByPath(page, `spare-${tag}.pdf`);
-  await page.getByRole("checkbox", { name: `spare-${tag}` }).check();
+  await page
+    .getByRole("checkbox", { name: `spare-${tag}` })
+    .locator(LABEL)
+    .click();
   await bar(page).getByRole("button", { name: "Убрать" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Убрать" }).click();
   await expect(row(page, `spare-${tag}`)).toHaveCount(0);
@@ -67,8 +76,11 @@ test("«Верно», «Убрать» with a refusal and without, «Удали�
   const held = page.locator(".docs-row", { hasText: "Без места" }).first();
   await expect(held).toBeVisible();
   await addByPath(page, `placed-${tag}.pdf`);
-  await held.getByRole("checkbox").check();
-  await page.getByRole("checkbox", { name: `placed-${tag}` }).check();
+  await held.getByRole("checkbox").locator(LABEL).click();
+  await page
+    .getByRole("checkbox", { name: `placed-${tag}` })
+    .locator(LABEL)
+    .click();
   await expect(bar(page)).toContainText("Выбрано 2");
   await bar(page).getByRole("button", { name: "Удалить" }).first().click();
   await expect(bar(page)).toContainText("Удалить 1 файл?");

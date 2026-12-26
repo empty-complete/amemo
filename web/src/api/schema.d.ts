@@ -193,6 +193,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server */
+        post: operations["exportReferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The remembered export files, newest first. Only the person of this amemo; off on a team server */
+        get: operations["listExportFiles"];
+        put?: never;
+        /** Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo */
+        post: operations["rememberExportFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/files/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** amemo no longer writes this file; the file stays on the disk. Only the person of this amemo */
+        delete: operations["forgetExportFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/files/{id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Обновить»: the file is written again, through a temporary file. 409 export_changed — the file was changed elsewhere (line ends do not count): send how replace («Заменить») or beside («Сохранить рядом», a new name). Only the person of this amemo */
+        post: operations["refreshExportFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/styles/restore": {
         parameters: {
             query?: never;
@@ -333,6 +402,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Ещё документ»: a card for a range of pages of the card's file; its own source cites the file with {type: part, value: "120-131"} in pages of the file, container-title from the card of the whole file. The same range again gives the same card */
+        post: operations["documentPart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Ещё файл»: the card cites one more file amemo already knows (a scan and a text PDF, the author's and the publisher's copy). No path is taken here */
+        post: operations["documentFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/proposals/accept": {
         parameters: {
             query?: never;
@@ -395,6 +498,57 @@ export interface paths {
         put?: never;
         /** «Создать»: cards for files that have none (files of an older base). The service never makes them by itself. Up to limit cards a call (default 500); left says how many files still have no card */
         post: operations["documentCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open requests of programs for a file (lit-16): a program named a file by an absolute path outside the documents folder (check code add_in_amemo). name is the file name, path the full path, client the name of the program (null: unknown). Nothing is read before «Добавить» */
+        get: operations["documentRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/requests/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Добавить»: the file is added as by «Добавить» of the person and its document gets «Для AI». A file that cannot be added keeps the request open; the refusal names why (path_not_found, path_not_document, …) */
+        post: operations["documentRequestAccept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Нет»: the request is closed; nothing is read */
+        post: operations["documentRequestDecline"];
         delete?: never;
         options?: never;
         head?: never;
@@ -497,6 +651,23 @@ export interface paths {
         put?: never;
         /** «Проверить файлы»: every place, a quick check by size and time, the fingerprint again only for changed files; a changed file becomes a new version (lit-9) */
         post: operations["documentCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/copies/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Убрать копии»: a work with a count and «Стоп»; each copy goes by the rule of «Убрать копию», a copy that exists nowhere else is counted as failed and stays (lit-10a) */
+        post: operations["documentCopiesRemove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -670,6 +841,40 @@ export interface paths {
         get: operations["documentGraph"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The highlights of a card or a file: saved in the PDF itself and, with the box «Заметки и выделения», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server */
+        get: operations["documentHighlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/highlights/{id}/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «В запись»: a record with the file, the page of the file, the printed page and the quote; the comment becomes its text. A highlight used before answers its record (created false). The record does not follow later changes of the highlight. 404 not_found; 409 highlight_no_file (the file of a Zotero highlight is not read yet); 422 highlight_refused. Only the person of the app */
+        post: operations["highlightToRecord"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2360,6 +2565,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От AI», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server */
+        post: operations["crystalDefaultNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}": {
         parameters: {
             query?: never;
@@ -2843,6 +3065,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/versions/{n}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Хранить копию»: the bytes from the place or a held file go into the store once, one store object per fingerprint; version 3 is kept without 1 and 2, two documents with the same bytes share one copy; later versions of the document are kept too (lit-10a) */
+        post: operations["objectVersionKeepCopy"];
+        /** «Убрать копию»: only when the same fingerprint, read again now, lies in a place that counts (not amemo's folders, a temporary folder, a trash or an address); otherwise 409 copy_nowhere «Больше нигде нет.» (lit-10a) */
+        delete: operations["objectVersionRemoveCopy"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4676,7 +4916,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background; 409 not_accepted. Only a person */
+        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person */
         post: operations["connectAsked"];
         delete?: never;
         options?: never;
@@ -4786,6 +5026,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/about/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** net-17: the kept statement of a new address, or 404 until the owner made one. Without sign-in */
+        get: operations["getAboutMoved"];
+        /** net-17: the owner's statement of a new address {signed, sig, public}: kept when the owner's id signed it, it names this crystal (or it in was), n is greater than the kept one, the address is https and the date is not after tomorrow. 409 owner_unknown, moved_old, other_crystal, clock; 403 not_owner, bad_signature. An administrator, a person */
+        put: operations["putAboutMoved"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/neighbours": {
         parameters: {
             query?: never;
@@ -4885,6 +5143,40 @@ export interface paths {
         /** PUT /about/owner of the server. Only a person */
         put: operations["putCrystalAboutOwner"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. Answer: the checked new address or null. Only a person */
+        post: operations["lookCrystalMoved"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** net-17 «Подписать»: the owner signs the new address with the private key of this amemo (window as for /identity/…, opener when the key is locked) and puts the statement on the server when it answers. Answer: the statement for «Скопировать» and whether the server took it. 403 not_owner — the remembered owner is someone else. Only a person */
+        post: operations["signCrystalMoved"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5233,7 +5525,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
+        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; keep brief while a copy with records is here — 409 copy_here; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
         post: operations["connectRemote"];
         delete?: never;
         options?: never;
@@ -6324,6 +6616,8 @@ export interface components {
             opened_at?: string | null;
             /** @description The own version here, atm:<UUID> */
             own?: string | null;
+            /** @description Who would read the text after «Своя версия» takes it into the main personal crystal; empty lists — no question */
+            exposes?: components["schemas"]["VersionExposure"];
         };
         FarOwn: {
             ref: string;
@@ -6404,9 +6698,10 @@ export interface components {
             left?: unknown[] | null;
             at?: string | null;
         };
-        /** @description POST /live answer and room.freeze: {room, key} or {room, version, base, with, touched, unknown} */
+        /** @description POST /live answer, room.resume and room.freeze: {room, key}, {room, left} or {room, version, base, with, touched, unknown} */
         LiveRoomAnswer: {
             room?: string;
+            left?: string[];
             key?: string;
             version?: number;
             base?: number;
@@ -6920,6 +7215,12 @@ export interface components {
             proposals: number;
             /** @description The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8) */
             digest?: string | null;
+            /** @description The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero */
+            zotero?: {
+                library: string;
+                item: string;
+                trash: boolean;
+            } | null;
         };
         DocumentRows: {
             items: components["schemas"]["DocumentRow"][];
@@ -6963,6 +7264,24 @@ export interface components {
             records: number;
             proposals: number;
             files: components["schemas"]["DocumentFile"][];
+            /** @description The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero */
+            zotero?: {
+                library: string;
+                item: string;
+                trash: boolean;
+            } | null;
+        };
+        FileRequests: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                path: string;
+                /** @description The program that asked (MCP client name), null when unknown */
+                client: string | null;
+                /** Format: date-time */
+                asked: string;
+            }[];
         };
         DocumentTypes: {
             items: {
@@ -7138,7 +7457,6 @@ export interface components {
             url: string | null;
             version: number;
             revisions: number;
-            bytes_freed: number;
         };
         DocumentCandidates: {
             version: number;
@@ -7735,6 +8053,13 @@ export interface components {
                 no_address: boolean;
             }[];
         };
+        MovedStatement: {
+            /** @description The canonical claim crystal {crystal, url, was, n, id} */
+            signed: string;
+            sig: string;
+            /** @description The public key of the owner's id */
+            public: string;
+        };
         /** @description The page of a crystal (net-8) */
         AboutPage: {
             /** @description Kept in brief (net-9): connected, no copy here; topics and records are read by clicks */
@@ -7752,6 +8077,7 @@ export interface components {
                 uid: string;
                 name: string | null;
                 id?: string | null;
+                public?: string;
             };
             moved?: Record<string, never> | null;
             hash?: string | null;
@@ -8112,6 +8438,20 @@ export interface components {
             not_linked: number;
             /** @description Zotero запомнил разрешение: видна «Передать файлы» */
             remember: boolean;
+        };
+        Highlights: {
+            failed: boolean;
+            highlights: {
+                id: string;
+                text: string;
+                page: number | null;
+                page_label: string | null;
+                comment: string | null;
+                color: string | null;
+                author: string | null;
+                record: string | null;
+                can: boolean;
+            }[];
         };
         ZoteroSettings: {
             enabled: boolean;
@@ -8640,6 +8980,17 @@ export interface components {
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
+                /** @description The crystal that named the id of this card («по словам: …») */
+                by?: string | null;
+                /** @description signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date */
+                others?: {
+                    name: string | null;
+                    about: string | null;
+                    /** Format: date */
+                    at: string | null;
+                    gone: boolean;
+                    by: string | null;
+                }[];
             };
             /** @description «Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here */
             claim: null | {
@@ -8788,6 +9139,14 @@ export interface components {
             name: string;
             /** @description An exchange with the server runs now (the first one after connecting, exchange now, the background one) */
             busy?: boolean;
+            /** @description net-17: the new address of the crystal from a statement checked by the remembered id of the owner; from — its own server or an address the person pasted. Nothing moves until «Перейти» */
+            moved?: {
+                url: string;
+                host: string;
+                n: number;
+                /** @enum {string} */
+                from: "server" | "pasted";
+            } | null;
             /**
              * Format: uuid
              * @description The uid of this person on the team server
@@ -8867,6 +9226,8 @@ export interface components {
             format: string;
             /** @description Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of */
             records?: string[];
+            /** @description The server keeps business cards: «Show business card» in the connect dialog */
+            people?: boolean;
             /** @description The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token */
             repeat?: boolean;
             /** @description Only when this code admits the uid sent under itself (an invitation for that author): «Вы автор N записей». Absent otherwise, so the holder of a code learns nothing about other uids */
@@ -8996,6 +9357,11 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
+            /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave */
+            already_there?: {
+                ref: string;
+                label: string;
+            }[];
         };
         OutgoingRecord: {
             record: string;
@@ -9847,6 +10213,13 @@ export interface components {
             cited_by?: components["schemas"]["ObjectCitation"][];
             /** @description У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки */
             agents?: boolean;
+            /** @description У файла (lit-19): карточки, которые держат его своим источником; part — диапазон страниц файла («Ещё документ»), short — короткая ссылка */
+            cards?: {
+                id: string;
+                label: string;
+                part: string | null;
+                short: string;
+            }[];
             /** @description У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API */
             zotero?: {
                 library: string;
@@ -11546,6 +11919,45 @@ export interface components {
             parent: string | null;
             here: boolean;
         };
+        ExportRequest: {
+            /** @description Exactly one of refs, folder, tag, keys or text */
+            source: {
+                refs?: string[];
+                folder?: string;
+                tag?: string;
+                keys?: string[];
+                text?: string;
+            };
+            /**
+             * @default bibtex
+             * @enum {string}
+             */
+            format: "bibtex" | "ris" | "csl";
+            /** @default false */
+            paths: boolean;
+        };
+        ExportFile: {
+            text: string;
+            name: string;
+            mime: string;
+            count: number;
+        };
+        ExportFileRemembered: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            folder: string;
+            /** @enum {string} */
+            format: "bibtex" | "ris" | "csl";
+            paths: boolean;
+            source?: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            written_at?: string | null;
+            /** @description false — this computer cannot reach the folder (another side) */
+            reachable: boolean;
+        };
         StyleTableChange: {
             styles: components["schemas"]["ReferenceStyle"][];
             last: string;
@@ -11744,6 +12156,12 @@ export interface components {
                 /** @description «Точно такие же, но записаны отдельно»: unpaired records with equal version keys */
                 equal: number;
             };
+            /** @description Pairs of document cards, compared in their wire form (lit-32, literature 10.9); they are not in counts. changed — «Документы: N изменено» (the cloud card gains by a merge by fields); newer — «Документы: N новее» (only the own card gains); look — «Нужно посмотреть: N» (both changed one field) */
+            documents?: {
+                changed: number;
+                newer: number;
+                look: number;
+            };
             stamp: string;
             /** Format: date-time */
             synced_at: string | null;
@@ -11756,7 +12174,7 @@ export interface components {
         };
         CrystalVersionsRun: {
             /** @enum {string} */
-            action: "update" | "merge_sets" | "pair_equal" | "later" | "stop";
+            action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";
             /**
              * @description stopped — «Остановить» was pressed; failed — the run ended on an error (what was written stays and can be undone)
              * @enum {string}
@@ -12220,6 +12638,143 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    exportReferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFile"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listExportFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ExportFileRemembered"][];
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    rememberExportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportRequest"] & {
+                    ticket?: string;
+                    path?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFileRemembered"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    forgetExportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Forgotten */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    refreshExportFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    how?: "replace" | "beside";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportFileRemembered"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     restoreReferenceStyles: {
         parameters: {
             query?: never;
@@ -12450,6 +13005,74 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentPart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Pages of the file: 120-131 */
+                    pages: string;
+                    /** @description The file, when the card has several */
+                    object?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        card: string;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    object: string;
+                    version?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description false — the card already had this file */
+                        added: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     acceptProposals: {
         parameters: {
             query?: never;
@@ -12563,6 +13186,78 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRequests"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRequestAccept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        added: Record<string, never>[];
+                        refused: Record<string, never>[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRequestDecline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        declined: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentRemove: {
         parameters: {
             query?: never;
@@ -12622,6 +13317,8 @@ export interface operations {
                         found?: number;
                         /** @description Documents that were not found (lit-9) */
                         total?: number;
+                        /** @description The search of a held file stopped at the limit of a folder: a narrower folder is needed */
+                        cut?: boolean;
                     };
                 };
             };
@@ -12725,6 +13422,35 @@ export interface operations {
                         not_found: number;
                         changed: number;
                     };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCopiesRemove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    objects?: string[];
+                    /** @enum {boolean} */
+                    all?: true;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -12974,6 +13700,55 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentGraph"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentHighlights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Highlights"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    highlightToRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        record: string;
+                        created: boolean;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -13982,6 +14757,8 @@ export interface operations {
                     enabled?: boolean;
                     picked?: string[];
                     whole?: boolean;
+                    /** @description the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
+                    notes?: boolean;
                 };
             };
         };
@@ -14491,7 +15268,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine";
+                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved";
                 };
             };
         };
@@ -16343,6 +17120,41 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    crystalDefaultNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    lang: "ru" | "en";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        renamed: {
+                            /** Format: uuid */
+                            id: string;
+                            from: string;
+                            to: string;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     renameCrystal: {
         parameters: {
             query?: never;
@@ -17291,6 +18103,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObjectView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectVersionKeepCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "copy";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectVersionRemoveCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        state: null | ("copy" | "in_place" | "not_found" | "no_place");
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -20863,7 +21728,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    keep?: "full" | "brief";
+                };
+            };
+        };
         responses: {
             /** @description Connected */
             201: {
@@ -21044,6 +21916,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getAboutMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedStatement"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putAboutMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovedStatement"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedStatement"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -21284,6 +22202,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookCrystalMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        moved: Record<string, never> | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    signCrystalMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    window: string;
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        statement: string;
+                        put: boolean;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -21560,6 +22543,8 @@ export interface operations {
             content: {
                 "application/json": {
                     q: string;
+                    /** @description The crystals the hint named (GET /search/far): only those of them still kept in brief are asked */
+                    crystals?: string[];
                 };
             };
         };
@@ -22086,6 +23071,11 @@ export interface operations {
                     "application/json": {
                         name: string;
                         crystal: components["schemas"]["CrystalRef"];
+                        /**
+                         * @description As chosen in the connect window: brief starts no first exchange
+                         * @enum {string}
+                         */
+                        keep?: "full" | "brief";
                     };
                 };
             };
@@ -23974,8 +24964,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @enum {string} */
-                    action: "update" | "merge_sets" | "pair_equal" | "later" | "stop";
+                    /**
+                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
+                     * @enum {string}
+                     */
+                    action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";
                     /** @description CrystalVersions.stamp; required except for later and stop */
                     stamp?: string;
                 };

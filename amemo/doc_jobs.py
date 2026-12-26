@@ -140,14 +140,19 @@ def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
 def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     worked = False
     waiting: list = []                  # работы, чей шаг ждёт свой процесс: в этот раз их больше не зовут
+    stepped: list = []                  # in turn: a job waits for its next step until every running one had one
     while time.monotonic() < deadline:
         # only kinds with a step: a work that runs in its own thread (zotero) is not this runner's to end
         row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' AND kind = ANY(%s) "
                            "AND NOT (id = ANY(%s::uuid[])) ORDER BY started_at LIMIT 1",
-                           (list(STEPS), waiting)).fetchone()
+                           (list(STEPS), waiting + stepped)).fetchone()
         if row is None:
-            return worked
+            if not stepped:
+                return worked
+            stepped = []
+            continue
         job_id, kind, cursor, params = row
+        stepped.append(job_id)
         step = STEPS[kind]
         try:
             cursor, ok = step(conn, ctx, params or {}, cursor)
@@ -201,6 +206,8 @@ def _folder_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
     try:
         places.allowed(str(file), forbidden=getattr(ctx, "forbidden", ()))
         got = objects.add_file(conn, ctx.store, file, agent=params["agent"], only=objects.COVER_PAGES)
+        from . import held
+        held.settle(conn, file, got.version.digest, file.name)
     except (places.PathRefused, objects.ObjectError, OSError):
         return i + 1, False
     from . import cards_fill

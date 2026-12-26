@@ -59,7 +59,7 @@ def run(world):
                       ok=(403,))
         check((refused or {}).get("code") == "bad_key", "a refusal of the server lost its code", refused)
     with step("a reference to a personal record never goes into the shared text; a [[link]] goes by its name"):
-        mine = anna.write("Личная заметка Анны", crystal=anna.personal, kind="note")
+        mine = anna.write("Личная заметка Анны", crystal=anna.personal, kind="note", **SHORT)
         say(anna, ta, {"type": "room.at", "room": room["room"], "hold": ["about"]})
         refused = say(anna, ta, {"type": "room.set", "room": room["room"], "key": "about", "value": [mine]},
                       ok=(422,))
@@ -67,15 +67,21 @@ def run(world):
         check(mine.split(":")[1] not in world.server.sql("SELECT string_agg(payload::text, '') FROM atom_revision"),
               "the server holds the id of a personal record")
         say(anna, ta, {"type": "room.at", "room": room["room"], "hold": []})
-        anna.write("Парус", crystal=anna.team_id, kind="note")
+        anna.write("Парус", crystal=anna.team_id, kind="note", **SHORT)
         anna.exchange()
         boris.exchange()
         sail = _local(boris, boris.team_id, "Парус")
-    with step("Boris types and saves through his own amemo: the frozen version comes back, the revision names Anna"):
+    with step("both type; Boris saves through his own amemo: the frozen version comes back, the revision names Anna"):
         start = _last(tb, "room.open")["update"]
-        his = _edit(boris, start, 42, len("Начало."), " Вместе. [[Парус]]")
+        # a revision names only those whose letters are in it: Anna types too
+        hers = _edit(anna, start, 41, 0, "Северное. ")
+        say(anna, ta, {"type": "room.change", "room": room["room"], "update": hers["update"]})
+        wait("Boris's tab has Anna's letters", lambda: (_last(tb, "room.change") or {}).get("update")
+             == hers["update"], timeout=5, every=0.1)
+        his = _edit(boris, start, 42, len(hers["text"]), " Вместе. [[Парус]]", take=[hers["update"]])
         say(boris, tb, {"type": "room.change", "room": room["room"], "update": his["update"]})
-        wait("Anna's tab has Boris's letters", lambda: _last(ta, "room.change"), timeout=5, every=0.1)
+        wait("Anna's tab has Boris's letters", lambda: (_last(ta, "room.change") or {}).get("update")
+             == his["update"], timeout=5, every=0.1)
         frozen = say(boris, tb, {"type": "room.freeze", "room": room["room"]})
         check(isinstance(frozen, dict) and isinstance(frozen.get("version"), int),
               "the own amemo lost the frozen version", frozen)
@@ -84,10 +90,11 @@ def run(world):
             "target": "atom", "record_id": rb, "payload": payload,
             "together": {"room": room["room"], "version": frozen["version"]}}],
             # the page sends the [[links]] of the text resolved by name on this computer, as a plain save does
-            "links": [{"src": rb, "dst": sail, "rel": "see_also"}]})
+            "links": [{"src": f"atm:{rb}", "dst": f"atm:{sail}", "rel": "see_also"}]})
         boris.exchange()
-        together = world.server.sql("SELECT together->'with'->0->>'name' FROM atom_current WHERE "
-                                    "payload->'label'->>'ru' = 'Вместе через своё'")
+        # from the table: the view atom_current was made before together (0065) and has no such column
+        together = world.server.sql("SELECT together->'with'->0->>'name' FROM atom_revision WHERE "
+                                    "payload->'label'->>'ru' = 'Вместе через своё' ORDER BY n DESC LIMIT 1")
         check(together.strip() == "Анна", "the revision written through the own amemo does not name Anna", together)
         linked = world.server.sql(
             "SELECT count(*) FROM link l JOIN atom_current s ON s.atom_id = l.src_atom "

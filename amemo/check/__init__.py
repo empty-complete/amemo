@@ -149,11 +149,76 @@ class _Retired(Exception):
 
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, proposals: Sequence[Proposal],
+           links: Sequence[dict] = (), *, agent: str, received: bool = False, **kwargs) -> Submitted:
+    """Проверить и записать пакет (_submit). Карточку от программы (литература 5.4, 11.1, lit-16) служба применяет
+    заплаткой по полям: поле вне заплатки не меняется (П5.5); поле человека и любое поле проверенной карточки программа
+    не меняет — отличие уходит человеку предложением, а в отчёте стоит card_field_owned (П11.4). Предложения пишутся,
+    когда пакет записан или когда его единственная ошибка — card_field_owned."""
+    owned: list[_Owned] = []
+    if not received and not _is_person(agent):
+        proposals = _card_patches(conn, proposals, owned)
+    result = _submit(conn, store, docs, proposals, links, agent=agent, received=received, owned=owned, **kwargs)
+    violations = {i["code"] for i in result.report.get("issues", []) if i["severity"] == "violation"}
+    if owned and (result.state == "approved" or violations == {"card_field_owned"}):
+        from .. import card_proposals
+        for one in owned:
+            card_proposals.offer(conn, one.record_id, one.offers, "agent")
+    return result
+
+
+@dataclass
+class _Owned:
+    """Поля карточки, которые программа не меняет: label записи пакета, id карточки, предложения и «больше ничего»."""
+    label: str
+    record_id: uuid.UUID
+    offers: dict
+    only: bool
+
+
+def _card_patches(conn, proposals: Sequence[Proposal], owned: list) -> list:
+    """Тело карточки от программы: правка существующей карточки — её прежнее тело и заплатка cards.patch (происхождение
+    agent); новая карточка — как пришла. label ставит служба (cards.label); bib_by из тела не берётся."""
+    from dataclasses import replace
+    out = []
+    for i, p in enumerate(proposals):
+        payload = p.payload if isinstance(getattr(p, "payload", None), dict) else None
+        if payload is None or not isinstance(payload.get("bib"), dict):
+            out.append(p)
+            continue
+        body = {k: v for k, v in payload.items() if k != "bib_by"}
+        old, status, record_id = None, None, None
+        if p.record_id is not None:
+            try:
+                record_id = uuid.UUID(str(p.record_id).removeprefix("atm:"))
+            except ValueError:
+                record_id = None
+            if record_id is not None:
+                row = conn.execute("SELECT r.payload, a.status FROM atom a JOIN atom_current r ON r.atom_id = a.id "
+                                   "WHERE a.id = %s", (record_id,)).fetchone()
+                if row is not None and cards.is_card("document", row[0]):
+                    old, status = row
+        if old is not None:
+            bib, _, offers = cards.patch(old["bib"], old.get("bib_by") or {}, body["bib"], "agent",
+                                         verified=status == "verified")
+            body = {**{k: v for k, v in old.items() if k != "bib_by"},
+                    **{k: v for k, v in body.items() if k not in ("bib", "label")}, "bib": bib}
+            if offers:
+                label = payload.get("ref") if isinstance(payload.get("ref"), str) else f"items[{i}]"
+                owned.append(_Owned(label, record_id, offers, bib == old["bib"]))
+        if not isinstance(body.get("label"), dict) or not body["label"]:
+            name = cards.label(body["bib"], body.get("bib_en"), cards.own_file(conn, body))
+            if name:
+                body["label"] = name
+        out.append(replace(p, payload=body))
+    return out
+
+
+def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, proposals: Sequence[Proposal],
            links: Sequence[dict] = (), *, agent: str, activity: uuid.UUID | None = None, reason: str | None = None,
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
            quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None,
-           card_origin: str | None = None) -> Submitted:
+           card_origin: str | None = None, owned: Sequence = ()) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -191,7 +256,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
     batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal)
-    _card_gate(batch, report, agent=agent, received=received)
+    for one in owned:
+        report.add(1, "violation" if one.only else "warning", "card_field_owned", one.label,
+                   "These fields of the card were entered by a person or the card is checked: the values are kept as a "
+                   "proposal for the person, the fields are not changed", fields=sorted(one.offers))
     # виды кристалла: разрешённые и личные (план 2026-12-14-amemo-team-work, решения c и d) — тот же отказ на сервере
     # и на устройстве без сети
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
@@ -246,18 +314,6 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
 
 
-def _card_gate(batch: Batch, report: Report, *, agent: str, received: bool) -> None:
-    """Временно, до lit-16: тело с bib от программы отклоняется — заплаток по полям и предложений ещё нет. Карточку
-    пишет человек (добавление файла, импорт — от имени нажавшего) или её тело получено."""
-    if received or _is_person(agent):
-        return
-    for item in batch.items:
-        for name in cards.BIB_FIELDS:
-            if isinstance(item.payload, dict) and name in item.payload:
-                report.add(1, "violation", "schema", f"{item.label}: {name}",
-                           f"{name}: a program does not write a document card yet — a person does")
-
-
 def _meet_cards(conn, batch: Batch, written: Submitted, *, agent: str) -> None:
     """Записанная карточка встречает другие по своим ключам (литература 5.8, lit-21): одна работа объединяется без
     вопроса или становится парой. Сбой встречи записи не отменяет: карточка уже записана."""
@@ -299,7 +355,9 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
         if (old_bib or {}).get("citation-key") == kept and (old.get("bib_by") or {}).get("citation-key"):
             payload["bib_by"]["citation-key"] = old["bib_by"]["citation-key"]
     name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
-    if name:
+    # a document record whose bib never had a title keeps the title its person gave it, never the file name
+    # (design 4.7; cards-page-4)
+    if name and not (old and not payload["bib"].get("title") and not (old_bib or {}).get("title")):
         payload["label"] = name
     plan.item.payload = payload
 
@@ -439,7 +497,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     reserved: set[str] = set()                  # метки новых карточек одного пакета не совпадают
     for p in plans:
         if p.card and not received and p.same is None:
-            _card_body(conn, p, card_origin or agent, origins, reserved)
+            _card_body(conn, p, card_origin or (agent if _is_person(agent) else "agent"), origins, reserved)
         elif p.card and received:
             _card_label_note(conn, p, report)
     planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk),

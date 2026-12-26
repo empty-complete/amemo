@@ -9,7 +9,11 @@ type State =
   | "no_access"
   | "not_downloaded"
   // a card from data only: a DOI, an address, an entry of a references file (lit-17a)
-  | "no_file";
+  | "no_file"
+  // the file lies in Zotero, a cloud crystal holds it, or it was never on this computer (lit-34a joins)
+  | "in_zotero"
+  | "in_cloud"
+  | "not_here";
 
 const ICONS: Record<State, IconName> = {
   in_place: "tick",
@@ -20,12 +24,15 @@ const ICONS: Record<State, IconName> = {
   not_downloaded: "cloudOff",
   no_file: "dash",
   no_place: "inbox",
+  in_zotero: "zotero",
+  in_cloud: "cloud",
+  not_here: "minus",
 };
 
 /** Где лежит файл версии: на месте, копия, не найден. «Не найден» — тоном ожидания, не красным (П3.2). */
 export function FileState({ state }: { state?: string | null }) {
   const { t } = useTranslation();
-  // a state whose word comes with a later part (no place, no file, in Zotero, in a cloud crystal) is not shown yet
+  // a state without a word of its own is not shown
   if (!state || !(state in ICONS)) return null;
   return (
     <span className={`file-state file-state-${state}`} data-state={state}>

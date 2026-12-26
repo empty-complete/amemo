@@ -1,0 +1,336 @@
+"""Карточки в облачном кристалле (литература, lit-32; спецификация 2026-12-24-amemo-literature-design, 10.8, 10.9).
+
+meet — одна работа с двух компьютеров: своя карточка и карточка местной копии облачного кристалла с тем же ключом
+работы (раздел 5.8) становятся парой version_pair; карточка не отправляется, ссылка edition уходит с id облачной
+(sync_ids.held уже знает пару). Пару ставит предпросмотр публикации («Уже есть в облаке: 1») и ответ сервера
+card_exists при отправке.
+
+same, changed, newer, clash — пара карточек сравнивается по полям в виде для отправки (cards.wire): смена
+происхождения, новая метка, местная аннотация — не отличие. Отличие, сделанное машиной, не даёт вопроса: сводка
+кристалла считает строки «Документы: N изменено» (своя ушла вперёд), «Документы: N новее» (облачная ушла вперёд),
+«Нужно посмотреть: N» (обе стороны изменили одно поле по-разному). Изменённые с обеих сторон разные поля
+объединяются по полям (merged) и идут в «изменено»."""
+from __future__ import annotations
+
+import uuid
+from collections.abc import Iterable
+
+from . import card_pairs, cards
+
+BLOCKS = ("bib", "bib_en")
+
+
+def _wire(payload: dict | None) -> dict:
+    """Поля карточки, которые сравниваются: bib и bib_en в виде для отправки, без bib_by и метки."""
+    if not isinstance(payload, dict):
+        return {}
+    body = cards.wire(payload)
+    return {name: dict(body.get(name) or {}) for name in BLOCKS}
+
+
+def is_card(payload: dict | None) -> bool:
+    return isinstance(payload, dict) and cards.is_card(payload.get("kind"), payload)
+
+
+def same(a: dict | None, b: dict | None) -> bool:
+    """Две карточки не отличаются в виде для отправки."""
+    return _wire(a) == _wire(b)
+
+
+def _fields(body: dict) -> dict[tuple[str, str], object]:
+    return {(block, name): value for block in BLOCKS for name, value in (body.get(block) or {}).items()}
+
+
+def diff(base: dict | None, body: dict | None) -> dict[tuple[str, str], object]:
+    """Поля (блок, имя), которые body изменил против base: новое значение (None — поле убрано)."""
+    old, new = _fields(_wire(base)), _fields(_wire(body))
+    return {key: new.get(key) for key in old.keys() | new.keys() if old.get(key) != new.get(key)}
+
+
+def classify(base: dict | None, own: dict | None, cloud: dict | None) -> str:
+    """same, changed (облачной есть что получить: ушла вперёд своя или обе по разным полям), newer (получить есть что
+    только своей) или clash (обе изменили одно поле по-разному). base None — общего текста не было."""
+    if same(own, cloud):
+        return "same"
+    mine, theirs = diff(base, own), diff(base, cloud)
+    if any(key in theirs and theirs[key] != value for key, value in mine.items()):
+        return "clash"
+    # what the merge by fields gives: the cloud card gains something — «изменено» (Отправить), else only the own one
+    # gains — «новее» (Обновить). Without a seen text (two computers met) every field counts as new on its side:
+    # fields only one card has are joined, the same field with two values is a clash
+    return "newer" if same(merged(base, own, cloud), cloud) else "changed"
+
+
+def merged(base: dict | None, own: dict, cloud: dict) -> dict:
+    """Своя карточка с полями, которые изменила облачная (своих изменений у этих полей нет): объединение по полям.
+    clash сюда не попадает — его решает человек."""
+    body = {**own, **{block: dict(own.get(block) or {}) for block in BLOCKS if block in own or block in cloud}}
+    for (block, name), value in diff(base, cloud).items():
+        if (block, name) in diff(base, own):
+            continue
+        if value is None:
+            body.get(block, {}).pop(name, None)
+        else:
+            body.setdefault(block, {})[name] = value
+    return {k: v for k, v in body.items() if not (k == "bib_en" and not v)}
+
+
+def counts(rows: Iterable[tuple[dict | None, dict | None, dict | None]]) -> dict[str, int]:
+    """Строки сводки по парам (base, own, cloud): {changed, newer, clash}."""
+    out = {"changed": 0, "newer": 0, "clash": 0}
+    for base, own, cloud in rows:
+        what = classify(base, own, cloud)
+        if what in out:
+            out[what] += 1
+    return out
+
+
+# --- одна работа с двух компьютеров ---
+
+def same_work(a: dict, b: dict) -> bool:
+    """Две карточки (card_pairs._card) — одна работа: общий ключ работы (DOI, arXiv, ISBN двух книг, обозначение
+    с годом, патент с кодом вида), тот же тип и согласное название. Доверие ключа и файлы не нужны: у карточки
+    облачного кристалла происхождения машины нет (10.3), а файлы двух компьютеров разные."""
+    ka = {(k, v) for k, v, _ in a["keys"]}
+    kb = {(k, v) for k, v, _ in b["keys"]}
+    work = [(k, v) for k, v in ka & kb if k in card_pairs.WORK_KEYS and card_pairs._work_key(k, v, a, b)]
+    return bool(work) and card_pairs.types_agree(a["bib"], b["bib"]) and card_pairs.titles_agree(a, b)
+
+
+def find(conn, crystal, card) -> uuid.UUID | None:
+    """Карточка местной копии кристалла crystal, которая та же работа, что своя карточка card; иначе None."""
+    me = card_pairs._card(conn, uuid.UUID(str(card)))
+    if me is None:
+        return None
+    rows = conn.execute(
+        "SELECT DISTINCT k2.atom_id FROM card_key k1 JOIN card_key k2 ON k2.kind = k1.kind AND k2.value = k1.value "
+        "JOIN atom a ON a.id = k2.atom_id WHERE k1.atom_id = %s AND a.crystal = %s AND k2.atom_id <> k1.atom_id "
+        "ORDER BY 1", (me["id"], uuid.UUID(str(crystal)))).fetchall()
+    for (other_id,) in rows:
+        other = card_pairs._card(conn, other_id)
+        if other is not None and same_work(me, other):
+            return other_id
+    return None
+
+
+def meet(conn, crystal, card, cloud=None) -> uuid.UUID | None:
+    """Пара своей карточки с карточкой кристалла: названной (cloud — id ответа card_exists, уже в местной копии) или
+    найденной по ключам. Человек сказал «Это разные» — пары нет. Вернуть id облачной карточки или None."""
+    from .versions import store
+
+    crystal, card = uuid.UUID(str(crystal)), uuid.UUID(str(card))
+    other = uuid.UUID(str(cloud)) if cloud is not None else find(conn, crystal, card)
+    if other is None:
+        return None
+    row = conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s AND crystal = %s",
+                       (other, crystal)).fetchone()
+    if row is None:
+        return None
+    pair = conn.execute("SELECT cloud, different FROM version_pair WHERE mine = %s AND crystal = %s",
+                        (card, crystal)).fetchone()
+    if pair is not None and pair[1] is not None:
+        return None
+    if pair is not None and pair[0] is not None:
+        return pair[0]
+    store.make_pair(conn, card, crystal, row[0], other, "publish")
+    return other
+
+
+def find_body(conn, crystal, payload: dict) -> uuid.UUID | None:
+    """Сервер (ответ card_exists): живая карточка кристалла crystal, которая та же работа, что присланное тело новой
+    карточки; иначе None. Те же правила, что у find: общий ключ работы, тип, название."""
+    if not is_card(payload):
+        return None
+    bib = payload.get("bib") or {}
+    me = {"id": None, "bib": bib, "by": payload.get("bib_by") or {},
+          "keys": [(k, v, t) for k, v, _, t in cards.keys(bib, payload.get("bib_by") or {})]}
+    work = [(k, v) for k, v, _ in me["keys"] if k in card_pairs.WORK_KEYS]
+    if not work:
+        return None
+    rows = conn.execute(
+        "SELECT DISTINCT k.atom_id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE a.crystal = %s "
+        "AND (k.kind, k.value) IN (SELECT * FROM unnest(%s::text[], %s::text[])) ORDER BY 1",
+        (uuid.UUID(str(crystal)), [k for k, _ in work], [v for _, v in work])).fetchall()
+    for (other_id,) in rows:
+        other = card_pairs._card(conn, other_id)
+        if other is not None and same_work(me, other):
+            return other_id
+    return None
+
+
+def meet_all(conn, crystal, own_cards) -> set[uuid.UUID]:
+    """Свои карточки, которые встали в пару с карточкой кристалла (публикация и её предпросмотр): им копия не нужна."""
+    return {uuid.UUID(str(c)) for c in sorted(own_cards, key=str) if meet(conn, crystal, c) is not None}
+
+
+# --- сводка кристалла: строки «Документы» и их кнопки (10.9) ---
+
+def _key(payload: dict | None) -> str:
+    import json
+    return json.dumps(_wire(payload), sort_keys=True, ensure_ascii=False, default=str)
+
+
+def rows(conn, crystal) -> list[dict]:
+    """Пары карточек облачного кристалла (своя карточка дома, облачная — в копии), не помеченные «разные», живые с
+    обеих сторон: pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify). Основа — новейший текст
+    облачной карточки, который был и текстом своей (в виде для отправки): публикация, «Отправить», «Обновить»; иначе
+    общего текста не было (две карточки встретились) и основы нет."""
+    from .versions import store
+    crystal = uuid.UUID(str(crystal))
+    found = conn.execute(
+        "SELECT p.id, p.mine, p.cloud, oc.payload, cc.payload, cc.n FROM version_pair p "
+        "JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
+        "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
+        "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
+        "AND oc.payload ? 'bib' AND cc.payload ? 'bib' AND NOT o.status = ANY(%s) AND NOT c.status = ANY(%s) "
+        "ORDER BY p.id", (crystal, list(store.RETIRED), list(store.RETIRED))).fetchall()
+    if not found:
+        return []
+    mine_keys: dict[uuid.UUID, set[str]] = {}
+    for atom_id, payload in conn.execute("SELECT atom_id, payload FROM atom_revision WHERE atom_id = ANY(%s)",
+                                         ([r[1] for r in found],)).fetchall():
+        mine_keys.setdefault(atom_id, set()).add(_key(payload))
+    history: dict[uuid.UUID, list[dict]] = {}
+    for atom_id, payload in conn.execute("SELECT atom_id, payload FROM atom_revision WHERE atom_id = ANY(%s) "
+                                         "ORDER BY atom_id, n DESC", ([r[2] for r in found],)).fetchall():
+        history.setdefault(atom_id, []).append(payload)
+    out = []
+    for pair, mine, cloud, own, cloud_body, n in found:
+        base = next((p for p in history.get(cloud, []) if _key(p) in mine_keys.get(mine, set())), None)
+        out.append({"pair": pair, "mine": mine, "cloud": cloud, "cloud_n": n, "own": own, "cloud_body": cloud_body,
+                    "base": base, "what": classify(base, own, cloud_body)})
+    return out
+
+
+def pair_ids(conn, crystal) -> set[uuid.UUID]:
+    """Пары кристалла, у которых своя запись — карточка: их считают строки «Документы», а не строки записей."""
+    return {r[0] for r in conn.execute(
+        "SELECT p.id FROM version_pair p JOIN atom o ON o.id = p.mine JOIN atom_current oc ON oc.atom_id = p.mine "
+        "WHERE p.crystal = %s AND o.kind = 'document' AND oc.payload ? 'bib'", (uuid.UUID(str(crystal)),)).fetchall()}
+
+
+def summary(conn, crystal) -> dict:
+    """Строки сводки: {changed, newer, look} и look_refs — свои карточки, где обе стороны изменили одно поле."""
+    found = rows(conn, crystal)
+    return {"changed": sum(1 for r in found if r["what"] == "changed"),
+            "newer": sum(1 for r in found if r["what"] == "newer"),
+            "look": sum(1 for r in found if r["what"] == "clash"),
+            "look_refs": [f"atm:{r['mine']}" for r in found if r["what"] == "clash"]}
+
+
+def _origins(old: dict, new: dict, by: dict) -> dict[str, str]:
+    """Происхождение полей, которые своя карточка берёт у облачной: человек, который их поставил там (person:<uid>),
+    иначе служба (service)."""
+    out = {}
+    for name in set(old) | set(new):
+        if old.get(name) != new.get(name) and name in new:
+            out[name] = by.get(name) if str(by.get(name) or "").startswith("person:") else "service"
+    return out
+
+
+def _take_home(conn, store, row: dict, body: dict, *, agent: str) -> bool:
+    """Своя карточка получает поля облачной (объединение по полям): одна ревизия; поля вне bib и bib_en — свои."""
+    from . import check
+    from .check import Proposal
+    own = row["own"]
+    new = {**own, "bib": body.get("bib") or {}}
+    if body.get("bib_en"):
+        new["bib_en"] = body["bib_en"]
+    else:
+        new.pop("bib_en", None)
+    if _wire(new) == _wire(own):
+        return False
+    revision_n = conn.execute("SELECT n FROM atom_current WHERE atom_id = %s", (row["mine"],)).fetchone()[0]
+    by = row["cloud_body"].get("bib_by") or {}
+    result = check.submit(conn, store, None, [Proposal("atom", {k: v for k, v in new.items() if k != "bib_by"},
+                                                       row["mine"], base_revision=revision_n)],
+                          agent=agent, origins=_origins(own.get("bib") or {}, new["bib"], by))
+    return result.state == "approved"
+
+
+def update(conn, store, crystal, *, agent: str) -> dict:
+    """«Обновить»: свои карточки строки «новее» получают поля облачных. Ничего не уходит. {done, skipped}."""
+    done = skipped = 0
+    for row in rows(conn, crystal):
+        if row["what"] != "newer":
+            continue
+        try:
+            with conn.transaction():
+                taken = _take_home(conn, store, row, merged(row["base"], row["own"], row["cloud_body"]), agent=agent)
+            if taken:
+                done += 1
+            else:
+                skipped += 1
+        except Exception:                          # noqa: BLE001 — одна карточка не останавливает остальные
+            skipped += 1
+    return {"done": done, "skipped": skipped}
+
+
+SEND_MAX = 200          # карточек в одной единице отправки (sync_docs.RECORDS_MAX — не меньше)
+
+
+def send(conn, name: str, store, transport=None, *, agent: str) -> dict:
+    """«Отправить»: изменённые свои карточки уходят правками облачных карточек одним запросом (до SEND_MAX в
+    единице), каждая от своей основной ревизии; изменённая с обеих сторон — объединением по полям, и своя карточка
+    получает поля облачной. clash не уходит: «Нужно посмотреть». Только с сетью: в очередь ничего не встаёт.
+    {sent, accepted, rejected}."""
+    from . import outgoing, sync
+    from .sync_ids import Ids
+    from .ids import uuid7
+    remote = sync.get(conn, name)
+    transport = transport or sync.transport_for(conn, name)
+    state = sync._state(conn, remote, transport)
+    ids = Ids(conn, remote.id, remote.crystal)
+    chosen = [r for r in rows(conn, remote.crystal) if r["what"] == "changed"]
+    sent = accepted = rejected = 0
+    offered = state.get("ontology")
+    for start in range(0, len(chosen), SEND_MAX):
+        part = chosen[start:start + SEND_MAX]
+        records_, by_wire = [], {}
+        for row in part:
+            body = merged(row["base"], row["own"], row["cloud_body"])
+            wired = _wire(body)
+            payload = {**row["cloud_body"], "bib": wired["bib"]}
+            if wired.get("bib_en"):
+                payload["bib_en"] = wired["bib_en"]
+            else:
+                payload.pop("bib_en", None)
+            by = dict(row["cloud_body"].get("bib_by") or {})
+            own_by = cards.wire(row["own"]).get("bib_by") or {}
+            for (block, field), _ in diff(row["cloud_body"], payload).items():
+                if block == "bib" and field in own_by:
+                    by[field] = own_by[field]
+            payload["bib_by"] = {k: v for k, v in by.items() if k in payload["bib"]}
+            if not payload["bib_by"]:
+                payload.pop("bib_by")
+            text, _ = outgoing.wire(payload)
+            revision = uuid7()
+            wire_id = str(ids.record_wire(row["cloud"]))
+            by_wire[str(revision)] = (row, body)
+            records_.append({"id": wire_id, "revision": str(revision), "n": row["cloud_n"] + 1,
+                             "base": row["cloud_n"], "payload": ids.body_out(text)})
+        unit = {"id": str(uuid7()), "reason": "document cards", "records": records_}
+        answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
+            "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+            "features": list(sync.CLIENT_FEATURES),
+            **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
+            **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
+        sent += len(records_)
+        got = next((u for u in (sync._format(answer.json()).get("units") or []) if u.get("id") == unit["id"]), None)
+        if got is None or got.get("state") != "accepted":
+            rejected += len(records_)
+            continue
+        accepted += len(records_)
+        # the own card gains the cloud card's fields of a merge by fields: both are one text again
+        for row, body in by_wire.values():
+            try:
+                with conn.transaction():
+                    _take_home(conn, store, row, body, agent=agent)
+            except Exception:                      # noqa: BLE001 — the cloud card is sent; the own one waits
+                pass
+    if accepted:
+        try:                                       # the new revisions come into the copy at once
+            sync.pull(conn, name, transport, store=store)
+        except sync.SyncError:
+            pass
+    return {"sent": sent, "accepted": accepted, "rejected": rejected}

@@ -109,6 +109,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "zotero_sent": (LOCAL, None), "quote_around": (LOCAL, None),
     # стили списков (0075, литература 8.7): вещь этого компьютера — в бэкап с базой, в обмен никогда
     "bib_style": (LOCAL, None),
+    # запомненные файлы экспорта и прочитанные файлы импорта (0074, литература 8.1–8.2): тоже вещь этого компьютера
+    "bib_export": (LOCAL, None),
+    "bib_import": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),

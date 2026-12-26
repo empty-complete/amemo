@@ -7,6 +7,7 @@ import { type LangString, useText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCrystal } from "../crystals/choice";
 import { recordPath } from "../records/RecordList";
+import { quoteDraftKey } from "../source/toRecord";
 import { draftKey, loadDraft, saveDraft } from "./drafts";
 import type { FieldIssues } from "./proposal";
 
@@ -60,6 +61,7 @@ export function NewRecord({
   folder,
   was,
   answers,
+  draft,
 }: {
   about?: string;
   kind?: string;
@@ -67,6 +69,8 @@ export function NewRecord({
   issue?: string;
   /** Папка из меню дерева: путь или «-» — корень. */
   folder?: string;
+  /** Черновик «В запись» (lit-19). */
+  draft?: string;
   /** Отклонение: что было (страница записи, «Записать отклонение»). */
   was?: string;
   /** Вопрос, на который отвечает новое решение. */
@@ -88,6 +92,7 @@ export function NewRecord({
       issue={issue}
       folder={folder}
       answers={answers}
+      draft={draft}
     />
   );
 }
@@ -99,6 +104,7 @@ function GenericNew({
   issue,
   folder,
   answers,
+  draft: quoteId,
 }: {
   about?: string;
   kind?: string;
@@ -106,6 +112,7 @@ function GenericNew({
   issue?: string;
   folder?: string;
   answers?: string;
+  draft?: string;
 }) {
   const { t } = useTranslation();
   const { text } = useText();
@@ -116,7 +123,7 @@ function GenericNew({
   // «о чём» — любая запись: объект — атом предустановленного вида (objects-as-atoms)
   const about = subject;
   const related = linkTarget;
-  const key = draftKey("new", answers ?? related ?? about ?? null);
+  const key = quoteId ? quoteDraftKey(quoteId) : draftKey("new", answers ?? related ?? about ?? null);
   const [issuesNow] = useState(() => peekIssues(key));
   // забираем после монтирования: StrictMode зовёт инициализатор дважды
   useEffect(() => {
@@ -178,7 +185,7 @@ function GenericNew({
         onRejected={(d, issues) => {
           saveDraft(key, d);
           rejected = { key, issues };
-          navigate({ to: "/new", search: { about, related, kind: d.kind, folder, answers } });
+          navigate({ to: "/new", search: { about, related, kind: d.kind, folder, answers, draft: quoteId } });
         }}
       />
     </article>

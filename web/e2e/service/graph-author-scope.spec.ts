@@ -108,29 +108,50 @@ for (const scheme of ["light", "dark"] as const) {
       { points: Object.entries(all) },
     );
     const onCanvas = new Set(free);
-    const lonely = agent.find((a) => {
-      const p = all[a.ref];
-      return (
-        p &&
-        onCanvas.has(a.ref) &&
-        p.x > box.x + 20 &&
-        p.y > box.y + 20 &&
-        p.x < box.x + box.width - 20 &&
-        p.y < box.y + box.height - 20 &&
-        ownerIds.every((o) => Math.hypot((all[o]?.x ?? 1e9) - p.x, (all[o]?.y ?? 1e9) - p.y) > 24)
-      );
-    });
-    if (!lonely) throw new Error("no AI node far from own nodes on screen");
-    const at = all[lonely.ref] as { x: number; y: number };
+    const inside = (p: { x: number; y: number }) =>
+      p.x > box.x + 20 && p.y > box.y + 20 && p.x < box.x + box.width - 20 && p.y < box.y + box.height - 20;
+    const nearest = (p: { x: number; y: number }, at: Record<string, { x: number; y: number } | null>) =>
+      Math.min(...ownerIds.map((o) => Math.hypot((at[o]?.x ?? 1e9) - p.x, (at[o]?.y ?? 1e9) - p.y)));
+    // the AI node farthest from every own node; the cards and records of the specs before this one crowd the
+    // fitted view, so the camera zooms in on it (the wheel keeps the point under the pointer) until no own node
+    // lies within 24 px of it
+    const lonely = agent
+      .filter((a) => {
+        const p = all[a.ref];
+        return !!p && onCanvas.has(a.ref) && inside(p);
+      })
+      .map((a) => ({ a, d: nearest(all[a.ref] as { x: number; y: number }, all) }))
+      .sort((x, y) => y.d - x.d)[0]?.a;
+    if (!lonely) throw new Error("no AI node on screen");
+    let near = all;
+    for (let i = 0; i < 8; i++) {
+      const p = near[lonely.ref] as { x: number; y: number };
+      if (nearest(p, near) > 24) break;
+      await page.mouse.move(p.x, p.y);
+      await page.mouse.wheel(0, -500);
+      near = await settle(page, [lonely.ref, ...ownerIds]);
+    }
+    const at = near[lonely.ref] as { x: number; y: number };
+    if (!(inside(at) && nearest(at, near) > 24)) throw new Error("no AI node far from own nodes on screen");
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, at)).toBe("CANVAS");
     await page.mouse.click(at.x, at.y);
     await page.waitForTimeout(400);
     await expect(page.locator(".mapcard")).toHaveCount(0);
+    const shown = new Set(
+      await page.evaluate(
+        ({ points }) =>
+          points
+            .filter(([, p]) => p && document.elementFromPoint(p.x, p.y)?.tagName === "CANVAS")
+            .map(([id]) => id),
+        { points: Object.entries(near) },
+      ),
+    );
     const target = owner.find((o) => {
-      const p = all[o.ref];
-      return !!p && onCanvas.has(o.ref);
+      const p = near[o.ref];
+      return !!p && inside(p) && shown.has(o.ref);
     });
     if (!target) throw new Error("no own node on screen");
-    const tp = all[target.ref] as { x: number; y: number };
+    const tp = near[target.ref] as { x: number; y: number };
     await page.mouse.click(tp.x, tp.y);
     const card = page.locator(".mapcard");
     await expect(card.getByRole("heading")).toHaveText(target.label);

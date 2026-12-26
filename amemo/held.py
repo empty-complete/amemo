@@ -125,8 +125,10 @@ def _sha(file: Path) -> str | None:
         return None
 
 
-def _search(folders: list[Path], name: str, size: int, digest: str) -> Path | None:
-    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток."""
+def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int = SEARCH_MAX,
+            cut: list | None = None) -> Path | None:
+    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток. limit — записей одной
+    папки; поиск, остановленный на нём, отмечается в cut (True)."""
     want = _nfc(name)
     same_size: list[Path] = []
     for folder in folders:
@@ -145,7 +147,9 @@ def _search(folders: list[Path], name: str, size: int, digest: str) -> Path | No
                 if _nfc(entry) == want and _sha(file) == digest:
                     return file
                 same_size.append(file)
-            if seen > SEARCH_MAX:
+            if seen > limit:
+                if cut is not None:
+                    cut.append(True)
                 break
     return next((f for f in same_size if _sha(f) == digest), None)
 
@@ -189,6 +193,34 @@ def _release(conn, digest: str) -> None:
         held.unlink(missing_ok=True)
 
 
+def settle(conn: psycopg.Connection, file: Path, digest: str, name: str) -> None:
+    """A file added by its path (6.3, point 2): in a place that counts, held bytes of the same digest are let go;
+    in a temporary folder or the trash the bytes are held all the same (a copy in held/, checked by digest), so the
+    file outlives the cleaning of that folder."""
+    if places.counts(file):
+        if conn.execute("SELECT 1 FROM object_held WHERE digest = %s", (digest,)).fetchone():
+            _release(conn, digest)
+        return
+    base = root()
+    if base is None:
+        return
+    target = base / _name(digest)
+    try:
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if not (target.is_file() and _sha(target) == digest):
+            part = base / (target.name + ".part")
+            shutil.copyfile(file, part)
+            if _sha(part) != digest:             # the file changed while it was copied: nothing is held
+                part.unlink(missing_ok=True)
+                return
+            os.replace(part, target)
+    except OSError:
+        return                                   # the file stays added with its place, as before
+    with conn.transaction():
+        conn.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, %s, %s, 'picker', %s) "
+                     "ON CONFLICT (digest) DO NOTHING", (digest, _nfc(name), target.stat().st_size, _now()))
+
+
 def _held(conn, digests: list[str] | None = None) -> list[tuple[str, str, int]]:
     if digests is None:
         return conn.execute("SELECT digest, name, size FROM object_held ORDER BY held_at").fetchall()
@@ -196,13 +228,16 @@ def _held(conn, digests: list[str] | None = None) -> list[tuple[str, str, int]]:
                         (list(digests),)).fetchall()
 
 
-def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str) -> int:
+def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, agent: str,
+                cut: list | None = None) -> int:
     """«Указать папку»: придержанные файлы, найденные в folder (имя, размер, отпечаток), получают место и
-    отпускаются. Вернуть число привязанных."""
+    отпускаются. Вернуть число привязанных. Папку назвал человек: предел — как у «Папка» (doc_jobs.FOLDER_MAX);
+    поиск, остановленный на нём, отмечается в cut."""
+    from .doc_jobs import FOLDER_MAX
     _remember(folder)
     bound = 0
     for digest, name, size in _held(conn):
-        found = _search([folder], name, size, digest)
+        found = _search([folder], name, size, digest, limit=FOLDER_MAX, cut=cut)
         if found is None:
             continue
         objects.add_file(conn, store, found, agent=agent)

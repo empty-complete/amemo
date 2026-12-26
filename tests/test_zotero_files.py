@@ -211,3 +211,51 @@ def test_a_file_from_zotero_is_read_by_programs_only_with_the_box_for_ai(kb, sto
     assert objects.person_only(kb, object_id) is True
     objects.set_agents(kb, object_id, True, by=PERSON)
     assert objects.person_only(kb, object_id) is False
+
+
+def test_show_in_folder_finds_a_file_from_zotero(kb, store, docs, zotero):
+    """zotero-7: «В папке» looked only at places of kind path and the documents folder, so a file from Zotero always
+    answered edition_not_in_documents although «Открыть» beside it worked."""
+    read_all(kb, store, docs, zotero)
+    object_id, n, _ = version_of(kb, FILE)
+    assert objects.edition_file(kb, docs, object_id, n, forbidden=(store.root,)) == zotero.file_path(FILE)
+
+
+def test_a_row_and_the_card_of_a_document_from_zotero_name_its_item(kb, store, docs, zotero):
+    """lit-34a joins: «В Zotero» on the row of «Документы» and on the card opens the item (zotero://select)."""
+    from amemo import document_list, visibility
+
+    read_all(kb, store, docs, zotero)
+    atom_id = kb.execute("SELECT atom_id FROM zotero_item WHERE item_key = %s AND attachment_key = ''",
+                         (REPORT,)).fetchone()[0]
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        got = document_list.rows(kb, store, limit=200)["items"]
+        card = document_list.card(kb, store, atom_id)
+    row = next(r for r in got if r["card"] == str(atom_id))
+    assert row["zotero"] == {"library": "user", "item": REPORT, "trash": False}
+    assert card["zotero"] == row["zotero"]
+
+
+def test_p11_2_the_tool_reads_a_file_of_zotero_only_with_the_box_keeps_nothing_and_names_no_path(
+        kb, store, docs, zotero, monkeypatch):
+    """lit-34a joins: amemo_document gives the pages of a file from Zotero only with «Для AI», reads them for the call
+    (object_text stays empty), never a path or a highlight; Zotero closed and the file gone — text_unavailable."""
+    import json
+
+    from amemo import document_tool
+
+    put_file(zotero, FILE, LATIN)
+    read_all(kb, store, docs, zotero)
+    object_id, _, digest = version_of(kb, FILE)
+    got = document_tool.read(kb, store, f"obj:{object_id}")
+    assert got["files"][0]["text"] is None
+    objects.set_agents(kb, object_id, True, by=PERSON)
+    got = document_tool.read(kb, store, f"obj:{object_id}", pages=[3])
+    assert got["files"][0]["text"]["pages"] == [{"page": 3, "text": LATIN[2]}]
+    assert text_rows(kb, digest) == 0
+    said = json.dumps(got, ensure_ascii=False)
+    assert str(zotero.file_path(FILE).parent) not in said and "highlight" not in said and "annotation" not in said
+    zotero.file_path(FILE).unlink()
+    monkeypatch.setattr(files, "BASE", "http://127.0.0.1:9/api/")              # Zotero closed
+    got = document_tool.read(kb, store, f"obj:{object_id}")
+    assert got["files"][0]["text"] is None and got["files"][0]["refused"] == "text_unavailable"

@@ -5,7 +5,7 @@
 // script. A long list is a job: «Готово 1 200 из 5 000» and «Стоп».
 import { Button } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { ApiError } from "../../api/errors";
@@ -76,9 +76,16 @@ export default function ReferenceWindow({
   const gost = !!picked && picked.origin === "shipped" && picked.id.startsWith("gost-");
   const source: ReferenceSource = text?.trim() ? { text } : given;
   const options = { style: style ?? "", order, language, latin: latin && !gost };
+  // a long list still printing with other options is stopped first: one list job runs at a time
+  const printing = useRef<string | null>(null);
   const answer = useQuery({
     queryKey: ["reference-list", source, options],
-    queryFn: () => referenceApi.list(source, options),
+    queryFn: async () => {
+      const before = printing.current;
+      printing.current = null;
+      if (before) await referenceApi.stop(before).catch(() => undefined);
+      return referenceApi.list(source, options);
+    },
     enabled: style !== null,
     retry: false,
   });
@@ -91,8 +98,15 @@ export default function ReferenceWindow({
   });
   const list: ReferenceList | undefined =
     answer.data && "lines" in answer.data ? answer.data : job.data?.list;
+  const state = job.data?.job.state;
   const running: ReferenceJob["job"] | null =
-    jobId && !job.data?.list && job.data?.job.state !== "failed" ? (job.data?.job ?? null) : null;
+    jobId && !job.data?.list && state !== "failed" && state !== "stopped" ? (job.data?.job ?? null) : null;
+  // stopped by «Стоп» or by a restart of the service: the count stays, «Продолжить» goes on from there
+  const stopped = jobId && !job.data?.list && state === "stopped" ? (job.data?.job ?? null) : null;
+  const runningId = running?.id ?? null;
+  useEffect(() => {
+    printing.current = runningId;
+  }, [runningId]);
   const failed =
     (answer.error instanceof ApiError && answer.error.code === "style_broken") ||
     job.data?.failed === "style_broken";
@@ -174,6 +188,17 @@ export default function ReferenceWindow({
                   onPress={() => void referenceApi.stop(running.id).then(() => job.refetch())}
                 >
                   {t("refs.do.stop")}
+                </Button>
+              </p>
+            ) : stopped ? (
+              <p className="refs__progress" role="status">
+                <span>{t("refs.done", { done: count(stopped.done), total: count(stopped.total) })}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => void referenceApi.resume(stopped.id).then(() => job.refetch())}
+                >
+                  {t("refs.do.continue")}
                 </Button>
               </p>
             ) : error ? (
