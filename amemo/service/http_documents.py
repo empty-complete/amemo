@@ -1,4 +1,8 @@
-"""Owner-only, ID-based document actions. No request accepts a local path."""
+"""Owner-only document actions by id. No request here accepts a local path: a path makes amemo read a file, so only
+«Добавить» takes one (amemo/service/http_add.py, spec 2026-12-24-amemo-literature-design, section 6.2): from the
+desktop app as a single-use ticket of its dialog, from a browser without the app only from the signed-in person.
+«Show in folder» finds the file itself, at its recorded place or in the documents folder, and hands its path to the
+desktop app under a ticket."""
 
 import os
 import shutil
@@ -51,8 +55,8 @@ def _ticket_root(state, name):
 
 
 def reveal_ticket(conn, state, docs, oid, version, item):
-    """«Show in folder»: the service itself finds the file of this edition in the documents folder — same size and
-    SHA-256 as the edition — and leaves its path for the desktop app under a single-use ticket. The page never sends
+    """«Show in folder»: the service itself finds the file of this edition at its recorded place or in the documents
+    folder — same size and SHA-256 as the edition — and leaves its path for the desktop app under a single-use ticket. The page never sends
     a path, and the object store is never shown: without such a file the answer is edition_not_in_documents."""
     if item["kind"] != "file" or type(version) is not int or version < 1:
         raise Refused("invalid_version")
@@ -138,7 +142,7 @@ async def endpoint(request):
             if path.endswith("/graph"):
                 return documents.atoms(conn, principal, oid, graph=True)
             if oid and not path.endswith("/atoms"):
-                return documents.document(conn, principal, oid)
+                return documents.document(conn, principal, oid, store=state.store)
             try:
                 offset = int(request.query_params.get("offset", "0"))
                 if not 0 <= offset < 2**31:
@@ -147,7 +151,7 @@ async def endpoint(request):
                 raise Refused("invalid_offset") from None
             if oid:
                 return documents.atoms(conn, principal, oid, offset)
-            return documents.catalog(conn, principal, offset=offset)
+            return documents.catalog(conn, principal, offset=offset, store=state.store)
 
     try:
         result = await _call(request, call)

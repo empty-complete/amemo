@@ -153,7 +153,9 @@ def test_active_reads_bodies_of_active_versions(pg, monkeypatch):
     monkeypatch.delenv("AMEMO_PACKS")
     db.prepare(pg)
     assert templates.active(pg) == active
-    activate_library(pg)
+    activate_library(pg)                                   # joins: the kinds only the crystal has stay
+    assert templates.active(pg) == active
+    activate_library(pg, replace=True)
     assert set(templates.active(pg)) == core
 
 

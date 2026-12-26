@@ -19,3 +19,125 @@
 .docs-notice p {
   margin: 0;
 }
+
+/* «Документы» (lit-6): the page, «Добавить», the rows */
+.docs-page {
+  display: grid;
+  gap: var(--s-md);
+  max-width: 56rem;
+  margin-inline: auto;
+  padding: var(--s-md);
+}
+.docs-page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-md);
+}
+.docs-page__head h1 {
+  margin: 0;
+}
+.docs-add {
+  display: grid;
+  gap: var(--s-xs);
+  min-width: 0;
+}
+.docs-add__path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-xs);
+}
+.docs-add__path label {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+.docs-add__path input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+}
+.docs-add__status:empty {
+  display: none;
+}
+.docs-add__status,
+.docs-add__refused {
+  margin: 0;
+}
+.docs-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.docs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+  padding: var(--s-xs) 0;
+  border-bottom: 1px solid var(--separator);
+}
+.docs-row__name {
+  display: inline-flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: var(--s-xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.docs-more {
+  justify-self: start;
+}
+
+/* the block «Файл» on the page of a document */
+.file-block__info,
+.file-block__do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+  margin: 0;
+}
+.file-block__more {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.file-block__more dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* «Папка» and the job with a count (lit-7) */
+.docs-add__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.job-bar {
+  display: grid;
+  gap: var(--s-xs);
+}
+.job-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+  padding: var(--s-xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.job-bar p {
+  margin: 0;
+}

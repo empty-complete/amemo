@@ -58,11 +58,12 @@ def test_every_mcp_tool_has_a_rule(tmp_path):
 
 
 def test_rule_totals(tmp_path):
-    """Итоги таблицы — те, что записаны в плане; новая строка меняет их осознанно."""
+    """Итоги таблицы — те, что записаны в плане; новая строка, открытая на сервере команды, меняет их осознанно.
+    Закрытые там строки (off) не считаются: их прибавляет каждая работа своей службы."""
     roles = [access.NAMES[access.HTTP[op].role] for op in _ops(_app(tmp_path))]
-    assert {r: roles.count(r) for r in set(roles)} == {"none": 7, "reader": 62, "member": 21, "admin": 32, "off": 190}
+    assert {r: roles.count(r) for r in set(roles) - {"off"}} == {"none": 7, "reader": 62, "member": 21, "admin": 32}
     tools = [access.NAMES[rule.role] for rule in access.TOOLS.values()]
-    assert {r: tools.count(r) for r in set(tools)} == {"reader": 14, "member": 11, "off": 15}
+    assert {r: tools.count(r) for r in set(tools) - {"off"}} == {"reader": 14, "member": 11}
 
 
 def test_unknown_route_and_missing_rule_are_refused():

@@ -49,7 +49,7 @@ def _manage(conn, oid, allowed):
     ).fetchone()[0]
 
 
-def catalog(conn, owner, *, offset=0, only=None, limit=30):
+def catalog(conn, owner, *, offset=0, only=None, limit=30, store=None):
     if visibility.current() is None:
         raise Refused("scope_unavailable", 403)
     main = crystals.main_id(conn)
@@ -111,13 +111,16 @@ def catalog(conn, owner, *, offset=0, only=None, limit=30):
                 count=count,
                 manage=manage,
                 archived=bool(archived),
+                # where the file of the latest version lies (lit-6): copy, in_place, not_found; None — no file
+                **({"state": objects.file_state(conn, store, oid, n) if kind == "file" else None}
+                   if store is not None else {}),
             )
         )
     return {"items": items, "next": offset + limit if len(rows) > limit else None}
 
 
-def document(conn, owner, oid, *, manage=False):
-    found = catalog(conn, owner, only=oid)["items"]
+def document(conn, owner, oid, *, manage=False, store=None):
+    found = catalog(conn, owner, only=oid, store=store)["items"]
     if not found or found[0]["archived"]:
         raise Refused("not_found", 404)
     item = found[0]

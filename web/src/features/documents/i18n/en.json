@@ -3,6 +3,33 @@
     "notice": {
       "no_copy": "amemo no longer copies files.",
       "kept": "Earlier copies are in place."
+    },
+    "title": "Documents",
+    "do": {
+      "add": "Add",
+      "folder": "Folder"
+    },
+    "empty": "No documents.",
+    "added": "Added: {{count}}",
+    "path": "Path",
+    "old_app": "Update the app.",
+    "file": {
+      "title": "File",
+      "info": "{{type}} · {{pages}} pp. · {{size}}",
+      "do": {
+        "more": "More",
+        "open": "Open",
+        "reveal": "In folder",
+        "ai": "For AI"
+      },
+      "fingerprint": "Fingerprint"
+    },
+    "jobs": {
+      "read": "Read {{done}} of {{total}}",
+      "do": {
+        "stop": "Stop",
+        "continue": "Continue"
+      }
     }
   }
 }
