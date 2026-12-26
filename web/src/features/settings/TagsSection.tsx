@@ -13,6 +13,7 @@ import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { rememberCrystal } from "../crystals/choice";
+import { useReferenceWindow } from "../references/open";
 import { knownSpelling } from "../write/tagPool";
 import { settingsWindow } from "./store";
 import { TagMergeDialog } from "./TagMergeDialog";
@@ -45,6 +46,7 @@ export function TagsSection() {
   const [merge, setMerge] = useState<Merge | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const pencils = useRef(new Map<string, HTMLButtonElement | null>());
+  const references = useReferenceWindow();
   const search = useRef<HTMLInputElement>(null);
   const field = useRef<HTMLInputElement>(null);
   // where the focus goes once the list has the new names and no dialog holds it: a tag's pencil, or the search (null)
@@ -267,6 +269,11 @@ export function TagsSection() {
                   </span>
                   <span className="cryrow__acts">
                     <span className="cryrow__count">{t("records.count", { count: x.count })}</span>
+                    <IconButton
+                      icon="text"
+                      label={`${t("refs.do.list")}: #${x.tag}`}
+                      onPress={() => references.open({ tag: x.tag })}
+                    />
                     {editable && (
                       <IconButton
                         icon="pencil"
@@ -309,6 +316,7 @@ export function TagsSection() {
           onConfirm={() => void send(merge.from, merge.target, true)}
         />
       )}
+      {references.window}
     </div>
   );
 }

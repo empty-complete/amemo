@@ -1,0 +1,72 @@
+// The window «Список» against the real service (literature 8.4, lit-23b; П8.30): one card, reached from the record
+// selection bar, from the menu of its folder and from the row of its tag in Settings → Tags.
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Page, test } from "@playwright/test";
+
+const BIB = {
+  type: "article-journal",
+  language: "en",
+  title: "Molecular structure of nucleic acids",
+  author: [{ family: "Watson", given: "J. D." }],
+  "container-title": "Nature",
+  volume: "171",
+  page: "737-738",
+  issued: { "date-parts": [[1953]] },
+};
+
+async function card(page: Page, tag: string, folder: string) {
+  await page.goto("./");
+  const headers = { origin: new URL(page.url()).origin };
+  const sent = await page.request.post("/api/v1/submit", {
+    headers,
+    data: {
+      proposals: [
+        { payload: { ref: "@c", kind: "document", label: { en: "Watson 1953" }, bib: BIB, tags: [tag] } },
+      ],
+    },
+  });
+  expect(sent.ok(), await sent.text()).toBe(true);
+  const ref = (await sent.json()).records[0].ref as string;
+  const moved = await page.request.patch(`/api/v1/records/${ref}/folder`, { headers, data: { folder } });
+  expect(moved.ok(), await moved.text()).toBe(true);
+  return ref;
+}
+
+async function seesTheLine(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Список литературы" });
+  await expect(dialog.getByText(/^\[1\] J\.D\. Watson, Molecular structure/)).toBeVisible();
+  await expect(dialog.getByRole("button", { name: /Стиль$/ })).toContainText("Elsevier");
+  return dialog;
+}
+
+test("П8.30: the list from records, from a folder and from a tag", async ({ page }) => {
+  const n = Date.now() % 1_000_000;
+  const tag = `lit${n}`;
+  const folder = `Литература ${n}`;
+  await card(page, tag, folder);
+
+  await page.goto(`./records?folder=${encodeURIComponent(folder)}`);
+  await page.getByRole("checkbox").first().check();
+  await page.getByRole("toolbar").getByRole("button", { name: "Список", exact: true }).click();
+  const dialog = await seesTheLine(page);
+  const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
+  expect(audit.violations.map((v) => v.id)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  const nav = page.getByRole("navigation", { name: "Разделы" });
+  await nav.getByRole("link", { name: new RegExp(`^${folder} \\d+$`) }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Список", exact: true }).click();
+  await seesTheLine(page);
+  await page.keyboard.press("Escape");
+
+  await page.goto("./settings");
+  await page
+    .getByRole("navigation", { name: "Разделы настроек" })
+    .getByRole("button", { name: "Теги", exact: true })
+    .click();
+  const tags = page.getByRole("region", { name: "Теги", exact: true });
+  await tags.getByRole("searchbox", { name: "Найти тег" }).fill(tag);
+  await tags.getByRole("button", { name: `Список: #${tag}` }).click();
+  await seesTheLine(page);
+});

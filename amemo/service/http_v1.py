@@ -887,11 +887,24 @@ async def create_task(request: Request) -> JSONResponse:
 
 # --- submit ---
 
+def _typed(request: Request, proposals) -> bool:
+    """net-11, строка 1 таблицы «Чья подпись у текста»: человек своей службы набрал тексты в редакторе — запрос
+    проходит session.person_only, и в каждом предложении есть текст и нет restore_revision, room и together."""
+    try:
+        session.person_only(request, "typing")
+    except problems.Problem:
+        return False
+    return isinstance(proposals, list) and bool(proposals) and all(
+        isinstance(p, dict) and isinstance(p.get("payload"), dict) and p["payload"]
+        and not any(k in p for k in ("restore_revision", "room", "together")) for p in proposals)
+
+
 async def submit(request: Request) -> JSONResponse:
     body = await _body(request)
     if api.CREDIT_INPUT_FIELDS.intersection(body):
         raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
+    team = getattr(request.state, "team", None)
     room = None
     if state.team and await run_in_threadpool(_replayed, request, body.get("client_key")):
         if isinstance(body.get("proposals"), list):    # the receipt answers; the room is not asked again
@@ -909,6 +922,7 @@ async def submit(request: Request) -> JSONResponse:
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
         client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))

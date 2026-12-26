@@ -942,7 +942,8 @@ def _store(conn: psycopg.Connection, url: str, made: dict, name: str | None, mov
                          "WHERE name = %s)", (old[0],))
             conn.execute("DELETE FROM sync_parked WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
             conn.execute("DELETE FROM sync_fetch WHERE remote = (SELECT id FROM remote WHERE name = %s)", (old[0],))
-            from . import sync
+            from . import people_net, sync           # список визиток — тоже с начала (net-12)
+            people_net.forget(conn, conn.execute("SELECT id FROM remote WHERE name = %s", (old[0],)).fetchone()[0])
             sync.mirror(conn, conn.execute("SELECT id FROM remote WHERE name = %s", (old[0],)).fetchone()[0])
         return get(conn, old[0])
     rid = uuid7()

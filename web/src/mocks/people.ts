@@ -53,7 +53,42 @@ function sample(): Row[] {
   ];
 }
 
-export const peopleMock = { rows: sample(), reset: () => (peopleMock.rows = sample()) };
+type Own = {
+  id: string | null;
+  draft: { about?: string; where?: string[]; was?: string[] };
+  card: { name: string | null; about: string | null; at: string | null; gone: boolean } | null;
+  crystals: { remote: string; crystal: string; want: boolean; result: string | null }[];
+  name_changed: boolean;
+  /** the secret is locked: «Показать» without a password answers 409 key_needed */
+  locked?: boolean;
+};
+const LAB_REMOTE = "0193b000-0000-7000-8000-00000000c001";
+const KITCHEN_REMOTE = "0193b000-0000-7000-8000-00000000c002";
+function own(): Own {
+  return {
+    id: null,
+    draft: {},
+    card: null,
+    crystals: [
+      { remote: LAB_REMOTE, crystal: "Лаборатория", want: false, result: null },
+      { remote: KITCHEN_REMOTE, crystal: "Кухня", want: false, result: null },
+    ],
+    name_changed: false,
+  };
+}
+
+export const peopleMock = {
+  rows: sample(),
+  own: own(),
+  reset: () => {
+    peopleMock.rows = sample();
+    peopleMock.own = own();
+  },
+};
+const ownView = () => {
+  const { locked: _, ...rest } = peopleMock.own;
+  return rest;
+};
 
 const view = (r: Row) => ({
   who: r.who,
@@ -109,6 +144,31 @@ function page(who: string) {
 }
 
 export const peopleHandlers = [
+  http.get("/api/v1/people/me", () => HttpResponse.json(ownView())),
+  http.put("/api/v1/people/me", async ({ request }) => {
+    const body = (await request.json()) as Own["draft"];
+    peopleMock.own.draft = { about: body.about ?? "", where: body.where ?? [], was: body.was ?? [] };
+    return HttpResponse.json(peopleMock.own.draft);
+  }),
+  http.post("/api/v1/people/me/show", async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { opener?: { password?: string } };
+    const o = peopleMock.own;
+    if (o.locked && !body.opener)
+      return HttpResponse.json(
+        { type: "about:blank", title: "The key is needed", status: 409, code: "key_needed" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
+    o.id = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
+    o.card = { name: db.person.name, about: o.draft.about ?? null, at: "2026-12-24", gone: false };
+    for (const c of o.crystals) c.want = (o.draft.where ?? []).includes(c.remote);
+    return HttpResponse.json(ownView());
+  }),
+  http.post("/api/v1/people/me/remove", () => {
+    const o = peopleMock.own;
+    if (o.card) o.card = { ...o.card, gone: true };
+    for (const c of o.crystals) c.want = false;
+    return HttpResponse.json(ownView());
+  }),
   http.get("/api/v1/people", () => {
     const rows = peopleMock.rows;
     const shown = rows.filter(

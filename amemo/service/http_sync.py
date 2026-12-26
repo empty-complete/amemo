@@ -334,6 +334,7 @@ ROUTES = [
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),
     Route(f"{TEAM}/me", _team_proxy("me"), methods=["PUT"]),
+    Route(f"{TEAM}/people/{{card}}", _team_proxy("people/{card}"), methods=["DELETE", "PUT"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
     Route(f"{API}/sync/keys", sync_keys, methods=["GET"]),
     Route(f"{API}/sync/keys", sync_keys_put, methods=["PUT"]),

@@ -67,11 +67,13 @@ def test_the_field_room_never_reaches_the_server(monkeypatch):
     sent = {}
     monkeypatch.setattr(api, "_sync_route", lambda *a: (types.SimpleNamespace(), True))
     monkeypatch.setattr(sync, "server_numbers", lambda conn, proposals: proposals)
-    monkeypatch.setattr(sync, "forward", lambda conn, remote, method, path, body, agent: sent.update(body) or {})
+    monkeypatch.setattr(sync, "forward", lambda conn, remote, method, path, body, agent, sign_as:
+                        sent.update(body, sign_as=sign_as) or {})
     monkeypatch.setattr(api, "_catch_up", lambda *a: None)
     proposals = [{"target": "atom", "record_id": RECORD, "payload": {"kind": "note"}, "room": "r1"}]
     api.submit(types.SimpleNamespace(), None, None, agent="person:me", proposals=proposals)
     assert "room" not in sent["proposals"][0] and sent["proposals"][0]["record_id"] == RECORD
+    assert sent["sign_as"] is None          # written by two people: no signature of one of them
 
 
 def _relay_with_reader(monkeypatch):

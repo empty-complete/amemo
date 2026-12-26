@@ -773,6 +773,8 @@ def test_new_version_between_objects_and_write_gives_source_changed(pg, pg2, mon
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     refs = _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
+    # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
+    _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
     with (docs / "заметка.md").open("a", encoding="utf-8") as f:
         f.write("\nДобавлено позже.\n")
     adopt, versions = objects.adopt, []
@@ -918,6 +920,8 @@ def test_ingest_during_write_waits_and_marks_written_revision(pg, pg2, monkeypat
     _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
     refs = _seed(pg, store, docs)
     _export(pg, store, tmp_path / "b")
+    # a bundle of an older amemo names the place of the file: a changed file there is its next version here too
+    _rewrite(tmp_path / "b", "objects.jsonl", lambda row: {**row, "logical_paths": ["заметка.md"]})
     with (docs / "заметка.md").open("a", encoding="utf-8") as f:
         f.write("\nДобавлено позже.\n")
     app = f"amemo-ingest-{time.monotonic_ns()}"

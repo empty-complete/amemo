@@ -1,0 +1,62 @@
+{
+ "about": "Expected lines of amemo/cite/gost.py for tests/fixtures/cite/cards.json, one set per edition. Written and checked by hand against the rules in the docstring of gost.py; not copied from the standards.",
+ "lines": {
+  "2018": {
+   "article_ru": "Колмогоров, А. Н. Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса / А. Н. Колмогоров // Доклады Академии наук СССР. – 1941. – Т. 30, № 4. – С. 299–303. – Текст : непосредственный.",
+   "article_en": "Watson, J. D. Molecular structure of nucleic acids : a structure for deoxyribose nucleic acid / J. D. Watson, F. H. C. Crick // Nature. – 1953. – Vol. 171, no. 4356. – P. 737–738. – DOI: 10.1038/171737a0. – Text : unmediated.",
+   "book_1": "Фихтенгольц, Г. М. Курс дифференциального и интегрального исчисления. Т. 1 / Г. М. Фихтенгольц. – 8-е изд. – Москва : Физматлит, 2003. – 680 с. – Текст : непосредственный.",
+   "book_3": "Goodfellow, I. Deep learning / I. Goodfellow, Y. Bengio, A. Courville. – Cambridge, MA : MIT Press, 2016. – 775 p. – ISBN 978-0-262-03561-3. – Text : unmediated.",
+   "book_4": "Introduction to algorithms / T. H. Cormen, C. E. Leiserson, R. L. Rivest, C. Stein. – 3rd ed. – Cambridge, MA : MIT Press, 2009. – 1292 p. – Text : unmediated.",
+   "book_5": "Bayesian data analysis / A. Gelman, J. B. Carlin, H. S. Stern [et al.]. – 3rd ed. – Boca Raton : CRC Press, 2013. – 667 p. – Text : unmediated.",
+   "chapter": "Hoare, C. A. R. Notes on data structuring / C. A. R. Hoare // Structured programming. – London : Academic Press, 1972. – P. 83–174. – Text : unmediated.",
+   "paper": "Brin, S. The anatomy of a large-scale hypertextual Web search engine / S. Brin, L. Page // Seventh International World Wide Web Conference. – Brisbane, 1998. – P. 107–117. – Text : unmediated.",
+   "standard": "СП 20.13330.2016. Нагрузки и воздействия : свод правил. – Москва : Стандартинформ, 2018. – 95 с. – Текст : непосредственный.",
+   "thesis": "Shannon, C. E. A symbolic analysis of relay and switching circuits : Master's thesis / C. E. Shannon ; Massachusetts Institute of Technology. – Cambridge, MA, 1940. – Text : unmediated.",
+   "thesis_abstract": "Перельман, Г. Я. Седловые поверхности в евклидовых пространствах : автореферат диссертации на соискание ученой степени кандидата физико-математических наук / Г. Я. Перельман. – Ленинград, 1990. – Текст : непосредственный.",
+   "report": "Bush, V. Science, the endless frontier : a report to the President / V. Bush. – Washington : United States Government Printing Office, 1945. – 184 p. – Text : unmediated.",
+   "patent": "Patent No. 174465 US. Improvement in telegraphy : publ. 07.03.1876 / A. G. Bell. – Text : unmediated.",
+   "law": "О персональных данных : федеральный закон № 152-ФЗ от 27.07.2006 // Собрание законодательства Российской Федерации. – 2006. – № 31. – Ст. 3451. – Текст : непосредственный.",
+   "webpage": "Научная электронная библиотека eLIBRARY.RU : [сайт]. – URL: https://elibrary.ru/ (дата обращения: 24.12.2026). – Текст : электронный.",
+   "deposited": "Иванова, М. П. Расчёт стеклянных рёбер на устойчивость / М. П. Иванова ; Московский государственный строительный университет. – Москва, 2001. – 24 с. – Деп. в ВИНИТИ 12.03.2001, № 612-В2001. – Текст : непосредственный.",
+   "sparse": "Записка о кристаллах. – Текст : непосредственный."
+  },
+  "2003": {
+   "article_ru": "Колмогоров, А. Н. Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса / А. Н. Колмогоров // Доклады Академии наук СССР. – 1941. – Т. 30, № 4. – С. 299–303.",
+   "article_en": "Watson, J. D. Molecular structure of nucleic acids : a structure for deoxyribose nucleic acid / J. D. Watson, F. H. C. Crick // Nature. – 1953. – Vol. 171, no. 4356. – P. 737–738.",
+   "book_1": "Фихтенгольц, Г. М. Курс дифференциального и интегрального исчисления. Т. 1 / Г. М. Фихтенгольц. – 8-е изд. – М. : Физматлит, 2003. – 680 с.",
+   "book_3": "Goodfellow, I. Deep learning / I. Goodfellow, Y. Bengio, A. Courville. – Cambridge, MA : MIT Press, 2016. – 775 p. – ISBN 978-0-262-03561-3.",
+   "book_4": "Introduction to algorithms / T. H. Cormen, C. E. Leiserson, R. L. Rivest, C. Stein. – 3rd ed. – Cambridge, MA : MIT Press, 2009. – 1292 p.",
+   "book_5": "Bayesian data analysis / A. Gelman, J. B. Carlin, H. S. Stern [et al.]. – 3rd ed. – Boca Raton : CRC Press, 2013. – 667 p.",
+   "chapter": "Hoare, C. A. R. Notes on data structuring / C. A. R. Hoare // Structured programming. – London : Academic Press, 1972. – P. 83–174.",
+   "paper": "Brin, S. The anatomy of a large-scale hypertextual Web search engine / S. Brin, L. Page // Seventh International World Wide Web Conference. – Brisbane, 1998. – P. 107–117.",
+   "standard": "СП 20.13330.2016. Нагрузки и воздействия : свод правил. – М. : Стандартинформ, 2018. – 95 с.",
+   "thesis": "Shannon, C. E. A symbolic analysis of relay and switching circuits : Master's thesis / C. E. Shannon ; Massachusetts Institute of Technology. – Cambridge, MA, 1940.",
+   "thesis_abstract": "Перельман, Г. Я. Седловые поверхности в евклидовых пространствах : автореферат диссертации на соискание ученой степени кандидата физико-математических наук / Г. Я. Перельман. – Л., 1990.",
+   "report": "Bush, V. Science, the endless frontier : a report to the President / V. Bush. – Washington : United States Government Printing Office, 1945. – 184 p.",
+   "patent": "Patent No. 174465 US. Improvement in telegraphy : publ. 07.03.1876 / A. G. Bell.",
+   "law": "О персональных данных : федеральный закон № 152-ФЗ от 27.07.2006 // Собрание законодательства Российской Федерации. – 2006. – № 31. – Ст. 3451.",
+   "webpage": "Научная электронная библиотека eLIBRARY.RU [Электронный ресурс]. – Режим доступа: https://elibrary.ru/ (дата обращения: 24.12.2026).",
+   "deposited": "Иванова, М. П. Расчёт стеклянных рёбер на устойчивость / М. П. Иванова ; Московский государственный строительный университет. – М., 2001. – 24 с. – Деп. в ВИНИТИ 12.03.2001, № 612-В2001.",
+   "sparse": "Записка о кристаллах."
+  },
+  "2008": {
+   "article_ru": "Колмогоров А. Н. Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса // Доклады Академии наук СССР. 1941. Т. 30, № 4. С. 299–303.",
+   "article_en": "Watson J. D. Molecular structure of nucleic acids : a structure for deoxyribose nucleic acid / J. D. Watson, F. H. C. Crick // Nature. 1953. Vol. 171, no. 4356. P. 737–738.",
+   "book_1": "Фихтенгольц Г. М. Курс дифференциального и интегрального исчисления. Т. 1. 8-е изд. М. : Физматлит, 2003. 680 с.",
+   "book_3": "Goodfellow I. Deep learning / I. Goodfellow, Y. Bengio, A. Courville. Cambridge, MA : MIT Press, 2016. 775 p.",
+   "book_4": "Introduction to algorithms / T. H. Cormen [et al.]. 3rd ed. Cambridge, MA : MIT Press, 2009. 1292 p.",
+   "book_5": "Bayesian data analysis / A. Gelman [et al.]. 3rd ed. Boca Raton : CRC Press, 2013. 667 p.",
+   "chapter": "Hoare C. A. R. Notes on data structuring // Structured programming. London : Academic Press, 1972. P. 83–174.",
+   "paper": "Brin S. The anatomy of a large-scale hypertextual Web search engine / S. Brin, L. Page // Seventh International World Wide Web Conference. Brisbane, 1998. P. 107–117.",
+   "standard": "СП 20.13330.2016. Нагрузки и воздействия : свод правил. М. : Стандартинформ, 2018. 95 с.",
+   "thesis": "Shannon C. E. A symbolic analysis of relay and switching circuits : Master's thesis / Massachusetts Institute of Technology. Cambridge, MA, 1940.",
+   "thesis_abstract": "Перельман Г. Я. Седловые поверхности в евклидовых пространствах : автореферат диссертации на соискание ученой степени кандидата физико-математических наук. Л., 1990.",
+   "report": "Bush V. Science, the endless frontier : a report to the President. Washington : United States Government Printing Office, 1945. 184 p.",
+   "patent": "Patent No. 174465 US. Improvement in telegraphy : publ. 07.03.1876 / A. G. Bell.",
+   "law": "О персональных данных : федеральный закон № 152-ФЗ от 27.07.2006 // Собрание законодательства Российской Федерации. 2006. № 31. Ст. 3451.",
+   "webpage": "Научная электронная библиотека eLIBRARY.RU [Электронный ресурс]. URL: https://elibrary.ru/ (дата обращения: 24.12.2026).",
+   "deposited": "Иванова М. П. Расчёт стеклянных рёбер на устойчивость / Московский государственный строительный университет. М., 2001. 24 с. Деп. в ВИНИТИ 12.03.2001, № 612-В2001.",
+   "sparse": "Записка о кристаллах."
+  }
+ }
+}

@@ -30,6 +30,7 @@ function row(n: number, over: Partial<Row>): Row {
     pages: 12,
     records: 0,
     proposals: 0,
+    digest: null,
     ...over,
   };
 }

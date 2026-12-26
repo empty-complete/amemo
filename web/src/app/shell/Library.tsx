@@ -31,6 +31,7 @@ import { ExportForm } from "../../features/bundles/ExportForm";
 import { type Crystal, useCrystal } from "../../features/crystals/choice";
 import { DraftsEntry } from "../../features/drafts/DraftsEntry";
 import { recordPath } from "../../features/records/RecordList";
+import { useReferenceWindow } from "../../features/references/open";
 import { MoveDialog } from "../../features/write/MoveDialog";
 import { useMoveRecord, useMoveRecords } from "../../features/write/move";
 import { Icon } from "../../ui/icons";
@@ -627,6 +628,7 @@ export function Library() {
   const [moving, setMoving] = useState<string[] | null>(null);
   const area = useRef<HTMLDivElement>(null);
   const folderMove = useFolderMove(tree.data?.folders);
+  const references = useReferenceWindow();
   const dropFolder = person && session.data?.can_write ? folderMove.drop : undefined;
   const { dropProps, isDropTarget } = useTreeDrop(area, null, t("folders.unfiled"), dropFolder);
   const count = useTreePick().size;
@@ -644,6 +646,7 @@ export function Library() {
         { id: "note", label: t("folders.new_note") },
         ...(person ? [{ id: "child", label: t("folders.new_inside") }] : []),
         { id: "list", label: t("folders.open_list") },
+        { id: "references", label: t("refs.do.list") },
         ...(person ? ["-" as const, { id: "rename", label: t("folders.rename") }] : []),
         ...(dropFolder ? [{ id: "move_folder", label: t("folders.move_action") }] : []),
         ...(person ? [{ id: "delete", label: t("folders.delete") }] : []),
@@ -676,6 +679,7 @@ export function Library() {
     if (k === "rename" && f) setEdit({ path: f.path, mode: "rename" });
     if (k === "move_folder" && f && dropFolder) folderMove.choose(f.path);
     if (k === "list") navigate({ to: "/records", search: { folder: f?.path } as never });
+    if (k === "references" && f) references.open({ folder: f.path });
     if (k === "all") navigate({ to: "/records" });
     if (k === "import") navigate({ to: "/bundles", search: { tab: "import" } as never });
     if (k === "collapse") collapseAll();
@@ -818,6 +822,7 @@ export function Library() {
         }}
       />
       {folderMove.dialog}
+      {references.window}
     </section>
   );
 }

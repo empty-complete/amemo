@@ -2,13 +2,13 @@
 раздел 6.2): П6.3, П6.27, П6.36."""
 import json
 
-from amemo.service import http_add, tickets
+from amemo.service import http_add, http_held, tickets
 
 PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
 ADD = "/api/v1/documents/add"
 # every address that takes a path or a ticket of the dialog; a new one fails here until it is checked below
-CHECKED = {("POST", ADD)}
+CHECKED = {("POST", ADD), ("POST", "/api/v1/documents/find")}
 
 
 def _client(serve, tmp_path, **env):
@@ -22,7 +22,8 @@ def _person(client):
 
 def test_p6_3_p6_36_a_path_comes_only_from_the_person_and_the_app_service_takes_only_a_ticket(
         serve, pg, tmp_path, monkeypatch):
-    taking = {(m, r.path) for r in http_add.ROUTES for m in (r.methods or ()) if m == "POST"}
+    taking = {(m, r.path) for r in (*http_add.ROUTES, *http_held.ROUTES) for m in (r.methods or ())
+              if m == "POST" and r.path.endswith(("/add", "/find"))}
     assert taking == CHECKED
     file = tmp_path / "a.pdf"
     file.write_bytes(PDF)
