@@ -367,11 +367,12 @@ def preload(package: str = PACKAGE) -> list[tuple[str, str]]:
 def self_check(settings) -> dict:
     """Проверка этой версии кода на рабочей базе без записи: импорт всего пакета, сборка приложения и /ui, миграции
     в транзакции с откатом (db.rehearse), образец подписи RFC 10073 (keys.self_check: подпись на этом компьютере не
-    работает — версия не ставится). Ответ: version, migrations (новые для базы), ui (есть ли сборка веба), keys."""
+    работает — версия не ставится). Ответ: version, migrations (новые для базы), ui (есть ли сборка веба), keys,
+    keys_folder_open (папка личного ключа, открытая другим пользователям, или null)."""
     failed = preload()
     if failed:
         raise RuntimeError("Could not import: " + "; ".join(f"{name} ({why})" for name, why in failed))
-    from . import db, keys
+    from . import db, keyfile, keys
     from .service import app as app_
     from .service import problems, ui
 
@@ -388,7 +389,8 @@ def self_check(settings) -> dict:
         migrations = db.rehearse(conn)
     finally:
         conn.close()
-    return {"version": __version__, "migrations": migrations, "ui": has_ui, "keys": signing["result"]}
+    return {"version": __version__, "migrations": migrations, "ui": has_ui, "keys": signing["result"],
+            "keys_folder_open": keyfile.open_to_others(settings.state)}
 
 
 def run_check(settings, out=None, err=None) -> int:
