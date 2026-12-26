@@ -477,7 +477,11 @@ export function AgentChat({
           {selected && (
             <p className="chat-model">
               {mark && <ProviderMark id={mark} size={20} className="provmark--inline" />}
-              <span>{[selected.model, effort].filter(Boolean).join(" · ")}</span>
+              <span>
+                {[selected.model, effort && t(`chat.effort.${effort}`, { defaultValue: effort })]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </p>
           )}
         </div>

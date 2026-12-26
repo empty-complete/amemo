@@ -132,6 +132,34 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 }, 15_000);
 
+test("the header names the model's effort in words of the interface", async () => {
+  await i18n.changeLanguage("ru");
+  const agent = (slot: string, on: boolean) => ({
+    slot,
+    connected: on,
+    client: on ? "codex" : "",
+    model: on ? "gpt-5.5" : "",
+    effort: on ? "high" : null,
+    source: "settings",
+    available: on,
+    reason: on ? null : "agent_not_connected",
+  });
+  server.use(
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        enabled: false,
+        paused: false,
+        independent_review: false,
+        activity: { state: "idle", reason: null },
+        agents: [agent("linker", true), agent("reviewer", false)],
+      }),
+    ),
+  );
+  await renderWithApp(<AgentChat />);
+  expect(await screen.findByText("gpt-5.5 · Высокое")).toBeInTheDocument();
+  expect(screen.queryByText(/· high$/)).toBeNull();
+});
+
 test("shows source links on replies and leaves private history hidden from other users", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
   const { unmount } = await renderWithApp(<AgentChat />);
