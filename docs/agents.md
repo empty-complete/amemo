@@ -19,6 +19,8 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 | `amemo_get(refs)` | Step 3: full records with body, sources, status and open items; up to 20 references per call |
 | `amemo_browse(query? \| ref?, revision?, crystal?)` | Find records, or open one with its neighbours |
 | `amemo_card(ref)` | Properties of a record by its kind's profile, `amem.card/2` |
+| `amemo_references(refs? \| keys? \| text?, style?, order?, language?, latin?, format?)` | A reference list, as the **List** window makes it, for the cards the records cite, for cite labels or for the labels `[@a]` and `\cite{a}` in a text. `style`: `elsevier-with-titles` (default), `elsevier-harvard`, `apa`, `ieee`, `nlm-citation-sequence`, `chicago-author-date`, `gost-2018`, `gost-2003`, `gost-2008`; another one answers `style_unknown`. `format: bibtex`, `ris` or `csl` gives the cards as a file, without paths |
+| `amemo_document(ref?, pages?, cursor?)` | A document card: fields with their origin, open proposals, facts of the file. Page text only for a file under the documents folder or one ticked **For AI**: at most 5 pages and 20,000 characters a call, by default the first two and the last. Without `ref`: the next 20 draft cards to fill through `amemo_submit` |
 | `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through the automatic check. Without `crystal` it goes to the crystal the project is bound to (`.amemo.toml`), otherwise to the crystal for notes from agents (named «От AI», From AI, by default; change it in Settings → Catalyst → Where notes go) |
 | `amemo_news(crystal?, topic?, limit?, everything?)` | What other people and their models did since the person last read the crystal; never marks it read |
 | `amemo_helpful(retrieval_id, refs)` | Mark the records that helped |
@@ -42,6 +44,11 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
   can search, and write tools answer `read_only`. A header that disagrees with the token's model agent is refused.
 - **Usefulness.** `amemo_helpful` marks records only from a search of the same session (or, for clients without
   sessions, of the same agent and login); someone else's `retrieval_id` answers `forbidden`.
+- **Documents.** A source cites a file by its path from the root of the documents folder or by `obj:`. An absolute
+  path works only for a place a person added to a document ticked **For AI**. Any other absolute path is refused with
+  `add_in_amemo` and leaves a line at the top of **Documents** («Claude Code просит: paper.pdf», Claude Code asks: …);
+  the file is not read before the person presses **Add**. `amemo_references` and `amemo_document` are closed to cloud
+  chats.
 - **Query log.** Explicit searches (`amemo search`, `amemo_search`, `amemo_similar`) add a line to
   `AMEMO_STATE/queries.jsonl`; reading steps do not.
 

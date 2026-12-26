@@ -47,16 +47,8 @@
 > When amemo updates itself, it makes a backup before it changes the database. If you update by hand, make a backup
 > first: `amemo backup create`.
 
-**New in 0.1.0a19.**
-
-- **Versions of one record.** A record in your own and in a cloud crystal keeps its versions. You can compare them,
-  merge them and send them to others.
-- **Private key.** Settings → Profile → **Private key** → **Make**. The key signs your records and stays with you
-  only: a password-protected file and 12 words.
-- **A server by invitation.** The server of a cloud crystal is installed from a ready Docker image. A member pastes
-  the invitation link into Settings → Crystals → **Connect a crystal**.
-- **Files stay in their place.** amemo no longer copies files from the documents folder. It remembers where a file
-  lies and its fingerprint. Earlier copies stay.
+**New in 0.1.0a19:** [documents and sources](#documents-and-sources), [people and the private
+key](#people-and-the-private-key), [writing together and a network of crystals](#cloud-crystals-and-working-as-a-team).
 
 ## Download and install
 
@@ -158,10 +150,43 @@ other records.
   → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
 - **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
   **Later**. On a record page **More → Merge with…** does the same. A merge can be undone.
-- **Documents and search.** Settings → Documents and search: the documents folder, semantic search and scan
-  recognition. <kbd>Ctrl</kbd>+<kbd>K</kbd> searches the crystal and opens commands.
+- **Search.** Settings → Documents and search: semantic search and scans. <kbd>Ctrl</kbd>+<kbd>K</kbd> opens commands.
 - **History.** The **Changes** page shows what people and agents wrote; **Revert the batch** undoes everything an
   agent wrote in one go. Bundles of records are exported and imported in Settings → Crystals → **Import and export**.
+
+## Documents and sources
+
+The **Documents** section is in the left column. Press **Add** or **Folder**: the file stays where it lies, and amemo
+keeps its card, place, fingerprint and quotes. A copy of a file appears only after **Keep copy**.
+
+- **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
+  only the file name is known; **Create** makes one without a file. Fields come from the file, from a pattern and from
+  **Look up**. What a machine may not write by itself waits for **Accept** or **No**.
+- **Quotes.** The text of the pages stays on this computer and shows a quote without the file. **Forget text** erases
+  it; the quotes stay. amemo knows a moved file by its fingerprint and says **Not found** when it cannot find it.
+- **Reference list.** Choose documents, press **List**, then **Copy** or **For LaTeX**. Elsevier comes first; beside it
+  are Elsevier author–date, APA 7, IEEE, Vancouver, Chicago 18 and three GOST styles. Your own CSL styles are in
+  Settings → **Styles**: **From file**, **More styles**, **Restore defaults**.
+- **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote, Mendeley,
+  Zotero, Pandoc and Obsidian.
+- **Zotero if you want it.** Turn it on in Settings → Zotero and press **Read**: amemo reads the library through
+  Zotero's local API and changes nothing in it. The Zotero icon of the chosen documents adds them to Zotero.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-dark.png">
+  <img alt="Documents: rows of documents with the state of their file, chosen rows and the List and Export buttons" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/documents-light.png" width="100%">
+</picture>
+
+## People and the private key
+
+- **Your own id.** Settings → Profile → **Private key** → **Make**: the id and the key are made here, without signing
+  up. Save the key to a password-protected file and write down the 12 words; it never goes to a server. On a second
+  computer press **Enter key**, or **Add computer** on the first one: that link joins all cloud crystals for a day.
+- **A lost key.** Only you have your private key. **New key** gives a new id for new records; old ones do not change.
+  **Revoke** under **Computers** closes a computer that is not yours any more.
+- **Directory of people.** Settings → **People**: who wrote in the cloud crystals of this computer. **My name for
+  them**, **Remove** and **Same person as…** stay with you. Your card (name and **About**) is signed by your key, and
+  others see it only after **Show**. Cards of others travel between crystals only after **Turn on**.
 
 ## See it in action
 
@@ -272,9 +297,14 @@ The server is installed from a ready Docker image. One person with several compu
   **Merge…**, **Keep mine** or **Send…**. Members accept a version that was sent, merge it or keep it as a branch.
   **Versions** draws the graph of changes: press a dot to see how it differs from your current text. The previous text
   stays in the versions, and an action can be undone. A reader compares and merges at home; a member can send a version.
-- **Private key and several machines.** Settings → Profile → **Private key** → **Make**. Save the key to a
-  password-protected file and write down the 12 words. The key never goes to the server. On the second computer press
-  **Enter key** and give the file or the words: amemo knows it is you. Do this before you connect cloud crystals.
+- **Who edits.** When a member presses the pencil in a record of a cloud crystal, the others see «Анна правит» (Anna
+  is editing); reading is told to nobody. **Together** opens one text with everyone's cursors; **Own version** makes
+  your own record.
+- **Network of crystals.** Crystals live on several servers; a record two servers hold is one row while the texts are
+  equal. The icon at the crystal switcher opens **About**: topics and neighbours. An administrator can make a link to
+  the crystal: with it a person from outside presses **Ask**, and the request waits for an administrator.
+- **In brief.** **Keep in brief** keeps the connection without a copy here: a topic, a record and **Search in others**
+  ask the server only when pressed. When the server moves, the owner signs a **New address**, and amemo finds it.
 - **Projects and Trust.** Bind a repository folder to a crystal: Settings → Crystals → Projects → **Bind a folder**,
   or `amemo project bind CRYSTAL_ID`. Commit the `.amemo.toml` that appears. Each member presses **Trust** for this
   project once in their own amemo. After that, agents in the folder write the project's decisions, deviations and
@@ -283,6 +313,14 @@ The server is installed from a ready Docker image. One person with several compu
   same, and an agent in a bound project gets a short summary at the start of a session.
 
 A cloud crystal shared by two computers has not been tried on a real server on the internet yet.
+
+**What leaves the computer, and when.**
+
+- To a cloud crystal: a record, its card, quotes and cited files, for records written there or published. **What
+  leaves** shows it first. The text of the pages and the place of a file never leave.
+- To the members: the id of a record after the pencil; your draft after **Together**; your card after **Show**.
+- To the internet: a DOI, arXiv number, ISBN or title after **Look up**; a **Search in others** query to its crystals.
+- To Zotero on this computer: cards and files after **Send to Zotero**. Your private key: only as a file or the words.
 
 ## How it works
 
@@ -325,6 +363,8 @@ Record statuses, search recipes and the atom format are in the [library referenc
 - [x] Moving notes from Obsidian, Notion and Evernote.
 - [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode and cloud chats.
 - [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own specialists.
+- [x] Documents without copies of files, cards, reference lists in several styles, BibTeX, RIS, CSL-JSON, Zotero.
+- [x] Your own id and private key, a directory of people, writing one record together, crystals on several servers.
 - [ ] Testing on real data: a cloud crystal on a server on the internet and two computers, cloud chats through
   Tailscale, moving from Notion and Evernote, Catalyst's jobs on real subscriptions and keys.
 - [ ] A new look of the app: one frame that the panels come out of.
