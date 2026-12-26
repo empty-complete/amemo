@@ -3,8 +3,9 @@
 export default ({ t, open, shot }) => ({
   async "lit26-export"(page) {
     await open(page, "/ui/documents");
+    // «Экспорт» takes cards only: a row of a file without a card (the newest rows of the sample) does not offer it
     const row = page
-      .locator(".docs-row")
+      .locator('.docs-row[data-card="yes"]')
       .filter({ has: page.getByRole("checkbox") })
       .first();
     // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
