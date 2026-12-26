@@ -5146,6 +5146,7 @@ paths:
                 rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
                 name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
                 everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
+                member: { type: [string, "null"], format: uuid, description: "The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent" }
       responses:
         "201":
           description: Connected

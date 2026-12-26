@@ -19926,6 +19926,11 @@ export interface operations {
                      * @default false
                      */
                     everywhere?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent
+                     */
+                    member?: string | null;
                 };
             };
         };
