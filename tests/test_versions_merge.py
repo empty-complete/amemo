@@ -363,6 +363,7 @@ def test_what_is_equal_by_the_version_key_is_no_place():
     assert out.done and out.body["label"] == {"ru": "Другое"}
 
 
+@pytest.mark.serial(reason="measures time")
 def test_repeated_lines_are_bounded_in_time():
     """merge-9: 1000 equal lines, every second one changed on each side."""
     import time
