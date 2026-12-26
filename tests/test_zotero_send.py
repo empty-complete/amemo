@@ -48,6 +48,31 @@ def test_p2_4_only_send_writes_to_zotero_and_never_with_put_patch_or_delete():
     assert callers == {"amemo/zotero/send.py"}
 
 
+def test_the_window_of_permission_is_asked_as_documented_and_waited_for(tmp_path):
+    """together-send-7: the request had an empty body, no Zotero-Server-ID and the common 10 seconds, though its
+    answer comes only after the person presses in Zotero's window."""
+    with fake_zotero.serve(tmp_path) as zotero, zotero.sending():
+        grant = client.authorize(server_id=zotero.server_id, base=zotero.base)
+        assert len(grant.key) == 32
+        asked = zotero.seen("POST", "/api/local/authorize")[-1]
+        assert asked.headers["zotero-server-id"] == zotero.server_id
+        assert b'"appName"' in asked.body
+    assert client.WINDOW >= 120
+
+
+def test_a_spent_one_time_key_answers_401_and_reads_as_a_spent_key(tmp_path):
+    """The local API page: a write with a spent or unknown key gets 401, and the client must authorize again;
+    amemo knew only 403, so a spent key ended «Отправить» instead of opening the window again."""
+    with fake_zotero.serve(tmp_path) as zotero, zotero.sending():
+        grant = client.authorize(server_id=zotero.server_id, base=zotero.base)
+        item = {"key": "Z2Z3Z4Z5", "itemType": "book", "title": "Probe"}
+        client.create([item], grant=grant, server_id=zotero.server_id, version=zotero.version, base=zotero.base)
+        with pytest.raises(WriteError) as spent:
+            client.create([{**item, "key": "Z6Z7Z8Z9"}], grant=grant, server_id=zotero.server_id,
+                          version=zotero.version, base=zotero.base)
+    assert (spent.value.kind, spent.value.status) == ("key", 401)
+
+
 def test_zotero_10_0_5_is_too_old_to_send():
     assert not send._version_ok("10.0.5") and send._version_ok("10.0.6") and send._version_ok("11.0")
     assert not send._version_ok(None)
@@ -95,12 +120,14 @@ def test_p9_10_send_creates_skips_what_is_there_and_two_chapters_stay_apart(kb, 
     assert (got["create"], got["there"]) == (3, 5)                     # 4 карточки из Zotero и та же книга
     assert posts(zotero, "/items") == 0
     zotero.window = "allow"
-    result = send.send(kb, store, files="none", base=zotero.base)
+    with zotero.sending():
+        result = send.send(kb, store, files="none", base=zotero.base)
     assert (result["created"], result["there"]) == (3, 5)
     one, two = created(zotero, "Глава о кронштейнах"), created(zotero, "Глава об анкерах")
     assert len(one) == len(two) == 1 and one[0]["data"]["itemType"] == "bookSection"
     assert not one[0]["data"].get("relations") and not two[0]["data"].get("relations")
-    again = send.send(kb, store, files="none", base=zotero.base)
+    with zotero.sending():
+        again = send.send(kb, store, files="none", base=zotero.base)
     assert (again["created"], again["there"]) == (0, 8)
     assert zotero.violations == []
 
@@ -111,7 +138,8 @@ def test_p9_20_with_files_the_file_lies_in_zotero_and_the_document_gets_a_zotero
     before = path.read_bytes()
     card(kb, store, docs, {"type": "report", "title": "Own report of the facade test"}, file=path)
     zotero.window = "always"
-    result = send.send(kb, store, files="stored", base=zotero.base)
+    with zotero.sending():
+        result = send.send(kb, store, files="stored", base=zotero.base)
     assert (result["created"], result["not_sent"], result["remember"]) == (1, 0, True)
     [parent] = created(zotero, "Own report of the facade test")
     [attachment] = [i for i in zotero.library["items"] if i["data"].get("parentItem") == parent["key"]]
@@ -127,16 +155,19 @@ def test_p9_21_a_one_time_permission_creates_only_items_and_send_files_writes_no
     path = pdf(docs, "once.pdf", "A file for a one time permission.")
     card(kb, store, docs, {"type": "report", "title": "A file for a one time permission"}, file=path)
     zotero.window = "allow"
-    result = send.send(kb, store, files="stored", base=zotero.base)
+    with zotero.sending():
+        result = send.send(kb, store, files="stored", base=zotero.base)
     assert (result["created"], result["not_sent"], result["remember"]) == (1, 1, False)
     [parent] = created(zotero, "A file for a one time permission")
     assert not [i for i in zotero.library["items"] if i["data"].get("parentItem") == parent["key"]]   # пустых нет
     zotero.requests.clear()
-    again = send.files(kb, store, mode="stored", base=zotero.base)
+    with zotero.sending():
+        again = send.files(kb, store, mode="stored", base=zotero.base)
     assert (again["not_sent"], again["remember"]) == (1, False)
     assert posts(zotero, "/items") == 0 and posts(zotero, "/file") == 0      # с ключом на один раз — ничего
     zotero.window = "always"
-    done = send.files(kb, store, mode="stored", base=zotero.base)
+    with zotero.sending():
+        done = send.files(kb, store, mode="stored", base=zotero.base)
     assert (done["not_sent"], done["remember"]) == (0, True)
     assert [i for i in zotero.library["items"] if i["data"].get("parentItem") == parent["key"]]
 
@@ -146,10 +177,12 @@ def test_p9_22_a_broken_connection_after_creation_creates_nothing_twice(kb, stor
     card(kb, store, docs, {"type": "report", "title": "Report sent over a bad line"})
     zotero.window, zotero.break_after_create = "always", True
     with pytest.raises(client.ZoteroError):
-        send.send(kb, store, files="none", base=zotero.base)
+        with zotero.sending():
+            send.send(kb, store, files="none", base=zotero.base)
     zotero.break_after_create = False
     zotero.requests.clear()
-    send.send(kb, store, files="none", base=zotero.base)
+    with zotero.sending():
+        send.send(kb, store, files="none", base=zotero.base)
     assert len(created(zotero, "Report sent over a bad line")) == 1
     assert posts(zotero, "/items") == 0
 
@@ -175,20 +208,23 @@ def test_p9_28_refusals_of_zotero(kb, store, docs, zotero, monkeypatch):
             raise WriteError("changed", status=412)
         return real(objects_, **kw)
     monkeypatch.setattr(client, "create", changed_once)
-    assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
+    with zotero.sending():
+        assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
     card(kb, store, docs, {"type": "report", "title": "Report for another Zotero"})
 
     def other(objects_, **kw):
         raise WriteError("other_zotero", status=412, server_id="another")
     monkeypatch.setattr(client, "create", other)
     with pytest.raises(ReadError) as e:
-        send.send(kb, store, files="none", base=zotero.base)
+        with zotero.sending():
+            send.send(kb, store, files="none", base=zotero.base)
     assert e.value.code == "zotero_other"
     monkeypatch.setattr(client, "create", real)
     zotero.windows_per_minute = 0
     zotero.requests.clear()
     with pytest.raises(ReadError) as e:
-        send.send(kb, store, files="none", base=zotero.base)
+        with zotero.sending():
+            send.send(kb, store, files="none", base=zotero.base)
     assert e.value.code == "zotero_wait" and posts(zotero, "local/authorize") == 1     # без повтора
     zotero.windows_per_minute = 5
     spent = []
@@ -201,5 +237,38 @@ def test_p9_28_refusals_of_zotero(kb, store, docs, zotero, monkeypatch):
     monkeypatch.setattr(client, "create", spent_once)
     zotero._windows.clear()
     zotero.requests.clear()
-    assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
+    with zotero.sending():
+        assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
     assert posts(zotero, "local/authorize") == 2
+
+
+def test_a_retired_card_is_not_sent(kb, store, docs, zotero):
+    """together-send-6: «Отправить» read every card, also those the person had removed (deprecated)."""
+    ready(kb, store, docs, zotero)
+    gone = card(kb, store, docs, {"type": "report", "title": "A card the person removed"})
+    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (gone,))
+    assert all(str(atom) != str(gone) for atom, _ in send._cards(kb, None))
+
+
+def test_a_file_chosen_as_a_link_is_not_uploaded_by_send_files_later(kb, store, docs, zotero):
+    """together-send-6: a file whose link could not be made stayed «asked», and a later «Передать файлы» uploaded it
+    although «Ссылками» was chosen."""
+    ready(kb, store, docs, zotero)
+    atom = card(kb, store, docs, {"type": "report", "title": "A file meant as a link"},
+                file=pdf(docs, "link.pdf", "A file meant as a link."))
+    zotero.window = "always"
+    result = send.send(kb, store, files="linked", base=zotero.base)
+    assert result["not_linked"] == 1                                      # no Windows path here
+    assert kb.execute("SELECT file FROM zotero_sent WHERE atom_id = %s", (atom,)).fetchone()[0] == "none"
+
+
+def test_send_files_uploads_again_into_the_attachment_that_is_there(kb, store, docs, zotero):
+    """together-send-6: after a failed upload «Передать файлы» created the same attachment key again, Zotero
+    refused it, and the file could never go."""
+    ready(kb, store, docs, zotero)
+    card(kb, store, docs, {"type": "report", "title": "A file whose upload failed"},
+         file=pdf(docs, "failed.pdf", "A file whose upload failed."))
+    zotero.window, zotero.wrong_md5 = "always", True
+    assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 1
+    zotero.wrong_md5 = False
+    assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0

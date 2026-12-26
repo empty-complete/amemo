@@ -27,8 +27,9 @@ LATIN = ["Report 17/2024. The object under test and its frame.",
 
 
 @pytest.fixture
-def zotero(tmp_path):
+def zotero(tmp_path, monkeypatch):
     with fake_zotero.serve(tmp_path / "zotero") as fake:
+        monkeypatch.setattr(files, "BASE", fake.base)       # the check of a quote asks this Zotero, not the default one
         yield fake
 
 
@@ -210,3 +211,11 @@ def test_a_file_from_zotero_is_read_by_programs_only_with_the_box_for_ai(kb, sto
     assert objects.person_only(kb, object_id) is True
     objects.set_agents(kb, object_id, True, by=PERSON)
     assert objects.person_only(kb, object_id) is False
+
+
+def test_show_in_folder_finds_a_file_from_zotero(kb, store, docs, zotero):
+    """zotero-7: «В папке» looked only at places of kind path and the documents folder, so a file from Zotero always
+    answered edition_not_in_documents although «Открыть» beside it worked."""
+    read_all(kb, store, docs, zotero)
+    object_id, n, _ = version_of(kb, FILE)
+    assert objects.edition_file(kb, docs, object_id, n, forbidden=(store.root,)) == zotero.file_path(FILE)

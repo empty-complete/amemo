@@ -2812,7 +2812,6 @@
     "consequences": "Edition {{version}}, citations: {{revisions}}. The file is not deleted.",
     "protected": "Records cite this document, so it cannot be removed.",
     "cancel": "Cancel",
-    "empty": "No accessible documents",
     "recheck": "Check this quotation against the current edition",
     "hit": "Page {{page}}, characters [{{start}}, {{end}})",
     "ambiguous": "Manual verification required",
