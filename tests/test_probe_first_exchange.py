@@ -128,6 +128,8 @@ def test_probe_page_projection_writes_the_rows_of_before(two, monkeypatch):
             old_records["_refresh"](self.conn, "atom", record_id)
             old_search["refresh_record"](self.conn, "atom", record_id)
     monkeypatch.setattr(sync_._Apply, "project_all", before)
+    from test_sync_page_projection import _Asks
+    monkeypatch.setattr(sync_, "_Page", _Asks)           # and every document asks the base, as before the page
     started = time.perf_counter()
     a.exchange()
     old = time.perf_counter() - started
