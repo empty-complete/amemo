@@ -629,6 +629,7 @@ def test_every_builtin_role_offered_by_dollar_answers(one_source, pg):
     """Audit «chat»: a built-in role chosen with «$» answers through the specialist with its factory instructions;
     the inner steps of research and of the ontology wizard are not offered."""
     client, state, record, src, context = one_source
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 1000000, "calls": 20}).raise_for_status()
     offered = client.get(URL + "/mentions", params={"kind": "role"}).json()["items"]
     ids = {item["id"] for item in offered}
     assert {"analyst", "archivist", "librarian", "linker", "verifier", "profiler"} <= ids
@@ -771,7 +772,7 @@ def test_a_request_too_large_for_the_key_fails_plainly_before_it_is_sent(one_sou
     sent: the step fails with input_limit («Слишком много текста для одного запроса.»), nothing is owed, and no
     unknown paid call keeps the job waiting. registry.complete is the real one: it is never reached."""
     client, state, _, _, _ = one_source
-    drafts = [RU, RU[::-1]]                         # 16 KB of UTF-8: more than a key's request holds
+    drafts = [RU, RU[::-1], RU[1:]]                 # 22 KB of UTF-8: more than a key's request holds (16 KB)
     context = {"scope": {"atoms": [], "crystals": []}, "message": "Что здесь сказано?", "sources": [],
                "drafts": drafts}
     reply = client.post(URL, json={"thread": None, "client_key": "too-large", "intent": "chat", "context": context})

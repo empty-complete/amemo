@@ -148,12 +148,14 @@ test("a deviation departs from a PDF: «Было» is one document record of the
   test.setTimeout(120_000);
   await page.goto("./");
   await owner(page);
-  // a PDF of its own name per run: a document needs no page or quote, unlike a note citing a PDF
+  // a PDF of its own name and content per run (a file with known content keeps the name it already has): a document
+  // needs no page or quote, unlike a note citing a PDF
   const name = `mast-${Date.now().toString(36)}.pdf`;
+  const buffer = Buffer.concat([readFileSync("src/mocks/fixtures/manual.pdf"), Buffer.from(`\n% ${name}\n`)]);
   const uploaded = await page.request.post("/api/v1/objects", {
     headers: { Origin: new URL(page.url()).origin },
     multipart: {
-      file: { name, mimeType: "application/pdf", buffer: readFileSync("src/mocks/fixtures/manual.pdf") },
+      file: { name, mimeType: "application/pdf", buffer },
     },
   });
   expect(uploaded.ok(), await uploaded.text()).toBe(true);

@@ -126,7 +126,7 @@ def _role(value) -> str:
 
 def _name(value) -> str:
     text = unicodedata.normalize("NFC", value).strip() if isinstance(value, str) else ""
-    if not text or len(text) > identity.NAME_MAX or not text.isprintable():
+    if not text or len(text) > identity.NAME_MAX:
         raise TeamError(f"the name: 1 to {identity.NAME_MAX} printable characters are required", code="bad_request")
     _plain(text)
     return text

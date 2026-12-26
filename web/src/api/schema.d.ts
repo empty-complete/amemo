@@ -142,6 +142,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/add": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. The answer names no path. */
+        post: operations["documentAdd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{id}": {
         parameters: {
             query?: never;
@@ -1856,6 +1873,23 @@ export interface paths {
         /** lookup.get_object + lookup.object_status */
         get: operations["getObject"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** The box «For AI» of a document: programs read the content, text and sheet of a file the person added from their own folder only while it is ticked (literature, section 6.2, rule 4) */
+        put: operations["objectAgents"];
         post?: never;
         delete?: never;
         options?: never;
@@ -4947,6 +4981,23 @@ export interface components {
             count: number;
             manage: boolean;
             archived: boolean;
+            /** @enum {string|null} */
+            state?: "copy" | "in_place" | "not_found" | null;
+        };
+        DocumentAdded: {
+            added: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+                name: string;
+                created: boolean;
+                changing: boolean;
+                pages: number | null;
+            }[];
+            refused: {
+                name: string;
+                code: string;
+            }[];
         };
         DocumentList: {
             items: components["schemas"]["DocumentEntry"][];
@@ -7232,6 +7283,8 @@ export interface components {
             /** @description Имена листов — только xlsx/xlsm */
             sheets?: string[] | null;
             cited_by?: components["schemas"]["ObjectCitation"][];
+            /** @description У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки */
+            agents?: boolean;
         };
         ObjectCitation: {
             record: components["schemas"]["RefLabel"];
@@ -9368,6 +9421,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentAdd: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    ticket?: string;
+                    paths?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentAdded"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -12755,6 +12837,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObjectView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    allowed: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        allowed: boolean;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
