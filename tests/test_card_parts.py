@@ -8,7 +8,8 @@ from test_service_write import PERSON, V1
 
 pytest_plugins = ["test_service_write"]
 
-TEXT = "Доклад о ветровой нагрузке на фасад, страница файла {n}."
+# Latin letters: the built-in font of insert_text has no Cyrillic, such a page reads back as dots
+TEXT = "A report on the wind load on the facade, file page {n}."
 
 
 def collection(path, pages=10, title="Сборник трудов конференции"):
@@ -42,6 +43,7 @@ def test_p6_23_and_p5_21_another_document_makes_a_card_of_pages_and_a_quote_insi
     # П5.21: цитата внутри диапазона — карточка диапазона, вне — карточка файла
     src = row["sources"][0]
     notes = [{"ref": f"@n{p}", "kind": "note", "label": {"ru": f"Заметка {p}"},
+              "summary_plain": {"ru": f"Доклад, страница {p}."},
               "sources": [{"object": src["object"], "object_version": src["object_version"], "digest": src["digest"],
                            "selectors": [{"type": "page", "value": str(p)}], "quote": TEXT.format(n=p)}]}
              for p in (4, 8)]
