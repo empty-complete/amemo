@@ -44,9 +44,8 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
 
   await expect(page).toHaveURL(/\/new\?.*draft=/);
   const sources = page.getByRole("region", { name: "Источники" });
-  await expect(
-    sources.getByText("Wind loads on facades are taken from the code", { exact: true }),
-  ).toBeVisible();
+  // the card's name; the quote below holds the same words
+  await expect(sources.locator(".name")).toHaveText("Wind loads on facades are taken from the code");
   await expect(sources.getByText(/стр\. файла 1/)).toBeVisible();
   await expect(sources.locator("q")).toHaveText(/Wind loads on facades/);
 });
@@ -75,6 +74,7 @@ test("«Текст страницы» in the source panel shows the words of the
               {
                 object: `obj:${doc.files[0].object}`,
                 object_version: doc.files[0].version,
+                digest: doc.files[0].digest,
                 selectors: [{ type: "page", value: "1" }],
                 quote: "Snow loads on roofs",
               },

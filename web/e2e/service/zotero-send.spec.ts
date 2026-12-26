@@ -2,13 +2,11 @@
 // lit-37): only by a press, «Файлы» chosen beforehand. With a one-time permission the items are created and the files
 // wait in «Файлы не переданы» with «Ссылками» and «Без файлов»; with a remembered one a file that did not go has
 // «Передать файлы». One press of «Ссылками» or «Без файлов» ends the count, so each run presses one of them. Each run adds its own document, so the second run has a card to create.
-import { type ChildProcess, spawn } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { addByPath, chooseRow, filesFolder } from "./documents";
-
-const python = process.env.AMEMO_PYTHON ?? "python";
+import { fakeZotero } from "./fake-zotero";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -17,29 +15,6 @@ const pdf = (text: string) =>
       `4 0 obj<</Length ${text.length + 30}>>stream\nBT /F1 12 Tf 20 100 Td (${text}) Tj ET\nendstream endobj ` +
       "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
-
-/** The fake Zotero with these switches, for the tests of one describe block. */
-function fakeZotero(args: string[]) {
-  let fake: ChildProcess | null = null;
-  test.beforeAll(async () => {
-    fake = spawn(python, [join(process.cwd(), "..", "tests", "fake_zotero.py"), "--port", "23119", ...args], {
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    await new Promise<void>((resolve, reject) => {
-      fake?.stdout?.on("data", (chunk: Buffer) => {
-        if (chunk.toString().includes("fake Zotero on")) resolve();
-      });
-      fake?.on("exit", (code) => reject(new Error(`the fake Zotero stopped: ${code}`)));
-    });
-  });
-  test.afterAll(async () => {
-    const running = fake;
-    if (!running || running.exitCode !== null) return;
-    const gone = new Promise((resolve) => running.on("exit", resolve));
-    running.kill("SIGINT");
-    await gone;
-  });
-}
 
 async function addDocument(page: Page, name: string) {
   const file = join(filesFolder("send"), `${name}.pdf`);

@@ -46,7 +46,7 @@ export default function StylesSection() {
       />
     );
   return (
-    <section className="styles-set" aria-label={t("styles.title")}>
+    <div className="styles-set">
       <StylesTable
         styles={table.data.styles}
         busy={busy}
@@ -95,6 +95,6 @@ export default function StylesSection() {
         </a>
       </p>
       {more && <MoreStyles onClose={() => setMore(false)} onAdded={put} />}
-    </section>
+    </div>
   );
 }

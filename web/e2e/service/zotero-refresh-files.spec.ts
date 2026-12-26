@@ -2,28 +2,10 @@
 // a reading, «Прочитать файлы» starts the work zotero_files, its count goes to the page «Документы», and the block
 // «Файл» of a document from Zotero has «В Zotero» (zotero://select of its item). The text stays in Zotero.
 // The file sorts after zotero-read.spec.ts (one worker, files in name order): that one needs a library never read.
-import { type ChildProcess, spawn } from "node:child_process";
-import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { fakeZotero } from "./fake-zotero";
 
-const python = process.env.AMEMO_PYTHON ?? "python";
-let fake: ChildProcess | null = null;
-
-test.beforeAll(async () => {
-  fake = spawn(python, [join(process.cwd(), "..", "tests", "fake_zotero.py"), "--port", "23119"], {
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  await new Promise<void>((resolve, reject) => {
-    fake?.stdout?.on("data", (chunk: Buffer) => {
-      if (chunk.toString().includes("fake Zotero on")) resolve();
-    });
-    fake?.on("exit", (code) => reject(new Error(`the fake Zotero stopped: ${code}`)));
-  });
-});
-
-test.afterAll(() => {
-  fake?.kill("SIGINT");
-});
+fakeZotero();
 
 async function section(page: Page) {
   await page.goto("./settings");

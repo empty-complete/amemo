@@ -89,6 +89,8 @@ def run(world):
                   m.count(kept))
             check(m.count(later) == 1, f"{m.name} lost or doubled the record written after the copy",
                   m.count(later))
+        # the administrator has checked the members: the login by key is open again (docs, «Restoring a backup»)
+        server.amemo("team", "admit")
         world.report.append(f"- the record written after the copy: Alex state `{a.remote()['state']}`, "
                             f"lost {a.remote()['lost']}")
         world.notes["kept"] = kept_ref
