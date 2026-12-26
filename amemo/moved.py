@@ -94,10 +94,19 @@ def bind(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
 
 def _not_found(conn, store) -> list[tuple]:
     """Последние версии файлов, байтов которых здесь нет: (object_id, n, digest, size, name)."""
+    # not a removed document (archived and held by no current card or edition: «Убрать» is not undone without a
+    # word), and not a file of a cloud crystal that never had a place here: that one is «not here» (moved-select-4)
     rows = conn.execute(
         "SELECT v.object_id, v.n, v.digest, v.size, o.original_name FROM object_version v JOIN object o ON o.id = "
         "v.object_id WHERE o.kind = 'file' AND v.digest IS NOT NULL AND v.n = (SELECT max(n) FROM object_version w "
-        "WHERE w.object_id = v.object_id) ORDER BY v.object_id").fetchall()
+        "WHERE w.object_id = v.object_id) "
+        "AND NOT (EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) "
+        "AND NOT EXISTS (SELECT 1 FROM source hs JOIN atom_current hr ON hr.id = hs.atom_revision_id JOIN atom ha "
+        "ON ha.id = hr.atom_id WHERE hs.object_id = o.id AND hs.quote IS NULL AND ha.kind IN ('document', 'edition') "
+        "AND ha.status <> ALL(%s))) "
+        "AND NOT (EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) "
+        "AND NOT EXISTS (SELECT 1 FROM object_place op WHERE op.object_id = o.id)) "
+        "ORDER BY v.object_id", (list(cards.RETIRED),)).fetchall()
     return [r for r in rows if objects.file_state(conn, store, r[0], r[1]) == "not_found"]
 
 
