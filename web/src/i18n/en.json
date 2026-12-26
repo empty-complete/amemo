@@ -1697,6 +1697,7 @@
       "file_missing": "This edition's file is not here",
       "access_revoked": "Access to the server is closed.",
       "already_connected": "This crystal is already connected.",
+      "copy_here": "This crystal has a copy here. Connect it in full, then “Keep in brief”.",
       "already_queued": "The record is already waiting to be sent.",
       "batch_mixed": "Part of this batch is in a cloud crystal. Undo its records one by one.",
       "binding_exists": "The folder is bound to another crystal.",
@@ -2524,7 +2525,7 @@
       "format_newer": "The server is newer than this amemo. The exchange stopped.",
       "conflict": "The exchange stopped: the answer of the server did not fit.",
       "detached": "The crystal is disconnected. The copy is kept.",
-      "off": "Sync is off. No records here.",
+      "off": "In brief.",
       "ontology_changed": "The server's schema changed while changes are unsent here. Exchange stopped."
     },
     "do": {

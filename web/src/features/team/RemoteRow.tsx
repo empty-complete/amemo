@@ -96,7 +96,10 @@ export function RemoteRow({
               {t("team.rejected", { count: remote.rejected })}
             </span>
           )}
-          <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
+          {/* in brief nothing is copied here: no «0 записей» next to «Кратко» */}
+          {(state !== "off" || crystal.atoms > 0) && (
+            <span className="cryrow__count">{t("crystals.atoms", { count: crystal.atoms })}</span>
+          )}
           {remote.reading && (
             <span className="cryrow__count">
               {t("team.reading", { percent: Math.floor((100 * remote.reading.done) / remote.reading.of) })}

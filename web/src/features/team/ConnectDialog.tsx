@@ -315,6 +315,8 @@ export function ConnectDialog({
       void showAfter(card, done.crystal.id).catch(() => undefined);
     } catch (e) {
       if (e instanceof ApiError && e.code === "connect_unfinished") setUnfinished(seen?.name ?? null);
+      // a copy is here: «целиком» first, «Хранить кратко» after it (far-5)
+      if (e instanceof ApiError && e.code === "copy_here") setKeep("full");
       fail(e);
     } finally {
       setBusy(false);

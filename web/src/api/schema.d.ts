@@ -5508,7 +5508,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
+        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; keep brief while a copy with records is here — 409 copy_here; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
         post: operations["connectRemote"];
         delete?: never;
         options?: never;
@@ -6599,6 +6599,8 @@ export interface components {
             opened_at?: string | null;
             /** @description The own version here, atm:<UUID> */
             own?: string | null;
+            /** @description Who would read the text after «Своя версия» takes it into the main personal crystal; empty lists — no question */
+            exposes?: components["schemas"]["VersionExposure"];
         };
         FarOwn: {
             ref: string;
@@ -22471,6 +22473,8 @@ export interface operations {
             content: {
                 "application/json": {
                     q: string;
+                    /** @description The crystals the hint named (GET /search/far): only those of them still kept in brief are asked */
+                    crystals?: string[];
                 };
             };
         };
@@ -22997,6 +23001,11 @@ export interface operations {
                     "application/json": {
                         name: string;
                         crystal: components["schemas"]["CrystalRef"];
+                        /**
+                         * @description As chosen in the connect window: brief starts no first exchange
+                         * @enum {string}
+                         */
+                        keep?: "full" | "brief";
                     };
                 };
             };
