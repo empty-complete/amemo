@@ -670,6 +670,9 @@ def _keep_text(conn, digest: str, got: sources.Extracted, at: datetime) -> int |
         return None
     if _zotero_held(conn, digest):          # документ из Zotero: его текст в Zotero, второй копии нет (6.8)
         return None
+    from . import page_text
+    if page_text.forgotten(conn, digest):
+        return got.total if got.numbers is not None else (len(got.pages) if got.pages is not None else None)
     numbers = list(got.numbers) if got.numbers is not None else None
     if got.pages is not None:
         pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
@@ -1352,13 +1355,29 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
                 for i, t in enumerate(got.pages)]
     else:
         rows = [(digest, 0, "", "image" if got.ocr_unavailable else "none")]
+    from . import page_text
+    if page_text.forgotten(conn, digest):
+        return got                  # забытый текст читается только в память (lit-11, раздел 6.8)
     with conn.transaction(), conn.cursor() as cur:
-        if cached:                                                 # сканы без OCR — теперь с ним
-            # текст страниц — не кэш (0070, amemo_text_guard): прежний заменяется только в транзакции нового чтения
-            # тех же байт, и настройка живёт до её конца
-            cur.execute("SELECT set_config('amemo.text_forget', 'on', true)")
-            cur.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
-            cur.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+        if cached:
+            # сканы без OCR — теперь с ним (П6.19): заменяются только страницы-сканы; ни одна страница с текстом не
+            # меняется. Текст страниц — не кэш (0070, amemo_text_guard): строка скана уходит только в транзакции
+            # нового чтения тех же байт, и настройка живёт до её конца
+            if cached[0][0] == 0:       # весь файл был сканом без текста: строка page 0 уступает страницам
+                scans, rows = ([0], rows) if got.pages is not None else ([], [])
+            else:
+                scans = [page for page, _, src in cached if src == "image"]
+                fresh = {r[1]: r for r in rows}
+                rows = [fresh[p] for p in scans if p in fresh and fresh[p][3] != "image"]
+            if rows:
+                cur.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+                cur.execute("DELETE FROM object_text WHERE digest = %s AND page = ANY(%s) AND text_source = 'image'",
+                            (digest, [r[1] for r in rows] if scans != [0] else [0]))
+                cur.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+            if scans != [0]:
+                kept = {page: (page, text, src) for page, text, src in cached}
+                kept.update({r[1]: (r[1], r[2], r[3]) for r in rows})
+                got = _from_cache(sorted(kept.values()), total)
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
     return got
@@ -1404,6 +1423,9 @@ def _read_rest(conn, digest: str, name: str | None, file: Path, cached: list, to
     if not same or got.pages is None:
         return _from_cache(cached, total)
     pages = [_nfc(p.replace("\x00", "")) for p in got.pages]
+    from . import page_text
+    if page_text.forgotten(conn, digest):
+        return sources.Extracted(pages, got.ocr, got.image, got.ocr_unavailable)
     have = {page for page, _, _ in cached}
     rows = [(digest, i + 1, t, "ocr" if i + 1 in got.ocr else "image" if i + 1 in got.image else "layer")
             for i, t in enumerate(pages) if i + 1 not in have]

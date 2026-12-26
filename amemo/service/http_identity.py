@@ -32,7 +32,7 @@ def _windows(request: Request) -> keyfile.Windows:
     return state.key_windows
 
 
-def _person(request: Request, what: str) -> None:
+def _person(request: Request, what: str, *, door: bool = True) -> None:
     """Человек своего приложения (session.person_only) — и служба, до которой не дотянуться из сети без входа. Служба
     без токенов на адресе не этой машины (--no-auth) отдаёт cookie любому, кто дошёл до порта: адреса с секретом там
     закрыты (403 local_only). Граница общего компьютера — значение двери из папки ключей (keyfile.door) в заголовке
@@ -41,13 +41,19 @@ def _person(request: Request, what: str) -> None:
     settings = request.app.state.settings
     if settings.tokens is None and not loopback(settings.host):
         raise problems.Problem(403, "local_only", f"{what} is done only in amemo that listens on this computer alone")
+    if door and not _door_ok(request):
+        raise problems.Problem(403, "door", f"{what} is done only in the amemo app of this computer's user")
+
+
+def _door_ok(request: Request) -> bool:
+    """Заголовок X-Amemo-Door совпал со значением двери (keyfile.door)."""
+    settings = request.app.state.settings
     given = request.headers.get("x-amemo-door") or ""
     try:
         expected = keyfile.door(settings.state)
     except keyfile.KeyfileError as e:
         raise _problem(e) from None
-    if not hmac.compare_digest(given.encode(), expected.encode()):
-        raise problems.Problem(403, "door", f"{what} is done only in the amemo app of this computer's user")
+    return hmac.compare_digest(given.encode(), expected.encode())
 
 
 def _problem(e: keyfile.KeyfileError) -> problems.Problem:
@@ -62,9 +68,9 @@ def _window(request: Request, body: dict, purpose: str) -> dict:
         raise _problem(e) from None
 
 
-async def _run(request: Request, what: str, operation):
+async def _run(request: Request, what: str, operation, *, door: bool = True):
     """operation(conn, state, agent, uid, name) в пуле потоков; отказ keyfile — problem+json с его кодом."""
-    _person(request, what)
+    _person(request, what, door=door)
     agent = request.app.state.settings.agent
     state = request.app.state.settings.state
 
@@ -101,9 +107,12 @@ def fields(conn, agent: str, state) -> dict:
 
 
 async def open_window(request: Request) -> JSONResponse:
-    _person(request, "opening a key window")
+    # окно «Отозвать» открывается и без двери: закрыть доступ можно без секрета (keys-4, браузер)
+    _person(request, "opening a key window", door=False)
     body = await _body(request)
     purpose = body.get("for")
+    if purpose != "revoke":
+        _person(request, "opening a key window")
     if purpose not in PURPOSES:
         raise problems.Problem(400, "bad_request", f"for: one of {', '.join(PURPOSES)}")
     return JSONResponse({"window": _windows(request).open(purpose)}, headers=NO_STORE)
@@ -214,21 +223,25 @@ def _secret(state, opener, *, required: bool):
 
 
 async def revoke_computer(request: Request) -> JSONResponse:
-    """«Отозвать»: {window, crystals?, opener?} — доступ закрывается сразу; с секретом ещё и cancel. Тратит окно."""
-    _person(request, "revoking a computer")
+    """«Отозвать»: {window, crystals?, opener?} — доступ закрывается сразу; с секретом ещё и cancel. Тратит окно.
+    Без двери (браузер без кода) — только доступ: секрет не открывается, opener требует двери."""
+    _person(request, "revoking a computer", door=False)
     body = await _body(request)
+    door = _door_ok(request)
+    if not door and isinstance(body.get("opener"), dict):
+        _person(request, "revoking a computer")
     windows = _windows(request)
     _window(request, body, "revoke")
     key = request.path_params["key"]
 
     def operation(conn, state, agent, uid, name):
         from .. import person_keys
-        secret = _secret(state, body.get("opener"), required=False)
+        secret = _secret(state, body.get("opener"), required=False) if door else None
         try:
             return person_keys.revoke(conn, state, uid, key, crystals=body.get("crystals"), secret=secret)
         except person_keys.KeysRefused as e:
             raise problems.Problem(e.status, e.code, str(e)) from None
-    result = await _run(request, "revoking a computer", operation)
+    result = await _run(request, "revoking a computer", operation, door=False)
     windows.spend(body["window"])
     return JSONResponse(result, headers=NO_STORE)
 

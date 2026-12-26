@@ -245,3 +245,97 @@ def test_state_names_the_mark_and_the_waiting_for_an_administrator(kb, world):
     assert "keys" in st["features"] and st["key_sets"] == [keys.SET]
     assert st["keys_mark"] == person_keys.mine(kb, uuid.UUID(anna["uid"]), sync_docs.team_crystal(kb))["keys_mark"]
     assert st["team_ids"]["waiting"] == 0
+
+
+class _Conn:
+    """Соединение без базы: каждая выборка находит строку, транзакция — пустой контекст."""
+
+    def __init__(self):
+        self.sql: list[str] = []
+
+    def execute(self, sql, params=()):
+        self.sql.append(sql)
+        return self
+
+    def fetchone(self):
+        return ("some-id",)
+
+    def transaction(self):
+        import contextlib
+        return contextlib.nullcontext()
+
+
+def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
+    """keys-3: второй компьютер, подключённый до обновления, своего ключа не имеет — «Отозвать» без пароля всё равно
+    закрывает токены украденного на каждом сервере."""
+    from types import SimpleNamespace
+
+    from amemo import keyfile
+
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    remote = SimpleNamespace(name="lab", crystal=uuid.uuid4())
+    closed = []
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn, crystals: [remote])
+    monkeypatch.setattr(person_keys, "_close_there", lambda conn, r, key, t=None: closed.append(key) or True)
+    got = person_keys.revoke(_Conn(), None, uuid.uuid4(), lost)
+    assert closed == [lost]
+    assert got["crystals"] == [{"crystal": str(remote.crystal), "name": "lab", "state": "closed"}]
+    with pytest.raises(person_keys.KeysRefused):   # подписать cancel без ключа по-прежнему нечем
+        person_keys.revoke(_Conn(), None, uuid.uuid4(), lost, secret=b"\x01" * 32)
+
+
+def test_revoke_does_not_say_closed_while_a_token_without_a_key_is_left():
+    """keys-1: сервер 0.1.0a18 ключей токенов не отдаёт (или токен после нового подключения ключа ещё не получил) —
+    «Отозвать» отвечает «закройте там», а не «закрыто»; свой токен (current) не закрывается."""
+    from types import SimpleNamespace
+
+    class Transport:
+        def __init__(self):
+            self.revoked = []
+
+        def request(self, method, path, json_body=None):
+            if method == "POST":
+                self.revoked.append(json_body["tokens"])
+                return SimpleNamespace(status=200, json=lambda: {})
+            tokens = [{"id": "lost", "person": "some-id", "revoked_at": None},
+                      {"id": "mine", "person": "some-id", "revoked_at": None, "current": True}]
+            return SimpleNamespace(status=200, json=lambda: {"tokens": tokens})
+
+    t = Transport()
+    remote = SimpleNamespace(id=uuid.uuid4(), name="lab", crystal=uuid.uuid4())
+    assert person_keys._close_there(_Conn(), remote, "K" * 43, t) == "unknown"
+    assert t.revoked == []
+
+
+def test_a_forged_computer_statement_beside_a_genuine_one_is_not_stored(kb, world):
+    """keys-6: участник кладёт рядом с подлинным computer чужого id V поддельный {V, свой ключ} — сервер проверяет
+    каждое утверждение, подделка не хранится и vouched её не признаёт."""
+    victim, attacker = Who(30), Who(31)
+    boris = world["member"]
+    k = attacker.computer(0)
+    claim = {"what": "person", "at": AT, "uid": boris["uid"], "id": victim.id, "key": k.id()}
+    person = keys.sign_claim(k, claim)
+    genuine = victim.vouch(0)
+    forged = {"signed": keys.sign_claim(victim.pair, {"what": "computer", "at": AT, "id": victim.id,
+                                                       "key": k.id()})["signed"], "sig": keys.b64url(b"\x00" * 64)}
+    body = {"statements": [person, genuine, forged], "public": {**victim.public(), **attacker.public()}}
+    person_keys.put(kb, principal(kb, boris), body, crystal=sync_docs.team_crystal(kb))
+    assert not person_keys.vouched(kb, victim.id, k.id())
+
+
+def test_closing_a_key_closes_what_came_from_its_token(kb, world):
+    """keys-7: токен закрытого ключа не оставляет ни токена для AI, взятого им, ни неиспользованного кода устройства."""
+    anna, who = world["member"], Who(32)
+    put(kb, anna, who)
+    mine = uuid.UUID(anna["token_id"])
+    ai = team.agent_token(kb, uuid.UUID(anna["uid"]), "helper", token=mine)
+    code = team._invite(kb, role=None, member=uuid.UUID(anna["uid"]), expires=timedelta(hours=24),
+                        actor=uuid.UUID(anna["uid"]), by_token=mine)
+    with kb.transaction():
+        person_keys._close_tokens(kb, uuid.UUID(anna["uid"]), who.computer(0).id(), actor=None)
+    revoked, closed = kb.execute("SELECT revoked_at IS NOT NULL, closed FROM access_token WHERE id = %s",
+                                 (uuid.UUID(ai["token_id"]),)).fetchone()
+    assert revoked and closed
+    assert kb.execute("SELECT 1 FROM invitation WHERE id = %s", (uuid.UUID(code["id"]),)).fetchone() is None

@@ -132,3 +132,30 @@ def resolve(conn, key: str) -> uuid.UUID | None:
         "SELECT DISTINCT k.atom_id FROM cite_key k JOIN atom a ON a.id = k.atom_id "
         "WHERE k.key = %s AND a.status <> ALL(%s) LIMIT 2", (key, list(RETIRED))).fetchall()
     return rows[0][0] if len(rows) == 1 else None
+
+
+# --- «Из текста» (литература, 8.3): метки из текста статьи ---
+
+_PANDOC = re.compile(r"\[([^\[\]]*@[^\[\]]*)\]")
+_PANDOC_KEY = re.compile(r"(?:^|[\s;,\-])-?@([A-Za-z0-9_][\w:.#$%&+?<>~/\-]*)")
+_LATEX = re.compile(r"\\[A-Za-z]*cite[A-Za-z]*\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^{}]*)\}")
+
+
+def scan(text: str) -> list[str]:
+    """Метки статьи по порядку первого появления: [@метка], [см. @a, с. 3; @b] и семейство \\cite{a,b}. Голое
+    @имя — знак человека в amemo, меткой оно не считается."""
+    found: list[tuple[int, str]] = []
+    for m in _PANDOC.finditer(text):
+        for k in _PANDOC_KEY.finditer(m.group(1)):
+            found.append((m.start(1) + k.start(1), k.group(1).rstrip(".:")))
+    for m in _LATEX.finditer(text):
+        offset = m.start(1)
+        for part in m.group(1).split(","):
+            key = part.strip()
+            if key:
+                found.append((offset + m.group(1).find(part), key))
+    out: list[str] = []
+    for _, key in sorted(found):
+        if key not in out:
+            out.append(key)
+    return out

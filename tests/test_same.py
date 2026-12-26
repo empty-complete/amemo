@@ -202,3 +202,45 @@ def test_a_circle_of_four_family_rows_keeps_one_row_shown(kb):
     family._fold(kb, {x, h})
     assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NULL").fetchone()[0] == 1
     assert len(set(listed(kb)) & {f"atm:{r}" for r in (x, y, z, h)}) == 1
+
+
+def test_a_mark_with_another_text_does_not_lend_its_links_to_the_named_record(kb):
+    # network-2: an unfolded family row is not «one record»: the links of U are not read as links of H
+    from amemo.versions import view
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    h = row(kb, a, note("Правильный текст"))
+    u = row(kb, b, note("Чужой текст"), same=[family.mark(h)])
+    family.settle(kb, [u])
+    assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NULL").fetchone()[0] == 1
+    assert view.versions_of(kb, [h]) == {}
+    others = view._same_record_select(f"'{h}'::uuid")
+    assert kb.execute(f"SELECT count(*) FROM ({others}) x").fetchone()[0] == 0
+
+
+def test_a_retired_own_version_leaves_one_of_its_two_cloud_rows_shown(kb):
+    # network-4: the family rule and the sibling rule no longer hide one cloud row each
+    from versions_support import twin
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    mine = write(kb, note("Насос"), status="verified")
+    t = twin(kb, mine, b)
+    h = twin(kb, mine, a)                                   # came later: the greater id
+    kb.execute("INSERT INTO atom_family (id, crystal, wire, atom, head_crystal, head_wire, head, found) "
+               "VALUES (%s, %s, %s, %s, %s, %s, %s, 'id')", (uuid7(), b, mine, t, a, mine, h))
+    family._fold(kb, {t, h})
+    assert family.heads(kb, [t, h]) == {t: h}
+    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (mine,))
+    shown = set(listed(kb)) & {f"atm:{t}", f"atm:{h}"}
+    assert len(shown) == 1
+    from amemo.versions import view
+    assert len({t, h} - set(view.stepping_back(kb, [t, h]))) == 1
+
+
+def test_a_marked_copy_that_came_first_joins_the_named_record_when_it_arrives(kb):
+    # network-6: the crystal of the copy connected before the crystal of the original
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    common = uuid7()
+    u = row(kb, b, note("Отметка"), same=[family.mark(common)])
+    family.settle(kb, [u])
+    h = row(kb, a, note("Отметка"), common)
+    family.settle(kb, [h])
+    assert len(set(listed(kb)) & {f"atm:{u}", f"atm:{h}"}) == 1

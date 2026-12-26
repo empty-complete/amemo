@@ -239,22 +239,37 @@ def _bind_people(conn, uid, id_, state: str) -> None:
         hook(conn, uid, id_)
 
 
-def _close_tokens(conn, uid, key: str | None = None, *, actor=None) -> int:
-    """Токены человека с этим ключом (или все токены этого ключа) — отозваны и closed."""
+def _close_tokens(conn, uid, key: str | None = None, *, actor=None, keep=None) -> int:
+    """Токены человека с этим ключом и все, что от них пошли (устройства по их приглашениям, токены для AI), —
+    отозваны и closed; их неиспользованные коды удаляются (team._drop_issued). keep — токен самого запроса: компьютер,
+    вошедший по ссылке с потерянного, себя не закрывает (токен с самим ключом закрывается всегда)."""
+    from . import team
+
     if key is None:
         return 0
+    ids = [r[0] for r in conn.execute("SELECT id FROM access_token WHERE person = %s AND key = %s "
+                                      "AND revoked_at IS NULL", (uid, key)).fetchall()]
+    grown = ids
+    while grown:
+        grown = [r[0] for r in conn.execute(
+            "SELECT t.id FROM access_token t JOIN invitation i ON i.id = t.invitation WHERE i.by_token = ANY(%s) "
+            "AND t.revoked_at IS NULL AND NOT t.id = ANY(%s)", (grown, ids)).fetchall() if r[0] != keep]
+        ids += grown
+    if not ids:
+        return 0
     rows = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s, closed = true "
-                        "WHERE person = %s AND key = %s AND revoked_at IS NULL RETURNING id",
-                        (actor, uid, key)).fetchall()
+                        "WHERE id = ANY(%s) AND revoked_at IS NULL RETURNING id", (actor, ids)).fetchall()
     for (tid,) in rows:
         _log(conn, "token_revoke", actor=actor, person=uid, detail={"token": str(tid), "closed": True, "by": "key"})
+    team._drop_issued(conn, ids, {uid})
     return len(rows)
 
 
 def _computer(conn, uid, id_: str, key: str, *, label: str | None, computer_env: dict | None,
               join: dict | None = None) -> bool:
     """Компьютер человека: строка computer_key; новый — проверка пределов, журнал key_add. True — строка новая."""
-    row = conn.execute("SELECT signed, cancelled FROM computer_key WHERE id = %s AND key = %s", (id_, key)).fetchone()
+    row = conn.execute("SELECT signed, cancelled, sig FROM computer_key WHERE id = %s AND key = %s",
+                       (id_, key)).fetchone()
     if row is None:
         held = conn.execute("SELECT count(*), count(*) FILTER (WHERE first_seen > now() - interval '1 day') "
                             "FROM computer_key WHERE person = %s AND cancelled IS NULL", (uid,)).fetchone()
@@ -269,7 +284,9 @@ def _computer(conn, uid, id_: str, key: str, *, label: str | None, computer_env:
                       computer_env and keys.unb64url(computer_env["sig"]),
                       join and join["signed"], join and keys.unb64url(join["sig"])))
         return True
-    if row[0] is None and computer_env is not None:
+    # проверенное утверждение заменяет и хранимое, чья подпись не сходится (записанное до проверки — лечится)
+    if computer_env is not None and (row[0] is None
+                                     or checked(conn, _envelope(row[0], row[2]), "computer") is None):
         conn.execute("UPDATE computer_key SET signed = %s, sig = %s, join_signed = NULL, join_sig = NULL "
                      "WHERE id = %s AND key = %s", (computer_env["signed"], keys.unb64url(computer_env["sig"]),
                                                     id_, key))
@@ -322,7 +339,7 @@ def present(conn, uid: uuid.UUID, proof: dict, how: str, *, crystal: uuid.UUID, 
     return state
 
 
-def apply_cancel(conn, uid: uuid.UUID, envelope: dict, *, actor=None) -> bool:
+def apply_cancel(conn, uid: uuid.UUID, envelope: dict, *, actor=None, keep=None) -> bool:
     """Отзыв ключа компьютера: действует с меньшего из подписанного at и сейчас; токены этого ключа закрываются.
     Уже отозванный — как есть. True — отзыв новый."""
     claim = checked(conn, envelope, "cancel")
@@ -345,7 +362,7 @@ def apply_cancel(conn, uid: uuid.UUID, envelope: dict, *, actor=None) -> bool:
         conn.execute("UPDATE computer_key SET cancel_signed = %s, cancel_sig = %s, cancelled = %s "
                      "WHERE id = %s AND key = %s", (envelope["signed"], keys.unb64url(envelope["sig"]), when,
                                                     id_, key))
-    _close_tokens(conn, uid, key, actor=actor)
+    _close_tokens(conn, uid, key, actor=actor, keep=keep)
     _log(conn, "key_cancel", actor=actor, person=uid, detail={"id": id_, "key": key})
     return True
 
@@ -415,8 +432,8 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
         have = {s["envelope"]["signed"] for s in statements(conn, uid, crystal)}
         order = sorted(range(len(envs)), key=lambda i: KINDS.index((claims[i][1] or {}).get("what"))
                        if (claims[i][1] or {}).get("what") in KINDS else 9)
-        computers = {c.get("id"): e for e, c in claims if c and c.get("what") == "computer"
-                     and checked(conn, e, "computer") is not None}
+        computers = {(c.get("id"), c.get("key")): e for e, c in claims if c and c.get("what") == "computer"
+                     and checked(conn, e, "computer") is not None}     # клиент шлёт computer каждого своего ключа
         how = token_how(conn, principal.token_id, uid)
         token_key = None
         for i in order:
@@ -431,13 +448,12 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
                 continue
             try:
                 if what == "cancel":
-                    results[i] = "kept" if apply_cancel(conn, uid, env, actor=uid) else "same"
+                    results[i] = "kept" if apply_cancel(conn, uid, env, actor=uid,
+                                                         keep=principal.token_id) else "same"
                 elif what == "person":
                     if claim.get("uid") != str(uid) or checked(conn, env, "person") is None:
                         continue
-                    computer = computers.get(claim["id"])
-                    if computer is not None and keys.parse_signed(computer["signed"]).get("key") != claim["key"]:
-                        computer = None
+                    computer = computers.get((claim["id"], claim["key"]))
                     present(conn, uid, {"person": env, "computer": computer}, how, crystal=crystal, actor=uid,
                             label=_label(conn, principal.token_id), stolen=body.get("stolen") is True)
                     token_key = claim["key"]
@@ -445,7 +461,7 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
                     results[i] = "kept"
                 elif what == "computer":
                     known_id = _row(conn, uid, crystal, claim["id"])
-                    if known_id is None or claim["id"] not in computers:
+                    if known_id is None or checked(conn, env, "computer") is None:
                         continue
                     _computer(conn, uid, claim["id"], claim["key"], label=None, computer_env=env)
                     results[i] = "kept"
@@ -627,6 +643,8 @@ def take_person_keys(conn, uid: uuid.UUID, crystal: uuid.UUID, field: Any) -> No
                          "WHERE person = %s AND crystal = %s AND id = %s AND next_signed IS NULL",
                          (claim["to"], env["signed"], keys.unb64url(env["sig"]), keys.unb64url(env["sig_to"]),
                           uid, crystal, claim["from"]))
+    from . import text_signatures                  # net-11: пришёл computer — его строки с пустым fits проверяются
+    text_signatures.recheck(conn, uid)
 
 
 def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str) -> None:
@@ -728,10 +746,13 @@ def own_statements(conn, state, uid: uuid.UUID) -> tuple[list[dict], dict]:
         env = _envelope(row[0], row[1])
     items.append(env)
     person = doc.get("person") if doc.get("base") == keyfile._base(conn) else None
-    signed = conn.execute("SELECT signed, sig FROM computer_key WHERE id = %s AND key = %s", (id_, key)).fetchone()
-    if signed and signed[0]:
-        items.append(_envelope(signed[0], signed[1]))
-    elif person is not None and person.get("state") == "open" and person.get("id") == id_:
+    # каждый заверенный этим id компьютер, не только этот: «Да» на «Ноутбук ваш?» уходит на серверы отсюда
+    vouched_here = conn.execute("SELECT key, signed, sig FROM computer_key WHERE id = %s AND signed IS NOT NULL "
+                                "AND cancelled IS NULL ORDER BY key", (id_,)).fetchall()
+    for _key, vsigned, vsig in vouched_here:
+        items.append(_envelope(vsigned, vsig))
+    if not any(k == key for k, _s, _g in vouched_here) and person is not None and person.get("state") == "open" \
+            and person.get("id") == id_:
         pair = keys.derive(keyfile._bytes(person["secret"], keyfile.PERSON_SECRET), "identity")
         cenv = keys.sign_claim(pair, {"what": "computer", "at": _iso(_now()), "id": id_, "key": key})
         conn.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, %s, %s) "
@@ -812,13 +833,19 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
         return None
     local = mark({"envelope": e, "state": "mine"} for e in items)
     held = _meta(conn, sent_key) or {}
-    if held.get("local") == local and held.get("server") == server_state.get("keys_mark"):
+    # новый токен (подключились снова) получает ключ только с PUT утверждения person: тот же расклад его не шлёт
+    token = conn.execute("SELECT token_id FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    token = str(token[0]) if token and token[0] else None
+    if held.get("local") == local and held.get("server") == server_state.get("keys_mark") \
+            and held.get("token") == token:
         return {"sent": 0}
     got = _call(transport, "GET", "/api/v1/sync/keys")
     if got is None:
         return None
     theirs = {e.get("signed") for e in got.get("statements") or [] if isinstance(e, dict)}
     missing = [e for e in items if e["signed"] not in theirs]
+    if not missing and held.get("token") != token:
+        missing = items[:1]                       # person: сервер ответит same и запишет ключ этому токену
     server_mark_now = got.get("keys_mark")
     if missing:
         stolen = conn.execute("SELECT 1 FROM person_key WHERE person = %s AND crystal IS NULL AND stolen",
@@ -833,7 +860,7 @@ def _send(conn, remote, transport, server_state: dict, state, uid: uuid.UUID) ->
         server_mark_now = got.get("keys_mark", done.get("keys_mark"))
     with conn.transaction():
         _take_mine(conn, uid, crystal, got)
-        _put_meta(conn, sent_key, {"local": local, "server": server_mark_now})
+        _put_meta(conn, sent_key, {"local": local, "server": server_mark_now, "token": token})
         conn.execute("DELETE FROM meta WHERE key = %s", (f"keys_ask:{crystal}",))
     return {"sent": len(missing)}
 
@@ -944,25 +971,30 @@ def _remotes(conn, crystals: Any) -> list:
     return [sync.get(conn, name) for name, crystal in rows if wanted is None or str(crystal) in wanted]
 
 
-def _close_there(conn, remote, key: str, transport=None) -> bool:
+def _close_there(conn, remote, key: str, transport=None) -> bool | str:
     """Токены ключа key на сервере кристалла и все, что от них пошли (via), — POST /team/tokens/revoke. True —
-    закрыто (или закрывать нечего); False — сервера нет на связи."""
+    закрыто (или закрывать нечего); False — сервера нет на связи; "unknown" — у меня там остались токены без ключа
+    (сервер 0.1.0a18 ключей не отдаёт, токен после нового подключения ещё не получил ключ): чей он, не узнать —
+    «закройте там»."""
     from . import sync
 
     transport = transport or sync.transport_for(conn, remote.name)
     got = _call(transport, "GET", "/api/v1/team/tokens")
     if got is None:
         return False
-    tokens = got.get("tokens") or []
-    picked = {t["id"] for t in tokens if t.get("key") == key and not t.get("revoked_at")}
+    tokens = [t for t in got.get("tokens") or [] if not t.get("revoked_at") and not t.get("current")]
+    picked = {t["id"] for t in tokens if t.get("key") == key}
     grew = True
     while grew:
-        more = {t["id"] for t in tokens if t.get("via") in picked and not t.get("revoked_at")} - picked
+        more = {t["id"] for t in tokens if t.get("via") in picked} - picked
         grew = bool(more)
         picked |= more
-    if not picked:
-        return True
-    return _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)}) is not None
+    me = _owner(conn, remote)
+    unknown = any(t["id"] not in picked and t.get("key") is None and not t.get("agent")
+                  and (me is None or t.get("person") == str(me)) for t in tokens)
+    if picked and _call(transport, "POST", "/api/v1/team/tokens/revoke", {"tokens": sorted(picked)}) is None:
+        return False
+    return "unknown" if unknown else True
 
 
 def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secret: bytes | None = None,
@@ -975,9 +1007,11 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
     if not keys.valid_id(key) or key == this_key(state):
         raise KeysRefused("key: the id of another computer is required")
     own = keyfile._own(conn)
-    if own is None:
+    # без своего ключа (второй компьютер, подключённый до обновления) доступ закрывается всё равно: ключ нужен
+    # только подписи cancel
+    if own is None and secret is not None:
         raise KeysRefused("there is no key here", code="no_key", status=409)
-    own_id = own[0]
+    own_id = own[0] if own is not None else None
     row = conn.execute("SELECT id FROM computer_key WHERE key = %s AND (person = %s OR id = %s) LIMIT 1",
                        (key, uid, own_id)).fetchone()
     if row is None:
@@ -989,7 +1023,8 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
             done = _close_there(conn, remote, key, transport)
         except Exception:  # noqa: BLE001 — нет связи или сервер отказал: закрытие повторит обмен
             done = False
-        result.append({"crystal": str(remote.crystal), "name": remote.name, "state": "closed" if done else "waiting"})
+        result.append({"crystal": str(remote.crystal), "name": remote.name,
+                       "state": "unknown" if done == "unknown" else "closed" if done else "waiting"})
         if not done:
             waiting.append(remote.crystal)
     with conn.transaction():
@@ -1058,5 +1093,7 @@ def vouch(conn, state, uid: uuid.UUID, key: Any, secret: bytes, transports: dict
                      "ON CONFLICT (id, key) DO UPDATE SET signed = EXCLUDED.signed, sig = EXCLUDED.sig "
                      "WHERE computer_key.signed IS NULL", (own[0], key, uid, env["signed"],
                                                            keys.unb64url(env["sig"])))
+        from . import text_signatures              # net-11: тексты этого компьютера снова в «Моих»
+        text_signatures.recheck(conn, uid)
     _push_all(conn, transports)
     return {"vouched": True}

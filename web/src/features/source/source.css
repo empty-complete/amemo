@@ -410,3 +410,8 @@ blockquote.quote {
 .file-state-in_place {
   color: var(--foreground);
 }
+
+/* the text around a quote (lit-11): quieter than the quote itself */
+.srcpanel__around {
+  color: var(--muted);
+}
