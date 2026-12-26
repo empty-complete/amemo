@@ -83,3 +83,46 @@ test("«Другая редакция» refused for other values opens the choic
   expect(sent.at(-1)).toMatchObject({ answer: "edition", choices: { "bib.note": "retired" } });
   expect(dialog).not.toBeInTheDocument();
 }, 40_000);
+
+// The decision bar of a pair: no text under the buttons; what a button does is only in its tooltip.
+const view = (ref: string) => ({
+  ref,
+  target: "atom",
+  revision: 1,
+  payload: { kind: "person", label: { ru: "Пальчиковский В.В." } },
+  status: "auto_verified",
+  review_state: "none",
+  recorded_at: "2026-11-15T10:00:00Z",
+  agent: "person:owner",
+  sources: [],
+  open_items: [],
+});
+
+test("под кнопками пары нет текста; «Объединить» объясняет подсказка", async () => {
+  const user = userEvent.setup();
+  server.use(
+    http.get("/api/v1/review/items/:id", () =>
+      HttpResponse.json({
+        item: {
+          id: "019a0000-0000-7000-8000-0000000000d1",
+          reason: "duplicate",
+          state: "queued",
+          ref: "atm:b",
+          created_at: "2026-11-15T10:00:00Z",
+        },
+        record: view("atm:b"),
+        pair: { other: view("atm:a"), rule: "same_name", same: [], differs: [], proposal: null },
+      }),
+    ),
+  );
+  await renderWithApp(
+    <DuplicateDecide itemId="019a0000-0000-7000-8000-0000000000d1" onSkip={() => {}} onDone={() => {}} />,
+  );
+  const merge = await screen.findByRole("button", { name: /Объединить/ });
+  await screen.findByRole("button", { name: /Это разные/ });
+  expect(screen.queryByText("Можно отменить.")).toBeNull();
+  expect(screen.queryByText(/останется в очереди/)).toBeNull();
+  for (let i = 0; i < 5 && document.activeElement !== merge; i++) await user.tab();
+  expect(merge).toHaveFocus();
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Можно отменить.");
+});

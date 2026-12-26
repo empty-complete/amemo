@@ -162,7 +162,9 @@ def test_replaces_that_are_never_taken(kb, world):
 def test_one_id_for_two_uids_is_not_an_error(kb, world):
     who = Who(10)
     present(kb, world["member"]["uid"], who, "invite")
-    present(kb, world["reader"]["uid"], who, "invite")
+    # another uid presented this id first: the second waits for the administrator, who lets it in
+    assert present(kb, world["reader"]["uid"], who, "invite") == "waiting"
+    assert present(kb, world["reader"]["uid"], who, "device_admin") == "bound"
     same = person_keys.waiting(kb, sync_docs.team_crystal(kb))["same"]
     assert same == [{"id": who.id, "uids": sorted([world["member"]["uid"], world["reader"]["uid"]])}]
 

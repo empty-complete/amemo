@@ -62,6 +62,14 @@ def test_a_draft_is_deleted_only_by_the_rule(tmp_path, draft, conn, gone):
     assert (listed == []) is gone and live_drafts.held(tmp_path, RECORD) is not gone
 
 
+def test_a_draft_asked_by_its_record_is_given_only_while_the_rule_keeps_it(tmp_path):
+    """read-6 live-moved-3: GET /live/drafts/{ref} applies the rule: the text saved together is not offered again."""
+    live_drafts.save(tmp_path, RECORD, _draft())
+    assert live_drafts.kept(Conn(written=("r1", 4)), tmp_path, RECORD)["version"] == 5
+    assert live_drafts.kept(Conn(written=("r1", 5)), tmp_path, RECORD) is None
+    assert not live_drafts.held(tmp_path, RECORD)
+
+
 def test_the_field_room_never_reaches_the_server(monkeypatch):
     from amemo import api, sync
     sent = {}

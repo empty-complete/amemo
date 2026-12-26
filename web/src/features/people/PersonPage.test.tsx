@@ -74,3 +74,31 @@ test("«Мой прежний id» on a card of nobody here puts its id into the
   await user.click(await screen.findByRole("button", { name: ru.people.my_old_id }));
   await waitFor(() => expect(peopleMock.own.draft.was).toEqual([OLD]));
 });
+
+test("тот же адрес в «О себе»: строка «Тот же адрес» называет другого человека", async () => {
+  const WHO = "K7QFyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyA";
+  server.use(
+    http.get(`*/api/v1/people/${WHO}`, () =>
+      HttpResponse.json({
+        who: WHO,
+        name: "Аня",
+        num: null,
+        label: null,
+        met: [],
+        removed: false,
+        also: [],
+        me: false,
+        ids: [{ id: WHO, now: true, by: null }],
+        like: { who: "u-anna", name: "Анна", num: null, crystal: "Лаборатория", why: "address", since: null },
+        same_id: null,
+        card: { name: "Аня", about: "lab.example.org", at: "2026-03-03", gone: false },
+        claim: null,
+        claims: 0,
+      }),
+    ),
+  );
+  await renderWithApp(<PersonPage />);
+  act(() => personPage.open(WHO));
+  expect(await screen.findByRole("button", { name: "Тот же адрес: Анна · Лаборатория" })).toBeInTheDocument();
+  expect(screen.queryByText(/Похожее имя/)).toBeNull();
+});

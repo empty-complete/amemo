@@ -97,7 +97,7 @@ def test_who_invites_is_an_administrators_setting(server_, world):
         "pass_on": True}
     assert client.put(f"{V1}/team/settings", json={"pass_on": "yes"}, headers=auth(world, "admin")).status_code == 400
     state = client.get(f"{V1}/sync/state", headers=auth(world, "admin")).json()
-    assert state["pass_on"] is True and state["team"] == {"joined": None, "name": None}
+    assert state["pass_on"] is True and state["team"] == {"joined": None, "name": None, "asks": 0}
     assert {"agent_token", "pass_on"} <= set(state["features"])
     assert "team" not in client.get(f"{V1}/sync/state", headers=auth(world, "member")).json()
 

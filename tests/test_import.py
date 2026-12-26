@@ -91,6 +91,27 @@ def test_a_file_from_outside_is_data_size_time_macros_paths():
     assert entry["files"] == ["/nowhere/x.pdf"]          # named, never opened: the path does not exist
 
 
+def test_the_preview_counts_named_files_by_a_look_at_the_name_only(tmp_path, monkeypatch):
+    """«Файлы: 1 из 2» без чтения: ни один файл списка не открывается до «Привязать файлы»."""
+    here = tmp_path / "a.pdf"
+    here.write_bytes(b"%PDF-1.4 secret")
+
+    real_open, real_path_open = open, Path.open
+
+    def no_open(file, *args, **kwargs):
+        if str(file).startswith(str(tmp_path)):
+            raise AssertionError("a file of the list was opened")
+        return real_open(file, *args, **kwargs)
+
+    def no_path_open(self, *args, **kwargs):
+        if str(self).startswith(str(tmp_path)):
+            raise AssertionError("a file of the list was opened")
+        return real_path_open(self, *args, **kwargs)
+    monkeypatch.setattr("builtins.open", no_open)
+    monkeypatch.setattr(Path, "open", no_path_open)
+    assert exchange._found([str(here), str(tmp_path / "gone.pdf")]) == 1
+
+
 def test_a_broken_entry_is_named_by_its_line_and_the_others_are_read():
     text = "@article{ok1, title={One}}\n\n@article{bad, title={Two\n\n@book{ok2, title={Three}}\n"
     got = exchange.parse(text.encode(), "list.bib")
@@ -103,6 +124,39 @@ def test_a_broken_entry_is_named_by_its_line_and_the_others_are_read():
 
 
 # --- с базой (CI)
+
+
+def test_a_bare_percent_is_text_not_a_comment():
+    """read-8 import-second-2: «50%» в поле с { или ~ не обрезает название и аннотацию."""
+    text = ("@article{p, title = {Growth of {DNA} by 50% in glass},\n"
+            "  abstract = {The {U}-value fell by 30% after ~5 years.\nSecond line stays.}, year = 2020}\n")
+    bib = bibtex.read(text)["entries"][0]["bib"]
+    assert bib["title"] == "Growth of DNA by 50% in glass"
+    assert bib["abstract"] == "The U-value fell by 30% after 5 years. Second line stays."
+    assert bibtex.latex(r"50\% off") == "50% off"
+
+
+def test_deep_optional_arguments_name_the_entry_unread_at_once():
+    """read-8 import-second-1: вложенные «\\sqrt[» не держат службу: запись — «не прочитано», соседние читаются."""
+    import time
+    deep = "\\sqrt[" * 30 + "x"
+    text = f"@article{{a, title = {{{deep}}}, year = 2020}}\n@article{{b, title = {{Fine}}, year = 2020}}\n"
+    start = time.monotonic()
+    got = bibtex.read(text)
+    assert time.monotonic() - start < 2
+    assert [e["bib"]["title"] for e in got["entries"]] == ["Fine"]
+    assert got["unread"] == [{"line": 1, "reason": "broken"}]
+    assert bibtex.latex(r"\sqrt[3]{x} and \cite[p.~5]{k}")          # shallow ones are read as before
+
+
+def test_nul_and_lone_surrogates_do_not_stop_the_preview():
+    """read-8 import-second-3: NUL в заметке и одиночная половина пары в CSL-JSON — данные, не ошибка файла."""
+    got = exchange.parse(b"@article{a, title={Fine}, note={x\x00y}, year=2020}\n", "a.bib")
+    assert "\x00" not in got["entries"][0]["raw"]
+    data = json.dumps([{"type": "book", "title": "Half \ud800 pair", "note": "\ud800"}]).encode()
+    got = exchange.parse(data, "a.json")
+    assert got["entries"][0]["bib"]["title"].startswith("Half")
+    exchange._raw_hash(got["entries"][0]["raw"])
 
 
 ARTICLE = ("@article{muller2019,\n  author = {M{\\\"u}ller, Hans},\n  title = {Thermal bridges in glass facades},\n"
@@ -174,6 +228,27 @@ def test_p8_31_isbn_recognises_only_a_book(kb, store, docs):
     assert len(_cards(kb)) == 3
 
 
+PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj "
+       b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+
+
+def test_files_named_in_the_list_become_places_only_by_link_files(kb, store, docs, tmp_path):
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(PDF + b"%import\n")
+    text = (f"@article{{a, title={{With a file}}, year=2020, file={{Full Text:{pdf}:application/pdf}}}}\n"
+            f"@article{{b, title={{Without a file}}, year=2020, file={{{tmp_path / 'gone.pdf'}}}}}\n")
+    seen = exchange.inspect(kb, text.encode(), "f.bib")
+    assert (seen["files"], seen["files_found"]) == (2, 1)
+    done = exchange.run(kb, store, docs, text.encode(), "f.bib", agent=PERSON)
+    assert done["files"] == 2
+    assert kb.execute("SELECT count(*) FROM object_place").fetchone()[0] == 0        # nothing read before the press
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON) == {"linked": 1, "missing": 1, "count": 2}
+    cards_ = _cards(kb)
+    assert cards_["With a file"][1]["sources"][0]["object"].startswith("obj:")
+    assert not cards_["Without a file"][1].get("sources")
+    assert exchange.link_files(kb, store, done["id"], agent=PERSON)["linked"] == 0  # the file is the card's already
+
+
 def test_an_import_is_undone_as_one(kb, store, docs):
     from test_service_write import written
     card = written(kb, store, docs, {"ref": "@c", "kind": "document", "label": {"en": "x"}, "bib": {
@@ -187,3 +262,50 @@ def test_an_import_is_undone_as_one(kb, store, docs):
     assert "author" not in payload["bib"]                                        # the filled field went back
     assert kb.execute("SELECT count(*) FROM card_proposal WHERE state = 'open'").fetchone()[0] == 0
     assert exchange.run(kb, store, docs, BOOK.encode(), "list.bib", agent=PERSON)["added"] == 1
+
+
+def test_the_import_goes_through_the_whole_service_with_its_guard(serve, tmp_path):
+    """read-8 import-second-0: the page sends the file as application/octet-stream; the guard lets it through."""
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    bytes_ = {"Content-Type": "application/octet-stream"}
+    seen = client.post("/api/v1/references/import/inspect", params={"name": "list.bib"}, content=ARTICLE.encode(),
+                       headers=bytes_)
+    assert seen.status_code == 200, seen.text
+    assert seen.json()["new"] == 1
+    done = client.post("/api/v1/references/import", params={"name": "list.bib"}, content=ARTICLE.encode(),
+                       headers=bytes_)
+    assert done.status_code == 200, done.text
+    assert done.json()["added"] == 1
+    undone = client.post(f"/api/v1/references/import/{done.json()['id']}/undo")
+    assert undone.status_code == 200, undone.text
+
+
+def test_a_title_too_long_for_an_index_and_a_refused_entry_leave_the_others(kb, store, docs):
+    """read-8 import-second-3: заглавие в 9000 знаков ложится в ключ хэшем; запись, которую отказала база, названа."""
+    long_ = " ".join(["word"] * 1800)
+    text = (f"TY  - JOUR\nTI  - {long_}\nPY  - 2020\nER  - \n\n"
+            "TY  - JOUR\nTI  - Second fine work\nPY  - 2020\nER  - \n")
+    done = exchange.run(kb, store, docs, text.encode(), "a.ris", agent=PERSON)
+    assert done["added"] == 2 and done["unread"] == []
+
+
+def test_a_second_import_waits_while_the_first_runs(kb, store, docs, dsn):
+    """read-8 import-second-4: второе «Импортировать», пока первое идёт, — import_busy, а не двойные карточки."""
+    import psycopg
+    with psycopg.connect(dsn, autocommit=True) as other:
+        other.execute("SELECT pg_advisory_lock(%s)", (exchange.LOCK,))
+        with pytest.raises(exchange.ExchangeError) as e:
+            exchange.run(kb, store, docs, ARTICLE.encode(), "a.bib", agent=PERSON)
+        assert e.value.code == "import_busy"
+    assert exchange.run(kb, store, docs, ARTICLE.encode(), "a.bib", agent=PERSON)["added"] == 1
+
+
+def test_undo_takes_back_two_entries_of_one_work_that_were_joined(kb, store, docs):
+    """read-8 import-second-5: две записи одной работы в файле соединились; «Отменить» уводит обе карточки."""
+    text = ("@article{a, title={One work}, doi={10.1000/one}, year=2020}\n"
+            "@article{b, title={One work}, doi={10.1000/one}, year=2020, pages={1--5}}\n")
+    done = exchange.run(kb, store, docs, text.encode(), "a.bib", agent=PERSON)
+    assert len(_cards(kb)) == 1
+    assert exchange.undo(kb, done["id"], agent=PERSON)["skipped"] == 0
+    assert _cards(kb) == {}

@@ -68,3 +68,43 @@ def test_p5_26_a_retracted_work_is_marked_and_the_check_sends_no_doi(kb, store, 
         "SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s::uuid[])", ([bad, good],))}
     assert status == {bad: "retracted", good: None}
     assert retractions.load(tmp_path)[1] == retractions.index(CSV.decode())
+
+
+NOTICE = (b'{"message": {"items": [{"DOI": "10.5555/notice-1", "update-to": [{"DOI": "10.5555/RETRACTED-1", '
+          b'"type": "retraction"}, {"DOI": "10.5555/other", "type": "retraction"}]}, {"DOI": "10.5555/erratum", '
+          b'"update-to": [{"DOI": "10.5555/corrected-2", "type": "correction"}]}]}}')
+
+
+def test_the_fallback_asks_crossref_by_updates_in_batches_and_counts_only_retractions():
+    calls = []
+
+    def get(url, headers):
+        calls.append(url)
+        return 200, NOTICE
+    dois = [f"10.5555/x-{i}" for i in range(60)] + ["10.5555/retracted-1", "10.5555/corrected-2"]
+    assert retractions.crossref_retracted(dois, get) == {"10.5555/retracted-1"}
+    assert len(calls) == 2 and calls[0].startswith(retractions.CROSSREF + "/works?filter=updates%3A10.5555%2Fx-0")
+    with pytest.raises(retractions.Unavailable) as busy:
+        retractions.crossref_retracted(["10.5555/a"], lambda url, headers: (429, b""))
+    assert busy.value.state == "busy"
+
+
+def test_without_the_list_the_refusal_counts_the_dois_and_via_crossref_marks_them(kb, store, docs, tmp_path):
+    made = check.submit(kb, store, docs, [
+        Proposal("atom", {"ref": "@a", "kind": "document", "label": {"ru": "a"},
+                          "bib": {"type": "article-journal", "title": "One", "DOI": "10.5555/Retracted-1"}}),
+        Proposal("atom", {"ref": "@b", "kind": "document", "label": {"ru": "b"},
+                          "bib": {"type": "article-journal", "title": "Two", "DOI": "10.5555/corrected-2"}})],
+        agent=PERSON)
+    bad = str(made.records[0]["record_id"])
+    with pytest.raises(work.Refusal) as no_list:
+        work.check_retractions(kb, store, tmp_path, agent=PERSON, get=lambda url, headers: (503, b""))
+    assert no_list.value.code == "lookup_busy" and no_list.value.extra == {"dois": 2}
+    sent = []
+
+    def crossref(url, headers):
+        sent.append(url)
+        return 200, NOTICE
+    got = work.check_retractions(kb, store, tmp_path, agent=PERSON, get=crossref, via="crossref",
+                                 pacer=lookup.Pacer(sleep=lambda s: None))
+    assert len(sent) == 1 and got["retracted"] == [bad] and got["source"] == retractions.CROSSREF

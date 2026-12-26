@@ -52,7 +52,9 @@ def test_p10_32_a_members_copy_stays_when_the_author_takes_the_file_back(two, tm
         with b.conn.transaction():
             view_cache.open_(b.conn, sync.get(b.conn, b.name), digest, transport=b.transport)
         copies.keep(b.conn, b.store, oid, n, by=b.agent)
+        view_cache.configure(tmp_path / "a")                                   # the computer of A has its own cache
         sync.take_back(a.conn, a.name, digest, store=a.store)
+        view_cache.configure(tmp_path)
         assert view_cache.file_of(digest) is not None                          # still in B's view cache
         b.exchange()
         assert view_cache.file_of(digest) is None                              # let go at the exchange

@@ -593,7 +593,7 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
     absent = ("SELECT 1 FROM sync_file f WHERE f.digest = v.digest AND (f.sent_by IS NULL OR f.removed_at IS NOT NULL)"
               if server else "SELECT 1 FROM mirror_object m WHERE m.object_id = v.object_id AND m.origin = 'pulled'")
     return {(str(object_id), n) for object_id, n in conn.execute(
-        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND ((EXISTS (SELECT 1 FROM "
+        "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND (((EXISTS (SELECT 1 FROM "
         f"object_path p JOIN object_version w ON w.object_id = p.object_id WHERE w.digest = v.digest) {place}) "
         + before + f") OR EXISTS ({absent}))")}
 

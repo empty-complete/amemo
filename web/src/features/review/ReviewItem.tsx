@@ -230,10 +230,19 @@ export function ReviewItemPane({
         <StatusText status={record.status} />
       </div>
       <p className="muted">
-        {t("review.by", {
-          who: agentName(item.author ?? record.agent, i18n.language),
-          when: new Date(item.created_at).toLocaleString(i18n.language),
-        })}
+        <WithAuthor
+          text={t("review.by", {
+            who: AUTHOR_SLOT,
+            when: new Date(item.created_at).toLocaleString(i18n.language),
+          })}
+          author={
+            record.credit && (!item.author || item.author === record.credit.writer) ? (
+              <CreditAuthor credit={record.credit} />
+            ) : (
+              <Author agent={item.author ?? record.agent} lang={i18n.language} />
+            )
+          }
+        />
       </p>
 
       {item.reason === "semantic_doubt" && item.created_by === KEEPER_AGENT && d.note && (

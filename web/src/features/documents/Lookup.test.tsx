@@ -29,7 +29,7 @@ const candidate = (i: number, isSure: boolean) => ({
   sure: isSure,
 });
 
-function mock(asked: unknown[]) {
+function mock(asked: unknown[], refused: string[] = []) {
   server.use(
     http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
     http.post("/api/v1/documents/lookup", async ({ request }) => {
@@ -57,7 +57,7 @@ function mock(asked: unknown[]) {
     }),
     http.post("/api/v1/documents/lookup/apply", async ({ request }) => {
       asked.push(await request.json());
-      return HttpResponse.json({ written: 19, proposals: 0, skipped: 0, cards: [] });
+      return HttpResponse.json({ written: 19, proposals: 0, skipped: 0, cards: [], refused });
     }),
   );
 }
@@ -82,6 +82,20 @@ test("p5_27 a set names one line per recipient, sends nothing before Search and 
   expect(apply.job).toBe(JOB);
   expect(apply.picks).toHaveLength(19);
   expect(apply.picks[0]).toEqual({ card: card(1), candidate: 0 });
+});
+
+test("a set whose card is gone is written for the others and the window names what stayed", async () => {
+  // documents-pages-7: the press answered 404 for all and wrote nothing after the card that was gone
+  const asked: unknown[] = [];
+  mock(asked, [card(3)]);
+  const closed = vi.fn();
+  renderWithApp(<Lookup cards={CARDS} onClose={closed} />);
+  await userEvent.click(await screen.findByRole("button", { name: "Искать" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Принять" }));
+  expect(await screen.findByText("Не записано: 1.")).toBeInTheDocument();
+  expect(screen.getByText(/не записано$/)).toBeInTheDocument();
+  expect(closed).not.toHaveBeenCalled();
+  expect(screen.queryAllByRole("checkbox", { checked: true })).toHaveLength(0);
 });
 
 test("one card with one sure match shows the reference line with Correct and Not this", async () => {

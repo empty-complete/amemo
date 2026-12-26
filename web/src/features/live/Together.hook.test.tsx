@@ -336,3 +336,112 @@ it("a yes that comes while the text is not fresh enters only after the merge, fr
     share: { base: "rev6", payload: { body: { ru: "строка\nнабрано" } } },
   });
 });
+
+it("a shared text once saved is not kept again as unsaved (read-6 live-moved-3)", async () => {
+  const kept: unknown[] = [];
+  let deleted = 0;
+  server.use(
+    http.post("*/api/v1/submit", () => saved()),
+    http.put("*/api/v1/live/drafts/:ref", async ({ request }) => {
+      kept.push(await request.json());
+      return HttpResponse.json({ ref: "atm:r", saved: "device" });
+    }),
+    http.delete("*/api/v1/live/drafts/:ref", () => {
+      deleted += 1;
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) =>
+    body.type === "room.freeze"
+      ? { ok: true, status: 200, json: { version: 2 } }
+      : { ok: true, status: 200, json: { room: "R", key: "K" } },
+  );
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "b", n: 5 },
+      slot: "ru",
+      enabled: true,
+      draft: () => ({ body: { ru: "" } }),
+    }),
+  );
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  act(() => listener("room.open", { room: "R", record: "r", version: 1, base: 5, fields: {} }));
+  await act(async () => {
+    await expect(result.current.save({ body: { ru: "" } })).resolves.toBe("saved");
+  });
+  await waitFor(() => expect(deleted).toBe(1));
+  // the room says it was saved, and Boris goes on typing
+  act(() => listener("room.saved", { room: "R", record: "r", revision: 6, version: 2 }));
+  act(() => listener("room.change", { room: "R", record: "r", version: 3 }));
+  await new Promise((r) => setTimeout(r, 1300));
+  expect(kept).toEqual([]);
+  expect(result.current.shared).toBeNull();
+});
+
+it("a saver whose screen is in another language writes the room's slot and keeps the other (read-8 live-witness-0)", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      const body = (await request.json()) as { proposals: Record<string, unknown>[] };
+      bodies.push(body.proposals[0] ?? {});
+      return saved();
+    }),
+  );
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const sent: Record<string, unknown>[] = [];
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) => {
+    sent.push(body);
+    return body.type === "room.freeze"
+      ? { ok: true, status: 200, json: { version: 2 } }
+      : { ok: true, status: 200, json: { room: "R", key: "K" } };
+  });
+  // Boris reads in English; the room was made by Anna in Russian
+  const rev5 = { kind: "note", body: { ru: "строка", en: "line" } };
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "rev5", n: 5, payload: rev5 },
+      slot: "en",
+      enabled: true,
+      draft: () => rev5,
+    }),
+  );
+  act(() => listener("ask", { record: "r", conn: "anna", from: { name: "Анна" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  act(() =>
+    result.current.shared?.receive("room.open", {
+      room: "R",
+      version: 1,
+      base: 5,
+      slot: "ru",
+      fields: { kind: "note", body: { en: "line" } },
+    }),
+  );
+  act(() => result.current.shared?.text.insert(0, "строка и ещё"));
+  // his editor put the live text into body.en
+  await expect(
+    result.current.save({ kind: "note", body: { ru: "строка", en: "строка и ещё" } }),
+  ).resolves.toBe("saved");
+  expect(sent.some((b) => b.type === "room.set")).toBe(false);
+  expect(bodies[0]).toMatchObject({
+    together: { room: "R" },
+    payload: { body: { ru: "строка и ещё", en: "line" } },
+  });
+});

@@ -323,6 +323,8 @@ def part(conn, store, card, pages: str, *, agent: str, object_id: str | None = N
             "sources": [{"object": src["object"], "object_version": src.get("object_version"),
                          **({"digest": src["digest"]} if src.get("digest") else {}),
                          "selectors": [{"type": "part", "value": value}]}]}
+    # the check wants a label in the body it gets; the rule of the card gives the same one again when it is written
+    body["label"] = cards.label(bib, None, cards.own_file(conn, body)) or {"ru": value}
     result = check.submit(conn, store, None, [Proposal("atom", body)], agent=agent)
     if result.state != "approved":
         raise Refused("card_rejected", 422)

@@ -171,13 +171,31 @@ export class SharedText {
   /** The fields of the room (all but the live text) now, and those this person's editor began from (see from). */
   fields: Record<string, unknown> = {};
   start: Record<string, unknown> = {};
-  /** The revision the room's text is based on: a save that cannot go together goes as a plain edit from it. */
-  baseN: number | null = null;
+  /** The revision the room's text is based on, the one value every later step counts from (read-8 live-witness-1):
+   * set by room.open, room.saved (own or another's) and room.revision. A room made again, the kept draft and a save
+   * alone read it; until the room opens, the editor's own start is the base. id is null from an older server. */
+  base: { id: string | null; n: number } | null = null;
+  get baseN(): number | null {
+    return this.base?.n ?? null;
+  }
+  /** The base and the text a room made again, or the kept draft, start from: the room's base with the room's text;
+   * never an older draft with a newer base, or its old title and tags would count as changes. null: an older server
+   * gives no id of the base. */
+  roomShare(): { base: string; payload: Record<string, unknown> } | null {
+    return this.opened && this.base?.id ? { base: this.base.id, payload: this.roomPayload() } : null;
+  }
+  private moveBase(n: unknown, id: unknown) {
+    if (typeof n === "number") this.base = { n, id: typeof id === "string" ? id : null };
+  }
+  /** The body slot of the live text: the room's (room.open), whatever the language of this screen; until the room
+   * opens, the one this draft gives (read-8 live-witness-0). */
+  slot: string;
   private flushing = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private awareTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(readonly o: SharedOptions) {
+    this.slot = o.share().slot;
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin === REMOTE) return;
       this.pending.push(update);
@@ -245,6 +263,8 @@ export class SharedText {
       ...given,
       // a document the room never opened is empty: its text is the draft's, never ""
       payload: this.rebuild && this.opened ? this.payload(given) : given.payload,
+      // one the room opened brings the room's text from the room's base, also after another's save
+      ...(this.rebuild ? (this.roomShare() ?? {}) : {}),
       client: this.doc.clientID,
     };
     const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });
@@ -276,10 +296,10 @@ export class SharedText {
     return this.opened && this.state !== "joining";
   }
 
-  /** The body of the draft with the live text in its slot. */
-  payload(share: { payload: Record<string, unknown>; slot: string }) {
+  /** The body of the draft with the live text in the room's slot. */
+  payload(share: { payload: Record<string, unknown> }) {
     const body = { ...((share.payload.body as Record<string, string> | undefined) ?? {}) };
-    body[share.slot] = this.text.toString();
+    body[this.slot] = this.text.toString();
     return { ...share.payload, body };
   }
 
@@ -290,14 +310,13 @@ export class SharedText {
       if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
       if (typeof data.room === "string") this.o.room = data.room;
       this.fields = (data.fields as Record<string, unknown> | undefined) ?? {};
+      if (typeof data.slot === "string" && data.slot) this.slot = data.slot;
       if (!this.opened) {
         // the editor's own start, never moved by a room.open after a break
         const from = this.o.from?.();
-        this.start = from
-          ? withoutSlot(structuredClone(from), this.o.share().slot)
-          : structuredClone(this.fields);
+        this.start = from ? withoutSlot(structuredClone(from), this.slot) : structuredClone(this.fields);
       }
-      if (typeof data.base === "number") this.baseN = data.base;
+      this.moveBase(data.base, data.base_id);
       this.opened = true;
       this.state = "open";
       this.version = Number(data.version ?? 0);
@@ -316,7 +335,7 @@ export class SharedText {
         }));
         if (data.fields && typeof data.fields === "object")
           this.fields = data.fields as Record<string, unknown>;
-        if (typeof data.revision === "number") this.baseN = data.revision;
+        this.moveBase(data.revision, data.base_id);
       }
     } else if (event === "room.set") {
       const key = String(data.key ?? "");
@@ -330,7 +349,7 @@ export class SharedText {
       this.held = (data.held as Record<string, number | null> | undefined) ?? this.held;
     } else if (event === "room.saved") {
       this.saved = { revision: Number(data.revision), at: Date.now() };
-      this.baseN = Number(data.revision);
+      this.moveBase(Number(data.revision), data.base_id);
       this.left = [];
     } else return;
     this.o.onChange?.();
@@ -385,8 +404,8 @@ export class SharedText {
   /** Sends the fields this person changed into the room (held for the while). together: the save goes on together;
    * plain: a field the room never takes, or a refused set, so the save goes as a plain edit (alonePayload); moved: a
    * value changed here and by another meanwhile, nothing written: the person is told and saves again, now over it. */
-  async putFields(payload: Record<string, unknown>, slot: string): Promise<"together" | "plain" | "moved"> {
-    const own = withoutSlot(payload, slot);
+  async putFields(payload: Record<string, unknown>): Promise<"together" | "plain" | "moved"> {
+    const own = withoutSlot(payload, this.slot);
     const plan = fieldPlan(own, this.start, this.fields);
     if (plan.clash.length) {
       for (const key of plan.clash) this.start[key] = structuredClone(this.fields[key]);
@@ -412,7 +431,8 @@ export class SharedText {
   }
 
   /** The payload of the room as the server freezes it: its fields with the live text in its slot. */
-  roomPayload(slot: string, fields: Record<string, unknown> = this.fields): Record<string, unknown> {
+  roomPayload(fields: Record<string, unknown> = this.fields): Record<string, unknown> {
+    const slot = this.slot;
     const out: Record<string, unknown> = { ...fields };
     const body = { ...((out.body as Record<string, unknown> | undefined) ?? {}) };
     const text = this.text.toString();
@@ -424,14 +444,14 @@ export class SharedText {
 
   /** A save that cannot go together (a field the room never takes, a refused set, the text moved twice): the room's
    * fields and text with only what this person changed laid over, so nothing another saved goes back. */
-  alonePayload(payload: Record<string, unknown>, slot: string): Record<string, unknown> {
-    const own = withoutSlot(payload, slot);
+  alonePayload(payload: Record<string, unknown>): Record<string, unknown> {
+    const own = withoutSlot(payload, this.slot);
     const plan = fieldPlan(own, this.start, this.fields);
     const fields = { ...this.fields, ...plan.set };
     for (const key of [...plan.plain, ...plan.clash]) fields[key] = own[key];
     for (const key of Object.keys(fields))
       if (fields[key] === undefined || fields[key] === null) delete fields[key];
-    return this.roomPayload(slot, fields);
+    return this.roomPayload(fields);
   }
 
   /** The whole document, for the draft of this computer. */

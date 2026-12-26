@@ -56,9 +56,11 @@ def test_publishing_a_record_whose_file_is_gone_is_refused_before_anything_moves
     v1, _, _ = edited_twice(a, "старое.md")
     record = citing(a, v1)
     refs = [f"atm:{record}"]
-    preview = sync.publish_preview(a.conn, a.name, refs)
+    files = {v1.digest: True}                      # the tick «Отправить файл» is on (lit-31): the bytes are asked for
+    preview = sync.publish_preview(a.conn, a.name, refs, files=files)
     with pytest.raises(sync.SyncError) as e:
-        sync.publish(a.conn, a.name, refs, with_links=False, agent=a.agent, digest=preview["digest"], store=a.store)
+        sync.publish(a.conn, a.name, refs, with_links=False, agent=a.agent, digest=preview["digest"], store=a.store,
+                     files=files)
     assert e.value.code == "file_missing" and "старое.md" in str(e.value)
     assert a.conn.execute("SELECT crystal FROM atom WHERE id = %s", (record,)).fetchone()[0] != a.crystal
 

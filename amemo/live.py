@@ -521,19 +521,22 @@ class Hub:
 
     def saved(self, room: live_room.Room, revision: dict, snap: live_room.Snapshot | None = None) -> None:
         room.saved(revision, snap)
-        self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"], "version": room.version})
+        self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"],
+                                           "base_id": live_room.id_of(revision), "version": room.version})
 
     def bases(self) -> dict[str, str]:
         """record → the id of the base revision of its room: the check compares them with the database."""
         return {record: str(room.base.get("id")) for record, room in self.rooms.items()}
 
-    def revision(self, record: str, current: dict, by: str | None = None) -> None:
+    def revision(self, record: str, current: dict, by: str | None = None, *, since: dict | None = None) -> None:
         """A revision written from outside the room: merged in (its letters are the base); a single field in dispute
-        keeps the room's value and is listed for everyone («Не вошло»)."""
+        keeps the room's value and is listed for everyone («Не вошло»). since — the payload of the room version the
+        revision was taken from (a shared text saved alone): the merge counts from it, so the letters typed in the
+        room since are not doubled (read-8 live-witness-2)."""
         room = self.rooms.get(record)
         if room is None or str(room.base.get("id")) == str(current.get("id")):
             return
-        ancestor = room.base.get("payload")
+        ancestor = since if since is not None else room.base.get("payload")
         try:
             update, left = room.merge_in(current["payload"], ancestor, live_room.BASE, revision=current.get("n"),
                                          by=by)
@@ -541,8 +544,12 @@ class Hub:
             log.warning("live: revision %s stays outside the room: %s: %s", current.get("n"), type(e).__name__, e)
             return
         room.base = current
+        # a version frozen before holds a text without this revision: its save answers 409 room_moved, never writes
+        # over it (read-6 live-moved-5)
+        room.snapshots.clear()
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
-                                              "revision": current.get("n"), "version": room.version,
+                                              "revision": current.get("n"), "base_id": live_room.id_of(current),
+                                              "version": room.version,
                                               "fields": room.fields})
 
     # --- the check: silence, tokens and roles, look ---

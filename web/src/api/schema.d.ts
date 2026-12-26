@@ -288,7 +288,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. Only the person of this amemo */
+        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo */
         post: operations["runReferenceImport"];
         delete?: never;
         options?: never;
@@ -307,6 +307,23 @@ export interface paths {
         put?: never;
         /** Undo an import as one: its new cards leave, the fields it filled come back, its open proposals are declined. A later edit of the person is not undone (skipped). Only the person of this amemo */
         post: operations["undoReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/import/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo */
+        post: operations["linkReferenceImportFiles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -904,7 +921,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline) */
+        /** «Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline, with dois: how many DOIs the fallback would send). via crossref — the fallback: the DOIs of own cards not yet retracted go to Crossref on this press */
         post: operations["documentRetractionsCheck"];
         delete?: never;
         options?: never;
@@ -7672,6 +7689,8 @@ export interface components {
             proposals: number;
             skipped: number;
             cards: string[];
+            /** @description Cards of a set that are gone or whose write was refused: the others are written */
+            refused: string[];
         };
         RetractionsChecked: {
             checked: number;
@@ -8936,8 +8955,10 @@ export interface components {
                 room: string;
                 version: number;
             };
-            /** @description The own amemo: a text once written together, now saved alone; it goes without a signature and the field never leaves this computer */
+            /** @description A text once written together, now saved alone; it goes without a signature. The own amemo sends it on only with room_version to a server that offers together_alone */
             room?: string;
+            /** @description Team server (FEATURES together_alone): the room version this text saved alone was frozen at; the server writes that frozen text with the room's base and merges the revision into the room from it. 409 room_moved */
+            room_version?: number;
         };
         /** @description Связь пакета /submit — LinkPayload схемы v1; лишних полей схема не принимает (отказ — 422) */
         LinkProposal: {
@@ -9270,8 +9291,11 @@ export interface components {
                 name: string | null;
                 num: number | null;
                 crystal: string | null;
-                /** @enum {string} */
-                why: "name";
+                /**
+                 * @description name — «Похожее имя»; address — «Тот же адрес» in «О себе» (net-12)
+                 * @enum {string}
+                 */
+                why: "name" | "address";
                 /** Format: date */
                 since: string | null;
             };
@@ -10686,6 +10710,15 @@ export interface components {
             /** @description Fields that differ */
             differs: string[];
             proposal?: components["schemas"]["MergeProposal"] | null;
+            /** @description Two document cards with files: how the files differ, from the text already read (lit-21) */
+            files?: {
+                /** @description Pages of the file of the other card, then of this one */
+                pages: (number | null)[];
+                /** @description The first page where the texts differ */
+                differ: number | null;
+                /** @description Another file of the same work: the texts are not equal */
+                other_file: boolean;
+            };
         };
         MergeResult: {
             /** @description Merge id: POST /merges/{id}/undo */
@@ -12306,6 +12339,8 @@ export interface components {
             known: number;
             /** @description paths of files the list names; none is opened */
             files: number;
+            /** @description of them, how many are on the disk (a look at the name only, nothing is read) */
+            files_found: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
             first: {
@@ -12325,6 +12360,8 @@ export interface components {
             added: number;
             proposals: number;
             known: number;
+            /** @description paths of files named for the new cards: «Привязать файлы» links them */
+            files: number;
             unread: components["schemas"]["ImportUnread"][];
             unread_count: number;
         };
@@ -13259,6 +13296,35 @@ export interface operations {
                     "application/json": {
                         undone: number;
                         skipped: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    linkReferenceImportFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        linked: number;
+                        missing: number;
+                        count: number;
                     };
                 };
             };
@@ -14212,7 +14278,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": Record<string, never>;
+                "application/json": {
+                    /** @enum {string} */
+                    via?: "crossref";
+                };
             };
         };
         responses: {
