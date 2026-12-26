@@ -6013,7 +6013,10 @@ paths:
     post:
       tags: [sync]
       operationId: keyRemoteCrystal
-      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. With moved — «Перейти»: the address of the owner's statement checked here (CrystalRemote.moved), never one of the page; none — 400 address_unknown. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { moved: { type: boolean } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
         default: { $ref: "#/components/responses/Problem" }

@@ -295,10 +295,14 @@ def _start_first(app, name: str) -> None:
 
 async def remote_key(request: Request) -> JSONResponse:
     """«Подключить» у кристалла этой базы (net-10): вход по ключу по запомненному адресу или crystal.mirror. Адреса
-    из тела здесь нет: переезд (net-17) передаёт проверенный адрес в api.remote_key сам."""
+    из тела здесь нет: {moved: true} — «Перейти», адрес берётся из проверенного утверждения переезда (about.moved)."""
     session.person_only(request, "connecting a team crystal")
+    from .http_v1 import _body
+    moved = False
+    if request.headers.get("content-length", "").strip() not in ("", "0"):
+        moved = (await _body(request)).get("moved", False)
     made = await _call(request, lambda conn: api.remote_key(conn, request.path_params["id"],
-                                                            agent=request.state.agent))
+                                                            agent=request.state.agent, moved=moved))
     _start_first(request.app, made["name"])
     return JSONResponse(made, status_code=201)
 

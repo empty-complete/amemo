@@ -300,10 +300,12 @@ def proof(conn: psycopg.Connection, state, uid: uuid.UUID, *, server: str, cryst
 
 
 def _server_can(conn, url: str, crystal, opener) -> bool:
-    """Сервер знает вход по ключу: отметка join_key последнего обмена, иначе предпросмотр без кода."""
+    """Сервер знает вход по ключу: отметка join_key последнего обмена с этим же адресом, иначе предпросмотр без кода
+    (переехавший кристалл: отметки прежнего сервера о новом ничего не говорят)."""
     from . import remote
 
-    row = conn.execute("SELECT value FROM meta WHERE key = %s", (f"versions_features:{crystal}",)).fetchone()
+    row = conn.execute("SELECT m.value FROM meta m JOIN remote r ON r.crystal::text = %s AND r.url = %s "
+                       "WHERE m.key = %s", (str(crystal), url, f"versions_features:{crystal}")).fetchone()
     if row and isinstance(row[0], list) and FEATURE in row[0]:
         return True
     try:
@@ -316,9 +318,10 @@ def _server_can(conn, url: str, crystal, opener) -> bool:
 
 
 def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: str | None = None,
-            opener=None) -> dict:
+            opener=None, moved: bool = False) -> dict:
     """Войти по ключу на url в crystal и запомнить подключение (remote._store: копия того же кристалла подключается
-    снова). url уже проверен вызывающим (address_of, checked_address или проверенное утверждение переезда)."""
+    снова). url уже проверен вызывающим (address_of, checked_address или проверенное утверждение переезда — тогда
+    moved: копия прежнего адреса переходит на новый, remote.taken сверяет адрес с утверждением ещё раз)."""
     from . import identity, keyfile, person_keys, remote
 
     state = person_keys.HOME[0]
@@ -352,7 +355,7 @@ def connect(conn: psycopg.Connection, url: str, crystal, *, agent: str, device: 
         if named != str(crystal) or (said is not None and str(said) != str(uid)):
             raise remote.RemoteError("the server answered for another crystal or person", code="bad_answer",
                                      status=502)
-        stored = remote._store(conn, url, made, None, agent=agent)
+        stored = remote._store(conn, url, made, None, moved, agent=agent)
     except Exception:
         if not conn.autocommit:
             conn.rollback()

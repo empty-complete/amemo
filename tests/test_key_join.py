@@ -212,3 +212,30 @@ def test_the_crystals_of_an_entered_key_file_offer_only_their_own_addresses(monk
     with pytest.raises(remote.RemoteError) as e:                         # адрес страницы, а не файла
         key_join.checked_address(_NoRows(), "https://evil.example", lab)
     assert e.value.code == "address_unknown"
+
+
+def test_go_to_a_moved_crystal_logs_in_by_key_only_at_the_checked_address(monkeypatch):
+    """«Перейти» (net-10, net-17): адрес — из утверждения владельца, проверенного здесь (about.moved); нет его — 400
+    address_unknown и ни одного запроса наружу; отказ нового сервера не ставит «Доступ закрыт»."""
+    from amemo import about, api
+
+    def nothing(*a, **kw):
+        raise AssertionError("no request may leave")
+    monkeypatch.setattr(remote, "_request", nothing)
+    crystal = uuid.uuid4()
+    monkeypatch.setattr(about, "moved", lambda conn, cid: None)
+    with pytest.raises(remote.RemoteError) as e:
+        api.remote_key(_NoRows(), str(crystal), agent="person:ann", moved=True)
+    assert e.value.code == "address_unknown" and e.value.status == 400
+    went, notes = [], []
+    monkeypatch.setattr(about, "moved", lambda conn, cid: {"url": "https://new.example", "host": "new.example",
+                                                           "n": 2, "from": "server"})
+    monkeypatch.setattr(key_join, "note", lambda conn, c, outcome: notes.append(outcome))
+
+    def refused(conn, url, c, *, agent, moved=False):
+        went.append((url, c, moved))
+        raise remote.RemoteError("refused", code="key_refused", status=403)
+    monkeypatch.setattr(key_join, "connect", refused)
+    with pytest.raises(remote.RemoteError):
+        api.remote_key(_NoRows(), str(crystal), agent="person:ann", moved=True)
+    assert went == [("https://new.example", crystal, True)] and notes == []
