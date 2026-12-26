@@ -10,7 +10,10 @@
       "folder": "Папка",
       "create": "Создать",
       "more": "Ещё",
-      "choose": "Выбрать"
+      "choose": "Выбрать",
+      "correct": "Верно",
+      "remove": "Убрать",
+      "clear": "Снять"
     },
     "empty": "Документов нет.",
     "added": "Добавлено: {{count}}",
@@ -65,6 +68,17 @@
     "records": "Записи: {{count}}",
     "role": {
       "source": "Источник"
+    },
+    "selected_one": "Выбран {{count}}",
+    "selected_few": "Выбрано {{count}}",
+    "selected_many": "Выбрано {{count}}",
+    "selected_other": "Выбрано {{count}}",
+    "remove": {
+      "title_one": "Убрать {{count}} документ?",
+      "title_few": "Убрать {{count}} документа?",
+      "title_many": "Убрать {{count}} документов?",
+      "title_other": "Убрать {{count}} документа?",
+      "text": "Текст страниц забудется."
     }
   }
 }

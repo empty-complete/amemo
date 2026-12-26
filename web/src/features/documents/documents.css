@@ -261,3 +261,35 @@ fieldset.docs-filters__set {
   font-size: 0.875rem;
   color: var(--muted);
 }
+
+/* the bar of chosen rows (lit-17b): it stays in view while the list scrolls */
+.docs-select {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-sm, 10px);
+  padding: var(--s-xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+  background: var(--background);
+}
+.docs-select__count {
+  font-weight: 600;
+}
+.docs-select__ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.docs-row[data-chosen] {
+  background: var(--surface-secondary);
+}
+.docs-remove__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-xs);
+}

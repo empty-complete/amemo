@@ -8,7 +8,7 @@ import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon, type IconName } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
-import { DocumentActions } from "./DocumentsWidget";
+import { DocumentActions } from "./DocumentActions";
 import { EditionLinks } from "./EditionLinks";
 import { MarkdownView } from "./FileViews";
 import { fileKind, useSheetNames } from "./kind";

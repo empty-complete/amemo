@@ -10,7 +10,10 @@
       "folder": "Folder",
       "create": "Create",
       "more": "More",
-      "choose": "Choose"
+      "choose": "Choose",
+      "correct": "Correct",
+      "remove": "Remove",
+      "clear": "Clear"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -65,6 +68,17 @@
     "records": "Records: {{count}}",
     "role": {
       "source": "Source"
-    }
+    },
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "remove": {
+      "title_one": "Remove {{count}} document?",
+      "title_other": "Remove {{count}} documents?",
+      "text": "Page text will be forgotten.",
+      "title_few": "Remove {{count}} documents?",
+      "title_many": "Remove {{count}} documents?"
+    },
+    "selected_few": "{{count}} selected",
+    "selected_many": "{{count}} selected"
   }
 }
