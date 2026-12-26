@@ -207,7 +207,7 @@ test("not a key file is refused before any password", async () => {
   const region = await profile();
   await user.click(await within(region).findByRole("button", { name: "Ввести" }));
   const dialog = await screen.findByRole("dialog");
-  await user.upload(within(dialog).getByLabelText("Файл ключа"), new File(["hello"], "notes.txt"));
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), new File(["hello"], "notes.json", { type: "application/json" }));
   expect(await within(dialog).findByRole("alert")).toHaveTextContent("Это не файл ключа");
   expect(within(dialog).queryByLabelText("Пароль")).not.toBeInTheDocument();
 });
