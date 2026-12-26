@@ -25,9 +25,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+import json
 import difflib
 import secrets
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,6 +41,7 @@ from .versions import merge as merge_
 TEXT = "body"                                   # the root Text of the document
 BASE, UNKNOWN = 0, 255                          # marks of whose letters: the base revision, an unknown earlier typing
 NOT_SET = frozenset({"kind", "scope", "ref", "key", "provenance", "confidence"})
+_SHAPES = {"set": list, "lang": dict, "text": dict, "content": dict, "map": dict}   # JSON type a merge rule needs
 COLORS = 8
 
 
@@ -105,7 +108,9 @@ def _segments(old: str, new: str) -> list[tuple[int, int, str]]:
     while end < top - start and old[len(old) - 1 - end] == new[len(new) - 1 - end]:
         end += 1
     a, b = old[start:len(old) - end], new[start:len(new) - end]
-    if not a or not b or len(a) * len(b) > 4_000_000:
+    counts = Counter(b)
+    # the cost of difflib is the pairs of equal characters, not the lengths (read-2 live-5: 41 s for 2000 characters)
+    if not a or not b or sum(counts[x] for x in a) > merge_.MAX_PAIRS:
         return [(start, start + len(a), b)]
     out = []
     for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
@@ -247,6 +252,10 @@ class Room:
             copy.apply_update(update)
         except Exception:
             raise Refused(400, "bad_change", "update: the document cannot take it") from None
+        if set(copy.keys()) != {TEXT}:
+            raise Refused(400, "bad_change", f"update: only the text {TEXT!r} is shared")
+        if len(copy.get_update()) > limits.LIVE_DOC:
+            raise Refused(413, "too_large", f"a shared document of at most {limits.LIVE_DOC} bytes")
         new = str(text)
         if len(new.encode("utf-8")) > limits.LIVE_TEXT:
             raise Refused(413, "too_large", f"a shared text of at most {limits.LIVE_TEXT} bytes")
@@ -279,6 +288,12 @@ class Room:
                 raise Refused(400, "bad_message", "body: the other languages only; the live text is the room's")
         if private.marked_fields(value):
             raise Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        shape = _SHAPES.get(merge_.RULES.get(key, "single"))
+        if value is not None and shape is not None and not isinstance(value, shape):
+            raise Refused(400, "bad_message", f"{key}: a {shape.__name__} is expected")
+        after = {k: v for k, v in self.fields.items() if k != key} | ({} if value is None else {key: value})
+        if len(json.dumps(after, ensure_ascii=False).encode("utf-8")) > limits.LIVE_FIELDS:
+            raise Refused(413, "too_large", f"the fields of a shared text of at most {limits.LIVE_FIELDS} bytes")
         if value is None:
             self.fields.pop(key, None)
         else:

@@ -362,3 +362,138 @@ def test_nothing_of_a_room_is_kept_after_saving():
     room.saved({"id": "x", "n": 4, "payload": snap.payload})
     assert room.snapshots == {} and set(room.marks) == {live_room.BASE}
 
+
+
+def test_nobody_lets_herself_into_a_room_and_an_empty_room_of_others_is_not_given_out():
+    """read-2 live-0: the answer «yes» comes only from one in the room; never from the asker, not from her second stream."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    m, pm = _stream(hub, "mallory", "t3")
+    m2, pm2 = _stream(hub, "mallory", "t4")
+    room = _room("несохранённый текст")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", a.id, 1)
+    room.join("boris", "Boris", b.id, 2)
+    hub.message(m.id, pm, {"type": "ask", "record": RECORD})
+    for stream, principal in ((m, pm), (m2, pm2)):
+        with pytest.raises(live.Refused) as e:
+            hub.message(stream.id, principal, {"type": "answer", "record": RECORD, "to": m.id, "yes": True}, None)
+        assert e.value.code == "no_question"
+    v, pv = _stream(hub, "vera", "t5")
+    hub.mark(v, RECORD, True)
+    with pytest.raises(live.Refused) as e:
+        hub.message(v.id, pv, {"type": "answer", "record": RECORD, "to": m.id, "yes": True}, None)
+    assert e.value.code == "not_in_room"
+    # the room's people left; Vera edits alone and says yes with her own draft: a new room, not the old key
+    room.leave(a.id, clock()), room.leave(b.id, clock())
+    _events(v)
+    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "черновик Веры"}}, "client": 5}
+    base = {"current": BASE, "ancestor": BASE["payload"]}
+    got = hub.message(v.id, pv, {"type": "answer", "record": RECORD, "to": m.id, "yes": True, "share": share}, base)
+    assert got["key"] != room.key and str(hub.rooms[RECORD].text) == "черновик Веры"
+    assert any(e == "room.open" for e, _ in _events(v))
+
+
+def test_one_of_the_room_comes_back_into_its_empty_room_with_her_draft():
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    room = _room("общий")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", "old", 1)
+    room.leave("old", clock())
+    hub.mark(a, RECORD, True)
+    hub.message(b.id, pb, {"type": "ask", "record": RECORD})
+    share = {"base": BASE["id"], "payload": {**BASE["payload"], "body": {"ru": "общий текст"}}, "client": 1}
+    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "share": share},
+                      {"current": BASE, "ancestor": {**BASE["payload"], "body": {"ru": "общий"}}})
+    assert got["key"] == room.key and a.id in room.conns() and str(room.text) == "общий текст"
+
+
+def test_a_field_of_a_wrong_type_is_refused_and_a_broken_merge_leaves_the_room_going():
+    """read-2 live-1: room.set {tags: 5} once ended the watch task of the server (TypeError in merge3)."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    room = _room("т")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", a.id, 1)
+    room.hold(a.id, ["tags", "label"])
+    for key, value in (("tags", 5), ("tags", {"a": 1}), ("label", ["x"])):
+        with pytest.raises(live.Refused) as e:
+            room.set(a.id, key, value)
+        assert e.value.code == "bad_message"
+    room.set(a.id, "tags", ["мачта"])
+    room.fields["tags"] = 5                                # whatever else might break a merge
+    outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 4,
+               "payload": {**BASE["payload"], "tags": ["чужой"]}}
+    hub.revision(RECORD, outside, by="boris")              # no exception: the revision stays outside
+    assert room.base["n"] == 3 and RECORD in hub.rooms
+
+
+def test_the_watch_task_goes_on_when_one_room_fails(monkeypatch):
+    import anyio
+
+    from amemo.service import http_live
+
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    calls = []
+
+    def boom(record, current, by=None):
+        calls.append(record)
+        raise TypeError("'int' object is not iterable")
+    monkeypatch.setattr(hub, "revision", boom)
+    monkeypatch.setattr(hub, "silent", lambda: None)
+    hub.times = {**hub.times, "check": 0.01}
+    moved = {"r1": {"id": "x", "n": 2}, "r2": {"id": "y", "n": 3}}
+    monkeypatch.setattr(http_live, "_check", lambda app, tokens, bases: ({}, None, dict(moved)))
+
+    class App:
+        class state:
+            live = hub
+
+    async def run():
+        with anyio.move_on_after(0.2):
+            await http_live.watch(App)
+    anyio.run(run)
+    assert calls[:2] == ["r1", "r2"]                       # the second room after the first failed; no exception
+
+
+def test_a_silent_stream_is_ended_so_the_client_reconnects():
+    """read-2 live-4: a stream dropped for silence got no end and its response waited for ever."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    _events(a)
+    clock.now += live.TIMES["silence"] + 1
+    hub.silent()
+    assert a.id not in hub.streams and ("end", {"reason": "stopped"}) in _events(a)
+
+
+def test_a_room_takes_only_its_text_within_bounds_and_a_hard_diff_is_quick(monkeypatch):
+    """read-2 live-5: an update into another root of the document passed the checks and grew without end; fields had
+    no total; one small change kept difflib busy for 41 s on the event loop."""
+    import time
+
+    room = _room("base text")
+    anna = _in(room, "anna", "a", 1)
+    other = pycrdt.Doc(client_id=1)
+    other.apply_update(room.doc.get_update())
+    state = other.get_state()
+    other["other"] = pycrdt.Text("x" * 1000)
+    with pytest.raises(live_room.Refused) as e:
+        room.change("a", other.get_update(state))
+    assert e.value.code == "bad_change" and list(room.doc.keys()) == [live_room.TEXT]
+    monkeypatch.setattr(live_room.limits, "LIVE_DOC", 200)
+    with pytest.raises(live_room.Refused) as e:
+        room.change("a", anna.edit(0, 0, "y" * 300))
+    assert e.value.status == 413
+    monkeypatch.setattr(live_room.limits, "LIVE_FIELDS", 100)
+    room.hold("a", ["label", "summary_plain"])
+    room.set("a", "label", {"ru": "x" * 40})
+    with pytest.raises(live_room.Refused) as e:
+        room.set("a", "summary_plain", {"ru": "y" * 80})
+    assert e.value.status == 413
+    began = time.monotonic()
+    live_room._segments("ab" * 1000, "aab" * 660 + "c")
+    assert time.monotonic() - began < 1.0

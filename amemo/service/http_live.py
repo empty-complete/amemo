@@ -141,15 +141,18 @@ async def _tab_stream(request: Request):
     except live.Refused as e:
         raise _refused(e) from None
     await anyio.to_thread.run_sync(relay.attach, tab)
+    return _response(_tab_events(relay, tab), relay.times)
 
-    async def events():
-        try:
-            while True:
-                event, data = await tab.queue.get()
-                yield {"event": event, "data": json.dumps(data, ensure_ascii=False)}
-        finally:
+
+async def _tab_events(relay, tab):
+    try:
+        while True:
+            event, data = await tab.queue.get()
+            yield {"event": event, "data": json.dumps(data, ensure_ascii=False)}
+    finally:
+        # a closed browser cancels the scope: without the shield the thread never starts and the tab stays for ever
+        with anyio.CancelScope(shield=True):
             await anyio.to_thread.run_sync(relay.close_tab, tab)
-    return _response(events(), relay.times)
 
 
 async def _tab_message(request: Request) -> Response:
@@ -202,9 +205,15 @@ async def watch(app) -> None:
         except Exception as e:                    # noqa: BLE001 — the check does not stop the service
             log.warning("live check failed: %s: %s", type(e).__name__, e)
             continue
-        hub.apply_check(rows, seq)
+        try:
+            hub.apply_check(rows, seq)
+        except Exception as e:                    # noqa: BLE001 — nothing of one stream stops the service
+            log.warning("live check could not be applied: %s: %s", type(e).__name__, e)
         for record, current in moved.items():      # a revision written from outside a room («Правка со стороны»)
-            hub.revision(record, current, by=current.pop("by", None))
+            try:
+                hub.revision(record, current, by=current.pop("by", None))
+            except Exception as e:                # noqa: BLE001 — one room does not stop the service
+                log.warning("live revision of %s failed: %s: %s", record, type(e).__name__, e)
 
 
 class QuietLive(logging.Filter):
