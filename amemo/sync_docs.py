@@ -862,8 +862,9 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
         if version is not None:
             if want is not None and want.get("digest") != version[0]:
                 return "object_conflict", used
-            if (want is None or want.get("stored") is not False) and _late_bytes(conn, store, state_dir, object_id, n,
-                                                                                 version[0], person, crystal, agent):
+            if (want is None or want.get("stored") is not False) and _late_bytes(
+                    conn, store, state_dir, object_id, n, version[0], person, crystal, agent,
+                    again=want is not None and want.get("stored") is True):
                 used.append(_staged(state_dir, version[0], person))
             continue
         if o is None or want is None:
@@ -934,14 +935,17 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
     return None, used
 
 
-def _late_bytes(conn, store, state_dir, object_id, n: int, digest, person, crystal, agent: str) -> bool:
+def _late_bytes(conn, store, state_dir, object_id, n: int, digest, person, crystal, agent: str, *,
+                again: bool = False) -> bool:
     """Bytes that come for a version sent without them before (sync_file: no sender, not taken back), with another
-    record that cites it: kept now, so the file reaches the members after all (reading copies-send-4). True when the
-    staged file was used."""
+    record that cites it: kept now, so the file reaches the members after all (reading copies-send-4). again — the
+    unit names the version with stored exactly true (a tick): a file taken back is then sent again (read-9
+    files-import-2); a client 0.1.0a18 names no stored and uploads every file, so its plain edit brings nothing back.
+    True when the staged file was used."""
     if crystal is None or not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         return False
-    if conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s AND sent_by IS NULL AND removed_at IS "
-                    "NULL", (crystal, digest)).fetchone() is None:
+    if conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s AND (sent_by IS NULL AND removed_at "
+                    "IS NULL OR %s AND removed_at IS NOT NULL)", (crystal, digest, again)).fetchone() is None:
         return False
     path = _staged(state_dir, digest, person)
     if not path.is_file():

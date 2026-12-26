@@ -246,3 +246,31 @@ def test_read9_files_import_0_a_colleague_without_the_tick_keeps_no_file_after_t
     assert version.digest not in {v["digest"] for v in kept}
     assert len([v for v in outside if v["digest"] == version.digest]) == 2
 
+
+def test_read9_files_import_2_a_taken_file_goes_again_with_a_new_tick_and_not_with_an_edit(two):
+    """After «Забрать файл» an edit of the record leaves the file with its author; a new record with the tick sends
+    it again, and the server keeps it."""
+    import hashlib
+    from test_files_optional import TEXT, cite, publish
+    from test_service_write import V1
+    from test_team_service import auth
+    a, http, world = two["a"], two["http"], two["world"]
+    record, version = cite(a)
+    publish(a, record, files={version.digest: True})
+    a.exchange()
+    sync.take_back(a.conn, a.name, version.digest, store=a.store)
+    assert a.conn.execute("SELECT send FROM cloud_file WHERE digest = %s", (version.digest,)).fetchone() == (False,)
+    reader = auth(world, "reader")
+    current, n = a.conn.execute("SELECT payload, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
+    a.write(records=[(record, n, {**current, "label": {"ru": "Опора, правка"}})])
+    a.exchange()
+    got = http.get(f"{V1}/sync/objects/{version.digest}", headers=reader)
+    assert got.status_code == 404 and got.json()["code"] == "not_sent"
+    again, same = cite(a)
+    assert same.object_id == version.object_id
+    publish(a, again, files={version.digest: True})
+    a.exchange()
+    got = http.get(f"{V1}/sync/objects/{version.digest}", headers=reader)
+    assert got.status_code == 200, got.text
+    assert "sha256:" + hashlib.sha256(got.content).hexdigest() == version.digest == \
+        "sha256:" + hashlib.sha256(TEXT.encode()).hexdigest()

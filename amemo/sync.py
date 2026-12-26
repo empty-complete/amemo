@@ -816,12 +816,15 @@ class _Apply:
             # file sent without bytes shows an honest state and is not asked for
             if d["kind"] == "file" and v.get("digest") and ("stored" in v or "pages" in v):
                 # taken_at (lit-31): the server held the bytes and holds them no more — the author took the file
-                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»)
+                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»). The
+                # old tick goes too: the next edit of a record citing it does not send the file again (read-9
+                # files-import-2); only a new tick does
                 taken = self.conn.execute(
                     "INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, %s, %s, %s) "
                     "ON CONFLICT (remote, digest) DO UPDATE SET pages = coalesce(EXCLUDED.pages, cloud_file.pages), "
                     "stored = coalesce(EXCLUDED.stored, cloud_file.stored), taken_at = CASE WHEN EXCLUDED.stored IS "
-                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END "
+                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END, send = CASE WHEN "
+                    "EXCLUDED.stored IS FALSE AND cloud_file.stored IS TRUE THEN false ELSE cloud_file.send END "
                     "RETURNING stored IS FALSE",
                     (self.remote.id, v["digest"], v.get("pages"), v.get("stored"))).fetchone()
                 if taken and taken[0]:
@@ -3879,8 +3882,10 @@ def take_back(conn: psycopg.Connection, name: str, digest: str, *, store=None,
     transport = transport or transport_for(conn, name)
     answer = _call(transport, "DELETE", f"/api/v1/sync/objects/{digest}")
     with conn.transaction():
-        conn.execute("INSERT INTO cloud_file (remote, digest, stored) VALUES (%s, %s, false) ON CONFLICT (remote, "
-                     "digest) DO UPDATE SET stored = false", (remote.id, digest))
+        # the tick goes with the bytes: an edit of a record citing the file does not send it again, a new tick
+        # does (read-9 files-import-2)
+        conn.execute("INSERT INTO cloud_file (remote, digest, stored, send) VALUES (%s, %s, false, false) ON CONFLICT "
+                     "(remote, digest) DO UPDATE SET stored = false, send = false", (remote.id, digest))
     try:                                           # the others learn it by the journal; here at once
         pull(conn, name, transport, store=store)
     except SyncError:
