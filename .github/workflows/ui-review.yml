@@ -140,6 +140,11 @@ jobs:
         working-directory: web
       - name: Screens
         working-directory: web
+        env:
+          # the key pages want the door of the keys folder (X-Amemo-Door), which only the desktop app reads
+          REVIEW_STATES: >-
+            http://127.0.0.1:8770=/tmp/sample/state http://127.0.0.1:8771=/tmp/sample-2/state
+            http://127.0.0.1:8772=/tmp/sample-3/state http://127.0.0.1:8773=/tmp/sample-4/state
         run: >-
           node tools/ui-review-parts.mjs "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
           http://127.0.0.1:8770 http://127.0.0.1:8771 http://127.0.0.1:8772 http://127.0.0.1:8773
