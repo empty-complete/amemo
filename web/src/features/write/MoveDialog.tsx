@@ -19,8 +19,11 @@ export function MoveDialog({
   open,
   onClose,
   onMove,
+  crystal,
 }: {
   recordRef?: string;
+  /** Only the folders this crystal has: a member of a cloud crystal files into its folders, an admin makes new ones. */
+  crystal?: string;
   current: string | null;
   open: boolean;
   onClose: () => void;
@@ -28,7 +31,7 @@ export function MoveDialog({
   onMove?: (folder: string | null, name: string) => void;
 }) {
   const { t } = useTranslation();
-  const tree = useQuery({ ...q.folders(), enabled: open });
+  const tree = useQuery({ ...q.folders(crystal ? { crystal } : {}), enabled: open });
   const move = useMoveRecord();
   const [to, setTo] = useState<string>(current ?? "-");
   const items = flat(tree.data?.folders ?? []);
