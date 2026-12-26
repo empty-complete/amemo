@@ -1,4 +1,4 @@
-// Turning synchronisation off or disconnecting a team crystal: the confirmation says what happens to the local copy
+// «Хранить кратко» (net-9; formerly turning synchronisation off) or disconnecting a cloud crystal: the confirmation says what happens to the local copy
 // and to the records not sent — from the service's own plan (GET /crystals/{id}/sync/plan), not computed here — lists
 // those records, and asks for a personal crystal when they must move. Nothing is removed without this step.
 import { Button } from "@heroui/react";
@@ -8,6 +8,7 @@ import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
+import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
@@ -67,6 +68,19 @@ export function LeaveDialog({
   const blocked = p?.blocked
     ? t(p.blocked === "in_flight" ? "team.off_blocked_in_flight" : "team.off_blocked_links")
     : "";
+  const brief = crystal.remote?.sync === false;
+  const now = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await remoteApi.sync(crystal.id, { action: "now" });
+      await plan.refetch();
+    } catch (e) {
+      setFailure(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+    }
+  };
   const unsentLine = p?.unsent_count
     ? t(action === "disable" ? "team.off_unsent" : "team.disconnect_unsent", { count: p.unsent_count })
     : "";
@@ -93,14 +107,28 @@ export function LeaveDialog({
             <>
               <p id={`${ids}-text`} className="teamdlg__muted">
                 {action === "disable"
-                  ? t("team.off_text", { count: p.records })
-                  : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
+                  ? blocked
+                    ? t("team.off_blocked")
+                    : t("team.off_text", { count: p.records })
+                  : brief
+                    ? t("team.disconnect_brief")
+                    : t(p.copy_kept ? "team.disconnect_text" : "team.disconnect_empty")}
+                {action === "disable" && (
+                  // «Хранить кратко» (net-9): one line; the rest behind «i», each a short line
+                  <InfoTip label={t("team.off_title", { name: crystal.name })}>
+                    <span className="teamdlg__lines">
+                      <span>{t("team.off_stay")}</span>
+                      <span>{t("team.off_seen")}</span>
+                      {!!p.home && <span>{t("team.off_home", { count: p.home })}</span>}
+                      <span>{t("team.off_anchors")}</span>
+                      {p.unsent.slice(0, SHOWN).map((u) => (
+                        <span key={u.ref}>{u.label || u.ref}</span>
+                      ))}
+                    </span>
+                  </InfoTip>
+                )}
               </p>
-              {action === "disable" && <p className="teamdlg__note">{t("team.off_anchors")}</p>}
-              {action === "disable" && !!p.home && (
-                <p className="teamdlg__note">{t("team.off_home", { count: p.home })}</p>
-              )}
-              {unsentLine && (
+              {unsentLine && action === "disconnect" && (
                 <div className="teamdlg__unsent">
                   <p>{unsentLine}</p>
                   <ul aria-label={unsentLine}>
@@ -115,6 +143,7 @@ export function LeaveDialog({
                   </ul>
                 </div>
               )}
+              {unsentLine && action === "disable" && <p className="teamdlg__note">{unsentLine}</p>}
               {p.move_required && (
                 <div className="crymerge__target">
                   <span>{t("team.move_to")}</span>
@@ -131,6 +160,9 @@ export function LeaveDialog({
                 <p className="crymerge__warn" role="alert">
                   <Icon name="warn" />
                   <span>{blocked}</span>
+                  <Button size="sm" variant="ghost" isPending={busy} onPress={() => void now()}>
+                    {t("team.now")}
+                  </Button>
                 </p>
               )}
               {failure && (

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import html
+import re
 from dataclasses import dataclass, field
 
 STYLES = ("", "i", "b", "url")
@@ -56,3 +57,21 @@ class Rich:
 
     def __str__(self) -> str:
         return self.text()
+
+
+_NUMBER = re.compile(r"^\s*(?:\[\d+\]|\d+\.(?=\s)|\(\d+\))\s*")
+
+
+def unnumbered(line: Rich) -> Rich:
+    """Строка без номера стиля в начале: «[1] », «1. », «(1) » — его ставит LaTeX (литература, 8.6)."""
+    out = Rich()
+    for i, (text, style) in enumerate(line.parts):
+        out.add(_NUMBER.sub("", text, count=1) if i == 0 and style == "" else text, style)
+    return out
+
+
+def thebibliography(items: list[tuple[str, Rich]]) -> str:
+    """Блок LaTeX: \\bibitem{метка} на строку, номера стиля нет, знаки экранированы."""
+    width = "9" * max(1, len(str(len(items))))
+    body = [rf"\bibitem{{{key}}} {unnumbered(line).latex()}" for key, line in items]
+    return "\n".join([rf"\begin{{thebibliography}}{{{width}}}", *body, r"\end{thebibliography}"]) + "\n"

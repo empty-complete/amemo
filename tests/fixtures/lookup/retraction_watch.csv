@@ -1,0 +1,5 @@
+Record ID,Title,Subject,Institution,Journal,Publisher,Country,Author,URLS,ArticleType,RetractionDate,RetractionDOI,RetractionPubMedID,OriginalPaperDate,OriginalPaperDOI,OriginalPaperPubMedID,RetractionNature,Reason,Paywalled,Notes,
+1,"Made-up paper one, retracted",(BLS) Biology;,"Somewhere;",Journal A,Publisher A,Nowhere,A. Author,,Research Article;,3/5/2021 0:00,10.5555/notice-1,0,1/2/2019 0:00,10.5555/RETRACTED-1,0,Retraction,Error in Data;,No,,
+2,Made-up paper two,(BLS) Biology;,Somewhere;,Journal B,Publisher B,Nowhere,B. Author,,Research Article;,4/6/2020 0:00,10.5555/notice-2,0,1/2/2018 0:00,10.5555/corrected-2,0,Correction,Error in Text;,No,,
+3,Made-up paper three,(BLS) Biology;,Somewhere;,Journal C,Publisher C,Nowhere,C. Author,,Research Article;,4/6/2020 0:00,10.5555/notice-3,0,1/2/2018 0:00,10.5555/back-3,0,Retraction,Error in Data;,No,,
+4,Made-up paper three,(BLS) Biology;,Somewhere;,Journal C,Publisher C,Nowhere,C. Author,,Research Article;,9/1/2022 0:00,10.5555/notice-4,0,1/2/2018 0:00,10.5555/back-3,0,Reinstatement,Upgrade/Update of Prior Notice(s);,No,,

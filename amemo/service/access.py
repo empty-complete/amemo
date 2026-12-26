@@ -196,6 +196,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/documents/held/save"): OWN, ("DELETE", f"{V}/documents/held/{{digest}}"): OWN,
     # список литературы (литература 8.4): вещь своего amemo, на сервере команды литература выключена
     ("POST", f"{V}/references/list"): LOC, ("GET", f"{V}/references/styles"): LOC,
+    ("GET", f"{V}/references/list/{{id:uuid}}"): LOC,
+    # текст страниц (lit-11): «Забыть текст», «Забыть лишний», размер, окружение цитаты
+    ("POST", f"{V}/objects/{{id}}/forget-text"): OWN, ("GET", f"{V}/objects/{{id}}/around"): OWN,
+    ("GET", f"{V}/documents/text"): OWN, ("POST", f"{V}/documents/text/forget-unused"): OWN,
+    **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal")},
     ("POST", f"{V}/catalyst/dialogue"): CAT, ("POST", f"{V}/catalyst/dialogue/context"): CAT,
@@ -280,6 +285,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
+    # «кратко» (net-9, amemo/service/http_far.py): a crystal kept without its copy, read by a person's click
+    ("GET", f"{V}/crystals/{{id}}/far/records"): LOC, ("GET", f"{V}/crystals/{{id}}/far/records/{{wire}}"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/far/records/{{wire}}/own"): LOC, ("GET", f"{V}/crystals/{{id}}/far/recent"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/far/objects/{{digest}}"): LOC, ("GET", f"{V}/search/far"): LOC,
+    ("POST", f"{V}/search/far"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     ("PUT", f"{V}/crystals/{{id}}/team/people/{{card}}"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении

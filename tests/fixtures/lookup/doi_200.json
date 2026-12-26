@@ -1,0 +1,104 @@
+{
+ "publisher": "Springer Science and Business Media LLC",
+ "issue": "7553",
+ "published-print": {
+  "date-parts": [
+   [
+    2015,
+    5,
+    28
+   ]
+  ]
+ },
+ "DOI": "10.1038/nature14539",
+ "type": "journal-article",
+ "page": "436-444",
+ "source": "Crossref",
+ "title": "Deep learning",
+ "volume": "521",
+ "author": [
+  {
+   "given": "Yann",
+   "family": "LeCun",
+   "sequence": "first",
+   "affiliation": [],
+   "role": [
+    {
+     "vocabulary": "crossref",
+     "role": "author"
+    }
+   ]
+  },
+  {
+   "given": "Yoshua",
+   "family": "Bengio",
+   "sequence": "additional",
+   "affiliation": [],
+   "role": [
+    {
+     "vocabulary": "crossref",
+     "role": "author"
+    }
+   ]
+  },
+  {
+   "given": "Geoffrey",
+   "family": "Hinton",
+   "sequence": "additional",
+   "affiliation": [],
+   "role": [
+    {
+     "vocabulary": "crossref",
+     "role": "author"
+    }
+   ]
+  }
+ ],
+ "published-online": {
+  "date-parts": [
+   [
+    2015,
+    5,
+    27
+   ]
+  ]
+ },
+ "container-title": "Nature",
+ "original-title": [],
+ "language": "en",
+ "subtitle": [],
+ "short-title": [],
+ "issued": {
+  "date-parts": [
+   [
+    2015,
+    5,
+    27
+   ]
+  ]
+ },
+ "URL": "http://dx.doi.org/10.1038/nature14539",
+ "relation": {
+  "has-review": [
+   {
+    "id-type": "doi",
+    "id": "10.3410/f.725516248.793534414",
+    "asserted-by": "object"
+   }
+  ]
+ },
+ "ISSN": [
+  "0028-0836",
+  "1476-4687"
+ ],
+ "container-title-short": "Nature",
+ "published": {
+  "date-parts": [
+   [
+    2015,
+    5,
+    27
+   ]
+  ]
+ }
+}

@@ -63,9 +63,9 @@ STATE = """CASE
   ELSE 'copy' END"""
 
 # Записи, которые цитируют строку: текущие, в обороте, не сама карточка и не другие карточки; цитируют файл строки
-# или держат карточку (source.edition_id).
+# или держат карточку (source.edition_id). {cited} — видимость записи (visibility.sql): скрытая не входит и в счёт.
 RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id
-  JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card
+  JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card AND {cited}
   AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
   AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND cs.edition_id = d.card)))"""
 
@@ -194,7 +194,7 @@ def rows(conn, store, *, filter_: str = "all", q: str = "", cursor: str | None =
                      "OR lower(coalesce(x.bib->>'number', '')) LIKE %(like)s "
                      "OR lower(coalesce(x.bib->'author'->0->>'family', '')) LIKE %(like)s "
                      "OR x.card IN (SELECT k.atom_id FROM card_key k WHERE k.value = ANY(%(keys)s)))")
-    sql = ROWS.format(atoms=visibility.sql("a"), objects=visibility.object_sql("o.id"), where=" AND ".join(where))
+    sql = ROWS.format(atoms=visibility.sql("a"), cited=visibility.sql("ca"), objects=visibility.object_sql("o.id"), where=" AND ".join(where))
     cur = conn.execute(sql, args)
     names = [c.name for c in cur.description]
     found = [dict(zip(names, row)) for row in cur.fetchall()]
@@ -254,7 +254,7 @@ def card(conn, store, oid) -> dict | None:
     lang = cards.language(payload["bib"])
     label = payload.get("label") or {}
     records = conn.execute(
-        "SELECT " + RECORDS.replace("%(retired)s", "%(r)s") + " FROM (SELECT %(card)s::uuid AS card, "
+        "SELECT " + RECORDS.format(cited=visibility.sql("ca")).replace("%(retired)s", "%(r)s") + " FROM (SELECT %(card)s::uuid AS card, "
         "%(obj)s::uuid AS object) d",
         {"r": RETIRED, "card": atom_id, "obj": files[0]["object"] if files else None}).fetchone()[0]
     proposals = conn.execute("SELECT count(*) FROM card_proposal WHERE atom_id = %s AND state = 'open'",

@@ -643,6 +643,8 @@ def take_person_keys(conn, uid: uuid.UUID, crystal: uuid.UUID, field: Any) -> No
                          "WHERE person = %s AND crystal = %s AND id = %s AND next_signed IS NULL",
                          (claim["to"], env["signed"], keys.unb64url(env["sig"]), keys.unb64url(env["sig_to"]),
                           uid, crystal, claim["from"]))
+    from . import text_signatures                  # net-11: пришёл computer — его строки с пустым fits проверяются
+    text_signatures.recheck(conn, uid)
 
 
 def _take_id(conn, uid, crystal, claim: dict, env: dict, state: str) -> None:
@@ -1091,5 +1093,7 @@ def vouch(conn, state, uid: uuid.UUID, key: Any, secret: bytes, transports: dict
                      "ON CONFLICT (id, key) DO UPDATE SET signed = EXCLUDED.signed, sig = EXCLUDED.sig "
                      "WHERE computer_key.signed IS NULL", (own[0], key, uid, env["signed"],
                                                            keys.unb64url(env["sig"])))
+        from . import text_signatures              # net-11: тексты этого компьютера снова в «Моих»
+        text_signatures.recheck(conn, uid)
     _push_all(conn, transports)
     return {"vouched": True}

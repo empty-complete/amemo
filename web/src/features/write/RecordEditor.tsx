@@ -37,6 +37,7 @@ import { useSubmit } from "./useSubmit";
 import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
+import { type Together, TogetherBar } from "../live/Together";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
@@ -76,6 +77,8 @@ export interface RecordEditorProps {
   writeTo?: string | null;
   /** Папка новой записи («» — корень); без неё — из настроек. */
   folder?: string;
+  /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
+  together?: Together;
 }
 
 type Cmd = { key: string; label: string; keys?: string; run: (e: BodyEditorApi) => void };
@@ -388,6 +391,13 @@ export function RecordEditor(p: RecordEditorProps) {
   const saving = useRef(false);
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
+  const [sharedNote, setSharedNote] = useState<string | null>(null);
+  const sharedText = p.together?.shared ?? null;
+  // the editor binds the shared text once per room: its key changes with the shared text, not with each letter
+  const shared = useMemo(
+    () => (sharedText ? { text: sharedText.text.toString(), extension: sharedText.extension() } : undefined),
+    [sharedText],
+  );
   const save = async () => {
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
     let draft: Draft | null = source ? fromSource() : latest.current;
@@ -434,6 +444,18 @@ export function RecordEditor(p: RecordEditorProps) {
       );
     };
     const { proposal, links } = toProposal(draft, tpl, { recordId: p.recordId, base: p.base, resolve });
+    if (p.together?.shared) {
+      // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»)
+      setBusy(true);
+      const done = await p.together.save(proposal.payload as Record<string, unknown>);
+      setBusy(false);
+      if (done === "saved" || done === "same") {
+        dropDraft(p.draftKey);
+        dirty.current = false;
+        p.onQueued();
+      } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
+      return;
+    }
     const about = (draft.values.about as string[]) ?? [];
     // a [[…]] target already named in «About» (picked via @) is not linked a second time with see_also
     const named = new Set([...about, ...refsOf((proposal.payload as { about?: unknown }).about)]);
@@ -582,7 +604,11 @@ export function RecordEditor(p: RecordEditorProps) {
           ) : (
             <div className="bodyedit">
               <Suspense fallback={<RegionState state="loading" />}>
+                {p.together && <TogetherBar together={p.together} />}
+                {sharedNote && <p className="muted">{sharedNote}</p>}
                 <BodyEditor
+                  key={sharedText ? `shared-${sharedText.doc.clientID}` : "plain"}
+                  shared={shared}
                   ref={editor}
                   value={d.body}
                   onSelection={p.onBodySelection}
