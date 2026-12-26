@@ -32,6 +32,7 @@ from .ids import uuid7
 Step = Callable[[psycopg.Connection, object, dict, object], tuple[object, bool | None]]
 STEPS: dict[str, Step] = {}
 STATES = ("running", "stopped", "done", "failed")
+JOBS_LOCK = 0x616D656D0000000A         # ключ pg_advisory_lock исполнителя: «amemo» + 10, один на базу
 
 
 class JobError(ValueError):
@@ -119,8 +120,18 @@ def interrupted(conn: psycopg.Connection) -> int:
 
 
 def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
-    """Шаги идущих работ (сначала старшая), пока не кончится budget секунд. True — шаг был."""
-    deadline = time.monotonic() + budget
+    """Шаги идущих работ (сначала старшая), пока не кончится budget секунд. True — шаг был. Исполнитель один на базу:
+    две службы на одной базе иначе брали бы один файл дважды, и счёт рос бы выше числа файлов."""
+    if not conn.execute("SELECT pg_try_advisory_lock(%s)", (JOBS_LOCK,)).fetchone()[0]:
+        return False
+    try:
+        return _steps(conn, ctx, time.monotonic() + budget)
+    finally:
+        if not conn.closed:
+            conn.execute("SELECT pg_advisory_unlock(%s)", (JOBS_LOCK,))
+
+
+def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
     worked = False
     while time.monotonic() < deadline:
         row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' "

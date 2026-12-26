@@ -139,6 +139,18 @@ function Body({ who }: { who: string }) {
       <div className="people__page">
         {p.label && <p className="people__muted">{nameOf({ ...p, label: null })}</p>}
         <p>{where ? t("people.met_in", { crystals: where }) : t("people.not_met")}</p>
+        {p.card &&
+          (p.card.gone ? (
+            <p className="people__muted">{t("people.card_gone")}</p>
+          ) : (
+            <div className="people__about">
+              {p.card.name && p.card.name !== p.name && (
+                <p className="people__muted">{t("people.on_card", { name: p.card.name })}</p>
+              )}
+              {p.card.about && <p className="people__abouttext">{p.card.about}</p>}
+              <p className="people__muted">{t("people.of", { date: day(p.card.at, i18n.language) })}</p>
+            </div>
+          ))}
         {p.ids.map((id) =>
           id.until ? (
             <p key={id.id} className="people__muted">

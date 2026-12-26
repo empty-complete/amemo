@@ -1,8 +1,9 @@
 // The block «Файл» on the page of a document (literature, lit-6): what the file is (type, pages, size), «Открыть»,
 // «В папке» in the desktop app (the service finds the file at its place and hands it over by a ticket), «Для AI» (the
 // box object_agents: programs read a file the person added from their own folder only while it is ticked) and under
-// «Ещё» the fingerprint. On a card (lit-18), when the file is not here, the DOI or the address of the work as a link: it
-// opens in the browser on a press, nothing is asked before (П6.32).
+// «Ещё» the fingerprint. A file from Zotero (lit-35) has «В Zotero» (zotero://select opens its item in Zotero) and,
+// while the item lies in Zotero's trash, the line «В корзине Zotero.». On a card (lit-18), when the file is not here,
+// the DOI or the address of the work as a link: it opens in the browser on a press, nothing is asked before (П6.32).
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,10 +18,18 @@ import { FileLink } from "../../ui/FileLink";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
+import "../zotero/i18n/load";
 import "./i18n/load";
 import "./documents.css";
 
 type ObjectView = components["schemas"]["ObjectView"];
+type ZoteroPlace = NonNullable<ObjectView["zotero"]>;
+
+/** zotero://select of the item: «library» for the person's own library, «groups/<id>» for a group. */
+function zoteroLink(z: ZoteroPlace): string {
+  const library = z.library === "user" ? "library" : `groups/${z.library.split(":")[1]}`;
+  return `zotero://select/${library}/items/${z.item}`;
+}
 
 /** States of a file that is not on this computer: the card offers the work's link instead. */
 const AWAY = new Set(["not_here", "no_file", "not_found", "in_cloud"]);
@@ -95,6 +104,12 @@ export function FileBlock({
             {t("docs.file.do.open")}
           </FileLink>
         )}
+        {o.zotero && (
+          <a className="file-block__zotero" href={zoteroLink(o.zotero)}>
+            <Icon name="archive" />
+            {t("zotero.do.open")}
+          </a>
+        )}
         {app && (
           <Button size="sm" variant="ghost" onPress={() => reveal.mutate(last.n)}>
             <Icon name="folder" />
@@ -112,6 +127,7 @@ export function FileBlock({
         </Button>
       </div>
       {AWAY.has(last.state ?? "") && linkLine}
+      {o.zotero?.trash && <p className="file-block__trash">{t("zotero.trash")}</p>}
       {more && (
         <dl className="file-block__more">
           <dt>{t("docs.file.fingerprint")}</dt>
