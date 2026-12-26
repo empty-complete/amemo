@@ -5,6 +5,7 @@ import shutil
 import pytest
 
 from amemo import moved, objects
+from amemo.ids import uuid7
 from amemo.service import tickets
 from samples import make_pdf
 
@@ -75,3 +76,15 @@ def test_a_known_file_renamed_onto_another_path_is_not_a_new_version_of_it(pg, s
     assert pg.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (a.object_id,)).fetchone()[0] == 1
     assert objects.locate(pg, store, b.object_id, b.n) == tmp_path / "work" / "a.pdf"
     assert objects.locate(pg, store, a.object_id, a.n) == tmp_path / "docs" / "a.pdf"
+
+
+def test_check_files_adds_no_version_to_a_file_of_a_cloud_crystal(pg, store, tmp_path):
+    file = make_pdf(tmp_path / "work" / "общий.pdf", ["<p>Общий отчёт облачного кристалла.</p>"])
+    v = _add(pg, store, file)
+    remote = uuid7()
+    pg.execute("INSERT INTO remote (id, name, url, token) VALUES (%s, 'team', 'https://team.example', 'amt_x')",
+               (remote,))
+    pg.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'local')", (v.object_id, remote))
+    make_pdf(file, ["<p>Общий отчёт облачного кристалла, исправленный.</p>"])
+    assert moved.check_all(pg, store, agent="person:ann")["changed"] == 0
+    assert pg.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (v.object_id,)).fetchone()[0] == 1

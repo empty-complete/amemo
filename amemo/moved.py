@@ -161,7 +161,10 @@ def check_all(conn: psycopg.Connection, store: ObjectStore, *, agent: str) -> di
     rows = conn.execute(
         "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p JOIN "
         "object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE p.kind = 'path' AND p.gone_at IS NULL AND "
-        "v.n = (SELECT max(n) FROM object_version w WHERE w.object_id = p.object_id)").fetchall()
+        "v.n = (SELECT max(n) FROM object_version w WHERE w.object_id = p.object_id) "
+        # an object of a cloud crystal never gets a version here: the server refuses it (object_conflict); the
+        # changed file becomes an object of its own when it is cited or added (read-4 moved-select-3)
+        "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = p.object_id)").fetchall()
     for row in rows:
         place = places.Place(*row)
         if places.reach(place) is not None:
