@@ -76,3 +76,15 @@ def test_p8_9_a_label_of_two_cards_stays_an_external_source(kb, store, docs):
     two = write(kb, store, docs, fact(ref="@b", sources=cited["sources"]))
     got = kb.execute("SELECT payload -> 'sources' -> 0 FROM atom_current WHERE atom_id = %s", (two,)).fetchone()[0]
     assert got["object"] != version.ref and "edition" not in got
+
+
+def test_repairs_docs_4_a_label_held_by_another_card_gives_the_new_card_a_main_label_of_its_own(kb, store, docs):
+    # a body from Zotero (or typed) with another card's label left the card without a main label: two \bibitem{…}
+    a = write(kb, store, docs, card(KOLMOGOROV))
+    b = write(kb, store, docs, card({**KOLMOGOROV, "citation-key": "kolmogorov1941", "title": "Другая"}, "@d"))
+    assert citekeys.main(kb, a) == "kolmogorov1941"
+    assert citekeys.main(kb, b) == "kolmogorov1941a"
+    assert any(key == "kolmogorov1941" and not is_main for key, is_main, _ in names(kb, b))
+    before = names(kb, b)
+    write(kb, store, docs, card({**KOLMOGOROV, "citation-key": "kolmogorov1941", "title": "Другая, 2"}, "@d"), b)
+    assert names(kb, b) == before                                      # the next save changes nothing

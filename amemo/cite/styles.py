@@ -50,6 +50,12 @@ BY_ID = {s.id: s for s in SHIPPED}
 ALIASES = {"vancouver": "nlm-citation-sequence"}       # прежние имена файлов хранилища CSL
 
 
+def pick(style: str, ids) -> str:
+    """The id that prints: a style of the table under this id first (a person's own vancouver.csl), the alias only
+    for an old name that the table does not hold."""
+    return style if style in ids else ALIASES.get(style, style)
+
+
 class StyleUnknown(Exception):
     """Стиля нет среди стилей таблицы: убран или незнаком. names — имена, которые есть."""
     code = "style_unknown"
@@ -122,8 +128,9 @@ def _mark(conn, found: dict, column: str) -> None:
 
 def use(conn, style_id: str) -> None:
     """Стилем сделан список: used_at — сейчас (строка стиля из коробки появляется при первом списке)."""
-    style_id = ALIASES.get(style_id, style_id)
-    found = next((c for c in choices(conn) if c["id"] == style_id), None)
+    table = choices(conn)
+    style_id = pick(style_id, {c["id"] for c in table})
+    found = next((c for c in table if c["id"] == style_id), None)
     if found is None:
         raise StyleUnknown(style_id, [c["id"] for c in choices(conn)])
     _mark(conn, found, "used_at")
@@ -144,10 +151,12 @@ def _parent_body(rows, parent: str | None) -> str | None:
     """Файл родителя зависимого стиля: добавленный (и убранный тоже), иначе из коробки, иначе по прежнему имени."""
     if not parent:
         return None
+    own = {r[0]: r[4] for r in rows if r[1] == "added" and r[4]}
+    if parent in own:                                   # the person's own file under this id comes before an alias
+        return own[parent]
     parent = _renamed().get(parent, ALIASES.get(parent, parent))
-    for r in rows:
-        if r[0] == parent and r[1] == "added" and r[4]:
-            return r[4]
+    if parent in own:
+        return own[parent]
     shipped = BY_ID.get(parent)
     if shipped and shipped.file:
         return path(shipped).read_text(encoding="utf-8")
@@ -173,7 +182,9 @@ def source_of(conn, style_id: str) -> dict:
     body = _parent_body(rows, row[8]) if row[8] else row[4]
     if body is None:
         raise StyleBroken(f"needs the style {row[8]}")
-    return {"id": style_id, "body": body, "locale": row[7] or csl.default_locale(row[4])}
+    # prints: the style whose file prints, so the corrections after citeproc-py (csl._fix) follow the parent
+    prints = _renamed().get(row[8], ALIASES.get(row[8], row[8])) if row[8] else style_id
+    return {"id": style_id, "body": body, "locale": row[7] or csl.default_locale(row[4]), "prints": prints}
 
 
 def remove(conn, style_id: str) -> dict:
@@ -255,10 +266,10 @@ def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "
     (стили ГОСТ берут язык каждой карточки); latin — «Латиницей» (только стиль CSL, раздел 8.5). added — стиль
     человека {id, body, sorts}, когда таблицы нет (отдельный процесс, amemo/cite/worker.py); progress(n) — сколько
     строк готово. Ответ: {style, sorts, cyrillic, lines: [{id, text, html, latex, marks}], latex}."""
-    style = ALIASES.get(style, style)
     table = {c["id"]: c for c in choices(conn)}
     if added:
         table[added["id"]] = {"id": added["id"], "origin": "added", "sorts": bool(added.get("sorts"))}
+    style = pick(style, table)
     if style not in table:
         raise StyleUnknown(style, list(table))
     picked = table[style]
@@ -296,7 +307,8 @@ def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "
             source, own = str(path(BY_ID[style])), BY_ID[style].own_locale
         # a dependent style prints by its parent's file with its own default-locale
         locale = (own if isinstance(own, str) else None) if own else ("ru-RU" if lang == "ru" else "en-US")
-        lines = csl.render(entries, source, style_id=style, locale=locale)
+        prints = (added or {}).get("prints") or style
+        lines = csl.render(entries, source, style_id=ALIASES.get(prints, prints), locale=locale)
         lines = [(key, _with_note(r, extra[key]) if key in extra else r) for key, r in lines]
     if progress:
         progress(len(lines))

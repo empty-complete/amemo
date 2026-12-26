@@ -72,3 +72,15 @@ def test_csl_json_keeps_the_standard_a_standard_and_has_no_paths():
                                      paths={"atm:1": ["/p/a.pdf"]}))
     assert items[0]["type"] == "standard" and items[0]["id"] == "sp2016" and items[0]["number"] == "СП 20.13330.2016"
     assert "/p/a.pdf" not in json.dumps(items)
+
+
+def test_export_lists_3_tex_signs_of_a_card_never_run_or_break_the_file():
+    text = one({"type": "article-journal", "language": "en", "title": 'x}} @preamble{"\\immediate\\write18{t}"} \\input{/etc/passwd} ~^',
+                "DOI": "10.1/x}, note={hi", "URL": "https://x.org/a b\\c"})
+    assert "\\input" not in text and "\\immediate" not in text
+    assert [line for line in text.splitlines() if line.startswith("@")] == ["@article{k,"]     # no entry is added
+    assert text.count("{") - text.count("\\{") == text.count("}") - text.count("\\}")     # braces balance
+    assert "{\\textbackslash}input{\\textbraceleft}" in text and "{\\textasciitilde}{\\textasciicircum}" in text
+    assert "doi = {10.1/x%7D,%20note=%7Bhi}" in text and "url = {https://x.org/a%20b%5Cc}" in text
+    card = {"id": "atm:1", "bib": CARDS["book_3"], "key": "k"}
+    assert "file = {C:\\Users\\u\\Deep.pdf}" in bibtex.write([card], paths={"atm:1": ["C:\\Users\\u\\Deep.pdf"]})

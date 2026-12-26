@@ -48,14 +48,17 @@ def entry(style_id: str) -> dict | None:
 
 def find(q: str, limit: int = 50) -> list[dict]:
     words = [w for w in q.casefold().split() if w]
-    out = []
-    for r in _index()["styles"]:
+    whole = " ".join(words)
+    found = []
+    for n, r in enumerate(_index()["styles"]):
         hay = f"{r[0]} {r[1]}".casefold()
         if all(w in hay for w in words):
-            out.append(_row(r))
-            if len(out) >= limit:
-                break
-    return out
+            # «Science» among 828 matches: the exact name first, then a name that begins so, then the index order
+            names = (str(r[0]).casefold(), str(r[1]).casefold())
+            rank = 0 if whole in names else 1 if any(x.startswith(whole) for x in names) else 2
+            found.append((rank, n, r))
+    found.sort(key=lambda x: x[:2])
+    return [_row(r) for _, _, r in found[:limit]]
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
