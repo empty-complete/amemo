@@ -208,10 +208,17 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/documents/text"): OWN, ("POST", f"{V}/documents/text/forget-unused"): OWN,
     # файл переехал или изменился (lit-9): «Указать», «Проверить файлы»
     ("POST", f"{V}/objects/{{id}}/versions/{{n}}/place"): OWN, ("POST", f"{V}/documents/check"): OWN,
+    # копии по нажатию (lit-10a): «Хранить копию», «Убрать копию», «Убрать копии»
+    ("POST", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN, ("DELETE", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN,
+    ("POST", f"{V}/documents/copies/remove"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
     # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
     ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,
     ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,
+    # экспорт карточек (литература 8.1): файлы и пути этого компьютера, на сервере команды нет
+    ("POST", f"{V}/references/export"): LOC, ("GET", f"{V}/references/files"): LOC,
+    ("POST", f"{V}/references/files"): LOC, ("DELETE", f"{V}/references/files/{{id}}"): LOC,
+    ("POST", f"{V}/references/files/{{id}}/refresh"): LOC,
     ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",

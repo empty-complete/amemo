@@ -589,7 +589,9 @@
       "no_access": "Нет доступа",
       "not_downloaded": "Не скачан",
       "no_file": "Без файла",
-      "no_place": "Без места"
+      "no_place": "Без места",
+      "in_zotero": "В Zotero",
+      "in_cloud": "В облачном кристалле"
     },
     "check": {
       "unchecked": "Не сверено"
@@ -1804,9 +1806,13 @@
       "bad_link": "Вставьте ссылку ещё раз.",
       "nothing_connected": "Нет облачного кристалла.",
       "other_file": "Это другой файл.",
+      "copy_nowhere": "Больше нигде нет.",
+      "no_copy": "Копии нет.",
+      "file_not_here": "Файла здесь нет.",
       "member": "Вы уже здесь",
       "not_accepted": "Заявку ещё не приняли.",
-      "asks_off": "Заявки не принимаются"
+      "asks_off": "Заявки не принимаются",
+      "export_changed": "Файл изменён не amemo."
     }
   },
   "roles": {

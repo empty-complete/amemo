@@ -219,3 +219,18 @@ def test_show_in_folder_finds_a_file_from_zotero(kb, store, docs, zotero):
     read_all(kb, store, docs, zotero)
     object_id, n, _ = version_of(kb, FILE)
     assert objects.edition_file(kb, docs, object_id, n, forbidden=(store.root,)) == zotero.file_path(FILE)
+
+
+def test_a_row_and_the_card_of_a_document_from_zotero_name_its_item(kb, store, docs, zotero):
+    """lit-34a joins: «В Zotero» on the row of «Документы» and on the card opens the item (zotero://select)."""
+    from amemo import document_list, visibility
+
+    read_all(kb, store, docs, zotero)
+    atom_id = kb.execute("SELECT atom_id FROM zotero_item WHERE item_key = %s AND attachment_key = ''",
+                         (REPORT,)).fetchone()[0]
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        got = document_list.rows(kb, store, limit=200)["items"]
+        card = document_list.card(kb, store, atom_id)
+    row = next(r for r in got if r["card"] == str(atom_id))
+    assert row["zotero"] == {"library": "user", "item": REPORT, "trash": False}
+    assert card["zotero"] == row["zotero"]

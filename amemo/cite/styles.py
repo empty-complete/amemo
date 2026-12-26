@@ -215,13 +215,15 @@ def add(conn, data: bytes, *, replace: bool = False, timeout: float | None = Non
         raise StyleRefused("style_parent", f"needs the style {found.parent}", parent=found.parent,
                            name=_title(found.parent))
     style_file.check(data, parent_body=parent_body, **({"timeout": timeout} if timeout else {}))
-    conn.execute(
-        "INSERT INTO bib_style (id, origin, name, updated, body, file_hash, parent, locale, added_at) "
-        "VALUES (%s, 'added', %s, %s, %s, %s, %s, %s, now()) ON CONFLICT (id, origin) DO UPDATE SET name = "
-        "EXCLUDED.name, updated = EXCLUDED.updated, body = EXCLUDED.body, file_hash = EXCLUDED.file_hash, "
-        "parent = EXCLUDED.parent, locale = EXCLUDED.locale, added_at = now(), removed_at = NULL",
-        (found.id, found.title, found.updated, found.body, found.file_hash, found.parent, found.locale))
-    return next(c for c in choices(conn) if c["id"] == found.id)
+    # the row and its first reading together: a row the table cannot read back is never committed
+    with conn.transaction():
+        conn.execute(
+            "INSERT INTO bib_style (id, origin, name, updated, body, file_hash, parent, locale, added_at) "
+            "VALUES (%s, 'added', %s, %s, %s, %s, %s, %s, now()) ON CONFLICT (id, origin) DO UPDATE SET name = "
+            "EXCLUDED.name, updated = EXCLUDED.updated, body = EXCLUDED.body, file_hash = EXCLUDED.file_hash, "
+            "parent = EXCLUDED.parent, locale = EXCLUDED.locale, added_at = now(), removed_at = NULL",
+            (found.id, found.title, found.updated, found.body, found.file_hash, found.parent, found.locale))
+        return next(c for c in choices(conn) if c["id"] == found.id)
 
 
 def _title(style_id: str) -> str:

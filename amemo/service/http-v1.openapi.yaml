@@ -299,6 +299,74 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/export:
+    post:
+      summary: "«Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server"
+      operationId: exportReferences
+      tags: [references]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExportRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFile" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files:
+    get:
+      summary: "The remembered export files, newest first. Only the person of this amemo; off on a team server"
+      operationId: listExportFiles
+      tags: [references]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExportFileRemembered" } } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      summary: "Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo"
+      operationId: rememberExportFile
+      tags: [references]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/ExportRequest"
+                - type: object
+                  properties:
+                    ticket: { type: string }
+                    path: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFileRemembered" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files/{id}:
+    delete:
+      summary: "amemo no longer writes this file; the file stays on the disk. Only the person of this amemo"
+      operationId: forgetExportFile
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Forgotten }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files/{id}/refresh:
+    post:
+      summary: "«Обновить»: the file is written again, through a temporary file. 409 export_changed — the file was changed elsewhere (line ends do not count): send how replace («Заменить») or beside («Сохранить рядом», a new name). Only the person of this amemo"
+      operationId: refreshExportFile
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { how: { type: string, enum: [replace, beside] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFileRemembered" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles/restore:
     post:
       summary: "«Вернуть исходные»: every removed shipped style is back; a person's styles are not touched. Only the person of this amemo"
@@ -519,6 +587,15 @@ paths:
       tags: [maintenance]
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/copies/remove:
+    post:
+      summary: "«Убрать копии»: a work with a count and «Стоп»; each copy goes by the rule of «Убрать копию», a copy that exists nowhere else is counted as failed and stays (lit-10a)"
+      operationId: documentCopiesRemove
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"objects": {"type": "array", "minItems": 1, "maxItems": 10000, "items": {"type": "string", "format": "uuid"}}, "all": {"type": "boolean", "enum": [true]}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
         default: { $ref: "#/components/responses/Problem" }
   /documents/text:
     get:
@@ -3097,6 +3174,23 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /objects/{id}/versions/{n}/copy:
+    post:
+      summary: "«Хранить копию»: the bytes from the place or a held file go into the store once, one store object per fingerprint; version 3 is kept without 1 and 2, two documents with the same bytes share one copy; later versions of the document are kept too (lit-10a)"
+      operationId: objectVersionKeepCopy
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"type": "string", "enum": ["copy"]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: "«Убрать копию»: only when the same fingerprint, read again now, lies in a place that counts (not amemo's folders, a temporary folder, a trash or an address); otherwise 409 copy_nowhere «Больше нигде нет.» (lit-10a)"
+      operationId: objectVersionRemoveCopy
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"oneOf": [{"type": "null"}, {"type": "string", "enum": ["copy", "in_place", "not_found", "no_place"]}]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/versions/{n}/place:
     post:
       summary: "«Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9)"
@@ -5136,8 +5230,9 @@ paths:
     post:
       tags: [team]
       operationId: connectAsked
-      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background; 409 not_accepted. Only a person"
+      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] } } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal], properties: { name: { type: string }, crystal: { type: object }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -6269,9 +6364,10 @@ paths:
     get:
       tags: [sync]
       operationId: getSyncObject
-      summary: "Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. Reader"
+      summary: "Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. A file sent without its bytes (files_optional, lit-29) answers 404 not_sent. Reader"
       responses:
         "200": { description: OK, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
     put:
       tags: [sync]
@@ -7588,10 +7684,10 @@ components:
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", "no_place", null]}, "digest": {"type": ["string", "null"]}}}
     DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
-    DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}}}
+    DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
     DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
     DocumentFile: {"type": "object", "additionalProperties": false, "required": ["object", "version", "name", "kind", "size", "pages", "digest", "state"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "digest": {"type": ["string", "null"]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}}}
-    DocumentCard: {"type": "object", "additionalProperties": false, "required": ["id", "card", "revision", "label", "type", "status", "bib", "bib_en", "bib_by", "records", "proposals", "files"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "type": {"type": ["string", "null"]}, "status": {"type": "string", "enum": ["draft", "checked"]}, "bib": {"type": "object", "additionalProperties": true}, "bib_en": {"type": ["object", "null"], "additionalProperties": true}, "bib_by": {"type": "object", "additionalProperties": {"type": "string"}}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentFile"}}}}
+    DocumentCard: {"type": "object", "additionalProperties": false, "required": ["id", "card", "revision", "label", "type", "status", "bib", "bib_en", "bib_by", "records", "proposals", "files"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "type": {"type": ["string", "null"]}, "status": {"type": "string", "enum": ["draft", "checked"]}, "bib": {"type": "object", "additionalProperties": true}, "bib_en": {"type": ["object", "null"], "additionalProperties": true}, "bib_by": {"type": "object", "additionalProperties": {"type": "string"}}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentFile"}}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
     FileRequests: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "path", "client", "asked"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "path": {"type": "string"}, "client": {"type": ["string", "null"], "description": "The program that asked (MCP client name), null when unknown"}, "asked": {"type": "string", "format": "date-time"}}}}}}
     DocumentTypes: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["code", "csl", "genre", "name", "fields"], "properties": {"code": {"type": "string"}, "csl": {"type": "string"}, "genre": {"type": ["string", "null"]}, "name": {"type": "object", "additionalProperties": false, "required": ["ru", "en"], "properties": {"ru": {"type": "string"}, "en": {"type": "string"}}}, "fields": {"type": "array", "items": {"type": "string"}}}}}}}
     CardProposal: {"type": "object", "additionalProperties": false, "required": ["id", "card", "origin", "created", "fields"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "origin": {"type": "string", "description": "zotero, import, service, agent, pattern, file"}, "created": {"type": "string", "format": "date-time"}, "fields": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "value", "current"], "properties": {"name": {"type": "string"}, "value": {}, "current": {}, "latin": {}}}}, "tags": {"type": "array", "items": {"type": "string"}}}}
@@ -7617,7 +7713,7 @@ components:
     DocumentReplacement: {"type": "object", "additionalProperties": false, "required": ["expected_version", "attachment"], "properties": {"expected_version": {"type": "integer"}, "attachment": {"type": "string", "format": "uuid"}}}
     DocumentVersion: {"type": "object", "additionalProperties": false, "required": ["version", "object", "action"], "properties": {"version": {"type": "integer"}, "object": {"type": "string", "format": "uuid"}, "action": {"type": "string", "enum": ["append", "unchanged"]}}}
     DocumentPreference: {"type": "object", "additionalProperties": false, "required": ["action", "expected_version"], "properties": {"action": {"type": "string", "enum": ["remote", "archive"]}, "url": {"type": "string"}, "expected_version": {"type": "integer"}, "fingerprint": {"type": "string"}}}
-    DocumentConsequences: {"type": "object", "additionalProperties": false, "required": ["fingerprint", "allowed", "url", "version", "revisions", "bytes_freed"], "properties": {"fingerprint": {"type": "string"}, "allowed": {"type": "boolean"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "revisions": {"type": "integer"}, "bytes_freed": {"type": "integer"}}}
+    DocumentConsequences: {"type": "object", "additionalProperties": false, "required": ["fingerprint", "allowed", "url", "version", "revisions"], "properties": {"fingerprint": {"type": "string"}, "allowed": {"type": "boolean"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "revisions": {"type": "integer"}}}
     DocumentCandidates: {"type": "object", "additionalProperties": false, "required": ["version", "items"], "properties": {"version": {"type": "integer"}, "items": {"type": "array", "items": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["page", "start", "end"], "properties": {"page": {"type": "integer"}, "start": {"type": "integer"}, "end": {"type": "integer"}}}, {"type": "null"}]}}}}
     DialogueSource:
       type: object
@@ -9621,7 +9717,7 @@ components:
         removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
         refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
         new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
-        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files it cites, exactly as they leave" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time }, send: { type: boolean, description: "lit-29: whether the bytes of the file leave; until the box of lit-31, true" } } }, description: "The files it cites, exactly as they leave" }
         links: { type: array, items: { type: object, required: [rel, target, label, note, qualifiers, confidence], properties: { rel: { type: string }, target: { type: string }, label: { type: string }, note: { type: [string, "null"] }, qualifiers: { type: [object, "null"] }, confidence: { type: [number, "null"] } } }, description: "The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest" }
         mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50" }
         mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
@@ -11910,6 +12006,41 @@ components:
         updated: { type: [string, "null"] }
         parent: { type: [string, "null"], description: "The independent parent of a dependent style" }
         here: { type: boolean }
+    ExportRequest:
+      type: object
+      required: [source]
+      properties:
+        source:
+          type: object
+          description: "Exactly one of refs, folder, tag, keys or text"
+          properties:
+            refs: { type: array, items: { type: string } }
+            folder: { type: string }
+            tag: { type: string }
+            keys: { type: array, items: { type: string } }
+            text: { type: string }
+        format: { type: string, enum: [bibtex, ris, csl], default: bibtex }
+        paths: { type: boolean, default: false }
+    ExportFile:
+      type: object
+      required: [text, name, mime, count]
+      properties:
+        text: { type: string }
+        name: { type: string }
+        mime: { type: string }
+        count: { type: integer }
+    ExportFileRemembered:
+      type: object
+      required: [id, name, folder, format, paths, reachable]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        folder: { type: string }
+        format: { type: string, enum: [bibtex, ris, csl] }
+        paths: { type: boolean }
+        source: { type: object, additionalProperties: true }
+        written_at: { type: [string, "null"], format: date-time }
+        reachable: { type: boolean, description: "false — this computer cannot reach the folder (another side)" }
     StyleTableChange:
       type: object
       required: [styles, last]

@@ -37,3 +37,17 @@ def test_tables_of_files_in_place_never_leave_this_computer(pg):
         assert sync_schema.TABLES[table] == (sync_schema.LOCAL, None), table
         assert pg.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is not None, table
     assert sync_schema.TABLES["object_text"] == (sync_schema.LOCAL, None)
+
+
+def test_tables_of_cloud_files_have_their_rules(pg):
+    """П4.12 (lit-29, 0072): the witness travels with the revision, its check stays here; who sent a file is known to
+    the server only; what this computer knows of the files of a crystal and the view cache stay here."""
+    db.prepare(pg)
+    assert sync_schema.TABLES["source_witness"] == (sync_schema.SYNCED, "revision.witnesses")
+    assert sync_schema.TABLES["sync_file"] == (sync_schema.SERVER, None)
+    for table in ("cloud_file", "view_cache"):
+        assert sync_schema.TABLES[table] == (sync_schema.LOCAL, None), table
+    assert sync_schema.COLUMNS["source_witness"]["fits"] == sync_schema.LOCAL
+    assert sync_schema.COLUMNS["source_witness"]["received_at"] == sync_schema.LOCAL
+    assert pg.execute("SELECT 1 FROM information_schema.columns WHERE table_name = 'sync_outbox' "
+                      "AND column_name = 'witnesses'").fetchone()

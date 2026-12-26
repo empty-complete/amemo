@@ -589,7 +589,9 @@
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
       "no_file": "No file",
-      "no_place": "No place"
+      "no_place": "No place",
+      "in_zotero": "In Zotero",
+      "in_cloud": "In cloud crystal"
     },
     "check": {
       "unchecked": "Not checked"
@@ -1804,9 +1806,13 @@
       "bad_link": "Paste the link again.",
       "nothing_connected": "No cloud crystal.",
       "other_file": "This is another file.",
+      "copy_nowhere": "Not found anywhere else.",
+      "no_copy": "There is no copy.",
+      "file_not_here": "The file is not here.",
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
-      "asks_off": "Requests are not accepted"
+      "asks_off": "Requests are not accepted",
+      "export_changed": "The file was changed elsewhere."
     }
   },
   "roles": {
