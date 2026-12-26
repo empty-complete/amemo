@@ -100,6 +100,10 @@ If an older amemo service used a tokens file (`AMEMO_TOKENS`), it is not read on
 so in its log when it starts. A service that was already running when `amemo team init` ran notices it within a
 second and then answers `503 team_restart` until it is restarted; in that second the old tokens still work.
 
+`AMEMO_OUTSIDE_PRIVATE` (key `outside_private` in `amemo.toml`, a list of names, empty by default) is needed only
+when another server this amemo asks without a connection lives in a home or other private network: for exactly those
+names it lifts the check that refuses private addresses, and nothing else.
+
 ### Client addresses behind Docker
 
 Rate limits and the access log use the client address that Caddy puts into `X-Forwarded-For`; the service believes
