@@ -2,9 +2,13 @@
 
 Every address is asked three times; the median goes to stdout and to <out>/request-times.json. The list is the fixed
 one below (home, records, one record, search, map, review queue, Catalyst panel, settings, news, library tree) plus
-every GET address the screens job recorded in <out>/requests.json, one per path pattern. Exit 1 when a median is above
---limit milliseconds (2000 by default), when a request gets no answer or a 5xx, or when an address of the fixed list
-does not answer 200. The file is written in every case.
+every GET address the screens job recorded in <out>/requests.json, one per path pattern. When the scenes ran in parts
+on several services, <out>/requests-by-service.json names the service of each part, and a recorded address is asked
+at a service that recorded it: only that base has its ids. Exit 1 when a median is above --limit milliseconds (2000 by
+default), when a request gets no answer or a 5xx, when an address of the fixed list does not answer 200, or when a
+recorded address answers 404, unless the scenes mock it: it holds an id written in web/tools/ui-review.mjs or
+web/src/mocks, or a hand-made one (…-0000-7000-8000-…, as teamId() makes them), or asks /api/v1/team/ (only a team
+server has it). The file is written in every case.
 
     python tools/time_requests.py http://127.0.0.1:8770 ui-review-out [--limit 2000]
 """
@@ -37,6 +41,16 @@ ID = re.compile(r"(?<=/)(?:(?:atm|ent|obj|mol)(?::|%3A))?[0-9a-f]{8}-[0-9a-f]{4}
                 r"(?=/|$)", re.I)
 # streams and long polls never answer in one piece; requests that change things are not GET
 SKIP = ("/events", "/stream", "/download", "/content", "/transcribe")
+WEB = Path(__file__).resolve().parent.parent / "web"
+# the scenes and the mock data they serve: the ids written there are of mocked objects
+SCENES = [WEB / "tools" / "ui-review.mjs", *sorted((WEB / "src" / "mocks").rglob("*.[tj]s*"))]
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+HANDMADE = re.compile(r"^[0-9a-f]{8}-0000-7000-8000-", re.I)
+
+
+def mocked(path: str, ids: set[str]) -> bool:
+    """A 404 that is not a fault: the scenes answer these addresses themselves (route.fulfill)."""
+    return path.startswith("/api/v1/team/") or any(i.lower() in ids or HANDMADE.search(i) for i in UUID.findall(path))
 
 
 def pattern(url: str) -> str:
@@ -90,6 +104,14 @@ def main(argv=None) -> int:
         wanted.setdefault(path, path)
         fixed.add(path)
     recorded = [f for f in [out / "requests.json"] if f.exists()]
+    by_service = out / "requests-by-service.json"
+    service_of: dict[str, str] = {}
+    if by_service.exists():
+        for service, urls in json.loads(by_service.read_text(encoding="utf-8")).items():
+            for url in urls:
+                service_of.setdefault(url, service.rstrip("/"))
+    for service in sorted(set(service_of.values()) - {base}):
+        ask(service, "/api/v1/session")
     seen = {pattern(v) + "?" + urllib.parse.urlsplit(v).query for v in wanted}
     for file in recorded:
         for url in json.loads(file.read_text(encoding="utf-8")):
@@ -99,26 +121,30 @@ def main(argv=None) -> int:
                 continue
             seen.add(key)
             path = parts.path + (f"?{parts.query}" if parts.query else "")
-            wanted[path] = path
+            wanted[path] = service_of.get(url, base)
+    ids = {i.lower() for f in SCENES if f.is_file() for i in UUID.findall(f.read_text(encoding="utf-8"))}
     rows = []
     try:
-        for path in wanted:
-            tries = [ask(base, path) for _ in range(3)]
+        for path, at in wanted.items():
+            at = base if path in fixed else at
+            tries = [ask(at, path) for _ in range(3)]
             codes = sorted({c for c, _ in tries})
             rows.append({"path": path, "pattern": pattern(path), "status": tries[-1][0], "statuses": codes,
                          "fixed": path in fixed, "median_ms": round(statistics.median(t for _, t in tries), 1),
-                         "times_ms": [round(t, 1) for _, t in tries]})
+                         "times_ms": [round(t, 1) for _, t in tries], "base": at})
     finally:
         rows.sort(key=lambda r: -r["median_ms"])
         (out / "request-times.json").write_text(json.dumps({"limit_ms": a.limit, "requests": rows},
                                                            ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for r in rows:
-        print(f"{r['median_ms']:9.1f} ms  {r['status']}  {r['path']}")
+        print(f"{r['median_ms']:9.1f} ms  {r['status']}  {r['path']}" + (f"  ({r['base']})" if r["base"] != base else ""))
     failed = False
     for label, bad in (
             (f"slower than {a.limit:.0f} ms", [r for r in rows if r["median_ms"] > a.limit]),
             ("no answer or a server error", [r for r in rows if any(c == 0 or c >= 500 for c in r["statuses"])]),
-            ("not 200 on the fixed list", [r for r in rows if r["fixed"] and r["statuses"] != [200]])):
+            ("not 200 on the fixed list", [r for r in rows if r["fixed"] and r["statuses"] != [200]]),
+            ("404 at the service that recorded it", [r for r in rows if not r["fixed"] and 404 in r["statuses"]
+                                                     and not mocked(r["path"], ids)])):
         if bad:
             failed = True
             print(f"{label}: " + ", ".join(f"{r['path']} ({'/'.join(map(str, r['statuses']))})" for r in bad),
