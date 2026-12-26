@@ -67,6 +67,38 @@
     "role": {
       "source": "Source"
     },
+    "lookup": {
+      "do": {
+        "look": "Look up",
+        "search": "Search",
+        "right": "Correct",
+        "wrong": "Not this",
+        "accept": "Accept"
+      },
+      "doi": "The DOI goes to doi.org and its registry.",
+      "arxiv": "The id goes to arXiv.",
+      "isbn": "The ISBN goes to OpenLibrary.",
+      "title": "The title goes to Crossref.",
+      "many_doi_one": "{{count}} DOI goes to doi.org and its registry.",
+      "many_doi_few": "{{count}} DOIs go to doi.org and its registry.",
+      "many_doi_many": "{{count}} DOIs go to doi.org and its registry.",
+      "many_doi_other": "{{count}} DOIs go to doi.org and its registry.",
+      "many_arxiv_one": "{{count}} id goes to arXiv.",
+      "many_arxiv_few": "{{count}} ids go to arXiv.",
+      "many_arxiv_many": "{{count}} ids go to arXiv.",
+      "many_arxiv_other": "{{count}} ids go to arXiv.",
+      "many_isbn_one": "{{count}} ISBN goes to OpenLibrary.",
+      "many_isbn_few": "{{count}} ISBNs go to OpenLibrary.",
+      "many_isbn_many": "{{count}} ISBNs go to OpenLibrary.",
+      "many_isbn_other": "{{count}} ISBNs go to OpenLibrary.",
+      "many_title_one": "{{count}} title goes to Crossref.",
+      "many_title_few": "{{count}} titles go to Crossref.",
+      "many_title_many": "{{count}} titles go to Crossref.",
+      "many_title_other": "{{count}} titles go to Crossref.",
+      "nothing": "Nothing found.",
+      "busy": "The service is busy.",
+      "offline": "No connection."
+    },
     "text": {
       "stay": "Quotes will stay.",
       "do": {
@@ -92,7 +124,17 @@
       "type": "Type",
       "label": "Cite label",
       "name_only": "Only the file name is known.",
-      "file_away": "File is not here"
+      "file_away": "File is not here",
+      "retracted": "Retracted"
+    },
+    "retract": {
+      "do": {
+        "open": "Retracted",
+        "check": "Check"
+      },
+      "list": "The list comes from GitLab.",
+      "found": "Retracted: {{count}}",
+      "source": "Source: {{source}}"
     },
     "proposal": {
       "title": "Proposal",

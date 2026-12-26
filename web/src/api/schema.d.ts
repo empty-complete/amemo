@@ -485,6 +485,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job */
+        post: operations["documentLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/lookup/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Верно» and «Принять»: the chosen candidates are written with the origin service; a field of a person and any field of a checked card become a proposal */
+        post: operations["documentLookupApply"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/retractions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Проверить» in «Отозванные»: the Retraction Watch list is downloaded on this press and compared on this computer; no DOI leaves it (503 lookup_busy or lookup_offline) */
+        post: operations["documentRetractionsCheck"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{id}": {
         parameters: {
             query?: never;
@@ -6564,6 +6615,61 @@ export interface components {
             /** Format: date-time */
             finished_at: string | null;
         };
+        LookupPlan: {
+            recipients: {
+                /** @enum {string} */
+                to: "doi" | "arxiv" | "isbn" | "title";
+                count: number;
+            }[];
+            cards: number;
+        };
+        LookupCandidate: {
+            csl: {
+                [key: string]: unknown;
+            };
+            line: string;
+            score: number | null;
+            sure: boolean;
+            /** @enum {string} */
+            as?: "container";
+            retracted?: string;
+            related?: {
+                /** @enum {string} */
+                rel: "is-preprint-of" | "has-preprint";
+                DOI: string;
+            }[];
+        };
+        LookupResult: {
+            /** Format: uuid */
+            card: string;
+            label: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            state: "found" | "nothing" | "busy" | "offline";
+            /** @enum {string|null} */
+            to: "doi" | "arxiv" | "isbn" | "title" | null;
+            candidates: components["schemas"]["LookupCandidate"][];
+        };
+        LookupResults: {
+            job: components["schemas"]["DocJob"];
+            results: components["schemas"]["LookupResult"][];
+        };
+        LookupApplied: {
+            written: number;
+            proposals: number;
+            skipped: number;
+            cards: string[];
+        };
+        RetractionsChecked: {
+            checked: number;
+            retracted: string[];
+            written: number;
+            proposals: number;
+            source: string;
+            /** Format: date-time */
+            fetched: string;
+        };
         DocumentList: {
             items: components["schemas"]["DocumentEntry"][];
             next: number | null;
@@ -12015,6 +12121,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards?: string[];
+                    search?: boolean;
+                    /** Format: uuid */
+                    job?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupPlan"] | components["schemas"]["LookupResults"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentLookupApply: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    job: string;
+                    picks: {
+                        /** Format: uuid */
+                        card: string;
+                        candidate: number;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LookupApplied"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRetractionsCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetractionsChecked"];
                 };
             };
             default: components["responses"]["Problem"];

@@ -1,0 +1,281 @@
+{
+ "status": "ok",
+ "message-type": "work-list",
+ "message-version": "1.0.0",
+ "message": {
+  "facets": {},
+  "total-results": 3252172,
+  "items": [
+   {
+    "publisher": "IEEE",
+    "published-print": {
+     "date-parts": [
+      [
+       2015,
+       8
+      ]
+     ]
+    },
+    "DOI": "10.1109/hotchips.2015.7477328",
+    "type": "proceedings-article",
+    "page": "1-95",
+    "source": "Crossref",
+    "title": [
+     "Deep learning &amp; convolutional networks"
+    ],
+    "author": [
+     {
+      "given": "Yann",
+      "family": "LeCun",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "event": {
+     "name": "2015 IEEE Hot Chips 27 Symposium (HCS)",
+     "location": "Cupertino, CA, USA",
+     "start": {
+      "date-parts": [
+       [
+        2015,
+        8,
+        22
+       ]
+      ]
+     },
+     "end": {
+      "date-parts": [
+       [
+        2015,
+        8,
+        25
+       ]
+      ]
+     }
+    },
+    "container-title": [
+     "2015 IEEE Hot Chips 27 Symposium (HCS)"
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2015,
+       8
+      ]
+     ]
+    },
+    "URL": "https://doi.org/10.1109/hotchips.2015.7477328",
+    "published": {
+     "date-parts": [
+      [
+       2015,
+       8
+      ]
+     ]
+    }
+   },
+   {
+    "publisher": "IEEE",
+    "published-print": {
+     "date-parts": [
+      [
+       2019,
+       2
+      ]
+     ]
+    },
+    "DOI": "10.1109/isscc.2019.8662396",
+    "type": "proceedings-article",
+    "page": "12-19",
+    "source": "Crossref",
+    "title": [
+     "1.1 Deep Learning Hardware: Past, Present, and Future"
+    ],
+    "author": [
+     {
+      "given": "Yann",
+      "family": "LeCun",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "event": {
+     "name": "2019 IEEE International Solid- State Circuits Conference - (ISSCC)",
+     "location": "San Francisco, CA, USA",
+     "start": {
+      "date-parts": [
+       [
+        2019,
+        2,
+        17
+       ]
+      ]
+     },
+     "end": {
+      "date-parts": [
+       [
+        2019,
+        2,
+        21
+       ]
+      ]
+     }
+    },
+    "container-title": [
+     "2019 IEEE International Solid- State Circuits Conference - (ISSCC)"
+    ],
+    "issued": {
+     "date-parts": [
+      [
+       2019,
+       2
+      ]
+     ]
+    },
+    "URL": "https://doi.org/10.1109/isscc.2019.8662396",
+    "published": {
+     "date-parts": [
+      [
+       2019,
+       2
+      ]
+     ]
+    }
+   },
+   {
+    "publisher": "Springer Science and Business Media LLC",
+    "issue": "7553",
+    "short-container-title": [
+     "Nature"
+    ],
+    "published-print": {
+     "date-parts": [
+      [
+       2015,
+       5,
+       28
+      ]
+     ]
+    },
+    "DOI": "10.1038/nature14539",
+    "type": "journal-article",
+    "page": "436-444",
+    "source": "Crossref",
+    "title": [
+     "Deep learning"
+    ],
+    "volume": "521",
+    "author": [
+     {
+      "given": "Yann",
+      "family": "LeCun",
+      "sequence": "first",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Yoshua",
+      "family": "Bengio",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     },
+     {
+      "given": "Geoffrey",
+      "family": "Hinton",
+      "sequence": "additional",
+      "affiliation": [],
+      "role": [
+       {
+        "vocabulary": "crossref",
+        "role": "author"
+       }
+      ]
+     }
+    ],
+    "published-online": {
+     "date-parts": [
+      [
+       2015,
+       5,
+       27
+      ]
+     ]
+    },
+    "container-title": [
+     "Nature"
+    ],
+    "language": "en",
+    "issued": {
+     "date-parts": [
+      [
+       2015,
+       5,
+       27
+      ]
+     ]
+    },
+    "URL": "https://doi.org/10.1038/nature14539",
+    "relation": {
+     "has-review": [
+      {
+       "id-type": "doi",
+       "id": "10.3410/f.725516248.793534414",
+       "asserted-by": "object"
+      }
+     ]
+    },
+    "ISSN": [
+     "0028-0836",
+     "1476-4687"
+    ],
+    "issn-type": [
+     {
+      "value": "0028-0836",
+      "type": "print"
+     },
+     {
+      "value": "1476-4687",
+      "type": "electronic"
+     }
+    ],
+    "published": {
+     "date-parts": [
+      [
+       2015,
+       5,
+       27
+      ]
+     ]
+    }
+   }
+  ],
+  "items-per-page": 3,
+  "query": {
+   "start-index": 0,
+   "search-terms": null
+  }
+ }
+}
