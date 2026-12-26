@@ -209,6 +209,8 @@ def default_registry(*, store=None):
     from . import research
     research.register(registry, store=store)
     registry.register_preview("ontology", preview_for_ontologist)
+    from . import ontologist
+    ontologist.register(registry)
     from .team import runtime as team_runtime
     team_runtime.register(registry)
     return registry

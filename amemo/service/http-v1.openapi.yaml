@@ -5493,7 +5493,7 @@ components:
       properties:
         thread: {"type": ["string", "null"]}
         client_key: {"type": "string"}
-        intent: {type: string, description: "Server-registered dialogue intent"}
+        intent: {type: string, description: "Server-registered dialogue intent. ontology: the scope is one crystal with atoms null, the message is a request in plain words, sources is empty; the run answers with a preview token of the crystal's ontology, never applied"}
         context: {"$ref": "#/components/schemas/DialogueContext"}
     DialogueHistory:
       type: object
