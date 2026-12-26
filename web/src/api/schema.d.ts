@@ -12364,6 +12364,8 @@ export interface components {
                 changed: number;
                 newer: number;
                 look: number;
+                /** @description The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service */
+                look_cards?: components["schemas"]["RefLabel"][];
             };
             stamp: string;
             /** Format: date-time */

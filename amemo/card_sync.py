@@ -217,13 +217,20 @@ def pair_ids(conn, crystal) -> set[uuid.UUID]:
         "WHERE p.crystal = %s AND o.kind = 'document' AND oc.payload ? 'bib'", (uuid.UUID(str(crystal)),)).fetchall()}
 
 
+LOOK_MAX = 200          # карточек в списке «Нужно посмотреть»
+
+
 def summary(conn, crystal) -> dict:
-    """Строки сводки: {changed, newer, look} и look_refs — свои карточки, где обе стороны изменили одно поле."""
+    """Строки сводки: {changed, newer, look} и look_cards — свои карточки, где обе стороны изменили одно поле
+    (ref, label; до LOOK_MAX): их список под «Показать» (10.9, export-lists-6)."""
+    from .outgoing import _label
     found = rows(conn, crystal)
+    look = [r for r in found if r["what"] == "clash"]
     return {"changed": sum(1 for r in found if r["what"] == "changed"),
             "newer": sum(1 for r in found if r["what"] == "newer"),
-            "look": sum(1 for r in found if r["what"] == "clash"),
-            "look_refs": [f"atm:{r['mine']}" for r in found if r["what"] == "clash"]}
+            "look": len(look),
+            "look_cards": [{"ref": f"atm:{r['mine']}", "label": _label(r["own"]) or f"atm:{r['mine']}"}
+                           for r in look[:LOOK_MAX]]}
 
 
 def _origins(old: dict, new: dict, by: dict) -> dict[str, str]:

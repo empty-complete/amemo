@@ -12419,6 +12419,7 @@ components:
             changed: { type: integer, minimum: 0 }
             newer: { type: integer, minimum: 0 }
             look: { type: integer, minimum: 0 }
+            look_cards: { type: array, items: { $ref: "#/components/schemas/RefLabel" }, description: "The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service" }
         stamp: { type: string }
         synced_at: { type: [string, "null"], format: date-time }
         later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }

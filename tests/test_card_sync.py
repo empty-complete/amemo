@@ -109,6 +109,17 @@ def test_export_lists_5_a_private_own_card_is_neither_counted_sent_nor_met(kb, s
     assert card_sync.meet(kb, cloud_crystal, closed) is None
 
 
+def test_export_lists_6_the_summary_names_the_cards_to_look_at(kb):
+    from amemo.versions import store
+    from versions_support import cloud_crystal, twin, write
+    lab = cloud_crystal(kb)
+    mine = write(kb, card({**BIB, "volume": "12"}))
+    twin(kb, mine, lab, card({**BIB, "volume": "13"}))
+    documents = store.summary(kb, lab, agent="person:ann")["documents"]
+    assert documents["look"] == 1
+    assert documents["look_cards"] == [{"ref": f"atm:{mine}", "label": "Wind"}]
+
+
 # --- два компьютера и облачный кристалл (CI: сервер и два участника) ---
 
 def _card_and_note(member, title="Wind loads on facades"):
