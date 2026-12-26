@@ -8,7 +8,7 @@ import pytest
 
 import contract
 from amemo import team
-from amemo.service import access
+from amemo.service import access, session
 from test_service_write import V1
 from test_team_service import ORIGIN, allowed, auth, code, refused
 
@@ -44,7 +44,10 @@ def test_an_agent_token_is_refused_on_every_person_row(server_, world, header):
     extra = {"X-Amemo-Agent": header} if header else {}
     assert PERSON_ROWS
     for method, path in PERSON_ROWS:
-        response = client.request(method, _url(path), json={}, headers=bearer(token, **extra))
+        # an upload is checked for multipart/form-data before the role (session.Guard): it gets a file, so the
+        # answer is the refusal of the model, not 415
+        body = {"files": {"file": ("a.zip", b"x")}} if path in session.UPLOADS else {"json": {}}
+        response = client.request(method, _url(path), headers=bearer(token, **extra), **body)
         assert refused(response) and "not by a model" in response.json()["detail"], (method, path, response.text)
     # то, что модели участника можно, — можно: чтение
     assert allowed(client.get(f"{V1}/records", headers=bearer(token, **extra)))
