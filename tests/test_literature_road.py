@@ -156,7 +156,9 @@ def test_every_reader_takes_a_file_in_place(serve, kb, store, docs, tmp_path, pg
     ticket = opened.json()
     assert (state / "document-open" / f"{ticket['ticket']}{ticket['extension']}.ready").read_bytes() == raw
     # исследование Каталиста читает документ через objects.text (research.read): текст не из кэша
-    kb.execute("DELETE FROM object_text")
+    with kb.transaction():                   # текст страниц — не кэш (0070): только с настройкой amemo.text_forget
+        kb.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+        kb.execute("DELETE FROM object_text")
     assert QUOTE in objects.text(kb, store, oid, 1)[0]
 
     full = tmp_path / "full"

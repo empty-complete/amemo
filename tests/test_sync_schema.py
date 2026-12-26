@@ -75,6 +75,7 @@ def test_two_objects_may_share_content_and_the_text_stays_for_the_other(kb):
             kb.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
         kb.execute("DELETE FROM object_version WHERE object_id = %s", (ids[0],))
         kb.execute("DELETE FROM object WHERE id = %s", (ids[0],))
+        kb.execute("SELECT set_config('amemo.text_forget', 'on', true)")      # текст — не кэш (0070)
         kb.execute("DELETE FROM object_text t WHERE NOT EXISTS (SELECT 1 FROM object_version v "
                    "WHERE v.digest = t.digest)")
         for table in ("object", "object_version"):

@@ -1237,7 +1237,14 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
             found, how = objects._find(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
         except (StoreError, objects.ObjectError, OSError):
             found, how = None, None
-        if how == "in_place" or (how == "copy" and objects._copy_file(store, object_id, n, digest) is not None):
+        # an object written here into this crystal keeps no copy (lit-3): a kin's copy (0.1.0a18) is enough
+        if how == "in_place" or (how == "copy" and (objects._copy_file(store, object_id, n, digest) is not None
+                                                    or _local(conn, object_id, remote.id))):
+            conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
+            continue
+        # _find gives a kin's copy before the documents folder: a version kept earlier under its own path (in
+        # «Загрузки») is done, not kept again at every exchange (second reading r2-sync-2)
+        if how == "copy" and objects._in_docs(conn, store.docs, digest, None, [object_id]) is not None:
             conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
             continue
         if how == "copy":
@@ -1312,16 +1319,34 @@ def _files_here(conn, store, remote: Remote, files: list) -> None:
                             "the file back, and publish again", code="file_missing", status=409) from None
 
 
+def _local(conn, object_id, remote_id) -> bool:
+    """The object was written on this computer into the copy of this remote (sync_object, origin local)."""
+    return conn.execute("SELECT 1 FROM sync_object WHERE object_id = %s AND remote = %s AND origin = 'local'",
+                        (object_id, remote_id)).fetchone() is not None
+
+
 def _kin(conn, object_id, digest, remote_id) -> list:
     """Objects whose bytes with this digest this server may know are here: a file this server already delivered
     (sync_object, pulled) and the personal file of the pair (the object whose id is this one's wire id: it went to
     the server from here). Any other file is downloaded as before, so the server learns nothing about what else is
-    on this computer (review privacy-3)."""
+    on this computer (review privacy-3).
+
+    An object written on this computer into this crystal (origin local) also takes the bytes of an object that holds
+    the live place of its file and was never delivered by a server (lit-3): the place stays with whoever noted the path
+    first (a personal cite, another cloud crystal), and its digest was taken from the bytes here."""
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
         "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
         "AND so.origin = 'pulled') OR v.object_id = (SELECT wire FROM sync_object WHERE object_id = %(o)s "
-        "AND remote = %(r)s))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
+        "AND remote = %(r)s) OR (" + _HOLDS_PLACE + "))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
+
+
+# the object is local for this remote, and version v holds a live place of a path and has no pulled row (lit-3)
+_HOLDS_PLACE = (
+    "EXISTS (SELECT 1 FROM sync_object me WHERE me.object_id = %(o)s AND me.remote = %(r)s AND me.origin = 'local') "
+    "AND EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = v.object_id AND q.n = v.n AND q.kind = 'path' "
+    "AND q.gone_at IS NULL) "
+    "AND NOT EXISTS (SELECT 1 FROM sync_object sp WHERE sp.object_id = v.object_id AND sp.origin = 'pulled')")
 
 
 def _refs_of(conn, revisions: list) -> dict:
@@ -2519,6 +2544,25 @@ PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "fol
                 "object", "object_version", "object_status", "atom_use")
 
 
+def _places_go_home(conn: psycopg.Connection, object_id, leaving: set) -> None:
+    """Строки объекта копии, которые ссылаются на его версии и держат его удаление (lit-3): места файлов и галочка
+    «Для AI» — до object_version. Живое место пути с тем же отпечатком переходит к объекту, который остаётся (личный
+    объект — раньше), остальные места объекта уходят: место, которое держит личный объект, не трогается."""
+    from . import objects
+
+    conn.execute("DELETE FROM object_agents WHERE object_id = %s", (object_id,))
+    for place_id, digest in conn.execute(
+            "SELECT p.id, v.digest FROM object_place p JOIN object_version v ON v.object_id = p.object_id "
+            "AND v.n = p.n WHERE p.object_id = %s AND p.kind = 'path' AND p.gone_at IS NULL ORDER BY p.id",
+            (object_id,)).fetchall():
+        heir = conn.execute(
+            "SELECT object_id, n FROM object_version WHERE digest = %s AND NOT (object_id = ANY(%s)) "
+            f"ORDER BY {objects.personal_first(conn)}, n DESC LIMIT 1", (digest, list(leaving))).fetchone()
+        if heir is not None:
+            conn.execute("UPDATE object_place SET object_id = %s, n = %s WHERE id = %s", (heir[0], heir[1], place_id))
+    conn.execute("DELETE FROM object_place WHERE object_id = %s", (object_id,))
+
+
 def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None = None, home: dict | None = None,
           agent: str = SYNC_AGENT, notes: list | None = None) -> int:
     """Удалить локальную копию кристалла одной транзакцией (только по явному выключению — disable). Триггеры
@@ -2527,7 +2571,9 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     производное их ревизий; затем каждая запись — в своей точке сохранения: запись, на которую ссылается личная
     (связь, «о чём», «выведено из», редакция, молекула…), остаётся якорем со своими ревизиями. Пакеты и объекты
     удаляются, только если на них больше ничего не ссылается; текст файла — только если его digest не остался ни у
-    одной версии. Вернуть число оставшихся записей-якорей.
+    одной версии (настройка amemo.text_forget — только на это удаление). Места файлов объектов копии уходят вместе с
+    ними; живой путь, у которого есть личный объект с тем же отпечатком, переходит к нему (_places_go_home). Вернуть
+    число оставшихся записей-якорей.
 
     Текст, которого нет на сервере, не удаляется никогда: после блокировок неотправленное считается заново (запись,
     появившаяся после проверки disable, — отказ unsent_records, всё откатывается), а запись, у которой есть ревизия,
@@ -2625,6 +2671,7 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         for object_id in sorted(objects_):
             try:
                 with conn.transaction():
+                    _places_go_home(conn, object_id, objects_)
                     conn.execute("DELETE FROM sync_object WHERE object_id = %s AND remote = %s",
                                  (object_id, remote.id))
                     conn.execute("DELETE FROM object_status WHERE object_id = %s", (object_id,))
@@ -2632,8 +2679,12 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
                     conn.execute("DELETE FROM object WHERE id = %s", (object_id,))
             except psycopg.errors.IntegrityError:
                 pass
+        # текст страниц — не кэш (0070, amemo_text_guard): с копией уходит только текст, у отпечатка которого не
+        # осталось ни одной версии; настройка включена только на это удаление
+        conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
         conn.execute("DELETE FROM object_text t WHERE NOT EXISTS (SELECT 1 FROM object_version v "
                      "WHERE v.digest = t.digest)")
+        conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
         # what this server once confirmed and stays here (anchors, texts it lost) stays known but unconfirmed, as
         # remote.adopt leaves a restored copy: the next full read confirms what the server has, the rest is «only
         # yours» and goes back only by resend_lost, never as new (review life-8, exchange-9)

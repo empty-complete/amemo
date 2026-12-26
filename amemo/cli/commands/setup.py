@@ -101,6 +101,7 @@ def prepare(ctx, *, new_store: bool = False) -> tuple[list[str], dict, Path]:
         store.init(create=True)
     except StoreError as e:
         raise CliError(f"the file store: {e}", exit=ENV, code="store_unavailable") from None
+    objects._store_made(conn)
     Path(ctx.settings.state).mkdir(parents=True, exist_ok=True)
     return applied, api.base(conn), root
 
