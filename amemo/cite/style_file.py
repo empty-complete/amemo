@@ -17,6 +17,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from datetime import date
 from importlib.resources import files
 
 from .csl import StyleBroken
@@ -79,6 +80,15 @@ def _cycle(root) -> str | None:
     return None
 
 
+def _date(text: str) -> str | None:
+    """The date of <updated> when it is one: «infinity» or a year 20022 would be stored by PostgreSQL and then
+    break every read of the table; such a date is dropped, the style is still good."""
+    try:
+        return date.fromisoformat(text).isoformat()
+    except ValueError:
+        return None
+
+
 def read(data: bytes) -> Checked:
     """Шаги 1–4: что это за стиль. Без пробного списка."""
     root = _parse(data)
@@ -98,7 +108,7 @@ def read(data: bytes) -> Checked:
     if (looped := _cycle(root)) is not None:
         raise StyleBroken(f"the macro {looped!r} calls itself")
     authors = [(a.findtext(f"{_Q}name") or "").strip() for a in info.findall(f"{_Q}author")]
-    updated = (info.findtext(f"{_Q}updated") or "")[:10] or None
+    updated = _date((info.findtext(f"{_Q}updated") or "").strip()[:10])
     return Checked(id=_short(ident), title=title, updated=updated, parent=parent, locale=root.get("default-locale"),
                    authors=[a for a in authors if a], body=data.decode("utf-8"),
                    file_hash=hashlib.sha256(data).hexdigest())
