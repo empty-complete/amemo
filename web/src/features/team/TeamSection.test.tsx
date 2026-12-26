@@ -85,7 +85,9 @@ test("removal: the box «Вошли за 7 дней» is on and takes those peop
   const remove = await within(members).findAllByRole("button", { name: W.remove });
   await user.click(remove[0] as HTMLElement);
   const dialog = await screen.findByRole("alertdialog", { name: "Исключить участника?" });
-  const box = within(dialog).getByRole("checkbox", { name: "Исключить и вошедших по приглашению за 7 дней: 1" });
+  const box = within(dialog).getByRole("checkbox", {
+    name: "Исключить и вошедших по приглашению за 7 дней: 1",
+  });
   expect(box).toBeChecked();
   await user.click(within(dialog).getByRole("button", { name: W.remove }));
   await waitFor(() => expect(team.members.find((m) => m.uid === GLEB)?.removed_at).toBeTruthy());

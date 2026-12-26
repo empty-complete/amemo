@@ -78,7 +78,11 @@ test("p5_27 a set names one line per recipient, sends nothing before Search and 
   expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(19);
   await userEvent.click(accept);
   await waitFor(() => expect(closed).toHaveBeenCalled());
-  const apply = asked.at(-1) as { job: string; picks: { card: string; candidate: number }[] };
+  // the mocked close keeps the window: it asks its set once more after the press
+  const apply = asked.find((a) => "picks" in (a as object)) as {
+    job: string;
+    picks: { card: string; candidate: number }[];
+  };
   expect(apply.job).toBe(JOB);
   expect(apply.picks).toHaveLength(19);
   expect(apply.picks[0]).toEqual({ card: card(1), candidate: 0 });
@@ -111,7 +115,7 @@ test("an accepted set opened again is read anew, and the press names how many ro
   const { client } = await renderWithApp(<OfJob />);
   await userEvent.click(await screen.findByRole("button", { name: "Принять" }));
   expect(await screen.findByText("closed")).toBeInTheDocument();
-  expect(asked.at(-1)).toMatchObject({ job: JOB, shown: 40 });
+  expect(asked).toContainEqual(expect.objectContaining({ job: JOB, shown: 40 }));
   expect(client.getQueryData(["lookup", JOB])).toBeUndefined();
 });
 

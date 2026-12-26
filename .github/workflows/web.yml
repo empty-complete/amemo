@@ -31,7 +31,8 @@ jobs:
         run: npm ci
       - name: Контракт (redocly lint)
         run: npx --yes @redocly/cli@2 lint ../docs/api/http-v1.openapi.yaml --config ../docs/api/redocly.yaml
-      - run: npm run lint
+      # errors alone: twenty warnings in front would hide which file is wrong
+      - run: npm run lint -- --diagnostic-level=error --max-diagnostics=200
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}
       - run: npm run api:check
         if: ${{ !cancelled() && steps.packages.outcome == 'success' }}

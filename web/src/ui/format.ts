@@ -282,30 +282,26 @@ const words = (_: string, target: string, shown?: string) => shown ?? target;
 /** A preview line of a record without its markup: formula source (TeX, closed or cut off) and the marks of Markdown
  * go, the words stay, and so do paths, money, «C#» and «T > 5». Used by the record card and by the search results. */
 export function plainPreview(text: string) {
-  return (
-    dropTex(
-      text
-        .replace(/(^|[^$])\$\$([\s\S]*?)(\$\$|$)/g, block)
-        // «\(» and «\[» inside a path («C:\(old)») open nothing
-        .replace(/(^|[\s(«"„—–])\\\[([\s\S]*?)(\\\]|$)/g, block)
-        .replace(/(^|[\s(«"„—–])\\\(([\s\S]*?)(\\\)|$)/g, block)
-        // as in Markdown: no space inside the marks, no digit after them («from $5 to $7» is money)
-        .replace(/(?<!\w)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\w)/g, (all, x: string) => (inDollars(x) ? " " : all)),
-    )
-      // links leave their words: [[record|words]], [words](address)
-      .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, words)
-      .replace(/!?\[([^[\]\n]*)\]\([^()\s]*\)/g, "$1")
-      // marks at the start of a line: a heading (also after a cut), a point of a list, a quotation
-      .replace(/(^|\s)#{1,6}(?=\s)/g, "$1")
-      .replace(/^[ \t]*[*>][ \t]+(?=[\p{L}«"[*_`])/gmu, "")
-      // the borders of a table
-      .replace(/\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?)?/g, " ")
-      .replace(/(^|\s)\|+(?=\s|$)/g, "$1")
-      .replace(/\*{2,}|`+/g, "")
-      .replace(/(?<![\p{L}\p{N}*])\*(\S|\S[^*\n]*?\S)\*(?![\p{L}\p{N}*])/gu, "$1")
-      // «_» of emphasis goes; inside a code (SNIP_2) it stays
-      .replace(/(^|[^\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "$1")
-      .replace(/\s+/g, " ")
-      .trim()
-  );
+  const formulas = text
+    .replace(/(^|[^$])\$\$([\s\S]*?)(\$\$|$)/g, block)
+    // «\(» and «\[» inside a path («C:\(old)») open nothing
+    .replace(/(^|[\s(«"„—–])\\\[([\s\S]*?)(\\\]|$)/g, block)
+    .replace(/(^|[\s(«"„—–])\\\(([\s\S]*?)(\\\)|$)/g, block)
+    // as in Markdown: no space inside the marks, no digit after them («from $5 to $7» is money)
+    .replace(/(?<!\w)\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\w)/g, (all, x: string) => (inDollars(x) ? " " : all));
+  const plain = dropTex(formulas)
+    // links leave their words: [[record|words]], [words](address)
+    .replace(/\[\[([^[\]|\n]+)(?:\|([^[\]\n]+))?\]\]/g, words)
+    .replace(/!?\[([^[\]\n]*)\]\([^()\s]*\)/g, "$1")
+    // marks at the start of a line: a heading (also after a cut), a point of a list, a quotation
+    .replace(/(^|\s)#{1,6}(?=\s)/g, "$1")
+    .replace(/^[ \t]*[*>][ \t]+(?=[\p{L}«"[*_`])/gmu, "")
+    // the borders of a table
+    .replace(/\|?(?:\s*:?-{3,}:?\s*\|)+(?:\s*:?-{3,}:?)?/g, " ")
+    .replace(/(^|\s)\|+(?=\s|$)/g, "$1")
+    .replace(/\*{2,}|`+/g, "")
+    .replace(/(?<![\p{L}\p{N}*])\*(\S|\S[^*\n]*?\S)\*(?![\p{L}\p{N}*])/gu, "$1")
+    // «_» of emphasis goes; inside a code (SNIP_2) it stays
+    .replace(/(^|[^\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, "$1");
+  return plain.replace(/\s+/g, " ").trim();
 }

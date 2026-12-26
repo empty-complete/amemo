@@ -103,7 +103,6 @@ for (const scheme of ["light", "dark"] as const) {
       (e) => own.has(e.src) && own.has(e.dst),
     ).length;
 
-    const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
     await pickAuthor(page, "Я");
     await expect(page).toHaveURL(/author=mine/);
     expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
