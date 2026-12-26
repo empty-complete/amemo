@@ -1365,13 +1365,13 @@ paths:
       summary: "«Отправить»: what a send would do — «Создать 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [create, there, files, bytes, linkable, group], properties: { create: { type: integer }, there: { type: integer }, files: { type: integer }, bytes: { type: integer }, linkable: { type: integer }, group: { type: boolean } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [create, there, files, bytes, linkable, group], properties: { create: { type: integer }, there: { type: integer }, files: { type: integer }, bytes: { type: integer }, linkable: { type: integer }, group: { type: boolean }, waiting: { type: integer, description: "files of items sent before that did not go (an upload failed or was cut off): «Файлы не переданы» with «Ссылками» and «Без файлов» before a new sending" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
   /zotero/send:
     post:
       tags: [zotero]
       operationId: sendToZotero
-      summary: "«Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden; 429 zotero_wait"
+      summary: "«Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden, zotero_sending (another sending runs); 429 zotero_wait"
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSent" } } } }
