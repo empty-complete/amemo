@@ -200,7 +200,7 @@ def test_go_there_previews_and_connects_the_same_row_at_the_new_address(kb, monk
                     "format": sync.FORMAT}
         assert url.endswith("/join")
         return {"crystal": crystal, "token": "new", "token_id": None,
-                "member": {"uid": str(uuid.uuid4()), "role": "member", "name": "Anna"}}
+                "member": {"uid": kw["body"]["uid"], "role": "member", "name": "Anna"}}
     monkeypatch.setattr(remote, "_request", server)
     monkeypatch.setattr(sync, "attach", lambda conn, name, **kw: None)
     with pytest.raises(remote.RemoteError):                          # without «Перейти» it stays refused

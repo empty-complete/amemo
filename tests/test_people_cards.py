@@ -181,7 +181,7 @@ def test_a_member_lays_the_own_card_and_the_list_gives_it_to_everybody(kb, world
     with pytest.raises(people_net.CardsRefused) as refused:
         people_net.take(kb, reader, {"cards": [env], "mine": [vera.id]}, crystal=crystal)
     assert refused.value.status == 403
-    assert people_net.delete_mine(kb, member.person, crystal=crystal) == {"removed": 1}
+    assert people_net.delete_mine(kb, member.person, crystal=crystal) == {"removed": 1, "held": []}
     assert people_net.listing(kb, after=0, limit=100)["cards"] == []
     assert people_net.take(kb, member, {"cards": [env], "mine": [boris.id]}, crystal=crystal)["results"] == ["kept"]
 
@@ -218,7 +218,7 @@ def test_a_member_who_names_another_s_id_cannot_take_that_card_off_the_server(kb
     kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, 'waiting', "
                "'put', now() + interval '1 second', now() + interval '1 second')", (vera, crystal, boris.id))
     assert people.holder(kb, boris.id, crystal) == str(member.person)
-    assert people_net.delete_mine(kb, vera, crystal=crystal) == {"removed": 0}
+    assert people_net.delete_mine(kb, vera, crystal=crystal)["removed"] == 0
     with kb.transaction():
         person_keys._set_state(kb, vera, crystal, boris.id, "barred", "admin")
         person_keys._bind_people(kb, vera, boris.id, "barred")
@@ -425,7 +425,7 @@ def test_a_server_that_backdates_an_id_does_not_take_a_card_known_from_another_c
     person_keys.take_person_keys(kb, anna, b, {"ids": [{"id": fake.id, "state": "bound",
                                                         "since": "2020-01-01T00:00:00Z"}],
                                                "statements": [said], "public": fake.public()})
-    forger = keys.derive(bytes([99]) * 16, "computer")
+    forger = keys.derive(bytes([99]) * 32, "computer")
     forged = keys.sign_claim(forger, {"what": "person", "at": AT, "uid": str(eve), "id": real.id,
                                       "key": forger.id()})
     person_keys.take_person_keys(kb, eve, b, {"ids": [{"id": real.id, "state": "bound",
@@ -454,7 +454,7 @@ def test_a_member_who_names_another_s_id_cannot_put_the_removed_card_back(kb, wo
     boris, member = _member(kb, world)
     env = _own(boris)
     people_net.take(kb, member, {"cards": [env], "mine": [boris.id]}, crystal=crystal)
-    assert people_net.delete_mine(kb, member.person, crystal=crystal) == {"removed": 1}
+    assert people_net.delete_mine(kb, member.person, crystal=crystal) == {"removed": 1, "held": []}
     vera = dataclasses.replace(principal(kb, world["reader"]), role="reader")
     kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, 'waiting', "
                "'put', now() + interval '1 second', now() + interval '1 second')", (vera.person, crystal, boris.id))

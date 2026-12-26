@@ -391,15 +391,16 @@ class _Level2:
         """A witness of a check that found this quote in this file stands somewhere here (source_witness)."""
         if not isinstance(quote, str) or not quote:
             return False
+        from .. import witness
         try:
-            from .. import witness
-            row = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
-                                    (src["object"], src["object_version"])).fetchone()
-            return bool(row and row[0]) and self.conn.execute(
-                "SELECT 1 FROM source_witness WHERE digest = %s AND quote_hash = %s AND verdict = ANY(%s) LIMIT 1",
-                (row[0], witness.quote_hash(quote), list(witness.FOUND))).fetchone() is not None
-        except (KeyError, TypeError, psycopg.Error):
+            object_id = objects.object_uuid(src["object"])
+        except objects.ObjectError:
             return False
+        row = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                                (object_id, src["object_version"])).fetchone()
+        return bool(row and row[0]) and self.conn.execute(
+            "SELECT 1 FROM source_witness WHERE digest = %s AND quote_hash = %s AND verdict = ANY(%s) LIMIT 1",
+            (row[0], witness.quote_hash(quote), list(witness.FOUND))).fetchone() is not None
 
     def judge(self, i: int, src: dict, info, where: str, is_atom: bool) -> SourceCheck:
         kind, name, media_type = info

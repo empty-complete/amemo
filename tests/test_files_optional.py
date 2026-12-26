@@ -122,6 +122,7 @@ def older_server(member):
             return sync.Answer(answer.status, json.dumps(state).encode(), "application/json")
         return answer
     member.transport.rewrite = rewrite
+    member.exchange()                                # the preview reads what the last exchange learned of the server
 
 
 def test_an_older_server_gets_no_unit_whose_file_is_not_here_until_the_file_is_back(two):

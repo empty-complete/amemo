@@ -40,10 +40,10 @@ def _join(kb, proof, device="Laptop"):
 def test_a_bound_member_joins_by_key_and_the_old_tokens_of_that_computer_go(kb, world):
     anna = world["member"]
     who = _bound(kb, anna)
-    first = _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-a"))
+    first = _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-000a"))
     assert first["member"]["uid"] == anna["uid"] and first["member"]["role"] == "member"
     assert team.authenticate(kb, first["token"]).person == uuid.UUID(anna["uid"])
-    second = _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-b"))
+    second = _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-000b"))
     assert team.authenticate(kb, first["token"]) is None and team.authenticate(kb, second["token"]) is not None
     assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'join_key'").fetchone()[0] == 2
 
@@ -90,10 +90,10 @@ def test_nobody_becomes_a_member_and_a_removed_one_does_not_come_back(kb, world)
 def test_a_computer_closed_from_another_does_not_come_back_by_key(kb, world):
     anna = world["member"]
     who = _bound(kb, anna)
-    made = _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-c"))
+    made = _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-000c"))
     kb.execute("UPDATE access_token SET revoked_at = now(), closed = true WHERE id = %s", (made["token_id"],))
     with pytest.raises(team.TeamError) as e:
-        _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-d"))
+        _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-000d"))
     assert e.value.code == "key_refused"
 
 
@@ -103,12 +103,12 @@ def test_before_let_in_nobody_enters_by_key_after_it_they_do(kb, world):
     assert key_join.hold(kb, "2026-12-20T10:00:00Z")
     assert team.team_settings(kb, admin=True)["held"]["copied_at"] == "2026-12-20T10:00:00Z"
     with pytest.raises(team.TeamError) as e:
-        _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-e"))
+        _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-000e"))
     assert e.value.code == "restored" and e.value.status == 409
     assert team.authenticate(kb, anna["token"]) is not None        # нынешние токены не тронуты
     key_join.admit(kb, actor=uuid.UUID(world["admin"]["uid"]), token=uuid.UUID(world["admin"]["token_id"]))
     assert key_join.held(kb) is None
-    assert _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-f"))["token"]
+    assert _join(kb, _proof(kb, anna["uid"], who, nonce="nonce-000f"))["token"]
     assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'admit'").fetchone()[0] == 1
 
 
