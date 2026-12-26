@@ -165,6 +165,18 @@ export const handlers = [
     const url = new URL(request.url);
     const unknown = unknownCrystal(url);
     if (unknown) return unknown;
+    // as the service: a row of the versions summary needs its cloud crystal
+    if (url.searchParams.get("versions") && !url.searchParams.get("crystal"))
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "bad_request",
+          status: 400,
+          code: "bad_request",
+          detail: "versions: give the cloud crystal (crystal=…)",
+        },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      );
     const items = byCrystal(
       byScope(
         filterSummaries(db.records, url)

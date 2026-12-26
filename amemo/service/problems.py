@@ -167,7 +167,11 @@ def to_problem(exc: BaseException) -> Problem:
             at = exc.at.isoformat() if isinstance(exc.at, datetime) else None
             who = f"resolved by {exc.by}" if exc.by else "closed without a decision"
             return Problem(status, code, f"{message} ({who}{', ' + at if at else ''})", by=exc.by, at=at)
-        return Problem(status, code, message, **exc.extra)
+        # the review's own code rides along where the HTTP code is shared (review_bad, review_forbidden): a member's
+        # amemo that forwarded the decision names the true cause (decision 11 of the review of PR 259)
+        extra = {**exc.extra, **({"review": exc.code} if code in ("review_bad", "review_forbidden")
+                                 and "review" not in exc.extra else {})}
+        return Problem(status, code, message, **extra)
     if isinstance(exc, FolderError):
         status, code = FOLDER.get(exc.code, (422, "folder_invalid"))
         return Problem(status, code, message)

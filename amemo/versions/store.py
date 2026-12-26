@@ -1077,8 +1077,8 @@ def _proposals(conn, out: Sequence[PairFacts]) -> None:
     clouds = {f.cloud.atom: f for f in out if f.cloud is not None}
     if not clouds:
         return
-    for atom, item, agent, at, wire in conn.execute(
-            "SELECT r.atom_id, coalesce(i.origin, i.id), cs.agent, r.recorded_at, coalesce(r.origin, r.id) "
+    for atom, item, agent, at, wire, local in conn.execute(
+            "SELECT r.atom_id, coalesce(i.origin, i.id), cs.agent, r.recorded_at, coalesce(r.origin, r.id), r.id "
             "FROM atom_revision r JOIN review_item i ON i.atom_revision_id = r.id AND i.state IN ('queued', 'claimed') "
             "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.atom_id = ANY(%s::uuid[]) "
             "AND r.review_state = 'pending' AND r.parents IS NOT NULL ORDER BY r.recorded_at",
@@ -1087,7 +1087,7 @@ def _proposals(conn, out: Sequence[PairFacts]) -> None:
         sent = [a for a in f.answers if a.answer == "send" and a.undone_at is None]
         mine = any(a.proposal == wire for a in sent) or any(a.agent == agent for a in sent)
         if f.proposal is None or mine:
-            f.proposal = {"item": item, "agent": agent, "at": at, "mine": mine, "revision": wire}
+            f.proposal = {"item": item, "agent": agent, "at": at, "mine": mine, "revision": wire, "local": local}
 
 
 # --- the history of a cloud record as a graph (decision 1: seen, taken and the base of a merge with a dot) ---
@@ -1408,7 +1408,7 @@ def moved_since(f: PairFacts, seen: Shown) -> bool:
     return any(a.at > seen.at for a in f.answers if a.agent != SILENT)
 
 
-def summary(conn: psycopg.Connection, crystal) -> dict:
+def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> dict:
     """CrystalVersions of a cloud crystal (GET /crystals/{id}/versions). A writing call (decision 3): it settles the
     pairs of the crystal and keeps what it shows under its stamp."""
     from . import actions
@@ -1431,13 +1431,24 @@ def summary(conn: psycopg.Connection, crystal) -> dict:
                          (cid, list(LIVE))).fetchone()[0]
     synced = conn.execute("SELECT synced_at FROM remote WHERE crystal = %s", (cid,)).fetchone()
     run = actions.RUNS.get(cid)
-    return {"crystal": {"id": str(cid), "name": name},
+    # who would read the cloud text the bulk actions write: over the personal crystals of the records of their rows
+    from . import view
+    chats: dict[str, dict] = {}
+    catalyst = False
+    for own_crystal in sorted({f.own.crystal for f in items if row_of(f) in ("newer", "sets_only")}, key=str):
+        seen = view.exposure(conn, own_crystal, cid, agent=agent)
+        chats.update({c["id"]: c for c in seen["chats"]})
+        catalyst = catalyst or seen["catalyst"]
+    exposes = {"chats": sorted(chats.values(), key=lambda c: (c["name"] or "", c["id"])), "catalyst": catalyst}
+    return {"crystal": {"id": str(cid), "name": name}, "exposes": exposes,
             "running": run.action if run is not None and run.state == "running" else None,
             "done": run.done if run is not None else 0, "total": total,
             "shared": plain + sum(1 for f in items if f.pair.different is None and f.cloud is not None),
             "counts": counts, "stamp": mark,
             "synced_at": synced[0].isoformat() if synced and synced[0] else None,
-            "later": later(conn, cid), "last": run.view() if run is not None and run.state != "running" else None}
+            "later": later(conn, cid),
+            # the running or the last run, readable after a reload until the next run or its undo (decision 14)
+            "last": run.view() if run is not None else None}
 
 
 def later(conn: psycopg.Connection, crystal: uuid.UUID) -> bool:
