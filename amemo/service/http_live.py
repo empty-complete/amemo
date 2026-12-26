@@ -202,9 +202,15 @@ async def watch(app) -> None:
         except Exception as e:                    # noqa: BLE001 — the check does not stop the service
             log.warning("live check failed: %s: %s", type(e).__name__, e)
             continue
-        hub.apply_check(rows, seq)
+        try:
+            hub.apply_check(rows, seq)
+        except Exception as e:                    # noqa: BLE001 — nothing of one stream stops the service
+            log.warning("live check could not be applied: %s: %s", type(e).__name__, e)
         for record, current in moved.items():      # a revision written from outside a room («Правка со стороны»)
-            hub.revision(record, current, by=current.pop("by", None))
+            try:
+                hub.revision(record, current, by=current.pop("by", None))
+            except Exception as e:                # noqa: BLE001 — one room does not stop the service
+                log.warning("live revision of %s failed: %s: %s", record, type(e).__name__, e)
 
 
 class QuietLive(logging.Filter):

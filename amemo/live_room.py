@@ -39,6 +39,7 @@ from .versions import merge as merge_
 TEXT = "body"                                   # the root Text of the document
 BASE, UNKNOWN = 0, 255                          # marks of whose letters: the base revision, an unknown earlier typing
 NOT_SET = frozenset({"kind", "scope", "ref", "key", "provenance", "confidence"})
+_SHAPES = {"set": list, "lang": dict, "text": dict, "content": dict, "map": dict}   # JSON type a merge rule needs
 COLORS = 8
 
 
@@ -279,6 +280,9 @@ class Room:
                 raise Refused(400, "bad_message", "body: the other languages only; the live text is the room's")
         if private.marked_fields(value):
             raise Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        shape = _SHAPES.get(merge_.RULES.get(key, "single"))
+        if value is not None and shape is not None and not isinstance(value, shape):
+            raise Refused(400, "bad_message", f"{key}: a {shape.__name__} is expected")
         if value is None:
             self.fields.pop(key, None)
         else:

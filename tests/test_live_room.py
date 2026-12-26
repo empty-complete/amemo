@@ -409,3 +409,52 @@ def test_one_of_the_room_comes_back_into_its_empty_room_with_her_draft():
     got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "share": share},
                       {"current": BASE, "ancestor": {**BASE["payload"], "body": {"ru": "общий"}}})
     assert got["key"] == room.key and a.id in room.conns() and str(room.text) == "общий текст"
+
+
+def test_a_field_of_a_wrong_type_is_refused_and_a_broken_merge_leaves_the_room_going():
+    """read-2 live-1: room.set {tags: 5} once ended the watch task of the server (TypeError in merge3)."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    room = _room("т")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", a.id, 1)
+    room.hold(a.id, ["tags", "label"])
+    for key, value in (("tags", 5), ("tags", {"a": 1}), ("label", ["x"])):
+        with pytest.raises(live.Refused) as e:
+            room.set(a.id, key, value)
+        assert e.value.code == "bad_message"
+    room.set(a.id, "tags", ["мачта"])
+    room.fields["tags"] = 5                                # whatever else might break a merge
+    outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 4,
+               "payload": {**BASE["payload"], "tags": ["чужой"]}}
+    hub.revision(RECORD, outside, by="boris")              # no exception: the revision stays outside
+    assert room.base["n"] == 3 and RECORD in hub.rooms
+
+
+def test_the_watch_task_goes_on_when_one_room_fails(monkeypatch):
+    import anyio
+
+    from amemo.service import http_live
+
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    calls = []
+
+    def boom(record, current, by=None):
+        calls.append(record)
+        raise TypeError("'int' object is not iterable")
+    monkeypatch.setattr(hub, "revision", boom)
+    monkeypatch.setattr(hub, "silent", lambda: None)
+    hub.times = {**hub.times, "check": 0.01}
+    moved = {"r1": {"id": "x", "n": 2}, "r2": {"id": "y", "n": 3}}
+    monkeypatch.setattr(http_live, "_check", lambda app, tokens, bases: ({}, None, dict(moved)))
+
+    class App:
+        class state:
+            live = hub
+
+    async def run():
+        with anyio.move_on_after(0.2):
+            await http_live.watch(App)
+    anyio.run(run)
+    assert calls[:2] == ["r1", "r2"]                       # the second room after the first failed; no exception

@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import logging
 import os
 import secrets
 import time
@@ -27,6 +28,7 @@ from dataclasses import dataclass, field
 
 from . import limits, live_room
 
+log = logging.getLogger("amemo.live")
 FORMAT = "amem.live/1"
 
 TIMES: dict[str, float] = {
@@ -534,8 +536,9 @@ class Hub:
         try:
             update, left = room.merge_in(current["payload"], ancestor, live_room.BASE, revision=current.get("n"),
                                          by=by)
-        except Refused:
-            return                                   # a revision the room cannot take stays outside; the room goes on
+        except Exception as e:                       # noqa: BLE001 — a revision the room cannot take stays outside
+            log.warning("live: revision %s stays outside the room: %s: %s", current.get("n"), type(e).__name__, e)
+            return
         room.base = current
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
                                               "revision": current.get("n"), "version": room.version})
