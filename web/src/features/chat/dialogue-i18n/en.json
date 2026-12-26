@@ -102,6 +102,7 @@
     "busy": "Other steps are running. This one waits for a free slot.",
     "catalyst_off": "Catalyst takes no new jobs. Turn it on: Settings → Catalyst.",
     "clarify_scope": "Say which records or crystal to look at.",
+    "kind_not_allowed": "This kind of record is off in the crystal.",
     "configure_ontology": "Set up the ontology in the crystal settings first.",
     "confirmation_required": "Confirm the action first.",
     "connection_required": "No model. Connect one: Settings → Catalyst.",

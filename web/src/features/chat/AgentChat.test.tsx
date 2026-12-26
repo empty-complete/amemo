@@ -433,11 +433,13 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   await user.click(field);
   await user.paste("[[Equal");
   await user.click(await screen.findByRole("button", { name: "Show more" }));
-  await user.click(await screen.findByRole("button", { name: "Equal label · " + atom }));
+  // the list shows titles, never ids: of two equal titles the second page's one is the later button
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Equal label" })).toHaveLength(2));
+  await user.click(screen.getAllByRole("button", { name: "Equal label" })[1] as HTMLElement);
   await waitFor(() => expect(field).toHaveValue("[[Equal label]] "));
   await user.click(field);
   await user.paste("$Диа");
-  await user.click(await screen.findByRole("button", { name: "Диалектик · dialectician" }));
+  await user.click(await screen.findByRole("button", { name: "Диалектик" }));
   await user.click(field);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(submitted).toHaveLength(1));

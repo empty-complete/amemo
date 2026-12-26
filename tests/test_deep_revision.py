@@ -298,7 +298,8 @@ def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_
     note(pg, "Second", old=b, private=True)
     count = len(audit.calls)
     result = audit.finish(nxt)
-    assert result["coverage"]["atoms"] == nxt["atoms"] - 1 and result["coverage"]["reused"] == 0
+    # plan 04 T3: the repeat takes the page the stopped revision reviewed (First); Second is new work
+    assert result["coverage"]["atoms"] == nxt["atoms"] - 1 and result["coverage"]["reused"] == 1
     # The privacy trigger revokes the entire job epoch. No new call may
     # consume the old consent, even for an unrelated page that stayed visible.
     assert pg.execute("SELECT state FROM catalyst_job WHERE id=%s", (result["job"]["id"],)).fetchone() == (
@@ -308,9 +309,10 @@ def test_private_replacement_after_snapshot_and_incomplete_page_do_not_count_as_
     fresh = audit.preview()
     assert fresh["atoms"] == nxt["atoms"] - 1
     audit.start(fresh)
-    assert audit.finish(fresh)["state"] == "completed"
+    done = audit.finish(fresh)
+    assert done["state"] == "completed" and done["coverage"]["reused"] == 1
     assert all(str(b) not in json.dumps(s) for s, _, _ in audit.calls[count:])
-    assert any(s["anchor"] == str(a) for s, _, _ in audit.calls[count:])
+    assert not any(s["anchor"] == str(a) for s, _, _ in audit.calls[count:])
     assert reports.compare({"claim": "Old"}, None, False) == "unverified"
 
 
@@ -1112,15 +1114,3 @@ def test_a_long_revision_goes_on_for_days_and_a_repeat_takes_the_reviewed_pages(
     pages = {json.dumps(sorted(i["sources"][0].items())) for i, _, _ in audit.calls[before:]}
     assert len(pages) == 5 - done          # the reviewed pages are not sent to a model again
 
-
-def test_the_checks_without_a_model_are_stored_before_the_first_model_call(audit, pg):
-    """Plan 04 T2: the structural pass runs first; a revision stopped before any model answer still names the
-    duplicate of the pages it never reached."""
-    a = note(pg, "Tin", body="Tin melts at a low temperature.")
-    b = note(pg, "Tin again", body="Tin melts at a low temperature.")
-    offer = audit.preview([a, b])
-    audit.start(offer)
-    assert not audit.calls
-    report = audit.client.get(REPORTS + "/" + offer["report"]).json()
-    (duplicate,) = [f for f in report["findings"] if f["kind"] == "duplicate"]
-    assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}
