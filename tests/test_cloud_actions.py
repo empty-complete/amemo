@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from amemo import api, sync
-from sync_support import doc
+from sync_support import doc, publish
 from test_sync_service import PERSON, V1
 
 pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture member_app
@@ -154,6 +154,21 @@ def test_an_unsent_batch_undone_at_home_never_leaves(member_app, two):
         assert server.execute("SELECT 1 FROM atom WHERE id = %s", (record,)).fetchone() is None
         assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == records.REVERTED_STATUS
     assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'unsent'").fetchone()[0] == 0
+
+
+def test_a_batch_partly_in_a_cloud_crystal_is_not_undone_by_half(member_app, two):
+    # review-train-1 [sync]: only the published note was withdrawn for the team, the own ones stayed, «done» was shown
+    a, server = two["a"], two["server"]
+    made = a.write(doc("Своя"), doc("В облако"), crystal=None)
+    own, shared = (uuid.UUID(str(r["record_id"])) for r in made["records"])
+    publish(a, [shared])
+    a.exchange()
+    assert server.execute("SELECT 1 FROM atom WHERE id = %s", (shared,)).fetchone()
+    undone = member_app.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
+    assert undone.status_code == 409 and undone.json()["code"] == "batch_mixed", undone.text
+    status = "SELECT status FROM atom WHERE id = %s"
+    assert server.execute(status, (shared,)).fetchone()[0] != "deprecated"
+    assert a.conn.execute(status, (own,)).fetchone()[0] != "deprecated"
 
 
 def test_a_link_the_server_has_is_not_withdrawn_and_says_why(two):
