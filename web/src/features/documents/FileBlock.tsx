@@ -1,0 +1,99 @@
+// The block «Файл» on the page of a document (literature, lit-6): what the file is (type, pages, size), «Открыть»,
+// «В папке» in the desktop app (the service finds the file at its place and hands it over by a ticket), «Для AI» (the
+// box object_agents: programs read a file the person added from their own folder only while it is ticked) and under
+// «Ещё» the fingerprint.
+import { Button } from "@heroui/react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
+import { errorText } from "../../api/errors";
+import { contentUrl } from "../../api/queries";
+import type { components } from "../../api/schema";
+import { Check } from "../../ui/Check";
+import { desktop } from "../../ui/desktop";
+import { FileLink } from "../../ui/FileLink";
+import { formatSize } from "../../ui/format";
+import { Icon } from "../../ui/icons";
+import { FileState } from "../source/FileState";
+import "./i18n/load";
+import "./documents.css";
+
+type ObjectView = components["schemas"]["ObjectView"];
+
+export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; owner: boolean }) {
+  const { t, i18n } = useTranslation();
+  const client = useQueryClient();
+  const [more, setMore] = useState(false);
+  const last = o.versions.at(-1);
+  const open = useMutation({
+    mutationFn: async (version: number) => {
+      const ticket = data(
+        await api.POST("/documents/{id}/open", { params: { path: { id: o.id } }, body: { version } }),
+      );
+      await desktop()?.core.invoke("open_document", ticket);
+    },
+  });
+  const reveal = useMutation({
+    mutationFn: async (version: number) => {
+      const { ticket } = data(
+        await api.POST("/documents/{id}/reveal", { params: { path: { id: o.id } }, body: { version } }),
+      );
+      await desktop()?.core.invoke("show_document", { ticket });
+    },
+  });
+  const agents = useMutation({
+    mutationFn: async (allowed: boolean) =>
+      data(await api.PUT("/objects/{id}/agents", { params: { path: { id: o.id } }, body: { allowed } })),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["object", o.id] }),
+  });
+  if (o.kind !== "file" || !last?.digest) return null;
+  const size = formatSize(last.size, i18n.language);
+  const info = o.pages ? t("docs.file.info", { type, pages: o.pages, size }) : `${type} · ${size}`;
+  const app = Boolean(desktop()) && owner;
+  const err = open.error ?? reveal.error ?? agents.error;
+  return (
+    <section className="widget file-block" aria-label={t("docs.file.title")}>
+      <h2>{t("docs.file.title")}</h2>
+      <p className="file-block__info">
+        <span>{info}</span>
+        <FileState state={last.state} />
+      </p>
+      <div className="file-block__do">
+        {app ? (
+          <Button size="sm" variant="secondary" onPress={() => open.mutate(last.n)}>
+            {t("docs.file.do.open")}
+          </Button>
+        ) : (
+          <FileLink href={contentUrl(o.id, last.n)} target="_blank" rel="noreferrer">
+            {t("docs.file.do.open")}
+          </FileLink>
+        )}
+        {app && (
+          <Button size="sm" variant="ghost" onPress={() => reveal.mutate(last.n)}>
+            <Icon name="folder" />
+            {t("docs.file.do.reveal")}
+          </Button>
+        )}
+        {owner && (
+          <Check checked={o.agents ?? false} onChange={(v) => agents.mutate(v)} disabled={agents.isPending}>
+            {t("docs.file.do.ai")}
+          </Check>
+        )}
+        <Button size="sm" variant="ghost" aria-expanded={more} onPress={() => setMore(!more)}>
+          <Icon name="more" />
+          {t("docs.file.do.more")}
+        </Button>
+      </div>
+      {more && (
+        <dl className="file-block__more">
+          <dt>{t("docs.file.fingerprint")}</dt>
+          <dd>
+            <code className="code">{last.digest}</code>
+          </dd>
+        </dl>
+      )}
+      {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+    </section>
+  );
+}

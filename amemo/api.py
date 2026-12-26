@@ -1215,11 +1215,13 @@ def _object_card(conn: psycopg.Connection, view: dict, store: ObjectStore | None
         counts[c["version"]] = counts.get(c["version"], 0) + 1
     versions = [{"n": v["n"], "digest": v.get("digest"), "size": v.get("size"), "recorded_at": v["recorded_at"],
                  "cited_by": counts.get(v["n"], 0)} for v in view["versions"]]
+    extra = {}
     if store is not None and view.get("kind") == "file":
         for v in versions:
             if v["digest"]:
                 v["state"] = objects.file_state(conn, store, view["id"], v["n"])
-    return {**view, "media_type": view.get("media_type"), "url": view.get("url"),
+        extra["agents"] = objects.agents_allowed(conn, objects.object_uuid(view["id"]))   # «Для AI» (lit-6)
+    return {**view, **extra, "media_type": view.get("media_type"), "url": view.get("url"),
             "logical_paths": view.get("logical_paths", []), "versions": versions, "cited_by": citations}
 
 
