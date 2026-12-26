@@ -337,3 +337,25 @@ def test_the_code_spent_by_another_closes_the_waiting_refusal(kb, server):
         team.join(kb, code, name="Mallory", uid=str(olga))
     team.join(kb, code, name="Vera")
     assert asks.listing(kb)["asks"] == [] and asks.look(kb, team.digest(code))["state"] == "closed"
+
+
+def test_a_refused_join_hears_its_answer_from_a_server_in_a_private_network(kb, monkeypatch):
+    """asks-second-2: a request born from a refused join asks /asks/look and /asks/withdraw by the road of that join,
+    so a server in a home network or on loopback answers too; remote.outside would refuse it before any request."""
+    from amemo import remote
+    sent = []
+
+    def refuse(*a, **kw):
+        raise remote.RemoteError("private", code="address_private", status=400)
+
+    def join_road(method, url, *, body=None, token=None, **kw):
+        sent.append((url, token))
+        return {"state": "yes", "role": "reader"}
+    monkeypatch.setattr(remote, "outside", refuse)
+    monkeypatch.setattr(remote, "_request", join_road)
+    asks.mine_refused(kb, url="http://127.0.0.1:8770", crystal=None, name="Кухня", code="c" * 43)
+    kb.execute("UPDATE asked SET next_at = now() - interval '1 second'")
+    assert [(a["state"], a["role"]) for a in asks.mine(kb)] == [("yes", "reader")]
+    asks.mine_drop(kb, asks.mine(kb, check=False)[0]["id"])
+    assert sent == [("http://127.0.0.1:8770/api/v1/asks/look", None),
+                    ("http://127.0.0.1:8770/api/v1/asks/withdraw", None)]

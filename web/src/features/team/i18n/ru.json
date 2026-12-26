@@ -342,7 +342,8 @@
       "author": "{{name}} · автор {{count}} записей",
       "removed": "{{name}} · доступ закрыт {{date}}",
       "is_author": "Это автор",
-      "readmit": "Вернуть"
+      "readmit": "Вернуть",
+      "uid": "id: {{id}}"
     },
     "ask_invite": "Попросите приглашение"
   }

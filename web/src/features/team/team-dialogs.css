@@ -22,6 +22,11 @@
   font-size: var(--t-meta) !important;
   line-height: 18px;
 }
+.teamdlg__id {
+  font-family: var(--mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 .teamdlg__inset {
   padding: 0 var(--s-xs) var(--s-2xs) calc(var(--s-xs) + 2px);
 }
