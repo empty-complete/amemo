@@ -226,6 +226,15 @@ another member's agent gets `409 model_taken`.
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
 
+### The private key of a member
+
+A member makes their private key in their own amemo (Settings → Profile → «Личный ключ» → «Сделать»), saves it as a
+password-protected key file and, once saved, writes down its 12 words. The key and its words never reach the server:
+the server page in a browser has no field for them and says only «Ключ вводят в своём amemo» ("The key is entered in
+your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`. On another computer the member enters
+the key file or the words (`«Ввести ключ»`); a lost key is replaced with «Новый ключ», and old records keep their id.
+A backup of the member's own amemo does not contain the key (`amemo backup create` says so): keep the file.
+
 ### What the roles do not protect against
 
 - The token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as the
