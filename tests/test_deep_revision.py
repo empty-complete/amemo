@@ -1114,3 +1114,29 @@ def test_a_long_revision_goes_on_for_days_and_a_repeat_takes_the_reviewed_pages(
     pages = {json.dumps(sorted(i["sources"][0].items())) for i, _, _ in audit.calls[before:]}
     assert len(pages) == 5 - done          # the reviewed pages are not sent to a model again
 
+
+
+def test_the_checks_without_a_model_are_stored_before_the_first_model_call(audit, pg):
+    """Plan 04 T2 (0080): the structural pass runs at the start; when the first model call fails, the report over
+    HTTP still names the duplicate of the pages no model reviewed."""
+    a = note(pg, "Tin", body="Tin melts at a low temperature.")
+    b = note(pg, "Tin again", body="Tin melts at a low temperature.")
+    from amemo.catalyst.dispatch import Refused
+
+    tried = []
+
+    def refuse(choice, keys, instruction, inputs, parents, attempt):
+        tried.append(attempt)
+        raise Refused("provider_failed")
+
+    audit.state.catalyst_registry.complete = refuse
+    offer = audit.preview([a, b])
+    audit.start(offer)
+    early = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    assert [f["kind"] for f in early["findings"]] == ["duplicate"]
+    for _ in range(4):
+        audit.tick()
+    assert tried, "the model was called and failed"
+    report = audit.client.get(REPORTS + "/" + offer["report"]).json()
+    (duplicate,) = [f for f in report["findings"] if f["kind"] == "duplicate"]
+    assert duplicate["structural"] and {s["atom"] for s in duplicate["evidence"]} == {str(a), str(b)}
