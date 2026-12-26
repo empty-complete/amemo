@@ -1500,7 +1500,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden; 429 zotero_wait */
+        /** «Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden, zotero_sending (another sending runs); 429 zotero_wait */
         post: operations["sendToZotero"];
         delete?: never;
         options?: never;
@@ -14866,6 +14866,8 @@ export interface operations {
                         bytes: number;
                         linkable: number;
                         group: boolean;
+                        /** @description files of items sent before that did not go (an upload failed or was cut off): «Файлы не переданы» with «Ссылками» and «Без файлов» before a new sending */
+                        waiting?: number;
                     };
                 };
             };
