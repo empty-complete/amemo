@@ -61,6 +61,7 @@ def index(text: str) -> dict[str, dict]:
 def download(get=None) -> dict[str, dict]:
     """Скачать список по нажатию и разобрать. Сбой — Unavailable."""
     if get is None:
+        import http.client
         import urllib.error
         import urllib.request
 
@@ -70,10 +71,15 @@ def download(get=None) -> dict[str, dict]:
             request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
             try:
                 with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-                    return response.status, response.read(MAX_LIST)
+                    body = response.read(MAX_LIST)
+                    # read(amount) returns fewer bytes without an error when the connection closes early
+                    length = response.headers.get("Content-Length")
+                    if length and length.isdigit() and len(body) < min(int(length), MAX_LIST):
+                        raise Offline(f"the list stopped at {len(body)} of {length} bytes")
+                    return response.status, body
             except urllib.error.HTTPError as e:
                 return e.code, b""
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, http.client.HTTPException) as e:
                 raise Offline(str(e)) from None
     try:
         status, body = get(URL, {"Accept": "text/csv"})
@@ -81,7 +87,14 @@ def download(get=None) -> dict[str, dict]:
         raise Unavailable("offline") from None
     if status != 200 or not body:
         raise Unavailable("busy")
-    return index(body.decode("utf-8-sig", errors="replace"))
+    text = body.decode("utf-8-sig", errors="replace")
+    head = next(csv.reader(io.StringIO(text.split("\n", 1)[0])), [])
+    if "OriginalPaperDOI" not in head or "RetractionNature" not in head:
+        raise Unavailable("busy")                  # a page that is not the list (a sign-in page after a move)
+    rows = index(text)
+    if not rows:
+        raise Unavailable("busy")                  # the list is never empty: it was cut before its first retraction
+    return rows
 
 
 def _file(state: Path) -> Path:
