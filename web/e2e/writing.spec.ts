@@ -135,7 +135,7 @@ test("версии: значок открывает экран, точка по�
     .first()
     .click();
   await expect(page).toHaveURL(/view=versions/);
-  const list = page.getByRole("listbox", { name: "Версии и ревизии" });
+  const list = page.getByRole("listbox", { name: "Список версий" });
   await expect(list.getByRole("option").first()).toBeVisible();
   await list.getByRole("option").last().click();
   await expect(page.locator(".vpane__h")).toBeVisible();
