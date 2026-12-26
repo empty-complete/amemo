@@ -405,12 +405,15 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
         lone = data.get("itemType") == "attachment"
         children = [item] if lone else attachments.get(key, [])
         files = [(child, _known_file(conn, child["data"].get("md5"))) for child in children]
-        atom, seen = _card_and_version(conn, library, key)
+        atom, seen, sent = _card_and_version(conn, library, key)
         plan = {"item": item, "files": files, "atom": atom, "lone": lone}
         if atom is not None:
             totals["known"] += 1
             if not lone and seen is not None and isinstance(item.get("version"), int) and item["version"] > seen:
                 plan["changed"] = True
+            elif not lone and sent and (fields := _since_sent(conn, atom, data)):
+                # changed in Zotero before the first reading after «Отправить» (cards-programs-5)
+                plan.update(changed=True, fields=fields)
             plans.append(plan)
             continue
         bib = {"type": "document", "title": zmap.attachment_title(data)} if lone else zmap.bib(data)
@@ -475,13 +478,26 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             totals["gone"] += gone
 
 
-def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | None, int | None]:
-    """Карточка элемента и версия, которую amemo видел в последний раз (строка элемента или вложения без родителя)."""
+def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | None, int | None, bool]:
+    """Карточка элемента, версия, которую amemo видел в последний раз (строка элемента или вложения без родителя), и
+    True, когда строки ещё нет и карточку amemo сам отправил этим элементом."""
     row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s "
                        "AND atom_id IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
     if row is None:
-        return _sent_card(conn, library, item_key), None
-    return records.follow(conn, row[0]), row[1]
+        atom = _sent_card(conn, library, item_key)
+        return atom, None, atom is not None
+    return records.follow(conn, row[0]), row[1], False
+
+
+def _since_sent(conn, atom: uuid.UUID, data: dict) -> dict:
+    """Fields of a sent item that differ from what amemo sent (the card's bib through zmap.item and back): only these
+    reach the card, so what the round trip loses (a type outside the table, a field Zotero has no place for) never
+    touches it (cards-programs-5)."""
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()
+    if row is None or not isinstance(row[0], dict) or not isinstance(row[0].get("bib"), dict):
+        return {}
+    sent = zmap.bib(zmap.item(row[0]["bib"]))
+    return {k: v for k, v in zmap.bib(data).items() if sent.get(k) != v}
 
 
 def _norm_title(value) -> str:
@@ -545,7 +561,9 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str, totals: dict) -
         if row is None or not isinstance(row[1], dict) or not isinstance(row[1].get("bib"), dict):
             continue
         n, payload, status = row
-        fresh = zmap.bib(plan["item"]["data"])
+        # a sent item read for the first time brings only the fields that differ from what amemo sent
+        part = "fields" in plan
+        fresh = dict(plan["fields"]) if part else zmap.bib(plan["item"]["data"])
         bib, by = dict(payload["bib"]), dict(payload.get("bib_by") or {})
         # the label amemo or Zotero gave the card stays (8.3): Zotero's later key is only one more name of the card
         label = bib.get("citation-key") or citekeys.main(conn, plan["atom"])
@@ -556,7 +574,7 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str, totals: dict) -
                              "ON CONFLICT DO NOTHING", (theirs, plan["atom"]))
         verified = status == "verified"
         offers: dict = {}
-        if not verified:
+        if not verified and not part:
             for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh
                          and k != "citation-key"]:
                 bib.pop(name, None)
