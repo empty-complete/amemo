@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c00e9b7e29a353cd17d74d036e02e1de5b1eefb0
+          ref: 964c1d393025454917921aa211dc4f274966e4ab
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -42,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: c00e9b7e29a353cd17d74d036e02e1de5b1eefb0
+          ref: 964c1d393025454917921aa211dc4f274966e4ab
           path: after
       - uses: actions/checkout@v4
         with:
@@ -59,4 +59,13 @@ jobs:
       - name: after
         run: |
           pip install -e "after[dev]"
-          cd after && pytest -q -p no:cacheprovider -s tests/test_versions_scale.py 2>&1 | grep -E "^  |passed|failed|Error|first read"
+          # probe only: a profile of the full map, printed after its time
+          python3 - <<'PY'
+          p = "after/tests/test_versions_scale.py"
+          s = open(p).read()
+          old = '    full = api.graph(kb, limit="all")\n'
+          assert old in s
+          s = s.replace(old, '    import cProfile, pstats\n    prof = cProfile.Profile()\n    full = prof.runcall(api.graph, kb, limit="all")\n    pstats.Stats(prof).sort_stats("cumulative").print_stats(25)\n    start = time.perf_counter()\n    full = api.graph(kb, limit="all")\n')
+          open(p, "w").write(s)
+          PY
+          cd after && pytest -q -p no:cacheprovider -s tests/test_versions_scale.py 2>&1 | grep -E "^  |passed|failed|Error|first read|cumtime|recipes.py|view.py|api.py|psycopg|cursor"
