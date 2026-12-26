@@ -84,7 +84,12 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  # keys of people and computers and the signatures of revisions (net-5); the secret itself lives in
                  # <state>/keys, never in the base, and no copy carries it (KEYS_NOTE)
                  "0061_keys.sql": ("key_public", "person_key", "computer_key", "revision_signature", "person_was",
-                                   "written_here")}
+                                   "written_here"),
+                 # people (net-4): cards and the person's own decisions go into a copy — the old cards are needed for
+                 # «Проверить», and a removed card must not come back after a restore; people_there does not (NO_DATA)
+                 "0064_people.sql": ("people_card", "people_note"),
+                 # one record in several crystals (net-2): which cloud rows are one record (far_page is not copied)
+                 "0063_same.sql": ("atom_family",)}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
@@ -104,7 +109,7 @@ NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attac
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
            "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
            "run_credential", "keeper_account", "remote", "asked", "sync_known", "sync_outbox", "sync_object", "sync_parked",
-           "sync_fetch", "oauth_token", "oauth_request")      # токены и коды облачных чатов в копию не идут
+           "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page")      # токены и коды облачных чатов в копию не идут
 # One line for amemo backup create: the person's secret (<state>/keys) is not in a copy of the base.
 KEYS_NOTE = "The private key is not in the copy: keep the key file or the 12 words."
 RESTORED_REASON = "restored from a backup"

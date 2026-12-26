@@ -28,7 +28,7 @@ def member_app(two, tmp_path, monkeypatch):
     """Своя служба участника a на его базе; любой обмен идёт его транспортом."""
     a = two["a"]
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: a.transport)
-    monkeypatch.setattr(service_app, "_sync_names", lambda app: [])      # фоновый обмен не мешает тесту
+    monkeypatch.setattr(service_app, "_sync_once", lambda app: True)      # фоновый обмен не мешает тесту
     environ = {"AMEMO_DSN": _dsn(a.conn), "HOME": str(tmp_path / "home-a"), "USER": "alex",
                "AMEMO_DATA": str(tmp_path / "objects-alex"), "AMEMO_BACKUPS": str(tmp_path / "backups-a")}
     client = TestClient(create_app(settings.load(environ)), base_url="http://127.0.0.1:8767")
@@ -85,52 +85,22 @@ def test_the_pause_grows_after_failures_and_is_capped():
     assert service_app.sync_delay(50) == service_app.SYNC_MAX
 
 
-def _run_loop(monkeypatch, exchange, seconds: float, names):
-    """The background exchange for `seconds` with a fake list and a fake exchange of one connection."""
-    import anyio
-
-    monkeypatch.setattr(service_app, "_sync_names", lambda app: list(names))
-    monkeypatch.setattr(service_app, "_sync_server", lambda app, name: exchange(name))
-    monkeypatch.setattr(service_app, "SYNC_WAKE_GAP", 0.1)
-    monkeypatch.setattr(service_app, "SYNC_WAKE_STEP", 0.02)
-
-    async def run():
-        with anyio.move_on_after(seconds):
-            await service_app._sync_loop(None)
-    anyio.run(run)
-
-
-def test_a_silent_server_holds_back_no_other_and_four_exchange_at_once(monkeypatch):
-    """«Кристаллы», «Обмен отдельной задачей»: a task per server; of six at most four at once."""
-    import threading
+def test_a_look_of_the_channel_ends_the_pause_but_not_before_the_gap(monkeypatch):
+    """«Сейчас»: after another's write the server says look, and the own amemo exchanges at once instead of waiting
+    for its 30-second turn — but not sooner than SYNC_WAKE_GAP after the last exchange."""
     import time
 
-    lock, now, peak, done = threading.Lock(), [0], [0], {}
+    import anyio
 
-    def exchange(name):
-        with lock:
-            now[0] += 1
-            peak[0] = max(peak[0], now[0])
-        time.sleep(3.0 if name == "silent" else 0.2)
-        with lock:
-            now[0] -= 1
-            done[name] = done.get(name, 0) + 1
-        return True
-    _run_loop(monkeypatch, exchange, 1.5, ["silent", "b", "c", "d", "e", "f"])
-    assert peak[0] <= 4
-    assert {"b", "c", "d", "e", "f"} <= set(done)        # none waited for the silent one
-
-
-def test_look_starts_the_exchange_of_that_server_at_once(monkeypatch):
-    seen: list[str] = []
-
-    def exchange(name):
-        seen.append(name)
-        if seen.count("a") == 1:
-            sync.look("a")                              # the server said look while this exchange ran
-        return True
-    _run_loop(monkeypatch, exchange, 0.8, ["a", "b"])
-    assert seen.count("a") >= 2 and seen.count("b") == 1    # the pause of b is still 30 s
+    monkeypatch.setattr(service_app, "SYNC_WAKE_GAP", 0.2)
+    monkeypatch.setattr(service_app, "SYNC_WAKE_STEP", 0.02)
+    sync.WAKE.clear()
+    sync.LOOK.clear()
+    sync.look("lab")
+    began = time.monotonic()
+    anyio.run(service_app.sync_pause, 30.0)
+    took = time.monotonic() - began
+    assert 0.2 <= took < 2.0
 
 
 def test_the_exchange_loop_stops_with_the_service(member_app):

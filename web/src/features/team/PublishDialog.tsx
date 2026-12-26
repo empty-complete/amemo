@@ -12,6 +12,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Outgoing } from "./Outgoing";
+import { PublishDocuments } from "./PublishDocuments";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -56,6 +57,8 @@ function Publish({
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  // the mark (net-2): ticked; unticked, the records leave without same
+  const [mark, setMark] = useState(true);
   const crystal = targets.find((c) => c.id === into);
   const seen = useQuery({ ...teamQ.publishPreview(into, refs), enabled: !!into });
   const chosen = useMemo(() => [...refs, ...hand], [refs, hand]);
@@ -87,8 +90,15 @@ function Publish({
         ? (check.data?.outgoing ?? [])
         : (p?.outgoing ?? []).filter((o) => refs.includes(o.record))
       : effective === "chain"
-        ? (p?.outgoing ?? [])
+        ? (p?.outgoing ?? []).filter((o) => !o.document)
         : (p?.outgoing ?? []).filter((o) => refs.includes(o.record));
+  // cited cards leave as copies: the same choice of preview as the digest
+  const documents =
+    effective === "hand" && hand.size
+      ? (check.data?.documents ?? [])
+      : effective === "chain"
+        ? (p?.documents ?? [])
+        : (p?.documents ?? []).filter((d) => !d.chain);
   const refused = outgoing.some((o) => o.refused.length > 0);
   const ready =
     !!crystal &&
@@ -104,6 +114,8 @@ function Publish({
         [...hand].some((r) => chain.find((c) => c.ref === r)?.person))
     );
 
+  const marked = [...new Set((p?.records ?? []).flatMap((r) => r.same ?? []))];
+
   const publish = async () => {
     if (!crystal || !effective || !digest) return;
     setBusy(true);
@@ -114,6 +126,7 @@ function Publish({
         effective === "hand" ? chosen : refs,
         effective === "chain",
         digest,
+        mark,
       );
       refreshTeam(qc);
       onDone?.(t("team.publish.done", { count: done.published.length }));
@@ -179,7 +192,8 @@ function Publish({
                 <Icon name="warn" />
                 <span>{t("team.publish.final")}</span>
               </p>
-              <Outgoing items={outgoing} />
+              <Outgoing items={outgoing.filter((o) => !o.document)} />
+              <PublishDocuments documents={documents} server={p.server_cards} />
             </div>
           ) : p.missing.length === 0 ? (
             <p id={`${ids}-text`} className="teamdlg__muted">
@@ -266,6 +280,14 @@ function Publish({
                 </p>
               )}
             </>
+          )}
+          {p?.mark && marked.length > 0 && (
+            <Checkbox className="teampub__pick" isSelected={mark} onChange={setMark}>
+              <span className="teampub__box" aria-hidden="true">
+                {mark && <Icon name="check" size={12} />}
+              </span>
+              <span>{t("team.publish.mark", { crystal: marked.join(", ") })}</span>
+            </Checkbox>
           )}
           {/* a record that may not leave says why before anything is confirmed */}
           {!confirming && refused && <Outgoing items={outgoing.filter((o) => o.refused.length > 0)} />}

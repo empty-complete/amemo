@@ -103,6 +103,8 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
         app.state.capture_work = capture_work
         try:
             await anyio.to_thread.run_sync(_sweep, settings)
+            if not app.state.team:      # работа со счётом, которую прервал перезапуск, ждёт «Продолжить» (lit-7)
+                await anyio.to_thread.run_sync(_jobs_interrupted, pool)
             await anyio.to_thread.run_sync(_updates_startup, updater)
             await anyio.to_thread.run_sync(_preload, app)
             if app.state.tokens is None and not app.state.team:   # drafts belong to the person of the local service
@@ -119,6 +121,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
                     tasks.start_soon(_embeddings, app)
                 if not app.state.team:      # сервер команды не подключает кристаллы: обмен — у участника
                     tasks.start_soon(_sync_loop, app)
+                    tasks.start_soon(_doc_jobs, app)
                     if app.state.tokens is None:
                         tasks.start_soon(catalyst_recovery.watch_external, app)
                         for _ in range(4):
@@ -149,17 +152,17 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_add, http_documents, http_research
-    from . import http_identity
+    from . import http_add, http_cards, http_documents, http_jobs, http_research
+    from . import http_identity, http_people
     from . import http_catalyst_team
     from . import http_catalyst_jobs, http_catalyst_memory, http_catalyst_policy, http_dialogue, http_ontology, http_revision
-    from . import http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, http_versions, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
+    from . import http_about, http_chat, http_cloud, http_connections, http_derived, http_enrichment, http_speech, http_sync, http_team, http_v1, http_versions, maintenance_http, ui  # маршруты зовут connection() отсюда: импорт — после того, как модуль готов
     from . import http_live, live_relay
     from .. import live as live_
 
     app = Starlette(
-        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_dialogue.ROUTES, *http_ontology.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_versions.ROUTES, *http_cloud.ROUTES,
-                *http_add.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_live.ROUTES,
+        routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_dialogue.ROUTES, *http_ontology.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_versions.ROUTES, *http_cloud.ROUTES, *http_about.ROUTES,
+                *http_add.ROUTES, *http_jobs.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_people.ROUTES, *http_live.ROUTES, *http_cards.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -327,6 +330,12 @@ def _deliver_drafts(app: Starlette) -> None:
     screen) go to the base once, as the person of the local service (amemo/drafts.py). A failure is logged and the
     files stay for the next start: it never stops the service."""
     settings = app.state.settings
+    from .. import keyfile, person_keys
+    person_keys.set_home(settings.state)                 # ключи уходят серверам только из своей службы (net-6)
+    try:
+        keyfile.door(settings.state)                     # дверь готова до первого вопроса приложения (N5B-ACC-1)
+    except keyfile.KeyfileError:
+        log.warning("the door of the keys folder cannot be written; key windows answer 403 there")
     try:
         with app.state.pool.connection() as conn:
             drafts.bind(settings.state, app.state.base_id)
@@ -347,6 +356,7 @@ async def _sweeper(app: Starlette, team_pool=None) -> None:
         await anyio.to_thread.run_sync(_sweep, app.state.settings)
         if team_pool is not None:
             await anyio.to_thread.run_sync(_prune_refusals, team_pool)
+            await anyio.to_thread.run_sync(_accept_ids, team_pool)
 
 
 def _prune_refusals(pool) -> None:
@@ -361,6 +371,30 @@ def _prune_refusals(pool) -> None:
         log.info("access log: removed old refused sign-ins and joins: %d", removed)
 
 
+_IDS_CHECKED = [0.0]
+
+
+def _accept_ids(pool) -> None:
+    """Сервер команды, раз в час: первые id, ждущие limits.ID_AUTO_DAYS дней, — приняты (person_keys.accept_by_time,
+    net-6); сбой не роняет службу."""
+    import time
+
+    from .. import limits, person_keys, sync_docs
+    if time.monotonic() - _IDS_CHECKED[0] < limits.KEYS_CHECK_EVERY and _IDS_CHECKED[0]:
+        return
+    _IDS_CHECKED[0] = time.monotonic()
+    try:
+        with pool.connection() as conn:
+            if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] is None:
+                return
+            done = person_keys.accept_by_time(conn, sync_docs.team_crystal(conn))
+    except Exception as e:                                # noqa: BLE001
+        log.warning("waiting ids are not checked: %s: %s", type(e).__name__, e)
+        return
+    if done:
+        log.info("ids accepted by time: %d", done)
+
+
 SYNC_EVERY = 30.0          # с: обмен подключённых командных кристаллов (спецификация синхронизации)
 SYNC_MAX = 900.0           # с: пауза после сбоев растёт вдвое до этого предела
 SYNC_WAKE_GAP = 5.0        # с: своя запись будит обмен (sync.WAKE), но не чаще, чем раз в столько
@@ -372,104 +406,79 @@ def sync_delay(failures: int) -> float:
     return min(SYNC_EVERY * (2 ** min(failures, 10)), SYNC_MAX)
 
 
+JOBS_IDLE = 1.0            # секунд между проверками, пока работ со счётом нет
+JOBS_BUDGET = 0.5          # секунд шагов подряд: служба отвечает, пока папка читается (lit-7)
+
+
+def _jobs_interrupted(pool) -> None:
+    from .. import doc_jobs
+    with pool.connection() as conn:
+        doc_jobs.interrupted(conn)
+
+
+def _jobs_tick(app: Starlette) -> bool:
+    from types import SimpleNamespace
+
+    from .. import doc_jobs
+    from .http_add import _forbidden
+    ctx = SimpleNamespace(store=app.state.store, forbidden=_forbidden(app.state.settings))
+    with app.state.pool.connection() as conn:
+        return doc_jobs.tick(conn, ctx, budget=JOBS_BUDGET)
+
+
+async def _doc_jobs(app: Starlette) -> None:
+    """Исполнитель работ со счётом (amemo/doc_jobs.py): шаги, пока есть идущая работа, иначе пауза; сбой не
+    роняет службу."""
+    while True:
+        try:
+            worked = await anyio.to_thread.run_sync(_jobs_tick, app)
+        except Exception as e:                            # noqa: BLE001 — работа не роняет службу
+            log.warning("a job of documents failed: %s: %s", type(e).__name__, e)
+            worked = False
+        await anyio.sleep(0.05 if worked else JOBS_IDLE)
+
+
 async def _sync_loop(app: Starlette) -> None:
-    """The background exchange («Кристаллы», «Обмен отдельной задачей»): every connection with sync on has a task of
-    its own with its own pause (sync_delay after failures), so a silent server holds back no other; at most
-    limits.SYNC_AT_ONCE exchange at once (8 connections in the pool). The list of connections is read at start, after
-    an own write and every SYNC_EVERY seconds; a task whose connection is gone or waits for the person ends. Stopping
-    the service cancels the pauses; a started exchange (in its thread) finishes its own transaction."""
-    from .. import limits
-    running: set[str] = set()
-    limiter = anyio.CapacityLimiter(limits.SYNC_AT_ONCE)
-    async with anyio.create_task_group() as tasks:
-        while True:
-            try:
-                names = await anyio.to_thread.run_sync(_sync_names, app)
-            except Exception as e:                        # noqa: BLE001 — обмен не роняет службу
-                log.warning("team crystal exchange: the list failed: %s: %s", type(e).__name__, e)
-                names = []
-            for name in names:
-                if name not in running:
-                    running.add(name)
-                    tasks.start_soon(_server_loop, app, name, limiter, running)
-            await sync_pause(SYNC_EVERY)
-            from .. import sync
-            for name in running:                  # an own write without a connection named: every task goes soon
-                sync.look(name)
-
-
-async def _server_loop(app: Starlette, name: str, limiter, running: set) -> None:
-    """The exchange of one connection: exchange, pause (shorter when look or an own write wakes it), again."""
-    from .. import sync
+    """Обмен при запуске и затем каждые SYNC_EVERY секунд; сбой — пауза растёт (sync_delay). Остановка службы
+    отменяет паузу; начатый обмен (в потоке) доводится до конца своей транзакции. Своя запись (sync.WAKE) и look
+    канала «сейчас» (sync.LOOK, «Сейчас») будят паузу раньше."""
     failures = 0
-    try:
-        while True:
-            sync.LOOK.setdefault(name, threading.Event()).clear()   # a look during this exchange wakes the next one
-            async with limiter:
-                ok = await anyio.to_thread.run_sync(_sync_server, app, name)
-            if ok is None:
-                return
-            failures = 0 if ok else failures + 1
-            await sync_pause(sync_delay(failures), name)
-    finally:
-        running.discard(name)
+    while True:
+        from .. import sync
+        sync.WAKE.clear()              # a write during this exchange wakes the next one
+        for event in list(sync.LOOK.values()):
+            event.clear()              # so does a look of the channel
+        try:
+            ok = await anyio.to_thread.run_sync(_sync_once, app)
+        except Exception as e:                            # noqa: BLE001 — обмен не роняет службу
+            log.warning("team crystal exchange failed: %s: %s", type(e).__name__, e)
+            ok = False
+        failures = 0 if ok else failures + 1
+        await sync_pause(sync_delay(failures))
 
 
-async def sync_pause(delay: float, name: str | None = None) -> None:
-    """The pause between exchanges: delay, or less when woken — never before SYNC_WAKE_GAP after the last exchange.
-    Without a name (the list of connections) an own write wakes it (sync.WAKE); with one, the look of the channel or
-    an own write into that connection (sync.LOOK)."""
+async def sync_pause(delay: float) -> None:
+    """The pause between exchanges: delay, or less when an own write (sync.WAKE) or a look of the channel of a
+    server (sync.LOOK) woke it — never before SYNC_WAKE_GAP after the last exchange."""
     from .. import sync
     waited = 0.0
-    look = sync.LOOK.get(name) if name is not None else None
     while waited < delay:
         step = min(SYNC_WAKE_STEP, delay - waited)
         await anyio.sleep(step)
         waited += step
-        if waited >= SYNC_WAKE_GAP and (look.is_set() if look is not None else sync.WAKE.is_set()):
-            if look is None:
-                sync.WAKE.clear()
+        if waited >= SYNC_WAKE_GAP and (sync.WAKE.is_set() or any(e.is_set() for e in list(sync.LOOK.values()))):
             return
 
 
-def _sync_names(app: Starlette) -> list[str]:
-    """The connections the background exchange serves now (sync.exchange_all reads the same)."""
+def _sync_once(app: Starlette) -> bool:
     from .. import sync
     with app.state.pool.connection() as conn:
         if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
-            return []
-        return [r[0] for r in conn.execute(
-            "SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR sync_state <> ALL(%s)) ORDER BY name",
-            (list(sync.STOPPED),)).fetchall()]
-
-
-def _sync_server(app: Starlette, name: str) -> bool | None:
-    """One exchange of one connection on a connection of its own: True, False after a failure, None when the
-    connection is gone or waits for the person (its task ends; the list starts it again when it is back)."""
-    from .. import sync
-    with app.state.pool.connection() as conn:
-        row = conn.execute("SELECT sync, sync_state FROM remote WHERE name = %s", (name,)).fetchone()
-        if row is None or not row[0] or row[1] in sync.STOPPED:
-            return None
-        if name in sync.BUSY:                         # «обменяться сейчас» or the first exchange is running
             return True
-        try:
-            sync.exchange(conn, name, store=app.state.store)
-            return True
-        except sync.SyncError as e:
-            log.info("sync %s: %s (%s)", name, e, e.state)
-            return None if e.state in sync.STOPPED else False
-        except Exception as e:                        # noqa: BLE001 — обмен одного кристалла не мешает другим
-            log.warning("sync %s: %s: %s", name, type(e).__name__, e)
-            try:
-                if not conn.autocommit:
-                    conn.rollback()
-                rid = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
-                if rid:
-                    sync.set_state(conn, rid[0], "conflict", f"{type(e).__name__}: {e}")
-            except Exception:                         # noqa: BLE001
-                pass
-            return False
+        sync.after_update(conn)        # what this amemo reads grew: crystals stopped at «update amemo» go on
+    # the connection above is back in the pool: the exchange takes its own, one per crystal, and never holds one
+    # while it waits for a server
+    return sync.exchange_all(None, store=app.state.store, connect=app.state.pool.connection)
 
 
 async def _embeddings(app: Starlette) -> None:

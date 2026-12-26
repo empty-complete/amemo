@@ -18,6 +18,7 @@ import psycopg
 
 from .. import visibility
 from . import content, store
+from . import family as fam
 from .state import Kind
 from .store import PairFacts
 
@@ -36,13 +37,31 @@ STRING_SETS = ("tags", "aliases", "codes")
 _RETIRED = "ARRAY[" + ", ".join(f"'{s}'" for s in store.RETIRED) + "]::text[]"
 
 
+def _home(alias: str) -> str:
+    """SQL: the own row alias lies at home, in a personal crystal. A pair whose own record was published to another
+    cloud crystal sleeps: no screen reads it (its answers stay and act again when the record comes home); the two
+    cloud rows are one record through their family instead (atom_family, net-2)."""
+    return f"EXISTS (SELECT 1 FROM crystal cr WHERE cr.id = {alias}.crystal AND {store.PERSONAL_CRYSTAL})"
+
+
+def _family_sql(alias: str, passes: str) -> str:
+    """SQL: the cloud row alias stands under the row of another crystal (atom_family folded, not «Разные записи»)
+    and that row is visible to the call, passes the same filters (passes, written on vpo, read on afh) and is in
+    use unless alias itself is retired: a live row never hides under a retired one."""
+    head = re.sub(r"\bvpo\b", "afh", passes)
+    return (f"EXISTS (SELECT 1 FROM atom_family aff JOIN atom afh ON afh.id = aff.head WHERE aff.atom = {alias}.id "
+            f"AND aff.folded_at IS NOT NULL AND aff.apart IS NULL AND {visibility.sql('afh')} "
+            f"AND (afh.status <> ALL({_RETIRED}) OR {alias}.status = ANY({_RETIRED})) AND ({head}))")
+
+
 def _steps_back_from(cloud: str) -> str:
     """FROM … WHERE of the one rule «this cloud row steps back for its own version»: a pair of the cloud row (an
     SQL expression naming an atom id) not marked different, whose own row vpo this call may read and is in use.
     Every screen asks it here (lists, totals, folder and tag counts, search, similar, the map, pick): one rule, not
     one per screen."""
     return (f"FROM version_pair vpf JOIN atom vpo ON vpo.id = vpf.mine WHERE vpf.cloud = {cloud} "
-            f"AND vpf.different IS NULL AND vpo.status <> ALL({_RETIRED}) AND {visibility.sql('vpo')}")
+            f"AND vpf.different IS NULL AND vpo.status <> ALL({_RETIRED}) AND {visibility.sql('vpo')} "
+            f"AND {_home('vpo')}")
 
 
 def steps_back_sql(cloud: str, passes: str = "TRUE") -> str:
@@ -68,7 +87,7 @@ def _sibling_first_sql(alias: str, passes: str) -> str:
     return (f"EXISTS (SELECT 1 FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
             f"AND vpg.cloud <> vpf.cloud AND vpg.different IS NULL JOIN atom vps ON vps.id = vpg.cloud "
             f"JOIN atom vpx ON vpx.id = vpf.cloud JOIN atom vpm ON vpm.id = vpf.mine "
-            f"WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL "
+            f"WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL AND {_home('vpm')} "
             f"AND {visibility.sql('vps')} AND {visibility.sql('vpm')} AND (vps.status <> ALL({_RETIRED}), vpx.id) > "
             f"(vpx.status <> ALL({_RETIRED}), vps.id) AND ({sibling}))")
 
@@ -77,7 +96,8 @@ def folded_sql(alias: str, passes: str = "TRUE") -> str:
     """SQL: the row alias is shown in «Все кристаллы» — it is not a cloud row that steps back (steps_back_sql), nor
     a second cloud version of a record whose first one is shown (_sibling_first_sql). Lists, their totals and the
     folder counters show and count the record once."""
-    return f"NOT {steps_back_sql(f'{alias}.id', passes)} AND NOT {_sibling_first_sql(alias, passes)}"
+    return (f"NOT {steps_back_sql(f'{alias}.id', passes)} AND NOT {_sibling_first_sql(alias, passes)} "
+            f"AND NOT {_family_sql(alias, passes)}")
 
 
 def shown_as_sql(alias: str) -> str:
@@ -89,7 +109,10 @@ def shown_as_sql(alias: str) -> str:
             f"(SELECT vps.id FROM version_pair vpf JOIN version_pair vpg ON vpg.mine = vpf.mine "
             f"AND vpg.different IS NULL JOIN atom vps ON vps.id = vpg.cloud JOIN atom vpm ON vpm.id = vpf.mine "
             f"WHERE vpf.cloud = {alias}.id AND vpf.different IS NULL AND {visibility.sql('vps')} "
-            f"AND {visibility.sql('vpm')} ORDER BY vps.status <> ALL({_RETIRED}) DESC, vps.id LIMIT 1), {alias}.id)")
+            f"AND {visibility.sql('vpm')} AND {_home('vpm')} ORDER BY vps.status <> ALL({_RETIRED}) DESC, vps.id "
+            f"LIMIT 1), (SELECT aff.head FROM atom_family aff JOIN atom afh ON afh.id = aff.head "
+            f"WHERE aff.atom = {alias}.id AND aff.folded_at IS NOT NULL AND aff.apart IS NULL "
+            f"AND {visibility.sql('afh')} LIMIT 1), {alias}.id)")
 
 
 def paired_sql(a: str, b: str) -> str:
@@ -100,7 +123,9 @@ def paired_sql(a: str, b: str) -> str:
     return (f"(EXISTS (SELECT 1 FROM version_pair vpv WHERE vpv.different IS NULL AND ((vpv.mine = {a} AND "
             f"vpv.cloud = {b}) OR (vpv.mine = {b} AND vpv.cloud = {a}))) OR EXISTS (SELECT 1 FROM version_pair vpv "
             f"JOIN version_pair vpw ON vpw.mine = vpv.mine AND vpw.different IS NULL JOIN atom vpm ON vpm.id = vpv.mine "
-            f"WHERE vpv.cloud = {a} AND vpw.cloud = {b} AND vpv.different IS NULL AND {visibility.sql('vpm')}))")
+            f"WHERE vpv.cloud = {a} AND vpw.cloud = {b} AND vpv.different IS NULL AND {visibility.sql('vpm')} "
+            f"AND {_home('vpm')}) OR EXISTS (SELECT 1 FROM atom_family vpq WHERE vpq.apart IS NULL "
+            f"AND ((vpq.atom = {a} AND vpq.head = {b}) OR (vpq.atom = {b} AND vpq.head = {a}))))")
 
 
 def _same_record_select(record: str) -> str:
@@ -112,7 +137,10 @@ def _same_record_select(record: str) -> str:
             f"UNION SELECT vps.mine FROM version_pair vps WHERE vps.cloud = {record} AND vps.different IS NULL "
             f"UNION SELECT vpt.cloud FROM version_pair vps JOIN version_pair vpt ON vpt.mine = vps.mine "
             f"AND vpt.cloud <> vps.cloud AND vpt.different IS NULL JOIN atom vpm ON vpm.id = vps.mine "
-            f"WHERE vps.cloud = {record} AND vps.different IS NULL AND {visibility.sql('vpm')}) vpx "
+            f"WHERE vps.cloud = {record} AND vps.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
+            f"UNION SELECT aff.head FROM atom_family aff WHERE aff.atom = {record} AND aff.head IS NOT NULL "
+            f"AND aff.apart IS NULL UNION SELECT aff.atom FROM atom_family aff WHERE aff.head = {record} "
+            f"AND aff.atom IS NOT NULL AND aff.apart IS NULL) vpx "
             f"JOIN atom vpa ON vpa.id = vpx.id WHERE vpx.id <> {record} AND {visibility.sql('vpa')}")
 
 
@@ -133,7 +161,10 @@ def versions_of(conn, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
             "UNION SELECT p.cloud, p.mine FROM version_pair p JOIN ids ON ids.id = p.cloud WHERE p.different IS NULL "
             "UNION SELECT p.cloud, q.cloud FROM version_pair p JOIN ids ON ids.id = p.cloud JOIN version_pair q "
             "ON q.mine = p.mine AND q.cloud <> p.cloud AND q.different IS NULL JOIN atom vpm ON vpm.id = p.mine "
-            f"WHERE p.different IS NULL AND {visibility.sql('vpm')}) "
+            f"WHERE p.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
+            "UNION SELECT f.atom, f.head FROM atom_family f JOIN ids ON ids.id = f.atom WHERE f.head IS NOT NULL "
+            "AND f.apart IS NULL UNION SELECT f.head, f.atom FROM atom_family f JOIN ids ON ids.id = f.head "
+            "WHERE f.atom IS NOT NULL AND f.apart IS NULL) "
             f"SELECT x.node, x.other FROM x JOIN atom vpa ON vpa.id = x.other WHERE {visibility.sql('vpa')} "
             "ORDER BY x.node, x.other", {"ids": ids}):
         if other not in given:
@@ -324,21 +355,31 @@ def record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: st
     shown = [f for f in items if _shown_pair(f, seen)]
     if cloud_row:
         mine = [f for f in shown if f.cloud is not None and f.cloud.atom == record_id]
+        # the rows of other cloud crystals that are this record (atom_family): «Такой же текст», «Другой текст»,
+        # «Одна запись», «Разные записи»; only rows the call may read
+        kin = fam.members(conn, record_id)
+        readable = _visible(conn, [uuid.UUID(k["record"][4:]) for k in kin])
+        kin = [k for k in kin if uuid.UUID(k["record"][4:]) in readable]
+        kin_dot = any(k["folded"] and not k["same"] for k in kin)
         if not mine:
+            if kin and not str(agent or "").startswith("person:"):
+                return {"total": 1 + len(kin), "other": None, "dot": kin_dot, "family": kin,
+                        "can": {"update": False, "merge": False, "keep": False, "send": False, "own": False,
+                                "compare": True}, "send_off": None}
             if not str(agent or "").startswith("person:"):
                 return None
             # «Вести свою версию» writes the cloud text into the main personal crystal: who would read it there is
             # asked before, in the record menu as on the versions screen (svc2-1)
             from .. import crystals
             main = crystals.main_id(conn)
-            return {"total": 1, "other": None, "dot": False,
+            return {"total": 1 + len(kin), "other": None, "dot": kin_dot, "family": kin,
                     "exposes": exposure(conn, main, crystal_id, agent=agent) if main is not None
                     else {"chats": [], "catalyst": False},
                     "can": {"update": False, "merge": False, "keep": False, "send": False,
                             "own": status in store.LIVE, "compare": False}, "send_off": None}
         f = mine[0]
-        return {"total": 1 + len(mine), "other": _other(conn, f, mine_side=True), "dot": False,
-                "can": {"update": False, "merge": False, "keep": False, "send": False, "own": False,
+        return {"total": 1 + len(mine) + len(kin), "other": _other(conn, f, mine_side=True), "dot": kin_dot,
+                "family": kin, "can": {"update": False, "merge": False, "keep": False, "send": False, "own": False,
                         "compare": True}, "send_off": None}
     shown = [f for f in shown if f.own.atom in family and (f.cloud is not None or f.pair.cloud is None)]
     if not shown:
@@ -480,6 +521,11 @@ def fold_search(conn: psycopg.Connection, items: list[dict]) -> list[dict]:
             hits = sorted((ids[c] for _, c in clouds), key=place.__getitem__)
             drop.update(hits if own else hits[1:])
     kept = [i for i in items if i["ref"] not in drop]
+    # two cloud rows of one record (atom_family): the row stands back when its head is a hit too; a word found
+    # only in the hidden row shows it, with its crystal
+    hits = {uuid.UUID(i["ref"][4:]) for i in kept if i["ref"] in ids.values()}
+    under = {f"atm:{row}" for row, head in fam.heads(conn, hits).items() if head in hits}
+    kept = [i for i in kept if i["ref"] not in under]
     marks = other_versions(conn, [i["ref"] for i in kept])
     for hit in kept:
         if hit["ref"] in marks:
@@ -520,7 +566,8 @@ def _by_mine(conn, ids: Sequence[uuid.UUID]) -> dict[uuid.UUID, tuple[bool, list
             f"SELECT vpf.mine, vpf.cloud, vpf.mine = ANY(%(i)s::uuid[]) AND vpo.status <> ALL({_RETIRED}), "
             f"vpc.status <> ALL({_RETIRED}) FROM version_pair vpf "
             "JOIN atom vpo ON vpo.id = vpf.mine JOIN atom vpc ON vpc.id = vpf.cloud "
-            f"WHERE vpf.cloud = ANY(%(i)s::uuid[]) AND vpf.different IS NULL AND {visibility.sql('vpo')}",
+            f"WHERE vpf.cloud = ANY(%(i)s::uuid[]) AND vpf.different IS NULL AND {visibility.sql('vpo')} "
+            f"AND {_home('vpo')}",
             {"i": list(ids)}):
         by_mine.setdefault(mine, (own, []))[1].append((live, cloud))
     return by_mine
@@ -546,7 +593,13 @@ def stepping_back(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> dict[uu
     version among them (_groups): for their own version when it is in use, else for the first cloud version of the
     same own record. cloud → the version it steps back for."""
     ids = list(dict.fromkeys(i for i in ids if i is not None))
-    return {other: group[0] for group in _groups(conn, ids) for other in group[1:]}
+    out = {other: group[0] for group in _groups(conn, ids) for other in group[1:]}
+    given = set(ids)
+    # two cloud rows of one record (atom_family): the row stands back for its head when the head is among them
+    for row, head in fam.heads(conn, ids).items():
+        if row not in out and head in given and head != row:
+            out[row] = out.get(head, head)
+    return out
 
 
 def fold_ids(conn: psycopg.Connection, ids: Iterable[uuid.UUID]) -> set[uuid.UUID]:

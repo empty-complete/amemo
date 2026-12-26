@@ -77,8 +77,10 @@ def clean(payload: dict) -> tuple[dict, list[str]]:
 
 def wire(payload: dict) -> tuple[dict, list[str]]:
     """The body of a revision as it leaves (ids still local: sync_ids.Ids.body_out maps them), and the removed
-    fields. The one function every road uses for a record's text."""
-    return clean(payload)
+    fields. The one function every road uses for a record's text. A document card leaves in its wire form
+    (cards.wire, literature 10.3): its home fields are not listed as removed, they never leave."""
+    from . import cards
+    return clean(cards.wire(payload) if isinstance(payload, dict) else payload)
 
 
 def body_digest(body: dict) -> str:
@@ -194,9 +196,7 @@ def refusals(conn, *, kind: str | None, source: dict, body: dict, crystal: uuid.
     about a person is refused (a record that moves from a personal crystal; a person may keep person records in the
     cloud crystal itself, amemo/team_kinds.py)."""
     refused: list[str] = []
-    # временно, до lit-14b: карточка (запись с bib) в облачный кристалл не публикуется — ушло бы всё тело, а
-    # публикация перенесла бы карточку из дома; отказ — тем же кодом, что у личной записи
-    if (body.get("scope") or {}).get("visibility") == "private" or "bib" in body:
+    if (body.get("scope") or {}).get("visibility") == "private":
         refused.append("private_record")
     if person and (kind == "person" or body.get("kind") == "person"):
         refused.append("person_record")
@@ -296,11 +296,25 @@ def _mentions(conn, body: dict, *, crystal: uuid.UUID, together: set) -> tuple[l
     return rows[:MENTIONS_MAX], len(rows)
 
 
-def batch(conn: psycopg.Connection, records: Iterable, *, crystal, payloads: dict | None = None) -> dict:
-    """Outgoing bodies of several records that leave together, and the digest of the whole sending."""
+def batch(conn: psycopg.Connection, records: Iterable, *, crystal, payloads: dict | None = None,
+          documents: Iterable = ()) -> dict:
+    """Outgoing bodies of several records that leave together, and the digest of the whole sending.
+
+    documents — own cards the records cite that leave as copies (cards.publish_copy, literature 10.8): each is an item
+    with document: True, its wire body, no links (a copy leaves without them) and the fields that stay at home
+    (stays); references to them are not personal."""
+    from . import cards
+
     ids = [uuid.UUID(str(r)) for r in records]
+    docs = sorted({uuid.UUID(str(d)) for d in documents} - set(ids), key=str)
     payloads = payloads or {}
-    items = [build(conn, r, crystal=crystal, together=ids, payload=payloads.get(r)) for r in ids]
+    together = [*ids, *docs]
+    items = [build(conn, r, crystal=crystal, together=together, payload=payloads.get(r)) for r in ids]
+    for d in docs:
+        item = build(conn, d, crystal=crystal, together=together)
+        own = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (d,)).fetchone()
+        items.append({**item, "links": [], "document": True, "stays": cards.stays(own[0] if own else {}),
+                      "digest": item_digest(item["body"], [], item["files"])})
     return {"items": items, "digest": batch_digest(items)}
 
 

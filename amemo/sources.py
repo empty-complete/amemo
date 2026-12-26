@@ -79,6 +79,8 @@ class Extracted:
     ocr: frozenset[int] = frozenset()        # страницы (с 1), текст которых распознан OCR, а не взят из слоя
     image: frozenset[int] = frozenset()      # страницы-картинки без текстового слоя, не распознанные: OCR недоступен
     ocr_unavailable: bool = False            # в файле есть такие страницы (и при pages None тоже)
+    numbers: tuple[int, ...] | None = None   # номера страниц у pages, когда прочитана часть (lit-7); None — все
+    total: int | None = None                 # число страниц файла, когда прочитана часть
 
 
 @dataclass(frozen=True)
@@ -134,12 +136,14 @@ def extract_pages(file: Path) -> list[str] | None:
     return extract_text(file).pages
 
 
-def extract_text(file: Path, suffix: str | None = None) -> Extracted:
+def extract_text(file: Path, suffix: str | None = None, *, only: tuple[int, ...] | None = None) -> Extracted:
     """Текст файла по страницам с отметками OCR. Страница PDF без текстового слоя (короче MIN_CHARS_PER_PAGE
     знаков), но с картинкой — скан: она распознаётся tesseract через PyMuPDF, если есть языковые данные
     (ocr_setup); иначе остаётся как есть и попадает в image. Сбой самого распознавания — OcrError.
     suffix — расширение, по которому выбирается чтение (по умолчанию — расширение file): те же байты могут лежать
-    под другим именем («договор.pdf.bak»), а читаются по имени версии."""
+    под другим именем («договор.pdf.bak»), а читаются по имени версии.
+    only — номера страниц PDF, которые читаются (с 1; -1 — последняя): добавление многих файлов читает только
+    страницы карточки (раздел 6.1). Тогда у ответа numbers и total; у других типов only не действует."""
     suffix = (suffix or file.suffix).lower()
     if suffix in (".md", ".txt"):
         return Extracted([file.read_text(encoding="utf-8", errors="replace")])
@@ -155,6 +159,8 @@ def extract_text(file: Path, suffix: str | None = None) -> Extracted:
 
     try:
         with pymupdf.open(file) as doc:
+            if only is not None and len(doc) > len(set(only)):     # короткий файл читается целиком
+                return _some_pages(doc, only)
             pages = [p.get_text() for p in doc]
             scans = [i for i, p in enumerate(doc) if len(pages[i].strip()) < MIN_CHARS_PER_PAGE and p.get_images()]
             ocr, image = _ocr(doc, pages, scans) if scans else (set(), set())
@@ -165,6 +171,17 @@ def extract_text(file: Path, suffix: str | None = None) -> Extracted:
     if not pages or sum(len(t.strip()) for t in pages) / len(pages) < MIN_CHARS_PER_PAGE:
         return Extracted(None, ocr_unavailable=bool(image))
     return Extracted(pages, frozenset(ocr), frozenset(image), bool(image))
+
+
+def _some_pages(doc, only: tuple[int, ...]) -> Extracted:
+    """Страницы only открытого PDF (-1 — последняя), без распознавания: скан среди них остаётся страницей без текста,
+    её дочитает полное чтение, когда страница понадобится."""
+    total = len(doc)
+    numbers = sorted({total if n == -1 else n for n in only if 1 <= (total if n == -1 else n) <= total})
+    if not numbers:
+        return Extracted(None)
+    pages = [doc[n - 1].get_text() for n in numbers]
+    return Extracted(pages, numbers=tuple(numbers), total=total)
 
 
 def _ocr(doc, pages: list[str], scans: list[int]) -> tuple[set[int], set[int]]:

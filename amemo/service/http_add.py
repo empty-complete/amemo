@@ -2,14 +2,16 @@
 раздел 6.2).
 
 POST /documents/add — {"ticket": id} от приложения (окно выбора, amemo/service/tickets.py) или {"paths": [...]} от
-браузера без приложения. Путь заставляет amemo прочитать файл, поэтому:
+браузера без приложения; {"identifier": "10.…"} — карточка «Без файла» по DOI, ISBN, номеру arXiv или адресу, без
+сети (lit-15). У каждого добавленного файла есть карточка (cards_fill.from_file). Путь заставляет amemo прочитать файл, поэтому:
 - только человек со своей cookie (session.person_only): модель, ключ прогона, токен общей службы, сервер команды
   и облачный запрос получают 403 person_required (облачный — ещё в session.Guard: адрес не из облачных);
 - служба, которую запустило приложение (AMEMO_DESKTOP_PIPE=1), на paths отвечает 403 ticket_required: у приложения
   поля пути нет, оно шлёт только билет;
 - каждый путь проходит places.allowed (абсолютный, документный тип по первым байтам, без частей на точку, не в
   папках amemo). Файл не копируется: amemo записывает место, отпечаток и текст (objects.add_file).
-Ответ не называет путей: добавленные — id и имя файла, отказанные — имя и код.
+Ответ не называет путей: добавленные — id и имя файла, отказанные — имя и код. Папка (вид «folder» у билета или
+один вставленный путь папки) — одна работа со счётом (amemo/doc_jobs.py, lit-7): ответ — её id.
 
 PUT /objects/{id}/agents — {"allowed": bool}: галочка «Для AI» (object_agents), только человек."""
 from __future__ import annotations
@@ -20,7 +22,7 @@ from pathlib import Path, PurePath
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import objects, places, team
+from .. import cards_fill, doc_jobs, objects, places, team
 from ..catalyst.dispatch import Refused
 from . import problems, session, tickets
 from .app import API
@@ -40,8 +42,26 @@ def _forbidden(settings) -> tuple:
 def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
     if team.initialised(conn):
         raise Refused("unavailable", 403)
-    if kind == "folder":
-        raise Refused("path_not_document", 422)
+    folders = []
+    if kind == "folder" or len(paths) == 1:
+        # a folder (the dialog «Папка», or one pasted path that is a folder): one job with a count (lit-7)
+        try:
+            root = places.allowed(paths[0], forbidden=_forbidden(settings), folder=True)
+        except places.PathRefused as e:
+            if kind == "folder":
+                raise Refused(e.code, 422) from None
+        else:
+            if root.is_dir():
+                folders.append(root)
+    if folders:
+        try:
+            files = doc_jobs.folder_files(folders[0], forbidden=_forbidden(settings))
+            if not files:
+                raise Refused("path_not_document", 422)
+            job = doc_jobs.start(conn, "folder", params={"files": files, "agent": agent}, total=len(files), by=agent)
+        except doc_jobs.JobError as e:
+            raise Refused(e.code, e.status) from None
+        return {"added": [], "refused": [], "job": job["id"]}
     added, refused = [], []
     for path in paths:
         name = PurePath(path.replace("\\", "/")).name or path
@@ -54,8 +74,14 @@ def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
         except objects.ObjectError as e:
             refused.append({"name": name, "code": e.code or "not_readable"})
             continue
+        # every added file has a card (lit-15, П5.1); a file that a record already holds gets no second one
+        try:
+            card = cards_fill.from_file(conn, store, got.version.object_id, got.version.n, agent=agent, file=file)
+        except Refused:
+            card = None                     # the file stays added; «Создать» makes its card later
         added.append({"id": str(got.version.object_id), "version": got.version.n, "name": file.name,
-                      "created": got.version.created, "changing": got.changing, "pages": got.pages})
+                      "created": got.version.created, "changing": got.changing, "pages": got.pages,
+                      "card": str(card) if card else None})
     if not added and refused:
         code = refused[0]["code"]
         raise Refused(code, 403 if code == "unavailable" else 422)
@@ -73,6 +99,20 @@ async def add_endpoint(request):
         except tickets.TicketRefused:
             raise problems.Problem(409, "ticket_unavailable", "the ticket is used, older than a minute or unknown") \
                 from None
+    elif set(body) == {"identifier"}:
+        if not isinstance(body["identifier"], str):
+            raise problems.Problem(422, "identifier_invalid", "a DOI, an ISBN, an arXiv id or an address")
+
+        def by_identifier(conn):
+            if team.initialised(conn):
+                raise Refused("unavailable", 403)
+            card = cards_fill.from_identifier(conn, request.app.state.store, body["identifier"], agent=agent)
+            return {"added": [], "refused": [], "cards": [str(card)]}
+        try:
+            result = await _call(request, by_identifier)
+        except Refused as exc:
+            raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+        return JSONResponse(result, headers={"Cache-Control": "no-store"})
     elif set(body) == {"paths"}:
         if os.environ.get("AMEMO_DESKTOP_PIPE") == "1":
             raise problems.Problem(403, "ticket_required", "the service of the desktop app takes a ticket of its "
@@ -83,7 +123,7 @@ async def add_endpoint(request):
             raise problems.Problem(422, "path_invalid", f"paths: 1 to {MAX_PATHS} absolute paths")
         kind = "files"
     else:
-        raise problems.Problem(422, "invalid_request", "send {ticket} or {paths}")
+        raise problems.Problem(422, "invalid_request", "send {ticket}, {paths} or {identifier}")
     try:
         result = await _call(request, lambda conn: add(conn, settings, request.app.state.store, agent, kind, paths))
     except Refused as exc:

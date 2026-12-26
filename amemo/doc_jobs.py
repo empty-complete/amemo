@@ -1,0 +1,195 @@
+"""Работы со счётом и «Стоп» (литература, lit-7; спецификация, раздел 6.2; таблица doc_job, 0070).
+
+Добавление папки, проверка файлов, чтение Zotero и другие долгие дела идут шагами по одному файлу. Строка doc_job
+держит счёт и курсор, поэтому работу можно остановить и продолжить, и она переживает перезапуск службы.
+
+  register(kind, step) — вид работы вносит себя сам (модуль своей части): step(conn, ctx, params, cursor) делает
+    один шаг и отвечает (новый курсор, удача: True, False — шаг не вышел и посчитан в failed, None — шагов больше
+    нет). ctx — то, что даёт служба (store, forbidden).
+  start(conn, kind, params=…, total=…, by=…) — новая работа в состоянии running; работа того же вида уже идёт —
+    JobError job_running.
+  stop(conn, id) / resume(conn, id) — «Стоп» и «Продолжить»; view(conn) — последние работы для экрана.
+  interrupted(conn) — при запуске службы: незаконченная работа становится stopped, человек продолжает её сам.
+  tick(conn, ctx, budget=…) — исполнитель службы: шаги идущих работ, пока не кончится время budget; шаг короткий,
+    блокировка объектов — на один файл (её берёт сам шаг), служба отвечает во время работы.
+
+Работы без сети: шаг читает только файлы этого компьютера (П2.3)."""
+from __future__ import annotations
+
+import os
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Callable
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from . import objects, places
+from .ids import uuid7
+
+Step = Callable[[psycopg.Connection, object, dict, object], tuple[object, bool | None]]
+STEPS: dict[str, Step] = {}
+STATES = ("running", "stopped", "done", "failed")
+
+
+class JobError(ValueError):
+    def __init__(self, message: str, code: str, status: int = 409):
+        super().__init__(message)
+        self.code = code
+        self.status = status
+
+
+def register(kind: str, step: Step) -> None:
+    STEPS[kind] = step
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _row(conn, job_id) -> dict:
+    row = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at "
+                       "FROM doc_job WHERE id = %s", (job_id,)).fetchone()
+    if row is None:
+        raise JobError(f"no job {job_id}", "not_found", 404)
+    return _view(row)
+
+
+def _view(row) -> dict:
+    job_id, kind, state, total, done, failed, started, stopped, finished = row
+    return {"id": str(job_id), "kind": kind, "state": state, "total": total, "done": done, "failed": failed,
+            "started_at": started.isoformat(), "stopped_at": stopped.isoformat() if stopped else None,
+            "finished_at": finished.isoformat() if finished else None}
+
+
+def _uuid(job_id) -> uuid.UUID:
+    try:
+        return job_id if isinstance(job_id, uuid.UUID) else uuid.UUID(str(job_id))
+    except ValueError:
+        raise JobError(f"no job {job_id}", "not_found", 404) from None
+
+
+def start(conn: psycopg.Connection, kind: str, *, params: dict, total: int | None, by: str | None) -> dict:
+    if kind not in STEPS:
+        raise JobError(f"unknown kind of job {kind!r}", "invalid_request", 422)
+    job_id = uuid7()
+    try:
+        with conn.transaction():
+            conn.execute("INSERT INTO doc_job (id, kind, state, total, cursor, params, by, started_at) "
+                         "VALUES (%s, %s, 'running', %s, %s, %s, %s, %s)",
+                         (job_id, kind, total, Jsonb(0), Jsonb(params), by, _now()))
+    except psycopg.errors.UniqueViolation:
+        raise JobError(f"a job {kind} is running already", "job_running") from None
+    return _row(conn, job_id)
+
+
+def stop(conn: psycopg.Connection, job_id) -> dict:
+    job_id = _uuid(job_id)
+    conn.execute("UPDATE doc_job SET state = 'stopped', stopped_at = %s WHERE id = %s AND state = 'running'",
+                 (_now(), job_id))
+    return _row(conn, job_id)
+
+
+def resume(conn: psycopg.Connection, job_id) -> dict:
+    job_id = _uuid(job_id)
+    try:
+        with conn.transaction():
+            conn.execute("UPDATE doc_job SET state = 'running', stopped_at = NULL WHERE id = %s AND state = 'stopped'",
+                         (job_id,))
+    except psycopg.errors.UniqueViolation:
+        raise JobError("a job of this kind is running already", "job_running") from None
+    return _row(conn, job_id)
+
+
+def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
+    """Идущие и остановленные работы, потом последние законченные."""
+    rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
+                        "ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC LIMIT %s",
+                        (limit,)).fetchall()
+    return [_view(r) for r in rows]
+
+
+def interrupted(conn: psycopg.Connection) -> int:
+    if conn.execute("SELECT to_regclass('doc_job')").fetchone()[0] is None:
+        return 0
+    return conn.execute("UPDATE doc_job SET state = 'stopped', stopped_at = %s WHERE state = 'running'",
+                        (_now(),)).rowcount
+
+
+def tick(conn: psycopg.Connection, ctx, *, budget: float = 1.0) -> bool:
+    """Шаги идущих работ (сначала старшая), пока не кончится budget секунд. True — шаг был."""
+    deadline = time.monotonic() + budget
+    worked = False
+    while time.monotonic() < deadline:
+        row = conn.execute("SELECT id, kind, cursor, params FROM doc_job WHERE state = 'running' "
+                           "ORDER BY started_at LIMIT 1").fetchone()
+        if row is None:
+            return worked
+        job_id, kind, cursor, params = row
+        step = STEPS.get(kind)
+        if step is None:
+            conn.execute("UPDATE doc_job SET state = 'failed', finished_at = %s WHERE id = %s", (_now(), job_id))
+            continue
+        try:
+            cursor, ok = step(conn, ctx, params or {}, cursor)
+        except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
+            cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
+        worked = True
+        if ok is None:
+            conn.execute("UPDATE doc_job SET state = 'done', finished_at = %s WHERE id = %s AND state = 'running'",
+                         (_now(), job_id))
+            continue
+        conn.execute("UPDATE doc_job SET cursor = %s, done = done + %s, failed = failed + %s WHERE id = %s",
+                     (Jsonb(cursor), int(ok), int(not ok), job_id))
+    return worked
+
+
+# --- папка (lit-7): одна папка с подпапками, по одному файлу за шаг ---
+
+FOLDER_MAX = 100_000            # файлов в одной папке; больше — отказ, а не работа на сутки без счёта
+
+
+def folder_files(root: Path, *, forbidden: tuple = ()) -> list[str]:
+    """Документы папки root с подпапками (places.document_type), по порядку имён; папки на точку и папки amemo
+    пропускаются. Больше FOLDER_MAX — JobError folder_too_large."""
+    found: list[str] = []
+    skip = [Path(f).resolve() for f in forbidden if f is not None]
+    for here, dirs, files in os.walk(root, followlinks=False):
+        at = Path(here)
+        dirs[:] = sorted(d for d in dirs if not d.startswith(".") and not any(
+            (at / d).resolve().is_relative_to(s) for s in skip))
+        for name in sorted(files):
+            if name.startswith("."):
+                continue
+            file = at / name
+            if file.is_file() and not file.is_symlink() and places.document_type(file):
+                found.append(str(file))
+                if len(found) > FOLDER_MAX:
+                    raise JobError(f"{root}: more than {FOLDER_MAX} documents", "folder_too_large", 422)
+    return found
+
+
+def _folder_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
+    files = params.get("files") or []
+    i = cursor if isinstance(cursor, int) else 0
+    if i >= len(files):
+        return i, None
+    file = Path(files[i])
+    try:
+        places.allowed(str(file), forbidden=getattr(ctx, "forbidden", ()))
+        got = objects.add_file(conn, ctx.store, file, agent=params["agent"], only=objects.COVER_PAGES)
+    except (places.PathRefused, objects.ObjectError, OSError):
+        return i + 1, False
+    from . import cards_fill
+    from .catalyst.dispatch import Refused
+    try:
+        # every added file has a card (lit-15, П5.1), also one of a folder
+        cards_fill.from_file(conn, ctx.store, got.version.object_id, got.version.n, agent=params["agent"], file=file)
+    except Refused:
+        pass                                # the file stays added; «Создать» makes its card later
+    return i + 1, True
+
+
+register("folder", _folder_step)

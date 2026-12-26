@@ -74,7 +74,7 @@ def test_session_off_follows_the_role_table(server_, world):
 def local(two, tmp_path, monkeypatch):
     a = two["a"]
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: a.transport)
-    monkeypatch.setattr(service_app, "_sync_names", lambda app: [])
+    monkeypatch.setattr(service_app, "_sync_once", lambda app: True)
     environ = {"AMEMO_DSN": _dsn(a.conn), "HOME": str(tmp_path / "home-a"), "USER": "alex",
                "AMEMO_DATA": str(tmp_path / "objects-alex"), "AMEMO_BACKUPS": str(tmp_path / "backups-a")}
     client = TestClient(create_app(settings.load(environ)), base_url="http://127.0.0.1:8767")

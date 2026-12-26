@@ -29,7 +29,10 @@ def _team(member, path: str) -> str:
 
 def run(world):
     server = world.server
-    admin = world.members["alex"]                     # the first administrator (s01)
+    admin = world.members.get("alex")                 # the first administrator (s01)
+    if admin is None:                                 # a range that begins after s01: they connect here
+        admin = world.member("alex", "Алекс")
+        admin.connect(world.notes["admin_link"])
     with step("the administrator switches «Приглашают» to «все» in their own amemo"):
         before = admin.get(_team(admin, "settings"))
         check(before == {"pass_on": False}, "«Приглашают» is not «администраторы» by default", before)

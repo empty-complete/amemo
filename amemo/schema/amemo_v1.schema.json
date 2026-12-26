@@ -1255,7 +1255,8 @@
         "bundle_key_collision",
         "bundle_object_conflict",
         "bundle_pack_conflict",
-        "same_thing"
+        "same_thing",
+        "card_label_differs"
       ],
       "title": "CheckCode",
       "type": "string"
