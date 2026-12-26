@@ -1837,7 +1837,8 @@
       "export_changed": "The file was changed elsewhere.",
       "not_yours": "Only the person who sent the file or an administrator can take it back.",
       "file_taken": "The author took the file back.",
-      "file_closed": "The file is closed."
+      "file_closed": "The file is closed.",
+      "not_sent": "The file is not in the cloud crystal."
     }
   },
   "roles": {
