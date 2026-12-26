@@ -38,7 +38,7 @@ const room = (over: Partial<SharedText>) =>
     ...over,
   }) as unknown as SharedText;
 
-describe("TogetherBar", async () => {
+describe("TogetherBar", () => {
   it("nothing without a server that offers it", async () => {
     await renderWithApp(<TogetherBar together={together()} />);
     expect(document.querySelector(".together")).toBeNull();
