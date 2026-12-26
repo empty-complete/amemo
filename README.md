@@ -717,6 +717,8 @@ then `/plugin install amemo@amemo`. Only an amemo release moves the `plugin-stab
 computer (shared Linux, WSL, remote desktop) can take that port. It then receives your memory requests and can
 slip in its own instructions. On a shared computer keep amemo running (autostart), or connect programs by command:
 Claude Code without the plugin (`amemo install claude-code`); Codex and Claude Desktop always connect that way.
+Another user of this computer who reaches the port can also read your base. They can copy, replace or erase a
+private key that is not yet saved under a password.
 
 `amemo install claude-code` and `amemo install codex` connect amemo to an agent, globally or with `--project DIR`;
 `amemo install claude-desktop|gemini|cursor|kimi` writes only the MCP server.

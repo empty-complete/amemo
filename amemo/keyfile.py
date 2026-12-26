@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import secrets
@@ -29,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from . import keys
-from .portable import fsync_path
+from .portable import fsync_path, shared
 
 FORMAT = "amem.keys/1"
 SECRET_FORMAT = "amem.secret/1"
@@ -49,6 +50,10 @@ WRONG_LIMIT, PAUSE = 5, 60.0              # 5 неверных паролей �
 WINDOW = 600.0                            # одноразовое значение окна: 10 минут, одно действие
 WORDS_ASKED = 3
 STATES = ("none", "open", "locked", "absent", "missing", "no_work")
+_log = logging.getLogger("amemo.keys")
+# Один писатель person.json за раз (make, saved, enter, _place, renew и привязка в settle): чтение, сравнение и запись
+# идут под ним. RLock — make, enter и renew сами зовут settle и view. Argon2id — вне его: GET /identity не ждёт секунд.
+_WRITING = threading.RLock()
 
 
 class KeyfileError(Exception):
@@ -94,10 +99,7 @@ def works() -> bool:
         keys.self_check()
         return True
     except Exception as e:  # noqa: BLE001 — любой сбой значит одно: подпись здесь не работает
-        import logging
-
-        logging.getLogger("amemo.keys").warning("signatures do not work on this computer: %s: %s",
-                                                type(e).__name__, e)
+        _log.warning("signatures do not work on this computer: %s: %s", type(e).__name__, e)
         return False
 
 
@@ -143,21 +145,43 @@ def _valid(doc: Any) -> bool:
     return "person" not in doc or _valid_person(doc["person"])
 
 
+def _cannot(action: str, e: OSError) -> KeyfileError:
+    """Папку ключей не прочесть или не записать: «На этом компьютере не работает» (дизайн, «Сбои»); причина — в
+    журнале службы. В тексте только вид сбоя и папка: секрета в нём нет."""
+    _log.warning("the keys folder cannot be %s: %s: %s", action, type(e).__name__, getattr(e, "filename", "") or "")
+    return KeyfileError("no_work", f"the keys folder cannot be {action}", 503)
+
+
+def _aside(path: Path, why: str) -> None:
+    """person.json — рядом, с датой в имени: why = broken (повреждён) или other (файл другой базы). Ничего не стирается."""
+    aside = path.with_name(f"person-{_now().strftime('%Y-%m-%dT%H-%M-%SZ')}.{why}.json")
+    n = 1
+    while aside.exists():
+        aside = path.with_name(f"person-{_now().strftime('%Y-%m-%dT%H-%M-%SZ')}-{n}.{why}.json")
+        n += 1
+    try:
+        shared(os.replace, path, aside)
+    except OSError as e:
+        raise _cannot("written", e) from None
+
+
 def read(state: Path | str) -> dict | None:
-    """person.json или None. Повреждённый файл откладывается рядом с датой в имени, дальше — как «файла нет»."""
+    """person.json или None. Повреждённый файл (и не UTF-8) откладывается рядом с датой в имени, дальше — как «файла
+    нет». Файл или папку не прочесть — no_work: такой файл может хранить ключ, поверх него ничего не пишется."""
     path = folder(state) / NAME
     try:
-        text = path.read_text(encoding="utf-8")
+        raw = path.read_bytes()
     except FileNotFoundError:
         return None
+    except OSError as e:
+        raise _cannot("read", e) from None
     try:
-        doc = json.loads(text)
+        doc = json.loads(raw.decode("utf-8"))
     except (ValueError, RecursionError):
         doc = None
     if _valid(doc):
         return doc
-    aside = path.with_name(f"person-{_now().strftime('%Y-%m-%dT%H-%M-%SZ')}.broken.json")
-    os.replace(path, aside)
+    _aside(path, "broken")
     return None
 
 
@@ -176,25 +200,59 @@ def peek(state: Path | str) -> dict:
     return {"state": person["state"], "id": person["id"], "shown": keys.shown(person["id"])}
 
 
+def open_to_others(state: Path | str) -> str | None:
+    """Папка ключей, которую видят другие пользователи (права группы или прочих не нули), — её путь; иначе None.
+    Так бывает, где chmod ничего не делает (WSL на диске Windows без metadata). `amemo.service --check` называет её."""
+    where = folder(state)
+    if os.name != "posix":
+        return None
+    try:
+        return str(where) if os.stat(where).st_mode & 0o077 else None
+    except OSError:
+        return None
+
+
 def write(state: Path | str, doc: dict) -> None:
     """Временный файл 0600 в той же папке, fsync, замена, fsync папки. Сбой посреди — прежний файл цел, временный
-    убран."""
+    убран. Папку не записать — no_work."""
     where = folder(state)
-    where.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == "posix":
-        os.chmod(where, 0o700)
-    tmp = where / f".{NAME}.{secrets.token_hex(6)}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    try:
+        where.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(where, 0o700)
+            if open_to_others(state):
+                _log.warning("the keys folder %s is open to other users: chmod has no effect there", where)
+        tmp = where / f".{NAME}.{secrets.token_hex(6)}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
+    except OSError as e:
+        raise _cannot("written", e) from None
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(json.dumps(doc, ensure_ascii=False, indent=1, sort_keys=True).encode("utf-8") + b"\n")
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, where / NAME)
+        shared(os.replace, tmp, where / NAME)
+    except OSError as e:
+        tmp.unlink(missing_ok=True)
+        raise _cannot("written", e) from None
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
     fsync_path(where)
+
+
+def _for_write(conn, state: Path | str) -> dict | None:
+    """person.json перед записью. Файл другой базы не стирается: он откладывается рядом с датой (person-….other.json),
+    ключ компьютера берётся из него (документ в памяти). Зовётся под _WRITING."""
+    doc = read(state)
+    if doc is not None and doc["base"] != _base(conn) and doc.get("person") is not None:
+        _aside(folder(state) / NAME, "other")
+    return doc
+
+
+def _ours(conn, doc: dict | None) -> dict | None:
+    """Часть person документа этой базы; у файла другой базы — None (его made, секрет и замена не берутся)."""
+    return doc.get("person") if doc is not None and doc["base"] == _base(conn) else None
 
 
 def _computer() -> dict:
@@ -241,7 +299,8 @@ def _public(conn, secret: bytes) -> str:
 
 
 def _bind(conn, uid: uuid.UUID, id_: str, by: str = "here") -> None:
-    """id становится своим: прежняя строка own — replaced (next_id — новый), новая — own."""
+    """id становится своим: прежняя строка own — replaced (next_id — новый), новая — own. На строке, которая
+    становится своей, не остаётся заявления против неё: next_signed, next_sig, next_sig_to и stolen сбрасываются."""
     own = _own(conn)
     if own is not None and own[0] == id_:
         return
@@ -249,7 +308,8 @@ def _bind(conn, uid: uuid.UUID, id_: str, by: str = "here") -> None:
         conn.execute("UPDATE person_key SET state = 'replaced', since = now(), next_id = %s "
                      "WHERE state = 'own'", (id_,))
     conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', %s) "
-                 "ON CONFLICT (person, crystal, id) DO UPDATE SET state = 'own', since = now(), next_id = NULL",
+                 "ON CONFLICT (person, crystal, id) DO UPDATE SET state = 'own', since = now(), next_id = NULL, "
+                 "next_signed = NULL, next_sig = NULL, next_sig_to = NULL, stolen = false",
                  (uid, id_, by))
 
 
@@ -266,18 +326,19 @@ def settle(conn, state: Path | str, uid: uuid.UUID) -> dict:
     """
     if not works():
         return {"state": "no_work", "id": None, "saved": None}
-    doc = read(state)
-    own = _own(conn)
-    person = doc.get("person") if doc else None
-    if doc is not None and doc["base"] != _base(conn):
-        return {"state": "missing", "id": own[0] if own else None, "saved": None}
-    if person is None:
-        return {"state": "missing" if own else "none", "id": own[0] if own else None, "saved": None}
-    if own is None or own[0] != person["id"]:
-        with conn.transaction():
-            if person["state"] == "open":          # у locked открытый ключ ляжет, когда секрет откроют
-                _public(conn, _bytes(person["secret"], PERSON_SECRET))
-            _bind(conn, uid, person["id"])
+    with _WRITING:
+        doc = read(state)
+        own = _own(conn)
+        person = doc.get("person") if doc else None
+        if doc is not None and doc["base"] != _base(conn):
+            return {"state": "missing", "id": own[0] if own else None, "saved": None}
+        if person is None:
+            return {"state": "missing" if own else "none", "id": own[0] if own else None, "saved": None}
+        if own is None or own[0] != person["id"]:
+            with conn.transaction():
+                if person["state"] == "open":          # у locked открытый ключ ляжет, когда секрет откроют
+                    _public(conn, _bytes(person["secret"], PERSON_SECRET))
+                _bind(conn, uid, person["id"])
     return {"state": person["state"], "id": person["id"], "saved": person.get("saved")}
 
 
@@ -300,16 +361,17 @@ def make(conn, state: Path | str, uid: uuid.UUID) -> dict:
     """«Сделать»: новые 16 байт, `open`. Только из `none`: ключ в базе без файла — «Ввести ключ» или «Новый ключ».
     Файл пишется раньше строки: служба упала между ними — settle привяжет ключ при следующем чтении."""
     _need_work()
-    found = settle(conn, state, uid)
-    if found["state"] != "none":
-        raise KeyfileError("key_exists", "there is a key here already: enter it or make a new one")
-    secret = secrets.token_bytes(PERSON_SECRET)
-    doc = _fresh(read(state), _base(conn))
-    doc["person"] = _person_open(secret)
-    write(state, doc)
-    with conn.transaction():
-        _public(conn, secret)
-        _bind(conn, uid, doc["person"]["id"])
+    with _WRITING:
+        found = settle(conn, state, uid)
+        if found["state"] != "none":
+            raise KeyfileError("key_exists", "there is a key here already: enter it or make a new one")
+        secret = secrets.token_bytes(PERSON_SECRET)
+        doc = _fresh(read(state), _base(conn))
+        doc["person"] = _person_open(secret)
+        write(state, doc)
+        with conn.transaction():
+            _public(conn, secret)
+            _bind(conn, uid, doc["person"]["id"])
     return view(conn, state, uid)
 
 
@@ -364,7 +426,8 @@ def password_problem(password: str, name: str | None = None) -> dict | None:
 
 class _Guard:
     """Одна проверка пароля за раз; 5 неверных подряд — пауза в минуту. quiet — проверка, пока человек ещё
-    набирает: отказ не считается."""
+    набирает: отказ не считается, и она не встаёт в очередь — идёт другая проверка, ответ busy (429) сразу, без
+    ожидания с занятым соединением базы; окно проверит снова."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -372,21 +435,28 @@ class _Guard:
         self.until = 0.0
 
     def run(self, check, *, quiet: bool = False):
-        with self.lock:
-            now = time.monotonic()
-            if now < self.until:
-                raise KeyfileError("paused", "too many wrong passwords: wait a minute", 429,
-                                   seconds=math.ceil(self.until - now))
-            try:
-                result = check()
-            except keys.KeyProblem:
-                if not quiet:
-                    self.wrong += 1
-                    if self.wrong >= WRONG_LIMIT:
-                        self.wrong, self.until = 0, now + PAUSE
-                raise KeyfileError("wrong_password", "the password does not fit", 400) from None
-            self.wrong = 0
-            return result
+        if not self.lock.acquire(blocking=not quiet):
+            raise KeyfileError("busy", "another password check is running", 429)
+        try:
+            return self._run(check, quiet)
+        finally:
+            self.lock.release()
+
+    def _run(self, check, quiet: bool):
+        now = time.monotonic()
+        if now < self.until:
+            raise KeyfileError("paused", "too many wrong passwords: wait a minute", 429,
+                               seconds=math.ceil(self.until - now))
+        try:
+            result = check()
+        except keys.KeyProblem:
+            if not quiet:
+                self.wrong += 1
+                if self.wrong >= WRONG_LIMIT:
+                    self.wrong, self.until = 0, now + PAUSE
+            raise KeyfileError("wrong_password", "the password does not fit", 400) from None
+        self.wrong = 0
+        return result
 
 
 GUARD = _Guard()
@@ -401,7 +471,7 @@ def _file_fields(document: Any) -> dict | None:
     kdf = document.get("kdf")
     try:
         if document.get("set") != keys.SET or not keys.valid_id(document.get("id")) \
-                or not isinstance(document.get("at"), str) or not isinstance(kdf, dict) \
+                or not _when(document.get("at")) or not isinstance(kdf, dict) \
                 or set(document) != {"format", "set", "id", "at", "kdf", "nonce", "box"} \
                 or set(kdf) != {"name", "memory", "passes", "lanes", "salt"} or kdf["name"] != "argon2id":
             return None
@@ -417,6 +487,17 @@ def _file_fields(document: Any) -> dict | None:
     except (ValueError, KeyError, TypeError):
         return None
     return {k: v for k, v in document.items() if k != "box"}
+
+
+def _when(at: Any) -> bool:
+    """`at` файла ключа — время вида 2026-12-24T05:02:11Z: иначе это не файл ключа, и Argon2id не запускается."""
+    if not isinstance(at, str):
+        return False
+    try:
+        datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
 
 
 def parse_file(data: Any) -> dict:
@@ -483,7 +564,8 @@ def open_file(document: dict, password: Any, *, quiet: bool = False) -> dict:
         uid = uuid.UUID(str(uid)) if uid is not None else None
     except ValueError:
         uid = None
-    crystals = [c for c in inner.get("crystals") or [] if isinstance(c, dict)]
+    listed = inner.get("crystals")
+    crystals = [c for c in listed if isinstance(c, dict)] if isinstance(listed, list) else []
     name = inner.get("name") if isinstance(inner.get("name"), str) else None
     return {"secret": secret, "uid": uid, "name": name, "crystals": crystals}
 
@@ -520,16 +602,19 @@ def saved(conn, state: Path | str, uid: uuid.UUID, document: dict, password: Any
     """POST /identity/saved: пароль из «Ещё раз» открывает тот же документ, id сверяется с секретом здесь, и только
     тогда person.json — `locked`. Другой пароль — wrong_password, файл не принят, секрет остаётся `open`."""
     _need_work()
-    doc = read(state)
-    person = doc.get("person") if doc else None
-    if person is None or person["state"] not in ("open", "locked"):
+    before = _ours(conn, read(state))
+    if before is None or before["state"] not in ("open", "locked"):
         raise KeyfileError("not_open", "there is no unsaved key here")
-    opened_ = open_file(document, password)
-    if keys.derive(opened_["secret"], "identity").id() != person["id"]:
-        raise KeyfileError("changed", "the key changed while the file was being saved: save again")
-    if person["state"] == "open":
-        doc["person"] = _person_locked(document, made=person.get("made"))
-        write(state, doc)
+    opened_ = open_file(document, password)        # Argon2id — до чтения, что пишется: другое окно могло сменить ключ
+    with _WRITING:
+        doc = read(state)
+        person = _ours(conn, doc)
+        if person is None or person["state"] not in ("open", "locked") \
+                or keys.derive(opened_["secret"], "identity").id() != person["id"]:
+            raise KeyfileError("changed", "the key changed while the file was being saved: save again")
+        if person["state"] == "open":
+            doc["person"] = _person_locked(document, made=person.get("made"))
+            write(state, doc)
     return view(conn, state, uid)
 
 
@@ -579,13 +664,19 @@ def words(state: Path | str, password: Any) -> dict:
     return {"id": person["id"], "shown": keys.shown(person["id"]), "words": to_words(secret), "check": asked}
 
 
-def check_words(expected: list[str], asked: list[int], answers: Any) -> dict:
-    """POST /identity/words/check: {"ok": true} или {"ok": false, "n": номер неверного}. Ничего не пишет."""
+def asked_words(shown: dict) -> dict[int, str]:
+    """Что служба держит до проверки: только три спрошенных слова {номер: слово}, не все 12 (они и есть секрет)."""
+    return {n: shown["words"][n - 1] for n in shown["check"]}
+
+
+def check_words(expected: dict[int, str], answers: Any) -> dict:
+    """POST /identity/words/check: {"ok": true} или {"ok": false, "n": номер неверного}. Ничего не пишет. expected —
+    три спрошенных слова (asked_words)."""
     if not isinstance(answers, dict):
         raise KeyfileError("bad_request", "words are required", 400)
-    for n in asked:
+    for n in sorted(expected):
         given = answers.get(str(n), answers.get(n))
-        if not isinstance(given, str) or unicodedata.normalize("NFKD", given).casefold().strip() != expected[n - 1]:
+        if not isinstance(given, str) or unicodedata.normalize("NFKD", given).casefold().strip() != expected[n]:
             return {"ok": False, "n": n}
     return {"ok": True}
 
@@ -601,6 +692,9 @@ def opened(state: Path | str, opener: Any, *, quiet: bool = False) -> bytes:
         raise KeyfileError("no_key", "there is no key here")
     if person["state"] == "open":
         return _bytes(person["secret"], PERSON_SECRET)
+    if isinstance(opener, dict) and opener.get("file") is not None \
+            and parse_file(opener["file"])["id"] != person["id"]:
+        raise KeyfileError("not_own", "this is not your key here", 400)   # чужой id — отказ до Argon2id
     secret = _entered(opener, own=person, quiet=quiet)["secret"]
     if keys.derive(secret, "identity").id() != person["id"]:
         raise KeyfileError("not_own", "this is not your key here", 400)
@@ -648,6 +742,18 @@ def _accepted(conn, id_: str) -> bool:
                         (id_,)).fetchone() is not None
 
 
+def _former_here(conn, uid: uuid.UUID, id_: str) -> bool:
+    """id, который эта база уже пометила replaced (потерян, украден, заменён): нынешним он снова не становится
+    (общая страница, раздел 3: «Старый ключ нынешним не становится: возможно, он украден»)."""
+    return conn.execute("SELECT 1 FROM person_key WHERE person = %s AND crystal IS NULL AND id = %s "
+                        "AND state = 'replaced'", (uid, id_)).fetchone() is not None
+
+
+def _name(conn, uid: uuid.UUID) -> str | None:
+    row = conn.execute("SELECT name FROM person WHERE uid = %s", (uid,)).fetchone()
+    return row[0] if row else None
+
+
 def _person_of(conn, id_: str) -> tuple[uuid.UUID, str | None] | None:
     row = conn.execute("SELECT k.person, p.name FROM person_key k LEFT JOIN person p ON p.uid = k.person "
                        "WHERE k.id = %s ORDER BY k.since DESC LIMIT 1", (id_,)).fetchone()
@@ -677,8 +783,8 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
     Итог (общая страница, раздел 4; «Личность», «Ввести ключ»):
     - тот же id, что здесь: absent или «Ключа здесь нет» — секрет ложится сюда (файл — locked, слова — open);
       locked и слова — open; иначе same_key;
-    - свой id принят где-то — он остаётся, введённый — «раньше»: оба секрета подписывают replace введённый → свой
-      (why merge), введённый забыт, своё состояние прежнее;
+    - свой id принят где-то, или введённый эта база уже пометила replaced, — свой остаётся, введённый — «раньше»: оба
+      секрета подписывают replace введённый → свой (why merge), введённый забыт, своё состояние прежнее;
     - иначе введённый становится своим, прежний (нигде не принятый) — replaced; uid из файла берётся через
       identity.adopt (вопрос «Это вы?», если под ним здесь записи с другим ключом).
     without — «Без пароля»: id из файла (пароль не подошёл) идёт в «Раньше» без подписи.
@@ -695,11 +801,12 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
     if id_ == own_id:
         if here in ("absent", "missing") or (here == "locked" and entered["source"] == "words"):
             if not yes:
-                return {**base, "case": "place", "name": entered["name"], "count": _records(conn, uid)}
+                return {**base, "case": "place", "name": entered["name"] or _name(conn, uid),
+                        "count": _records(conn, uid)}
             _place(conn, state, uid, entered)
             return {**base, "case": "place", "done": True, "identity": view(conn, state, uid)}
         raise KeyfileError("same_key", "this key is already here")
-    if own_id is not None and _accepted(conn, own_id):
+    if own_id is not None and (_accepted(conn, own_id) or _former_here(conn, uid, id_)):
         return _before(conn, state, uid, entered, own_id, own, yes, base)
     # введённый становится своим
     other = entered["uid"]
@@ -717,31 +824,34 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
             out.update(name=question[0], count=question[1])
         return out
     uid = _take_uid(conn, agent, uid, other)
-    doc = _fresh(read(state), _base(conn))
-    doc["person"] = (_person_locked(entered["document"]) if entered["source"] == "file"
-                     else _person_open(entered["secret"]))
-    write(state, doc)
-    with conn.transaction():
-        _public(conn, entered["secret"])
-        _bind(conn, uid, id_, by="import")
+    with _WRITING:
+        doc = _fresh(_for_write(conn, state), _base(conn))
+        doc["person"] = (_person_locked(entered["document"]) if entered["source"] == "file"
+                         else _person_open(entered["secret"]))
+        write(state, doc)
+        with conn.transaction():
+            _public(conn, entered["secret"])
+            _bind(conn, uid, id_, by="import")
     return {**base, "case": case, "done": True, "identity": view(conn, state, uid)}
 
 
 def _place(conn, state, uid: uuid.UUID, entered: dict) -> None:
-    doc = read(state)
-    keep = doc["person"].get("made") if doc and doc.get("person") else None
-    doc = _fresh(doc, _base(conn))
-    doc["person"] = (_person_locked(entered["document"], made=keep) if entered["source"] == "file"
-                     else _person_open(entered["secret"], made=keep))
-    write(state, doc)
-    with conn.transaction():
-        _public(conn, entered["secret"])
-        _bind(conn, uid, entered["id"], by="import")
+    with _WRITING:
+        doc = _for_write(conn, state)
+        mine = _ours(conn, doc)
+        keep = mine.get("made") if mine else None          # made файла другой базы не берётся
+        doc = _fresh(doc, _base(conn))
+        doc["person"] = (_person_locked(entered["document"], made=keep) if entered["source"] == "file"
+                         else _person_open(entered["secret"], made=keep))
+        write(state, doc)
+        with conn.transaction():
+            _public(conn, entered["secret"])
+            _bind(conn, uid, entered["id"], by="import")
 
 
 def _take_uid(conn, agent: str, uid: uuid.UUID, other: uuid.UUID | None) -> uuid.UUID:
     """uid из файла: identity.adopt. Подключённый кристалл знает меня под нынешним (identity_remote) — uid остаётся,
-    второй идёт в person_was. Нынешний после adopt — прежний uid этой базы (person_was)."""
+    второй идёт в person_was. Прежний uid после adopt кладёт в person_was сам adopt (в своей транзакции)."""
     from . import identity
 
     if other is None or other == uid:
@@ -753,7 +863,6 @@ def _take_uid(conn, agent: str, uid: uuid.UUID, other: uuid.UUID | None) -> uuid
             raise KeyfileError(e.code, str(e)) from None
         conn.execute("INSERT INTO person_was (uid, crystal) VALUES (%s, NULL) ON CONFLICT DO NOTHING", (other,))
         return uid
-    conn.execute("INSERT INTO person_was (uid, crystal) VALUES (%s, NULL) ON CONFLICT DO NOTHING", (uid,))
     return other
 
 
@@ -817,32 +926,34 @@ def renew(conn, state: Path | str, uid: uuid.UUID, stolen: bool = False) -> dict
     """«Новый ключ»: новые 16 байт, `open`; ключ компьютера тот же. Прежний секрет лежал открыто — им и новым
     подписан replace (why lost), потом прежний стёрт. stolen — replace не делается («Прежний украден», net-6)."""
     _need_work()
-    found = settle(conn, state, uid)
-    doc = read(state)
-    previous = doc.get("person") if doc and doc["base"] == _base(conn) else None
-    secret = secrets.token_bytes(PERSON_SECRET)
-    fresh = keys.derive(secret, "identity")
-    envelope = None
-    if previous is not None and previous["state"] == "open" and not stolen:
-        old = keys.derive(_bytes(previous["secret"], PERSON_SECRET), "identity")
-        claim = {"what": "replace", "at": _iso(_now()), "uid": str(uid), "from": old.id(), "to": fresh.id(),
-                 "why": "lost"}
-        envelope = keys.sign_claim(old, claim, pair_to=fresh)
-    doc = _fresh(doc, _base(conn))
-    doc["person"] = _person_open(secret)
-    write(state, doc)
-    with conn.transaction():
-        _public(conn, secret)
-        old_id = found["id"]
-        _bind(conn, uid, fresh.id())
-        if envelope is not None and old_id is not None:
-            conn.execute("UPDATE person_key SET next_signed = %s, next_sig = %s, next_sig_to = %s "
-                         "WHERE person = %s AND crystal IS NULL AND id = %s",
-                         (envelope["signed"], keys.unb64url(envelope["sig"]), keys.unb64url(envelope["sig_to"]),
-                          uid, old_id))
-        if stolen and old_id is not None:
-            conn.execute("UPDATE person_key SET stolen = true WHERE person = %s AND crystal IS NULL AND id = %s",
-                         (uid, old_id))
+    with _WRITING:
+        found = settle(conn, state, uid)
+        doc = _for_write(conn, state)
+        previous = _ours(conn, doc)
+        secret = secrets.token_bytes(PERSON_SECRET)
+        fresh = keys.derive(secret, "identity")
+        envelope = None
+        if previous is not None and previous["state"] == "open" and not stolen:
+            old = keys.derive(_bytes(previous["secret"], PERSON_SECRET), "identity")
+            claim = {"what": "replace", "at": _iso(_now()), "uid": str(uid), "from": old.id(), "to": fresh.id(),
+                     "why": "lost"}
+            envelope = keys.sign_claim(old, claim, pair_to=fresh)
+        doc = _fresh(doc, _base(conn))
+        doc["person"] = _person_open(secret)
+        # файл — последним в транзакции: сбой строки или записи откатывает всё, прежний секрет и замена целы
+        with conn.transaction():
+            _public(conn, secret)
+            old_id = found["id"]
+            _bind(conn, uid, fresh.id())
+            if envelope is not None and old_id is not None:
+                conn.execute("UPDATE person_key SET next_signed = %s, next_sig = %s, next_sig_to = %s "
+                             "WHERE person = %s AND crystal IS NULL AND id = %s",
+                             (envelope["signed"], keys.unb64url(envelope["sig"]), keys.unb64url(envelope["sig_to"]),
+                              uid, old_id))
+            if stolen and old_id is not None:
+                conn.execute("UPDATE person_key SET stolen = true WHERE person = %s AND crystal IS NULL AND id = %s",
+                             (uid, old_id))
+            write(state, doc)
     return view(conn, state, uid)
 
 
@@ -868,7 +979,10 @@ class Windows:
     def get(self, value: Any, purpose: str) -> dict:
         with self.lock:
             entry = self.open_.get(value) if isinstance(value, str) else None
-            if entry is None or entry["for"] != purpose or entry["until"] <= time.monotonic():
+            if entry is not None and entry["until"] <= time.monotonic():
+                del self.open_[value]                  # истёкшее — вон сразу: данных окна (слов) в памяти не остаётся
+                entry = None
+            if entry is None or entry["for"] != purpose:
                 raise KeyfileError("window", "open the window again", 403)
             return entry["data"]
 

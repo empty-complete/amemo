@@ -12,7 +12,7 @@ import { IconButton } from "../../../ui/IconButton";
 import { InfoTip } from "../../../ui/InfoTip";
 import { Icon } from "../../../ui/icons";
 import { useCopy } from "../../../ui/useCopy";
-import { IDENTITY, type KeyState, keyError, type Identity as Shown } from "./api";
+import { IDENTITY, isStale, type KeyState, keyError, type Identity as Shown } from "./api";
 import { EnterKey } from "./EnterKey";
 import { NewKey } from "./NewKey";
 import { SaveKey } from "./SaveKey";
@@ -44,6 +44,10 @@ export function Identity() {
   const make = useMutation({
     mutationFn: async () => data(await api.POST("/identity/make")),
     onSuccess: (next) => settle(next, ""),
+    // a key made in another tab: the row was out of date — read it again, say nothing
+    onError: (e) => {
+      if (isStale(e)) void qc.invalidateQueries({ queryKey: IDENTITY });
+    },
   });
   if (me.isError)
     return (
@@ -58,14 +62,17 @@ export function Identity() {
   const state: KeyState = me.data.key?.state ?? "none";
   const shown = me.data.shown ?? "";
   const was = me.data.was ?? [];
-  const saved = me.data.key?.saved
-    ? new Intl.DateTimeFormat(i18n.language, {
-        day: "numeric",
-        month: "long",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date(me.data.key.saved))
-    : "";
+  const savedAt = me.data.key?.saved ? new Date(me.data.key.saved) : null;
+  // a date that is not a date (a key file made by another tool) shows nothing rather than failing the Profile
+  const saved =
+    savedAt && !Number.isNaN(savedAt.getTime())
+      ? new Intl.DateTimeFormat(i18n.language, {
+          day: "numeric",
+          month: "long",
+          hour: "2-digit",
+          minute: "2-digit",
+        }).format(savedAt)
+      : "";
   const words: Record<KeyState, string> = {
     none: t("identity.none"),
     open: t("identity.open"),

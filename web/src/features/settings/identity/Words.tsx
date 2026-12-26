@@ -1,10 +1,11 @@
 // «12 слов»: the password of the saved key, then the words with numbers and the id, then three of them written back.
 // The window changes nothing, before «Готово» or after: the key stays locked, the file stays good.
 import { Button } from "@heroui/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
-import { keyError, keyWindow } from "./api";
+import { ApiError } from "../../../api/errors";
+import { keyError, withWindow } from "./api";
 import { KeyDialog } from "./KeyDialog";
 
 type Shown = { id: string; shown: string; words: string[]; check: number[] };
@@ -18,15 +19,19 @@ export function Words({ onClose }: { onClose: () => void }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [failure, setFailure] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    keyWindow("words").then(setWin, (e) => setFailure(keyError(e, t)));
-  }, [t]);
   const open = async () => {
-    if (!win || !password) return;
+    if (!password) return;
     setBusy(true);
     setFailure("");
     try {
-      setShown(data(await api.POST("/identity/words", { body: { window: win, opener: { password } } })));
+      // the value is taken at the press; the check of three words uses the same one
+      let used = "";
+      const result = await withWindow("words", async (value) => {
+        used = value;
+        return data(await api.POST("/identity/words", { body: { window: value, opener: { password } } }));
+      });
+      setWin(used);
+      setShown(result);
       setPassword("");
       setStep("words");
     } catch (e) {
@@ -44,7 +49,13 @@ export function Words({ onClose }: { onClose: () => void }) {
       if (result.ok) onClose();
       else setFailure(t("identity.word_wrong", { n: result.n }));
     } catch (e) {
-      setFailure(keyError(e, t));
+      if (e instanceof ApiError && e.code === "window") {
+        // the ten minutes ran out while the words were written down: the three words died with the value; the
+        // password step again, without a line
+        setShown(null);
+        setAnswers({});
+        setStep("password");
+      } else setFailure(keyError(e, t));
     } finally {
       setBusy(false);
     }
@@ -61,7 +72,7 @@ export function Words({ onClose }: { onClose: () => void }) {
             {t("identity.cancel")}
           </Button>
           {step === "password" && (
-            <Button size="sm" isPending={busy} isDisabled={!win || !password} onPress={() => void open()}>
+            <Button size="sm" isPending={busy} isDisabled={!password} onPress={() => void open()}>
               {t("identity.next")}
             </Button>
           )}

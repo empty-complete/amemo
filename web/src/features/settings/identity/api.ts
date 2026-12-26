@@ -14,9 +14,35 @@ export const MIN_PASSWORD = 12;
 
 export const IDENTITY = ["identity"] as const;
 
-export async function keyWindow(purpose: "save" | "words" | "enter" | "new"): Promise<string> {
+export type Purpose = "save" | "words" | "enter" | "new";
+
+export async function keyWindow(purpose: Purpose): Promise<string> {
   return data(await api.POST("/identity/window", { body: { for: purpose } })).window;
 }
+
+/** The ten-minute value is the service's business, never the person's: it is taken at the press, and when the
+ * service says it ran out (`window`) a new one is taken and the request goes once more, without a line. */
+export async function withWindow<T>(
+  purpose: Purpose,
+  run: (win: string) => Promise<T>,
+  held?: { current: string | null },
+): Promise<T> {
+  const win = held?.current ?? (await keyWindow(purpose));
+  if (held) held.current = win;
+  try {
+    return await run(win);
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "window") throw e;
+    const again = await keyWindow(purpose);
+    if (held) held.current = again;
+    return run(again);
+  }
+}
+
+/** Refusals that mean the Profile is out of date (a key made in another tab, changed between two steps): read
+ * GET /identity again and show nothing. */
+export const STALE = new Set(["key_exists", "changed", "not_open", "not_saved"]);
+export const isStale = (e: unknown) => e instanceof ApiError && STALE.has(e.code ?? "");
 
 /** amemo-key-K7QF.json: the first four characters of the shown id. */
 export const fileName = (shown: string) => `amemo-key-${shown.slice(0, 4)}.json`;
@@ -27,16 +53,23 @@ export const length = (password: string) => [...password.normalize("NFC")].lengt
 /** The key file into the place the person picks; false — the save window was cancelled. */
 export function saveKeyFile(win: string, shown: string, password?: string): Promise<boolean> {
   const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
-  return saveFile(`${origin}/api/v1/identity/save`, fileName(shown), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(password === undefined ? { window: win } : { window: win, password }),
-  });
+  return saveFile(
+    `${origin}/api/v1/identity/save`,
+    fileName(shown),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(password === undefined ? { window: win } : { window: win, password }),
+    },
+    true, // the service judges the password first: the system save window opens only with the file in hand
+  );
 }
 
-/** The refusal in the words of the plan table; anything else — the usual error text. */
+/** The refusal in the words of the plan table; "" — nothing to say (the window value, a stale Profile, a check
+ * that is still running); anything else — the usual error text. */
 export function keyError(e: unknown, t: TFunction): string {
   if (e instanceof ApiError) {
+    if (isStale(e) || e.code === "window" || e.code === "busy") return "";
     const n = e.extra.n as number | undefined;
     const count = e.extra.count as number | undefined;
     switch (e.code) {
@@ -58,6 +91,8 @@ export function keyError(e: unknown, t: TFunction): string {
         return t("identity.short", { count });
       case "no_work":
         return t("identity.no_work");
+      case "paused":
+        return t("identity.paused");
     }
   }
   return errorText(e, t("region.offline"));

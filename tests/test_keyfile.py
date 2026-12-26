@@ -851,8 +851,10 @@ def test_crystals_that_are_not_a_list_do_not_fail_the_file(kb, state, me):
 @pytest.mark.skipif(os.name != "posix", reason="права папки — POSIX")
 def test_a_keys_folder_open_to_others_is_named_in_the_log_and_the_check(kb, state, me, monkeypatch, caplog, dsn):
     """KF-7: chmod ничего не сделал (WSL на диске Windows) — одна строка в журнале и поле --check с папкой."""
-    from amemo import settings, updates
+    from amemo import db, settings, updates
 
+    monkeypatch.setattr(updates, "preload", lambda: [])          # поле --check, не весь пакет и не миграции
+    monkeypatch.setattr(db, "rehearse", lambda conn: [])
     keyfile.folder(state).mkdir(parents=True, mode=0o755)
     keyfile.folder(state).chmod(0o755)
     monkeypatch.setattr(keyfile.os, "chmod", lambda *a, **k: None)

@@ -520,10 +520,10 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
     except RemoteError as e:
         if e.code == "identity_mismatch":
             # приглашение устройства другого человека: этот amemo — тот же человек под другим id. Отказ — до того,
-            # как код потрачен: после amemo identity adopt тот же код подходит
-            raise RemoteError("this invitation is for another device of a person with another id: run amemo "
-                              "identity adopt <their id> here first (Settings: This is me on another machine), then "
-                              "connect again with the same code", code="identity_mismatch", status=409) from None
+            # как код потрачен: после «Ввести ключ» с файлом ключа первого устройства тот же код подходит
+            raise RemoteError("this invitation is for another device of a person with another id: enter the key file "
+                              "of the first device here first (Settings, Profile: Enter key), then connect again "
+                              "with the same code", code="identity_mismatch", status=409) from None
         # обрыв, оборванное или чужое тело, 5xx (фронт без службы за ним): сервер мог принять код, а ответ не дошёл
         if e.code not in ("unreachable", "bad_answer") and e.status < 500:
             raise

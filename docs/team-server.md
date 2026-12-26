@@ -189,8 +189,8 @@ docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo 
   never used. The browser page keeps its person id with the code for the session, so pressing Join again there does
   the same. Later, or from another device, the code is used up: ask the administrator for a device invitation.
 - A device invitation pasted into the amemo of another computer that still has its own id is refused before the code
-  is used: press «Это я на другой машине» (This is me on another machine) in Settings there with the member's id
-  first, then connect again with the same code.
+  is used: in Settings there, enter the key file of the first device first («Ввести ключ», Enter key: the file
+  carries the member's id), then connect again with the same code.
 
 ### When someone joined under another person's id
 
