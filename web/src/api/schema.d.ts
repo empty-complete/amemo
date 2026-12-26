@@ -657,6 +657,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Копии: 214 файлов, 3,1 ГБ»: copies in the store, one per fingerprint, and their size (lit-10b) */
+        get: operations["documentCopies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/copies/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Before «Убрать копии»: how many go («Уберём 180.»), how many exist nowhere else («34 больше нигде нет.») and the drives the files stay on («Останутся на дисках: C:, D:.»); nothing is written (lit-10b) */
+        get: operations["documentCopiesPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/copies/remove": {
         parameters: {
             query?: never;
@@ -3653,6 +3687,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/backups/outside": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files a backup without «С файлами» leaves outside: the notice «Бэкап без файлов: 4 812.» (lit-10b) */
+        get: operations["backupOutside"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Сделать бэкап» from the screen, only the person: a full snapshot; with_files («С файлами», off by default) carries the files from their places, and after a restore they are copies (lit-10b) */
+        post: operations["backupSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backups": {
         parameters: {
             query?: never;
@@ -4848,7 +4916,7 @@ export interface paths {
         /** Own amemo: the own requests; a waiting one whose time came is asked once (POST /asks/look of its server). Only a person. Off on a team server */
         get: operations["listAsked"];
         put?: never;
-        /** On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person */
+        /** On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person */
         post: operations["postAsk"];
         delete?: never;
         options?: never;
@@ -4865,7 +4933,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404 */
+        /** A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404; 30 requests a minute per address (429 too_many_requests) */
         post: operations["lookAsk"];
         delete?: never;
         options?: never;
@@ -4882,7 +4950,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A team server: «Отозвать» by the hash; an accepted request loses its unused invitation */
+        /** A team server: «Отозвать» by the hash; an accepted request loses its unused invitation; 30 requests a minute per address (429 too_many_requests) */
         post: operations["withdrawAsk"];
         delete?: never;
         options?: never;
@@ -4916,7 +4984,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person */
+        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted; 409 rebuilt_question (name) — the answer goes again as rebuilt true or false. Only a person */
         post: operations["connectAsked"];
         delete?: never;
         options?: never;
@@ -13423,6 +13491,55 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentCopies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        files: number;
+                        bytes: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCopiesPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        will: number;
+                        nowhere: number;
+                        drives: string[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentCopiesRemove: {
         parameters: {
             query?: never;
@@ -19373,6 +19490,62 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    backupOutside: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        outside_files: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    backupSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    with_files?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        created_at: string;
+                        outside_files: number;
+                        carried: number;
+                        missing: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listBackups: {
         parameters: {
             query?: never;
@@ -21729,6 +21902,7 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     keep?: "full" | "brief";
+                    rebuilt?: boolean | null;
                 };
             };
         };

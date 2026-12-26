@@ -78,6 +78,22 @@ def test_p5_19_a_file_held_by_an_old_edition_gets_no_second_record(kb, store, do
     assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == before and cards_count(kb) == 0
 
 
+def test_an_edition_without_edition_of_is_a_row_of_its_own_and_can_be_removed(kb, store, docs, tmp_path):
+    """cards-page-6: the file of such an edition was held, so neither it nor the edition gave a row (5.9)."""
+    file = pdf(tmp_path / "sp20.pdf", text="СП 20.13330.2016 Нагрузки и воздействия.")
+    v = objects.add_file(kb, store, file, agent=PERSON).version
+    edition = {"ref": "@e", "kind": "edition", "label": {"ru": "СП 20.13330.2016 с изм. 1–6"},
+               "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest}]}
+    result = check.submit(kb, store, docs, [Proposal("atom", edition)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    edition_id = str(result.records[0]["record_id"])
+    [row] = rows(kb, store, q="СП 20")["items"]
+    assert (row["id"], row["status"], row["object"]) == (edition_id, None, str(v.object_id))
+    with visibility.using([r[0] for r in kb.execute("SELECT id FROM crystal")]):
+        assert document_list.remove(kb, [edition_id], agent=PERSON) == {"removed": 1}
+    assert rows(kb, store, q="СП 20")["items"] == []
+
+
 def test_a_file_edited_in_place_and_added_again_is_the_next_version_of_its_document(kb, store, docs, tmp_path):
     file = pdf(tmp_path / "a.pdf", text="Первая редакция документа.")
     first = objects.add_file(kb, store, file, agent=PERSON).version

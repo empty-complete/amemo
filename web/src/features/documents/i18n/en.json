@@ -269,6 +269,29 @@
     "parts": {
       "pages": "Pages"
     },
+    "copies": {
+      "count_one": "Copies: {{count}} file, {{size}}",
+      "count_other": "Copies: {{count}} files, {{size}}",
+      "count_few": "Copies: {{count}} files, {{size}}",
+      "count_many": "Copies: {{count}} files, {{size}}",
+      "do": {
+        "remove": "Remove copies",
+        "confirm": "Remove"
+      },
+      "will": "{{count}} will be removed.",
+      "nowhere": "{{count}} exist nowhere else.",
+      "drives": "They stay on drives: {{drives}}."
+    },
+    "backup": {
+      "do": {
+        "with_files": "With files",
+        "make": "Back up",
+        "ok": "Got it"
+      },
+      "outside": "Files outside the backup: {{count}}",
+      "text": "The backup holds document text.",
+      "notice": "Backup without files: {{count}}."
+    },
     "export": {
       "latex": "LaTeX · .bib",
       "zotero": "Zotero · .json",

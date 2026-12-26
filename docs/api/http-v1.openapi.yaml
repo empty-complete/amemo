@@ -588,6 +588,22 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/copies:
+    get:
+      summary: "«Копии: 214 файлов, 3,1 ГБ»: copies in the store, one per fingerprint, and their size (lit-10b)"
+      operationId: documentCopies
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["files", "bytes"], "properties": {"files": {"type": "integer"}, "bytes": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/copies/preview:
+    get:
+      summary: "Before «Убрать копии»: how many go («Уберём 180.»), how many exist nowhere else («34 больше нигде нет.») and the drives the files stay on («Останутся на дисках: C:, D:.»); nothing is written (lit-10b)"
+      operationId: documentCopiesPreview
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["will", "nowhere", "drives"], "properties": {"will": {"type": "integer"}, "nowhere": {"type": "integer"}, "drives": {"type": "array", "items": {"type": "string"}}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/copies/remove:
     post:
       summary: "«Убрать копии»: a work with a count and «Стоп»; each copy goes by the rule of «Убрать копию», a copy that exists nowhere else is counted as failed and stays (lit-10a)"
@@ -3999,6 +4015,23 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Base" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /backups/outside:
+    get:
+      summary: "Files a backup without «С файлами» leaves outside: the notice «Бэкап без файлов: 4 812.» (lit-10b)"
+      operationId: backupOutside
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["outside_files"], "properties": {"outside_files": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /backups/snapshot:
+    post:
+      summary: "«Сделать бэкап» from the screen, only the person: a full snapshot; with_files («С файлами», off by default) carries the files from their places, and after a restore they are copies (lit-10b)"
+      operationId: backupSnapshot
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"with_files": {"type": "boolean"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["name", "created_at", "outside_files", "carried", "missing"], "properties": {"name": {"type": "string"}, "created_at": {"type": "string"}, "outside_files": {"type": "integer"}, "carried": {"type": "integer"}, "missing": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /backups:
     get:
       tags: [base]
@@ -5188,7 +5221,7 @@ paths:
       tags: [team]
       operationId: postAsk
       security: [{}]
-      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
+      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
       requestBody:
         required: true
         content:
@@ -5217,7 +5250,7 @@ paths:
       tags: [team]
       operationId: lookAsk
       security: [{}]
-      summary: "A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404"
+      summary: "A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404; 30 requests a minute per address (429 too_many_requests)"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }
@@ -5230,7 +5263,7 @@ paths:
       tags: [team]
       operationId: withdrawAsk
       security: [{}]
-      summary: "A team server: «Отозвать» by the hash; an accepted request loses its unused invitation"
+      summary: "A team server: «Отозвать» by the hash; an accepted request loses its unused invitation; 30 requests a minute per address (429 too_many_requests)"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }
@@ -5252,9 +5285,9 @@ paths:
     post:
       tags: [team]
       operationId: connectAsked
-      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person"
+      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted; 409 rebuilt_question (name) — the answer goes again as rebuilt true or false. Only a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] } } } } } }
+      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] }, rebuilt: { type: [boolean, "null"] } } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal], properties: { name: { type: string }, crystal: { type: object }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
