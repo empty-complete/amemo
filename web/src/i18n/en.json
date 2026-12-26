@@ -1575,6 +1575,9 @@
       "507": "No space left"
     },
     "code": {
+      "kept_in_full": "The crystal is kept in full.",
+      "not_opened": "Open the record first.",
+      "left_out": "Not everything goes into your version.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
       "bad_request": "Bad request",
@@ -2486,8 +2489,8 @@
     "rejected": "not accepted: {{count}}",
     "menu": "Actions for the crystal “{{name}}”",
     "now": "Exchange now",
-    "sync_on": "Turn synchronisation on",
-    "sync_off": "Turn synchronisation off",
+    "sync_on": "Keep in full",
+    "sync_off": "Keep in brief",
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
     "team_open": "Team",

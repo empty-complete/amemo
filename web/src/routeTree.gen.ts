@@ -30,6 +30,7 @@ import { Route as EntityRefRouteImport } from './routes/entity/$ref'
 import { Route as LabCrystalRouteImport } from './routes/lab.crystal'
 import { Route as ObjectIdRouteImport } from './routes/object/$id'
 import { Route as ReviewItemIdRouteImport } from './routes/review_.$itemId'
+import { Route as FarCrystalWireRouteImport } from './routes/far.$crystal.$wire'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -136,6 +137,11 @@ const ReviewItemIdRoute = ReviewItemIdRouteImport.update({
   path: '/review/$itemId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FarCrystalWireRoute = FarCrystalWireRouteImport.update({
+  id: '/far/$crystal/$wire',
+  path: '/far/$crystal/$wire',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -159,6 +165,7 @@ export interface FileRoutesByFullPath {
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review/$itemId': typeof ReviewItemIdRoute
+  '/far/$crystal/$wire': typeof FarCrystalWireRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -182,6 +189,7 @@ export interface FileRoutesByTo {
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review/$itemId': typeof ReviewItemIdRoute
+  '/far/$crystal/$wire': typeof FarCrystalWireRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -206,6 +214,7 @@ export interface FileRoutesById {
   '/lab/crystal': typeof LabCrystalRoute
   '/object/$id': typeof ObjectIdRoute
   '/review_/$itemId': typeof ReviewItemIdRoute
+  '/far/$crystal/$wire': typeof FarCrystalWireRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -231,6 +240,7 @@ export interface FileRouteTypes {
     | '/lab/crystal'
     | '/object/$id'
     | '/review/$itemId'
+    | '/far/$crystal/$wire'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -254,6 +264,7 @@ export interface FileRouteTypes {
     | '/lab/crystal'
     | '/object/$id'
     | '/review/$itemId'
+    | '/far/$crystal/$wire'
   id:
     | '__root__'
     | '/'
@@ -277,6 +288,7 @@ export interface FileRouteTypes {
     | '/lab/crystal'
     | '/object/$id'
     | '/review_/$itemId'
+    | '/far/$crystal/$wire'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -301,6 +313,7 @@ export interface RootRouteChildren {
   LabCrystalRoute: typeof LabCrystalRoute
   ObjectIdRoute: typeof ObjectIdRoute
   ReviewItemIdRoute: typeof ReviewItemIdRoute
+  FarCrystalWireRoute: typeof FarCrystalWireRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -452,6 +465,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReviewItemIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/far/$crystal/$wire': {
+      id: '/far/$crystal/$wire'
+      path: '/far/$crystal/$wire'
+      fullPath: '/far/$crystal/$wire'
+      preLoaderRoute: typeof FarCrystalWireRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -477,6 +497,7 @@ const rootRouteChildren: RootRouteChildren = {
   LabCrystalRoute: LabCrystalRoute,
   ObjectIdRoute: ObjectIdRoute,
   ReviewItemIdRoute: ReviewItemIdRoute,
+  FarCrystalWireRoute: FarCrystalWireRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -298,13 +298,14 @@ def kept(conn: psycopg.Connection, crystal_id) -> dict:
     """The page of a crystal as it is kept here: the page of a connected crystal from remote.about, or one built
     from the copy (name, number of records, frequent tags) when the server has no about."""
     cid = _uuid(crystal_id, "crystal")
-    row = conn.execute("SELECT r.about, r.url, cr.name, r.role FROM crystal cr LEFT JOIN remote r ON r.crystal = cr.id "
-                       "WHERE cr.id = %s", (cid,)).fetchone()
+    row = conn.execute("SELECT r.about, r.url, cr.name, r.role, r.sync FROM crystal cr LEFT JOIN remote r "
+                       "ON r.crystal = cr.id WHERE cr.id = %s", (cid,)).fetchone()
     if row is None:
         raise AboutError(f"no crystal {cid}", code="crystal_not_found", status=404)
-    stored, url, name, role = row
+    stored, url, name, role, synced = row
+    brief = synced is False                          # «кратко» (net-9): connected, no copy here
     if stored:
-        return {**stored, "role": role, "url": url, "kept": True}
+        return {**stored, "role": role, "url": url, "kept": True, "brief": brief}
     records = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status NOT IN "
                            "('rejected', 'retracted', 'superseded')", (cid,)).fetchone()[0]
     tags = [{"name": t, "tag": t, "n": n} for t, n in conn.execute(
@@ -313,7 +314,7 @@ def kept(conn: psycopg.Connection, crystal_id) -> dict:
         "GROUP BY t ORDER BY count(*) DESC, t LIMIT %s", (cid, TOPICS_MAX))]
     return {"crystal": {"id": str(cid), "name": name}, "about": None, "chosen": [], "topics": tags,
             "records": records, "counted_at": None, "owner": None, "moved": None, "hash": None, "role": role,
-            "url": url, "kept": True, "fetched_at": None}
+            "url": url, "kept": True, "fetched_at": None, "brief": brief}
 
 
 def store(conn: psycopg.Connection, crystal_id, fetched: dict) -> dict:

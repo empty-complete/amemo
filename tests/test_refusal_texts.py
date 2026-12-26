@@ -33,6 +33,8 @@ def _codes() -> dict[str, str]:
                 code = args[1]
             elif name == "SyncError" and code:
                 code = code if kw.get("status", 409 if rel == "amemo/sync.py" else 400) in (403, 409) else None
+            elif name == "FarError" and code:
+                code = code if kw.get("status", 400) in (403, 409) else None
             elif name == "VersionError" and code:
                 code = code if kw.get("status", 409) in (403, 409) else None
             elif name == "RemoteError" and code:

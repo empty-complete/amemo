@@ -1449,6 +1449,7 @@ paths:
         - { name: about, in: query, schema: { type: string }, description: "В пределах записи: atm:<UUID или ключ> (ent: — тот же адрес) — записи о ней и о её частях (part_of, до трёх уровней вниз). Нет такой записи — 404" }
         - { $ref: "#/components/parameters/AuthorScope" }
         - { $ref: "#/components/parameters/Crystal" }
+        - { name: quiet, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "A search of a crystal kept in brief (net-9): no retrieval row and no line of the query journal. An older server ignores it" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SearchResult" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -4573,6 +4574,79 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPublic" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/far/records:
+    get:
+      tags: [sync]
+      operationId: listFarRecords
+      summary: "«Кратко» (net-9): a page of the list of a topic of a crystal kept in brief, from its server (a click); nothing is kept. state: fresh, no_connection or closed. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: tag, in: query, required: false, schema: { type: string } }, { name: folder, in: query, required: false, schema: { type: string } }, { name: cursor, in: query, required: false, schema: { type: string } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/records/{wire}:
+    get:
+      tags: [sync]
+      operationId: getFarRecord
+      summary: "A record of a crystal kept in brief, from its server; the page is kept (at most 200 a crystal). kept=1 — only the kept page. A failed request shows the kept page with state no_connection, gone or closed. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: wire, in: path, required: true, schema: { type: string, format: uuid } }, { name: kept, in: query, required: false, schema: { type: string, enum: ["1"] } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarRecord" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/records/{wire}/own:
+    post:
+      tags: [sync]
+      operationId: ownFarRecord
+      summary: "«Своя версия» from the kept page: links and sources that cannot be taken are named first — without sure, 409 left_out with links and sources, nothing written. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: wire, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { crystal: { type: [string, "null"], format: uuid }, sure: { type: boolean, default: false } } } } }
+      responses:
+        "200": { description: The own version was there, content: { application/json: { schema: { $ref: "#/components/schemas/FarOwn" } } } }
+        "201": { description: Made, content: { application/json: { schema: { $ref: "#/components/schemas/FarOwn" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/recent:
+    get:
+      tags: [sync]
+      operationId: listFarRecent
+      summary: "«Недавние»: the kept pages of a crystal kept in brief, newest first; no request to the server. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { type: object, required: [wire, opened_at], properties: { wire: { type: string, format: uuid }, label: { type: [string, "null"] }, opened_at: { type: string, format: date-time } } } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/far/objects/{digest}:
+    get:
+      tags: [sync]
+      operationId: getFarObject
+      summary: "A file of a source of a crystal kept in brief, from its server; not kept here. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: digest, in: path, required: true, schema: { type: string } }]
+      responses:
+        "200": { description: The file, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /search/far:
+    get:
+      tags: [sync]
+      operationId: farSearchNames
+      summary: "The crystals kept in brief a search in others would ask («Запрос увидят: …»), with their kept topics; no request. Only a person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [crystals], properties: { crystals: { type: array, items: { type: object, required: [id, name, topics], properties: { id: { type: string, format: uuid }, name: { type: string }, topics: { type: array, items: { type: string } } } } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [sync]
+      operationId: farSearch
+      summary: "«Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [q], properties: { q: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarSearch" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /team/settings:
     get:
       tags: [team]
@@ -4814,6 +4888,7 @@ paths:
                 rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
                 name: { type: [string, "null"], description: "The field «Имя»: the join sends it and it becomes the name of the Profile; when the server answers with another name (a device invitation keeps it), it goes with the first exchange" }
                 everywhere: { type: boolean, default: false, description: "The line «Имя изменится везде.» was under the field: the new name goes to the other servers too" }
+                keep: { type: string, enum: [full, brief], default: full, description: "«Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks" }
       responses:
         "201":
           description: Connected
@@ -5864,6 +5939,48 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    FarList:
+      type: object
+      required: [items, state]
+      properties:
+        items: { type: array, items: { type: object, required: [wire], properties: { wire: { type: string, format: uuid }, label: { type: [string, "null"] }, kind: { type: [string, "null"] }, recorded_at: { type: [string, "null"] } } } }
+        next_cursor: { type: [string, "null"] }
+        total: { type: [integer, "null"] }
+        state: { type: string, enum: [fresh, no_connection, closed, gone] }
+    FarRecord:
+      type: object
+      required: [crystal, wire, state, kept]
+      properties:
+        crystal: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+        wire: { type: string, format: uuid }
+        page: { type: [object, "null"], additionalProperties: true, description: "The record view of the server without open_items, usefulness, merge, distinct and versions" }
+        state: { type: string, enum: [fresh, kept, no_connection, gone, closed] }
+        kept: { type: boolean }
+        opened_at: { type: [string, "null"], format: date-time }
+        own: { type: [string, "null"], description: "The own version here, atm:<UUID>" }
+    FarOwn:
+      type: object
+      required: [ref, created]
+      properties:
+        ref: { type: string }
+        created: { type: boolean }
+        status: { type: [string, "null"] }
+        answer: { type: [string, "null"] }
+        kind_changed: { type: [string, "null"] }
+    FarSearch:
+      type: object
+      required: [q, groups]
+      properties:
+        q: { type: string }
+        groups:
+          type: array
+          items:
+            type: object
+            required: [crystal, state, items]
+            properties:
+              crystal: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } }
+              state: { type: string, enum: [fresh, no_connection, closed] }
+              items: { type: array, items: { type: object, required: [wire], properties: { wire: { type: string, format: uuid }, label: { type: [string, "null"] }, snippet: { type: [string, "null"] }, kind: { type: [string, "null"] } } } }
     TeamDefinition:
       type: object
       additionalProperties: false
@@ -7294,6 +7411,7 @@ components:
       description: "The page of a crystal (net-8)"
       required: [crystal, about, topics, records]
       properties:
+        brief: { type: boolean, description: "Kept in brief (net-9): connected, no copy here; topics and records are read by clicks" }
         crystal: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
         about: { type: [string, "null"] }
         chosen: { type: array, items: { type: string } }

@@ -244,7 +244,9 @@ async def remote_connect(request: Request) -> JSONResponse:
     made = await _call(request, lambda conn: api.remote_connect(
         conn, agent=request.state.agent, url=body.get("url"), code=body.get("code"), label=body.get("label"),
         moved=body.get("moved", False), rebuilt=body.get("rebuilt"), name=body.get("name"),
-        everywhere=body.get("everywhere", False)))
+        everywhere=body.get("everywhere", False), keep=body.get("keep", "full")))
+    if made.get("keep") == "brief":                  # «кратко»: no copy, no first exchange (net-9)
+        return JSONResponse(made, status_code=201)
     sync.BUSY.add(made["name"])
     threading.Thread(target=_first_exchange, args=(request.app, made["name"]), daemon=True,
                      name=f"amemo-first-exchange-{made['name']}").start()

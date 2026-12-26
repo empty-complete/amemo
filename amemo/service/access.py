@@ -266,6 +266,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
+    # «кратко» (net-9, amemo/service/http_far.py): a crystal kept without its copy, read by a person's click
+    ("GET", f"{V}/crystals/{{id}}/far/records"): LOC, ("GET", f"{V}/crystals/{{id}}/far/records/{{wire}}"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/far/records/{{wire}}/own"): LOC, ("GET", f"{V}/crystals/{{id}}/far/recent"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/far/objects/{{digest}}"): LOC, ("GET", f"{V}/search/far"): LOC,
+    ("POST", f"{V}/search/far"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,
