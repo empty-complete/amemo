@@ -48,6 +48,8 @@ const screens = [
   ["record", `/ui/atom/${fact}`, 3000],
   ["review", `/ui/review/${item.id}${reviewTab}`, 3000],
   ["card", `/ui/atom/${card}`, 3000],
+  // кристаллы в настройках: список, «Подключить кристалл», переезд из других приложений, проекты
+  ["crystals", "/ui/settings", 2000, (page) => page.locator('button[data-sec="storage"]').click()],
 ];
 
 // сессия агента (tools/readme_agent_session.py): настоящие вызовы MCP, нарисованные как окно терминала
@@ -190,9 +192,13 @@ for (const theme of ["light", "dark"]) {
     [lang, theme],
   );
   const page = await ctx.newPage();
-  for (const [name, path, settle] of screens) {
+  for (const [name, path, settle, open] of screens) {
     await page.goto(base + path);
     await page.waitForLoadState("networkidle");
+    if (open) {
+      await open(page);
+      await page.waitForLoadState("networkidle");
+    }
     await page.waitForTimeout(settle);
     // панели с прокруткой (пункт проверки сам листает к цитате) — к началу, чтобы был виден заголовок
     await page.evaluate(() => {
