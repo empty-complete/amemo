@@ -60,6 +60,8 @@ import { Exposure, needsExposure } from "../versions/Exposure";
 
 const SourceView = lazy(() => import("./SourceView"));
 const MergeDialog = lazy(() => import("./MergeDialog"));
+/** A record of kind document opens as a card (literature, lit-18): its own screen, loaded on request. */
+const CardPage = lazy(() => import("../documents/card/CardPage"));
 
 type View = components["schemas"]["RecordView"];
 export type RecordMode = "human" | "source" | "agent" | "versions";
@@ -859,5 +861,11 @@ export function RecordPage({
       />
     );
   }
+  if (view === "human" && (rec.data.payload as { kind?: unknown }).kind === "document")
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        <CardPage key={rec.data.ref} view={rec.data} />
+      </Suspense>
+    );
   return <Note key={rec.data.ref} view={rec.data} mode={view} />;
 }

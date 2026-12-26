@@ -14,6 +14,7 @@ import { formatSize } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { recordPath } from "../record/ref";
 import { FileState } from "../source/FileState";
 import { AddDocument } from "./AddDocument";
 import { addBytes } from "./addBytes";
@@ -123,7 +124,12 @@ export function DocumentsPage() {
         <ul className="docs-list">
           {rows.map((doc) => (
             <li key={doc.id} className="docs-row">
-              {doc.object ? (
+              {doc.card ? (
+                <Link {...recordPath(`atm:${doc.card}`)} className="docs-row__name">
+                  <Icon name="file" size={14} />
+                  <span>{doc.label}</span>
+                </Link>
+              ) : doc.object ? (
                 <Link to="/object/$id" params={{ id: doc.object }} className="docs-row__name">
                   <Icon name={doc.kind === "web" ? "link" : "file"} size={14} />
                   <span>{doc.label}</span>
