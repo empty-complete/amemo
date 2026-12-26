@@ -75,19 +75,29 @@ export default function Card({ name }: { name: string }) {
   // people-7: «Это не я» signs a new card: a key saved with a password asks for it here, as the card window does
   const [denyPass, setDenyPass] = useState<string | null>(null);
   const [denyError, setDenyError] = useState("");
+  const [removePass, setRemovePass] = useState("");
   if (!own.data) return null;
   const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
+  // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
+  // with the password removes it
+  const held = own.data.crystals.some((c) => c.result === "held");
   const remove = async () => {
     setBusy(true);
     setFailed("");
     try {
-      await removeCard();
+      await removeCard(held ? { password: removePass } : undefined);
       await qc.invalidateQueries({ queryKey: PEOPLE });
       setAsking(false);
     } catch (e) {
       // the window stays open and says why: the card is still where it was
       const code = e instanceof ApiError ? e.code : "";
-      setFailed(code === "later" ? t("people.card.tomorrow") : t("people.failed"));
+      setFailed(
+        code === "later"
+          ? t("people.card.tomorrow")
+          : held
+            ? t("people.card.wrong_password")
+            : t("people.failed"),
+      );
     } finally {
       setBusy(false);
     }
@@ -182,7 +192,20 @@ export default function Card({ name }: { name: string }) {
         </>
       ) : (
         <>
-          <span className="people__muted">{t("people.card.not_shown")}</span>
+          <span className="people__muted">{held ? t("people.card.held") : t("people.card.not_shown")}</span>
+          {held && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                setFailed("");
+                setRemovePass("");
+                setAsking(true);
+              }}
+            >
+              {t("people.card.remove")}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onPress={() => setEditing(true)}>
             {t("people.card.show")}
           </Button>
@@ -199,6 +222,18 @@ export default function Card({ name }: { name: string }) {
           <Dialog className="modal__in">
             <Heading slot="title">{t("people.card.remove_title")}</Heading>
             <p>{t("people.card.remove_line")}</p>
+            {held && (
+              <label className="people__label">
+                <span>{t("people.card.password")}</span>
+                <input
+                  className="fld"
+                  type="password"
+                  autoComplete="current-password"
+                  value={removePass}
+                  onChange={(e) => setRemovePass(e.target.value)}
+                />
+              </label>
+            )}
             {failed && (
               <p className="fielderr" role="alert">
                 {failed}
@@ -208,7 +243,13 @@ export default function Card({ name }: { name: string }) {
               <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
                 {t("people.card.cancel")}
               </Button>
-              <Button size="sm" variant="danger" isPending={busy} onPress={() => void remove()}>
+              <Button
+                size="sm"
+                variant="danger"
+                isPending={busy}
+                isDisabled={held && !removePass}
+                onPress={() => void remove()}
+              >
                 {t("people.card.remove")}
               </Button>
             </div>

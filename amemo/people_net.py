@@ -335,15 +335,17 @@ def set_team_people(conn: psycopg.Connection, body: Any, *, actor: uuid.UUID) ->
 
 def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID, token_id=None) -> dict:
     """DELETE /people/cards/me: визитки id этого человека убираются токеном, остаётся порог."""
-    gone = 0
+    gone, held = 0, []
     with conn.transaction():
         for kid in _ids_here(conn, uid, crystal):
+            if not conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
+                continue
             if not _acts_for(conn, kid, uid, crystal, token_id):
-                continue                                # this id was presented here first by another uid
-            if conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
-                people.threshold(conn, kid)
-                gone += 1
-    return {"removed": gone}
+                held.append(kid)                        # presented here first by another uid: a revocation is needed
+                continue
+            people.threshold(conn, kid)
+            gone += 1
+    return {"removed": gone, "held": held}
 
 
 def close_id(conn: psycopg.Connection, kid: Any, *, actor: uuid.UUID, close: bool) -> dict:
@@ -659,15 +661,10 @@ def _send_own(conn, remote, transport) -> int:
                 word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
                 if word is None:
                     return 0
-                if word not in ("kept", "same"):
-                    # the revocation was not taken (later, wait, bad …): the card goes by the token
-                    answer = transport.request("DELETE", "/api/v1/people/cards/me")
-                    if answer.status not in (200, 204, 404):
-                        return 0
-            else:
-                answer = transport.request("DELETE", "/api/v1/people/cards/me")
-                if answer.status not in (200, 204, 404):
-                    return 0
+                if word not in ("kept", "same") and not _delete_by_token(conn, remote, kid, transport):
+                    return 0        # the revocation was not taken (later, wait, bad …): the card goes by the token
+            elif not _delete_by_token(conn, remote, kid, transport):
+                return 0
             conn.execute("DELETE FROM people_there WHERE remote = %s AND id = %s AND NOT want",   # repairs-net-5
                          (remote.id, kid))
             return 1
@@ -798,6 +795,20 @@ def clear(conn) -> dict:
             conn.execute("DELETE FROM people_note WHERE who = %s", (kid,))
             gone += 1
     return {"cleared": gone}
+
+
+def _delete_by_token(conn, remote, kid: str, transport) -> bool:
+    """DELETE /people/cards/me. True — done. repairs-net-4: a server that kept the card (`held`: another uid of it
+    presented the id first) marks the row `held`: the Profile asks for the password to sign a revocation."""
+    answer = transport.request("DELETE", "/api/v1/people/cards/me")
+    if answer.status not in (200, 204, 404):
+        return False
+    body = answer.json() if answer.status == 200 else None
+    if isinstance(body, dict) and kid in (body.get("held") or []):
+        conn.execute("UPDATE people_there SET result = 'held' WHERE remote = %s AND id = %s AND NOT want",
+                     (remote.id, kid))
+        return False
+    return True
 
 
 def _put(transport, env: dict, mine: list[str]) -> str | None:

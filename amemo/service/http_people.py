@@ -163,10 +163,20 @@ async def put_settings(request: Request) -> JSONResponse:
 
 
 async def remove_own(request: Request) -> JSONResponse:
+    """«Убрать»: без тела — как было; {opener} — отзыв подписан введённым ключом (repairs-net-4: сервер оставил
+    визитку, `held`)."""
+    empty = request.headers.get("content-length", "0").strip() == "0" and "transfer-encoding" not in request.headers
+    body = {} if empty else await _body(request)
+    opener = body.get("opener") if isinstance(body.get("opener"), dict) else None
     agent = request.app.state.settings.agent
     state = request.app.state.settings.state
-    return JSONResponse(await _run(request, "removing the own card", lambda c, uid: people.remove_own(
-        c, state, uid, (identity.find(c, agent) or {}).get("name"))), headers=NO_STORE)
+
+    def run(c, uid):
+        try:
+            return people.remove_own(c, state, uid, (identity.find(c, agent) or {}).get("name"), opener=opener)
+        except keyfile.KeyfileError as e:
+            raise problems.Problem(e.status, e.code, str(e), **e.extra) from None
+    return JSONResponse(await _run(request, "removing the own card", run), headers=NO_STORE)
 
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}

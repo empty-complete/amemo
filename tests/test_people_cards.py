@@ -494,3 +494,27 @@ def test_a_click_during_the_request_is_not_overwritten_by_the_answer(kb):
     show = "UPDATE people_there SET want = true, result = NULL"
     assert people_net._send_own(kb, remote, _ClickedMeanwhile(kb, show)) == 1
     assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (True, None)
+
+
+def test_a_removal_the_server_held_is_kept_for_a_revocation(kb):
+    """repairs-net-4: DELETE /people/cards/me answers {removed: 0, held: [id]} (another uid of that server presented
+    the id first): the row stays as held, not deleted, and «Убрать» with the key signs a revocation for it."""
+    from amemo import ids, people_net
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')",
+               (uuid.uuid4(), ID))
+    today = date.today()
+    env = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(today, None), today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    people.threshold(kb, ID)
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'unshow')",
+               (remote.id, ID))
+
+    class Held:
+        def request(self, method, path, json_body=None):
+            return _Answer(200, {"removed": 0, "held": [ID]})
+    assert people_net._send_own(kb, remote, Held()) == 0
+    assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (False, "held")
+    assert people_net._send_own(kb, remote, Held()) == 0                    # nothing is sent again by itself
