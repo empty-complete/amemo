@@ -106,7 +106,8 @@ def test_read8_live_witness_4_an_unchecked_witness_of_a_keyed_person_counts_nowh
     made, _ = witnessed_record(pg, store, docs)
     pg.execute("UPDATE source SET verdict = 'no_file', page = NULL, checked_at = now() WHERE atom_revision_id = %s",
                (made.revision_id,))
-    pg.execute("UPDATE source_witness SET fits = 'unchecked'")
+    # a signature is there and nobody could check it («unsigned» is the row without one)
+    pg.execute("UPDATE source_witness SET fits = 'unchecked', signed = '{}', sig = '\\x00'")
     assert review.stats(pg)["sources"]["no_file_witnessed"] == 1          # no key of the checker here: it stands
     pg.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, 'checker-id', 'bound', "
                "'server')", (CHECKER, uuid.uuid4()))
