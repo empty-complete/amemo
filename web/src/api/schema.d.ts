@@ -7689,6 +7689,8 @@ export interface components {
             proposals: number;
             skipped: number;
             cards: string[];
+            /** @description Cards of a set that are gone or whose write was refused: the others are written */
+            refused: string[];
         };
         RetractionsChecked: {
             checked: number;

@@ -116,6 +116,8 @@
       "asked": "Asked {{done}} of {{total}}",
       "nothing": "Nothing found.",
       "busy": "The service is busy.",
+      "refused": "Not written: {{count}}.",
+      "refused_mark": "not written",
       "offline": "No connection."
     },
     "text": {
