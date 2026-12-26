@@ -34,6 +34,6 @@ test("пакет модели отменяется целиком: вопрос,
   expect(screen.queryAllByRole("button", { name: "Отменить пакет" })).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Да, отменить" }));
   expect(
-    await screen.findByText("Пакет отменён: выведено 1, возвращено 0, отклонено 0, не тронуто 0"),
+    await screen.findByText("Отменено: выведено 1, возвращено 0, отклонено 0, без изменений 0"),
   ).toBeInTheDocument();
 });

@@ -50,7 +50,7 @@ test("заголовок по коду точнее статуса: 503 timeout,
       status,
       headers: { "content-type": "application/problem+json" },
     });
-  expect((await problemFromResponse(pj(503, "timeout"))).title).toMatch(/не уложилась в 15 с/);
+  expect((await problemFromResponse(pj(503, "timeout"))).title).toMatch(/Нет ответа за 15 с/);
   expect((await problemFromResponse(pj(507, "quota_exceeded"))).title).toMatch(/исчерпано/);
   const e = await problemFromResponse(new Response("", { status: 408 }));
   expect(e.title).toBe("Служба не дождалась запроса");
