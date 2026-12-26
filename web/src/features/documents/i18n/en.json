@@ -96,6 +96,12 @@
       "list": "The list comes from GitLab.",
       "found": "Retracted: {{count}}",
       "source": "Source: {{source}}"
+    },
+    "pair": {
+      "do": {
+        "edition": "Another edition"
+      },
+      "edition_done": "Two editions of one work."
     }
   }
 }

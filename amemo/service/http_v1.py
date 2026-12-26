@@ -838,6 +838,11 @@ async def undo_merge(request: Request) -> JSONResponse:
 
 async def mark_distinct(request: Request) -> JSONResponse:
     body = await _body(request)
+    if body.get("answer") == "edition":                  # «Другая редакция» (литература 5.9, lit-21)
+        _person_of_the_app(request, "making two cards editions of one work")
+        return JSONResponse(await _call(request, lambda conn: api.card_editions(
+            conn, a=body.get("a"), b=body.get("b"), review_item=body.get("review_item"),
+            agent=request.state.agent, store=request.app.state.store)), status_code=201)
     done = await _call(request, lambda conn: api.mark_distinct(
         conn, a=body.get("a"), b=body.get("b"), reason=body.get("reason"), review_item=body.get("review_item"),
         agent=request.state.agent, store=request.app.state.store))
