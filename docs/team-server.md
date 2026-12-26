@@ -314,6 +314,24 @@ server name these commands with the version they found. The versions of the depe
 (`/usr/share/amemo/constraints.txt` in the image), so a rebuild of the same tag installs the same ones, and their
 fixes come with the next release.
 
+### Before a release: the wheels of a branch
+
+To try a change on your own server before it has a tag, build the same `release` target from the wheels of its
+branch instead of PyPI. Take the artifact `cloud-wheels` of the branch's run of the workflow `cloud` (GitHub,
+Actions, the run, Artifacts), unpack its `.whl` files into `deploy/wheels/` of a checkout of that same commit, then:
+
+```sh
+AMEMO_WHEELS=1 docker compose -f docker-compose.team.yml --env-file .env.team --progress plain build
+docker compose -f docker-compose.team.yml --env-file .env.team exec amemo amemo backup create
+AMEMO_WHEELS=1 docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
+```
+
+No Node and no image registry are needed. The dependencies are the pinned ones of the checkout. The build stops if
+one `.py` or `.sql` file of the checkout differs from the wheels, so wheels of another commit are never installed.
+`/usr/share/amemo/version` in the image says `<version> wheels`. To go back to a release, check out its tag and build
+without `AMEMO_WHEELS`. A database migrated by a branch cannot go back to an older release, so try a branch only on a
+server you can restore from a backup.
+
 ## Size of the server
 
 Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change of the server:
@@ -323,6 +341,12 @@ Measured by CI (`.github/workflows/cloud.yml`, a 4-core runner) on every change 
 - **The running server** with a small crystal: the service about 90 MB, PostgreSQL about 45–60 MB, Caddy about 15 MB.
 - **Enforced, not only measured**: the job `cloud` runs every scenario with the three containers limited to 1 GB
   together (the service 640 MB, PostgreSQL 288 MB, Caddy 96 MB, no swap on top; `tests/cloud/compose.ci.yml`).
+- **The release image under load** (job `cloud-small`): the `release` target built from the wheels of the branch
+  runs the scenarios and the loads (`tests/cloud/l*.py`: 2 000 records at once, 200 at 100 and 300 ms of network
+  delay, light readers) within the same 1 GB. The job summary shows the greatest `memory.peak`, `anon` and `shmem` of
+  each container. The job fails when a container is killed for memory, or when the greatest `anon` of the three
+  together is above 800 MB: on a real server of 1 GB the system needs the rest. `memory.peak` counts file pages the
+  system gives back by itself, and `shmem` is the shared memory of PostgreSQL, so both are only shown.
 
 So **1 GB of RAM is enough** to build and run the server, also when an update builds while the server keeps running;
 no swap is needed. Building the sources with the `web` target (development, CI) is different: the web interface is
