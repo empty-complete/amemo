@@ -103,13 +103,15 @@ test("a long list shows its count and «Стоп» stops it", async ({ page }) =
   // the count of 5,000 cards is answered here; the real job is tested in tests/test_reference_job.py
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/references/list"),
-    (route) => route.fulfill({ status: 202, json: { job: job("running"), missing: [] } }),
+    (route) => {
+      state = "running";
+      return route.fulfill({ status: 202, json: { job: job("running"), missing: [] } });
+    },
   );
   await page.route(
     (url) => /\/api\/v1\/(references\/list|documents\/jobs)\/0190f5d3/.test(url.pathname),
     (route) => {
-      if (route.request().method() === "POST")
-        state = route.request().url().endsWith("/continue") ? "running" : "stopped";
+      if (route.request().method() === "POST") state = "stopped";
       return route.fulfill({ json: route.request().method() === "POST" ? job(state) : { job: job(state) } });
     },
   );

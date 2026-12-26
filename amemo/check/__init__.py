@@ -738,12 +738,7 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
         out.append(("audit", {}))
     # под разделяемой блокировкой объектов новых версий не появится: что старое сейчас — старое и при фиксации
     # details — в форме review.source_changed_details, общей с пересмотром при новой версии (разд. 8.8)
-    stale = conn.execute(
-        "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
-        "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
-        f"WHERE s.{rev.target}_revision_id = %s AND s.object_version < latest.n "
-        "GROUP BY s.object_id, latest.n ORDER BY s.object_id",
-        (rev.revision_id,)).fetchall()
+    stale = review._stale_sources(conn, rev.target, rev.revision_id)
     if stale:
         out.append(("source_changed", review.source_changed_details(stale)))
     return out

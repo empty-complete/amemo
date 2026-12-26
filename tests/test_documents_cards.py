@@ -183,3 +183,19 @@ def test_removed_document_is_marked_forgotten_and_a_later_read_does_not_store_it
     assert page_text.forgotten(kb, v.digest)
     objects.extraction(kb, store, v.object_id, v.n)
     assert kb.execute("SELECT count(*) FROM object_text WHERE digest = %s", (v.digest,)).fetchone()[0] == 0
+
+
+def test_check_files_and_find_leave_a_removed_document_alone(kb, store, docs, tmp_path):
+    from amemo import moved
+    kept = pdf(tmp_path / "away" / "kept.pdf", text="Каталог кронштейнов для навесных фасадов.")
+    v = objects.add_file(kb, store, kept, agent=PERSON).version
+    card = cards_fill.from_file(kb, store, v.object_id, v.n, agent=PERSON, file=kept)
+    lost = pdf(tmp_path / "away" / "lost.pdf", text="Отчёт об испытаниях анкеров в бетоне.")
+    w = objects.add_file(kb, store, lost, agent=PERSON).version
+    other = cards_fill.from_file(kb, store, w.object_id, w.n, agent=PERSON, file=lost)
+    document_list.remove(kb, [str(card), str(other)], agent=PERSON)
+    lost.unlink()
+    assert moved.check_all(kb, store, agent=PERSON) == {"not_found": 0, "changed": 0}
+    assert moved.find_folder(kb, store, tmp_path / "away", agent=PERSON) == (0, 0)
+    assert kb.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
+                      (v.object_id,)).fetchone()[0] == 0

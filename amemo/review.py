@@ -621,11 +621,16 @@ def _removes(own: dict, exact: dict) -> list[str]:
 
 
 def _stale_sources(conn, t: str, revision_id: uuid.UUID):
-    """Источники ревизии на устаревших версиях файлов — строки для source_changed_details (как check._reasons)."""
+    """Источники ревизии на устаревших версиях файлов — строки для source_changed_details (и check._reasons).
+    Версия с тем же текстом, что у новейшей (object_text_equal, 6.6), не устарела: вопроса нет (moved-select-5)."""
+    root = "coalesce((SELECT e.same_as FROM object_text_equal e WHERE e.digest = {v}.digest), {v}.digest)"
     return conn.execute(
         "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
         "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
+        "JOIN object_version sv ON sv.object_id = s.object_id AND sv.n = s.object_version "
+        "JOIN object_version lv ON lv.object_id = s.object_id AND lv.n = latest.n "
         f"WHERE s.{t}_revision_id = %s AND s.object_version < latest.n "
+        f"AND {root.format(v='sv')} IS DISTINCT FROM {root.format(v='lv')} "
         "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (revision_id,)).fetchall()
 
 

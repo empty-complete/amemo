@@ -321,6 +321,36 @@ def wire(payload: dict) -> dict:
     return out
 
 
+def keep_home(own: dict, taken: dict) -> dict:
+    """Тело taken (облачная карточка, взятая в свою) с полями своей карточки, которых wire не отправляет: аннотация,
+    заметка, ключевые слова, дата визита, ключ цитаты, закрытый URL (export-lists-0). Поля из WIRE_FIELDS и
+    открытый URL — как у taken; их происхождение — taken, у неизменённого поля — своё."""
+    if not (is_card(own.get("kind"), own) and is_card(taken.get("kind"), taken)):
+        return taken
+    out = dict(taken)
+    own_by = own.get("bib_by") if isinstance(own.get("bib_by"), dict) else {}
+    by = {}
+    for name in ("bib", "bib_en"):
+        mine = own.get(name) if isinstance(own.get(name), dict) else {}
+        theirs = taken.get(name) if isinstance(taken.get(name), dict) else {}
+        block = {k: v for k, v in mine.items() if k not in WIRE_FIELDS and not (k == "URL" and open_url(v))}
+        block.update(_wire_block(theirs) or {})
+        if name == "bib" or block:
+            out[name] = block
+        else:
+            out.pop(name, None)
+        for k in block:
+            if k in mine and mine[k] == block[k] and k in own_by:
+                by[k] = own_by[k]
+    taken_by = taken.get("bib_by") if isinstance(taken.get("bib_by"), dict) else {}
+    by.update({k: v for k, v in taken_by.items() if k in (out.get("bib") or {}) or k in (out.get("bib_en") or {})})
+    if by:
+        out["bib_by"] = by
+    else:
+        out.pop("bib_by", None)
+    return out
+
+
 # --- роль ревизии (10.4, пункт 7) ---
 
 MACHINE = ("file", "pattern", "import", "service", "zotero")      # роль sender: ни одно поле не писал человек

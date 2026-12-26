@@ -26,7 +26,7 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import keys, limits, people
+from . import keys, limits, people, person_keys
 
 log = logging.getLogger("amemo.people")
 
@@ -163,11 +163,25 @@ def take(conn: psycopg.Connection, principal, body: Any, *, crystal: uuid.UUID,
         raise CardsRefused("a reader brings no cards of others", code="forbidden", status=403)
     words = []
     for env, claim in zip(cards, claims):
-        words.append(_take_one(conn, env, claim, ids, mine, today, principal.person))
+        words.append(_take_one(conn, env, claim, ids, mine, today, principal.person, crystal=crystal,
+                               token_id=getattr(principal, "token_id", None)))
     return {"results": words}
 
 
-def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UUID) -> str:
+def _acts_for(conn, kid: str, uid, crystal, token_id=None) -> bool:
+    """repairs-net-3: this uid may act for the id's card without a new signature (put the same version through a
+    threshold, remove by the token): it holds the id here (people.holder), or the key of its token is vouched by the
+    id. One rule for PUT and DELETE."""
+    if people.holder(conn, kid, crystal) == str(uid):
+        return True
+    if token_id is None:
+        return False
+    row = conn.execute("SELECT key FROM access_token WHERE id = %s", (token_id,)).fetchone()
+    return bool(row and row[0]) and person_keys.vouched(conn, kid, row[0])
+
+
+def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UUID, *, crystal=None,
+              token_id=None) -> str:
     if claim is None:
         return "bad"
     kid = claim["id"]
@@ -187,9 +201,10 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     row = conn.execute("SELECT n, signed FROM people_card WHERE id = %s", (kid,)).fetchone()
     if row is not None and row[1] == env.get("signed"):
         return "same"
+    acts = _acts_for(conn, kid, uid, crystal, token_id)
     if row is not None and not people.newer(fields["n"], env["signed"], row[0], row[1]) and not (
-            row[1] is None and fields["n"] >= row[0]):
-        return "older"
+            acts and row[1] is None and fields["n"] >= row[0]):
+        return "older"                      # the same version through a threshold: only for the holder
     if not fields["gone"] and _day_count(conn, kid, today) >= limits.CARD_VERSIONS_A_DAY:
         return "later"                      # a revocation is taken at once, whatever the count of the day
     public = _public_of(env, kid)
@@ -199,7 +214,7 @@ def _take_one(conn, env, claim, ids: dict, mine: list, today: date, uid: uuid.UU
     if verdict != "fits" or checked["at"] < today - timedelta(days=people.YEAR):
         return "bad"                      # отложенного сервер не хранит: день впереди — тоже bad
     with conn.transaction():
-        got = people.keep_card(conn, env, public, checked, own=True)
+        got = people.keep_card(conn, env, public, checked, own=acts)
         if got == "kept":
             _count_put(conn, kid, today)
     return got
@@ -318,17 +333,19 @@ def set_team_people(conn: psycopg.Connection, body: Any, *, actor: uuid.UUID) ->
     return team_people(conn)
 
 
-def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID) -> dict:
+def delete_mine(conn: psycopg.Connection, uid: uuid.UUID, *, crystal: uuid.UUID, token_id=None) -> dict:
     """DELETE /people/cards/me: визитки id этого человека убираются токеном, остаётся порог."""
-    gone = 0
+    gone, held = 0, []
     with conn.transaction():
         for kid in _ids_here(conn, uid, crystal):
-            if people.holder(conn, kid, crystal) != str(uid):
-                continue                                # this id was presented here first by another uid
-            if conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
-                people.threshold(conn, kid)
-                gone += 1
-    return {"removed": gone}
+            if not conn.execute("SELECT 1 FROM people_card WHERE id = %s AND signed IS NOT NULL", (kid,)).fetchone():
+                continue
+            if not _acts_for(conn, kid, uid, crystal, token_id):
+                held.append(kid)                        # presented here first by another uid: a revocation is needed
+                continue
+            people.threshold(conn, kid)
+            gone += 1
+    return {"removed": gone, "held": held}
 
 
 def close_id(conn: psycopg.Connection, kid: Any, *, actor: uuid.UUID, close: bool) -> dict:
@@ -441,15 +458,18 @@ def _recheck_aside(conn, remote) -> int:
                         (remote.id,)).fetchall()
     for kid, aside, page, at in rows:
         with conn.transaction():
-            conn.execute("UPDATE people_there SET aside = NULL WHERE remote = %s AND id = %s", (remote.id, kid))
-            if at < date.today() - timedelta(days=ASIDE_DAYS):
-                continue
+            # repairs-net-6: at is the day the card was first set aside (kept while it stays aside), so a known
+            # person's card gets its ASIDE_DAYS too; aside is cleared only after the check, unless still aside
+            verdict: list[str] = []
             try:
                 env = json.loads(aside)
             except ValueError:
-                continue
-            if isinstance(env, dict):
-                n += _take_home(conn, remote, env, page=page or 0)
+                env = None
+            if isinstance(env, dict) and at >= date.today() - timedelta(days=ASIDE_DAYS):
+                n += _take_home(conn, remote, env, page=page or 0, verdict=verdict)
+            if verdict != ["aside"]:
+                conn.execute("UPDATE people_there SET aside = NULL WHERE remote = %s AND id = %s AND aside = %s",
+                             (remote.id, kid, aside))
     return n
 
 
@@ -531,7 +551,7 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
     return len(gone)
 
 
-def _take_home(conn, remote, env, *, page: int) -> int:
+def _take_home(conn, remote, env, *, page: int, verdict: list | None = None) -> int:
     """Одна визитка из списка сервера: проверка дома по порядку раздела «Визитка». Не прошла — не хранится."""
     claim = _claim(env)
     if claim is None:
@@ -544,16 +564,20 @@ def _take_home(conn, remote, env, *, page: int) -> int:
     public = _public_of(env, kid)
     if public is None:
         return 0
-    verdict, fields = people.judge_card(env, public)
-    if verdict == "aside":
+    judged, fields = people.judge_card(env, public)
+    if verdict is not None:
+        verdict.append(judged)
+    if judged == "aside":
         text = json.dumps(env)
         if len(text) > people.CARD_MAX:
             return 0                      # a cut text could not be read again: not kept at all
+        # repairs-net-6: the day of the row is the day the card was first set aside, not of an older reading
         conn.execute("INSERT INTO people_there (remote, id, aside, page) VALUES (%s, %s, %s, %s) "
-                     "ON CONFLICT (remote, id) DO UPDATE SET aside = EXCLUDED.aside, page = EXCLUDED.page",
+                     "ON CONFLICT (remote, id) DO UPDATE SET aside = EXCLUDED.aside, page = EXCLUDED.page, "
+                     "at = CASE WHEN people_there.aside IS NULL THEN current_date ELSE people_there.at END",
                      (remote.id, kid, text, page))
         return 0
-    if verdict != "fits":
+    if judged != "fits":
         return 0
     if fields["at"] < date.today() - timedelta(days=people.YEAR) and not fields["gone"]:
         return 0
@@ -630,24 +654,26 @@ def _send_own(conn, remote, transport) -> int:
             word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
             if word is None:
                 return 0
-            conn.execute("UPDATE people_there SET result = %s, n = NULL, at = current_date "
-                         "WHERE remote = %s AND id = %s", (word, remote.id, kid))
+            # repairs-net-5: the person may have clicked during the request. The answer is written only for the
+            # card that was sent; «Убрать» or an unticked crystal meanwhile is sent by the next exchange; an edit
+            # meanwhile keeps result NULL and goes next time
+            conn.execute("UPDATE people_there t SET result = CASE WHEN t.want THEN %s ELSE coalesce(t.result, "
+                         "'unshow') END, n = CASE WHEN t.want THEN NULL ELSE t.n END, "
+                         "at = CASE WHEN t.want THEN current_date ELSE t.at END WHERE t.remote = %s AND t.id = %s "
+                         "AND (NOT t.want OR EXISTS (SELECT 1 FROM people_card c WHERE c.id = t.id "
+                         "AND c.signed = %s))", (word, remote.id, kid, card[0]))
             return 1
         if not want and result in ("remove", "unshow"):
             if result == "remove" and card is not None and card[0] is not None and card[4]:
                 word = _put(transport, envelope_of(card[0], card[1], card[2], kid, card[3]), _own_ids(conn, kid))
                 if word is None:
                     return 0
-                if word not in ("kept", "same"):
-                    # the revocation was not taken (later, wait, bad …): the card goes by the token
-                    answer = transport.request("DELETE", "/api/v1/people/cards/me")
-                    if answer.status not in (200, 204, 404):
-                        return 0
-            else:
-                answer = transport.request("DELETE", "/api/v1/people/cards/me")
-                if answer.status not in (200, 204, 404):
-                    return 0
-            conn.execute("DELETE FROM people_there WHERE remote = %s AND id = %s", (remote.id, kid))
+                if word not in ("kept", "same") and not _delete_by_token(conn, remote, kid, transport):
+                    return 0        # the revocation was not taken (later, wait, bad …): the card goes by the token
+            elif not _delete_by_token(conn, remote, kid, transport):
+                return 0
+            conn.execute("DELETE FROM people_there WHERE remote = %s AND id = %s AND NOT want",   # repairs-net-5
+                         (remote.id, kid))
             return 1
     except TransportError:
         return 0
@@ -776,6 +802,20 @@ def clear(conn) -> dict:
             conn.execute("DELETE FROM people_note WHERE who = %s", (kid,))
             gone += 1
     return {"cleared": gone}
+
+
+def _delete_by_token(conn, remote, kid: str, transport) -> bool:
+    """DELETE /people/cards/me. True — done. repairs-net-4: a server that kept the card (`held`: another uid of it
+    presented the id first) marks the row `held`: the Profile asks for the password to sign a revocation."""
+    answer = transport.request("DELETE", "/api/v1/people/cards/me")
+    if answer.status not in (200, 204, 404):
+        return False
+    body = answer.json() if answer.status == 200 else None
+    if isinstance(body, dict) and kid in (body.get("held") or []):
+        conn.execute("UPDATE people_there SET result = 'held' WHERE remote = %s AND id = %s AND NOT want",
+                     (remote.id, kid))
+        return False
+    return True
 
 
 def _put(transport, env: dict, mine: list[str]) -> str | None:
