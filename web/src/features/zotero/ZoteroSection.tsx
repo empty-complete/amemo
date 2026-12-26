@@ -1,9 +1,12 @@
 // The Zotero section of the settings (literature design 9.1–9.3, chapter 12; plan part lit-34a). Zotero is
 // optional: the switch is off, and while it is off the page asks the service nothing about Zotero and the service
 // asks Zotero nothing. Turned on, the section shows one line about Zotero, the collections and «Прочитать», which
-// makes cards of the picked items in the background; the line «Новых: 12» is its result.
+// makes cards of the picked items in the background. A library read before gets «Обновить» on the same address:
+// what is new and changed, then what went; the line «Новых: 12 · Изменено: 3 · Ушло: 2» is the result, without
+// «Ушло» when Zotero's list of keys was not whole.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -17,6 +20,18 @@ import "./zotero.css";
 
 type View = components["schemas"]["ZoteroSettings"];
 const KEY = ["zotero"];
+
+type Result = NonNullable<NonNullable<View["job"]>["result"]>;
+
+/** «Новых: 12 · Изменено: 3 · Ушло: 2»: the first reading says only «Новых»; «Ушло» only from a whole list. */
+function result(r: Result, t: TFunction): string {
+  const parts = [t("zotero.new", { count: r.new ?? 0 })];
+  if (r.refresh) {
+    parts.push(t("zotero.changed", { count: r.changed ?? 0 }));
+    if (r.gone_known !== false) parts.push(t("zotero.gone", { count: r.gone ?? 0 }));
+  }
+  return parts.join(" · ");
+}
 
 export function ZoteroSection() {
   const { t } = useTranslation();
@@ -85,11 +100,11 @@ export function ZoteroSection() {
               isPending={running}
               onPress={() => read.mutate()}
             >
-              {t("zotero.do.read")}
+              {v.read_at ? t("zotero.do.refresh") : t("zotero.do.read")}
             </Button>
             {job?.state === "done" && job.result && (
               <span className="zotero__result" role="status">
-                {t("zotero.new", { count: job.result.new ?? 0 })}
+                {result(job.result, t)}
               </span>
             )}
           </div>

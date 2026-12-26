@@ -11,7 +11,11 @@
     "whole": "Whole library",
     "new": "New: {{count}}",
     "do": {
-      "read": "Read"
-    }
+      "read": "Read",
+      "refresh": "Refresh"
+    },
+    "changed": "Changed: {{count}}",
+    "gone": "Gone: {{count}}",
+    "trash": "In Zotero's trash."
   }
 }

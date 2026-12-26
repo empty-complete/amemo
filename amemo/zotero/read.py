@@ -32,7 +32,7 @@ from pathlib import Path
 
 import psycopg
 
-from .. import check, places
+from .. import cards, check, places
 from ..ids import uuid7
 from ..ocfl_store import ObjectStore
 from . import client, map as zmap
@@ -158,10 +158,14 @@ def collections(conn: psycopg.Connection, *, base: str = ZOTERO_URL) -> list[dic
 # --- чтение
 
 
-def _gather(library: str, link: dict, *, base: str, server_id: str | None) -> tuple[dict, bool, int | None]:
+def _gather(library: str, link: dict, *, base: str, server_id: str | None,
+            since: int | None = None) -> tuple[dict, bool, int | None]:
     """Элементы отмеченного: {ключ: элемент}, полон ли список (прочитано столько, сколько Total-Results), версия
-    библиотеки первой страницы. Заметки и выделения пропускаются здесь же (П9.29)."""
-    params = {} if link["notes"] else {"itemType": "-note"}
+    библиотеки первой страницы. since — только новое и изменённое после этой версии библиотеки («Обновить»).
+    Заметки и выделения пропускаются здесь же (П9.29)."""
+    params: dict = {} if link["notes"] else {"itemType": "-note"}
+    if since is not None:
+        params["since"] = since
     paths = ["items"] if link["whole"] else [f"collections/{k}/items" for k in link["picked"]]
     found: dict = {}
     complete, version = True, None
@@ -258,8 +262,9 @@ def _end_job(conn, job: uuid.UUID, state: str, *, total: int | None, done: int, 
 
 def _links(conn) -> list[dict]:
     _require_on(conn)
-    links = [{"library": r[0], "picked": list(r[1]), "whole": r[2], "notes": False, "server_id": r[3]}
-             for r in conn.execute("SELECT library, picked, whole, server_id FROM zotero_link WHERE enabled "
+    links = [{"library": r[0], "picked": list(r[1]), "whole": r[2], "notes": False, "server_id": r[3],
+              "version": r[4]}
+             for r in conn.execute("SELECT library, picked, whole, server_id, version FROM zotero_link WHERE enabled "
                                    "ORDER BY library")]
     if not any(link["whole"] or link["picked"] for link in links):
         raise ReadError("zotero_nothing_picked", "pick collections or the whole library first")
@@ -285,8 +290,9 @@ def start(conn: psycopg.Connection, *, agent: str, base: str = ZOTERO_URL) -> uu
 
 def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str,
          base: str = ZOTERO_URL, job: uuid.UUID | None = None) -> dict:
-    """Прочитать отмеченное в каждой включённой библиотеке. Ответ: {new, known, attachments, files_known,
-    complete, failed}. Отказы до любого запроса: zotero_off, zotero_nothing_picked, zotero_busy; Zotero не
+    """Прочитать отмеченное в каждой включённой библиотеке; у прочитанной раньше — «Обновить»: новое и изменённое,
+    потом что ушло. Ответ: {new, known, changed, gone, gone_known (список ключей был полон), refresh, attachments,
+    files_known, complete, failed}. Отказы до любого запроса: zotero_off, zotero_nothing_picked, zotero_busy; Zotero не
     ответил — ZoteroError (карточки прочитанных раньше библиотек остаются, работа — failed с видом ошибки)."""
     try:
         links = _links(conn)
@@ -295,7 +301,8 @@ def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, age
             _end_job(conn, job, "failed", total=None, done=0, failed=0, result={"error": "zotero_off"})
         raise
     job = job if job is not None else _start_job(conn, agent)
-    totals = {"new": 0, "known": 0, "attachments": 0, "files_known": 0, "failed": 0, "complete": True}
+    totals = {"new": 0, "known": 0, "changed": 0, "gone": 0, "gone_known": True, "refresh": False, "attachments": 0,
+              "files_known": 0, "failed": 0, "complete": True}
     try:
         for link in links:
             if not (link["whole"] or link["picked"]):
@@ -312,11 +319,22 @@ def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, age
 
 
 def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, base: str, job: uuid.UUID) -> None:
+    """Одна библиотека. Прочитанная раньше тем же Zotero (тот же Zotero-Server-ID) — только новое и изменённое
+    (since); другой id, ответ 412 или нет прежней версии — отмеченное целиком (9.2). Прочитанная раньше — ещё второй
+    шаг: что ушло (_gone)."""
     library = link["library"]
     state = client.state(base=base)
     if state.kind != "ready":
         raise ZoteroError(state.kind)
-    items, complete, version = _gather(library, link, base=base, server_id=state.server_id)
+    before = link.get("version")
+    since = before if before is not None and link.get("server_id") == state.server_id else None
+    try:
+        items, complete, version = _gather(library, link, base=base, server_id=state.server_id, since=since)
+    except ZoteroError as e:
+        if e.kind != "changed" or since is None:
+            raise
+        since = None
+        items, complete, version = _gather(library, link, base=base, server_id=state.server_id)
     totals["complete"] = totals["complete"] and complete
     conn.execute("UPDATE doc_job SET total = coalesce(total, 0) + %s WHERE id = %s", (len(items), job))
     attachments: dict[str, list] = {}
@@ -332,19 +350,27 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
         key, data = item["key"], item["data"]
         lone = data.get("itemType") == "attachment"
         children = [item] if lone else attachments.get(key, [])
-        atom = _card_of(conn, library, key)
         files = [(child, _known_file(conn, child["data"].get("md5"))) for child in children]
+        atom, seen = _card_and_version(conn, library, key)
+        plan = {"item": item, "files": files, "atom": atom, "lone": lone}
         if atom is not None:
             totals["known"] += 1
-            plans.append({"item": item, "files": files, "atom": atom, "lone": lone})
+            if not lone and seen is not None and isinstance(item.get("version"), int) and item["version"] > seen:
+                plan["changed"] = True
+            plans.append(plan)
             continue
         bib = {"type": "document", "title": zmap.attachment_title(data)} if lone else zmap.bib(data)
         if lone and (lang := zmap.bib({"title": bib["title"]}).get("language")):
             bib["language"] = lang
+        plan["tags"] = [] if lone else zmap.tags(data)
+        again = _same_work(conn, library, bib, [c["data"].get("md5") for c in children])
+        if again is not None:                       # ушедший элемент под новым ключом (9.2, шаг 5)
+            plan.update(atom=again, again=True)
+            plans.append(plan)
+            continue
         own = next((f for _, f in files if f is not None), None)
-        plans.append({"item": item, "files": files, "atom": None, "lone": lone,
-                      "body": _body(bib, bib.get("title") or "", own, f"@z{len(plans)}"),
-                      "tags": [] if lone else zmap.tags(data)})
+        plan["body"] = _body(bib, bib.get("title") or "", own, f"@z{len(plans)}")
+        plans.append(plan)
     # родители вложений, которых нет среди прочитанного (прочитаны раньше): место ложится к их карточке
     for parent_key, children in attachments.items():
         if parent_key in items:
@@ -360,6 +386,8 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             totals["failed"] += 1
         else:
             totals["new"] += 1
+    totals["changed"] += _follow(conn, store, docs, [p for p in plans if p.get("changed") or p.get("again")],
+                                 agent=agent)
     at = _now()
     with conn.transaction():
         for plan in plans:
@@ -369,17 +397,176 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
         conn.execute("UPDATE zotero_link SET server_id = %s, version = %s, read_at = %s WHERE library = %s",
                      (state.server_id, version, at, library))
         conn.execute("UPDATE doc_job SET done = done + %s WHERE id = %s", (len(plans), job))
+    if before is not None:
+        totals["refresh"] = True
+        gone = _gone(conn, library, version, base=base, server_id=state.server_id, at=at)
+        if gone is None:
+            totals["gone_known"] = False
+        else:
+            totals["gone"] += gone
+
+
+def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | None, int | None]:
+    """Карточка элемента и версия, которую amemo видел в последний раз (строка элемента или вложения без родителя)."""
+    row = conn.execute("SELECT atom_id, version FROM zotero_item WHERE library = %s AND item_key = %s "
+                       "AND atom_id IS NOT NULL ORDER BY attachment_key LIMIT 1", (library, item_key)).fetchone()
+    return (row[0], row[1]) if row else (None, None)
+
+
+def _norm_title(value) -> str:
+    return " ".join(str(value or "").casefold().split())
+
+
+def _same_work(conn, library: str, bib: dict, md5s: list) -> uuid.UUID | None:
+    """Карточка ушедшего элемента той же библиотеки, которую новый ключ продолжает (9.2, шаг 5): тот же файл по md5;
+    без файла — правило раздела 5.8: DOI при согласных типах, ISBN — только книга с книгой, и названия согласны.
+    Похожее одним названием — не она: новая карточка и обычная пара."""
+    from rapidfuzz import fuzz
+
+    for md5 in [m for m in md5s if isinstance(m, str)]:
+        row = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND md5 = %s AND gone_at IS NOT NULL "
+                           "AND atom_id IS NOT NULL LIMIT 1", (library, md5)).fetchone()
+        if row:
+            return row[0]
+    gone = conn.execute(
+        "SELECT DISTINCT r.atom_id, r.payload FROM zotero_item z JOIN atom_current r ON r.atom_id = z.atom_id "
+        "WHERE z.library = %s AND z.gone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM zotero_item l WHERE "
+        "l.atom_id = z.atom_id AND l.gone_at IS NULL)", (library,)).fetchall()
+    kind, title = bib.get("type") or "document", _norm_title(bib.get("title"))
+    for atom_id, payload in gone:
+        old = payload.get("bib") if isinstance(payload, dict) and isinstance(payload.get("bib"), dict) else {}
+        old_kind = old.get("type") or "document"
+        if old_kind != kind and "document" not in (old_kind, kind):
+            continue
+        if title and old.get("title") and fuzz.ratio(title, _norm_title(old.get("title"))) < 90:
+            continue
+        doi = cards.doi(bib.get("DOI"))
+        if doi and doi == cards.doi(old.get("DOI")):
+            return atom_id
+        isbn = cards.isbn13(bib.get("ISBN") if not isinstance(bib.get("ISBN"), list) else bib["ISBN"][0])
+        old_isbn = cards.isbn13(old.get("ISBN") if not isinstance(old.get("ISBN"), list) else old["ISBN"][0])
+        if isbn and isbn == old_isbn and kind == old_kind == "book":
+            return atom_id
+    return None
+
+
+def _follow(conn, store, docs, plans: list[dict], *, agent: str) -> int:
+    """Изменённые в Zotero элементы → новые ревизии карточек (9.2): поле с происхождением zotero следует за Zotero
+    (и уходит, когда в Zotero его больше нет); пустое заполняется; поле человека и любое поле проверенной карточки
+    («Верно») не меняются — значение Zotero становится предложением card_proposal (правило cards.patch, П5.3).
+    Ответ — сколько карточек изменилось."""
+    changed = 0
+    for plan in plans:
+        row = conn.execute("SELECT r.n, r.payload, a.status FROM atom_current r JOIN atom a ON a.id = r.atom_id "
+                           "WHERE r.atom_id = %s", (plan["atom"],)).fetchone()
+        if row is None or not isinstance(row[1], dict) or not isinstance(row[1].get("bib"), dict):
+            continue
+        n, payload, status = row
+        fresh = zmap.bib(plan["item"]["data"])
+        bib, by = dict(payload["bib"]), dict(payload.get("bib_by") or {})
+        verified = status == "verified"
+        offers: dict = {}
+        if not verified:
+            for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh]:
+                bib.pop(name, None)
+                by.pop(name, None)
+        follow = {k: v for k, v in fresh.items() if by.get(k) == "zotero" and not verified}
+        bib.update(follow)
+        rest = {k: v for k, v in fresh.items() if k not in follow}
+        bib, by, offers = cards.patch(bib, by, rest, "zotero", verified=verified)
+        if offers:
+            _offer(conn, plan["atom"], offers)
+        tags = zmap.tags(plan["item"]["data"])
+        if tags:
+            _offer(conn, plan["atom"], {"tags": tags})
+        if bib == payload["bib"]:
+            continue
+        body = {k: v for k, v in payload.items() if k not in ("bib_by",)}
+        body["bib"] = bib
+        result = check.submit(conn, store, docs, [check.Proposal("atom", body, record_id=plan["atom"],
+                                                                 base_revision=n)],
+                              agent=agent, card_origin="zotero", reason="Zotero")
+        if result.state == "approved":
+            changed += 1
+    return changed
+
+
+def _offer(conn, atom_id: uuid.UUID, fields: dict) -> None:
+    """Предложение карточки от Zotero; то же открытое или уже решённое второй раз не ставится."""
+    same = conn.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = 'zotero' AND fields = %s::jsonb",
+                        (atom_id, json.dumps(fields, ensure_ascii=False))).fetchone()
+    if same is None:
+        conn.execute("INSERT INTO card_proposal (id, atom_id, origin, fields) VALUES (%s, %s, 'zotero', %s)",
+                     (uuid7(), atom_id, json.dumps(fields, ensure_ascii=False)))
+
+
+def _gone(conn, library: str, version: int | None, *, base: str, server_id: str | None,
+          at: datetime) -> int | None:
+    """Второй шаг «Обновить» (9.2): что ушло из Zotero. /deleted у местного Zotero нет, поэтому amemo просит полный
+    список ключей и версий библиотеки и сравнивает со своим. Списку верят, только когда в нём ровно Total-Results
+    ключей, а Last-Modified-Version тот же, что у первого шага; иначе оба шага повторяются один раз (здесь — список
+    ключей; изменения первого шага уже записаны, остальное принесёт следующее «Обновить»), не сошлось снова —
+    ушедшим ничего не помечается и ответ None. Ключа нет — смотрится
+    корзина: там — trashed_at; нет и там — gone_at у строк элемента, его мест Zotero и выделений; карточка, цитаты
+    и окружение остаются. Ушедший из коллекции, но живой в библиотеке элемент не уходит. Ответ — сколько ушло."""
+    path = _path(library)
+    listed = None
+    for _ in range(2):
+        try:
+            got = client.versions("items", library=path, base=base, server_id=server_id)
+        except ZoteroError:
+            return None
+        if got.total is not None and len(got.keys) == got.total and got.library_version == version:
+            listed = got
+            break
+    if listed is None:
+        return None
+    try:
+        trash = client.versions("items/trash", library=path, base=base, server_id=server_id).keys
+    except ZoteroError:
+        return None
+    alive = listed.keys
+    ours = conn.execute("SELECT item_key, attachment_key, trashed_at, gone_at FROM zotero_item WHERE library = %s",
+                        (library,)).fetchall()
+    gone_items: set[str] = set()
+    where = "WHERE library = %s AND item_key = %s AND attachment_key = %s"
+    with conn.transaction():
+        for item_key, attachment_key, trashed_at, gone_at in ours:
+            key = attachment_key or item_key
+            if item_key in trash or key in trash:
+                state = "trash"
+            elif key in alive and item_key in alive:
+                state = "alive"
+            else:
+                state = "gone"
+            if state == "alive" and (trashed_at or gone_at):
+                conn.execute(f"UPDATE zotero_item SET trashed_at = NULL, gone_at = NULL, seen_at = %s {where}",
+                             (at, library, item_key, attachment_key))
+            elif state == "trash" and (trashed_at is None or gone_at is not None):
+                conn.execute(f"UPDATE zotero_item SET trashed_at = %s, gone_at = NULL {where}",
+                             (at, library, item_key, attachment_key))
+            elif state == "gone" and gone_at is None:
+                conn.execute(f"UPDATE zotero_item SET gone_at = %s {where}", (at, library, item_key, attachment_key))
+                if attachment_key:
+                    conn.execute("UPDATE object_place SET gone_at = %s WHERE kind = 'zotero' AND key = %s AND "
+                                 "gone_at IS NULL", (at, f"{library}/{attachment_key}"))
+                    conn.execute("UPDATE zotero_annotation SET gone_at = %s WHERE library = %s AND attachment_key = "
+                                 "%s AND gone_at IS NULL", (at, library, attachment_key))
+                gone_items.add(item_key)
+    return len(gone_items)
 
 
 def _remember(conn, library: str, plan: dict, *, at: datetime, totals: dict) -> None:
     """Строки zotero_item, места Zotero известных файлов, исходный JSON и предложение тегов новой карточки."""
     item, atom = plan["item"], plan["atom"]
-    if "body" in plan:
+    if "body" in plan or plan.get("again"):
         conn.execute("INSERT INTO card_raw (id, atom_id, format, body, agent) VALUES (%s, %s, 'zotero', %s, 'zotero')",
                      (uuid7(), atom, json.dumps(item, ensure_ascii=False, sort_keys=True)))
-        if plan.get("tags"):
-            conn.execute("INSERT INTO card_proposal (id, atom_id, origin, fields) VALUES (%s, %s, 'zotero', %s)",
-                         (uuid7(), atom, json.dumps({"tags": plan["tags"]}, ensure_ascii=False)))
+    if "body" in plan and plan.get("tags"):
+        _offer(conn, atom, {"tags": plan["tags"]})
+    elif plan.get("changed"):
+        conn.execute("INSERT INTO card_raw (id, atom_id, format, body, agent) VALUES (%s, %s, 'zotero', %s, 'zotero')",
+                     (uuid7(), atom, json.dumps(item, ensure_ascii=False, sort_keys=True)))
     if not plan["lone"] and not plan.get("seen"):
         _item_row(conn, library, item["key"], "", atom, None, item.get("version"), None, None, at)
     for child, known in plan["files"]:
@@ -395,17 +582,24 @@ def _remember(conn, library: str, plan: dict, *, at: datetime, totals: dict) -> 
 
 
 def _item_row(conn, library, item_key, attachment_key, atom, obj, version, md5, link_mode, at) -> None:
+    """Строка элемента: новая или увиденная снова (оживает: trashed_at и gone_at снимаются). md5 сменился — файл
+    другой: прежняя связь с объектом уходит, если новый файл amemo не знает."""
     object_id, n = obj if obj else (None, None)
+    md5 = md5 if md5 and len(md5) == 32 and all(c in "0123456789abcdef" for c in md5) else None
     conn.execute(
         "INSERT INTO zotero_item (library, item_key, attachment_key, atom_id, object_id, n, version, md5, link_mode, "
         "seen_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (library, item_key, attachment_key) DO "
         "UPDATE SET atom_id = coalesce(zotero_item.atom_id, EXCLUDED.atom_id), "
-        "object_id = coalesce(EXCLUDED.object_id, zotero_item.object_id), "
-        "n = CASE WHEN EXCLUDED.object_id IS NULL THEN zotero_item.n ELSE EXCLUDED.n END, "
-        "md5 = coalesce(EXCLUDED.md5, zotero_item.md5), "
-        "link_mode = coalesce(EXCLUDED.link_mode, zotero_item.link_mode), seen_at = EXCLUDED.seen_at",
-        (library, item_key, attachment_key, atom, object_id, n, version,
-         md5 if md5 and len(md5) == 32 and all(c in "0123456789abcdef" for c in md5) else None,
+        "object_id = CASE WHEN EXCLUDED.object_id IS NOT NULL THEN EXCLUDED.object_id "
+        "WHEN EXCLUDED.md5 IS DISTINCT FROM zotero_item.md5 AND EXCLUDED.md5 IS NOT NULL THEN NULL "
+        "ELSE zotero_item.object_id END, "
+        "n = CASE WHEN EXCLUDED.object_id IS NOT NULL THEN EXCLUDED.n "
+        "WHEN EXCLUDED.md5 IS DISTINCT FROM zotero_item.md5 AND EXCLUDED.md5 IS NOT NULL THEN NULL "
+        "ELSE zotero_item.n END, "
+        "version = coalesce(EXCLUDED.version, zotero_item.version), md5 = coalesce(EXCLUDED.md5, zotero_item.md5), "
+        "link_mode = coalesce(EXCLUDED.link_mode, zotero_item.link_mode), seen_at = EXCLUDED.seen_at, "
+        "trashed_at = NULL, gone_at = NULL",
+        (library, item_key, attachment_key, atom, object_id, n, version, md5,
          link_mode if isinstance(link_mode, str) else None, at))
 
 
@@ -416,3 +610,9 @@ def state_of(conn: psycopg.Connection, atom_id: uuid.UUID) -> str | None:
     row = conn.execute("SELECT 1 FROM zotero_item WHERE atom_id = %s AND attachment_key <> '' AND object_id IS NULL "
                        "AND gone_at IS NULL LIMIT 1", (atom_id,)).fetchone()
     return "in_zotero" if row else None
+
+
+def trashed(conn: psycopg.Connection, atom_id: uuid.UUID) -> bool:
+    """Строка карточки «В корзине Zotero.» (9.2, шаг 2): элемент карточки лежит в корзине Zotero, а не ушёл."""
+    return conn.execute("SELECT 1 FROM zotero_item WHERE atom_id = %s AND trashed_at IS NOT NULL AND gone_at IS NULL "
+                        "LIMIT 1", (atom_id,)).fetchone() is not None

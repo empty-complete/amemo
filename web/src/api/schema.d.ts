@@ -744,7 +744,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Прочитать»: make cards of the picked Zotero items in the background (the work «zotero»); no file is read. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
+        /** «Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash); no file is read. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
         post: operations["readZotero"];
         delete?: never;
         options?: never;
@@ -5844,6 +5844,10 @@ export interface components {
                 result: null | {
                     new?: number;
                     known?: number;
+                    changed?: number;
+                    gone?: number;
+                    gone_known?: boolean;
+                    refresh?: boolean;
                     attachments?: number;
                     files_known?: number;
                     failed?: number;

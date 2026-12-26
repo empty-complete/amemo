@@ -1,6 +1,7 @@
 // Settings → Zotero against the real service and the fake local Zotero of the tests on Zotero's own port
 // (literature, lit-34a): the switch is off and nothing is asked; on, the collections come, «Прочитать» makes cards
-// of the whole library and the result line counts them; off again, the section is quiet.
+// of the whole library and the result line counts them; «Обновить» (lit-34b) brings nothing new from an unchanged
+// library and says so in its three parts; off again, the section is quiet.
 import { type ChildProcess, spawn } from "node:child_process";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
@@ -59,7 +60,14 @@ test("Zotero is read into cards by one press, and nothing is asked while it is o
   expect(labels).toContain("Stone and Glass: A Field Guide");
   expect(labels).not.toContain("Черновик обзора, который убрали");
 
+  const refresh = zotero.getByRole("button", { name: "Обновить", exact: true });
+  await refresh.click();
+  await expect(zotero.getByText("Новых: 0 · Изменено: 0 · Ушло: 0", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+
   await toggle.click();
   await expect(zotero.getByText("Вся библиотека", { exact: true })).toHaveCount(0);
-  expect(asked.filter((a) => a.startsWith("POST")).length).toBe(2); // pick, read: no other press wrote anything
+  // pick, read, refresh: no other press wrote anything
+  expect(asked.filter((a) => a.startsWith("POST")).length).toBe(3);
 });

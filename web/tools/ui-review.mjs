@@ -4792,8 +4792,8 @@ const scenes = {
       color: await missing.evaluate((el) => getComputedStyle(el).color),
     });
   },
-  // lit-34a: the Zotero section turned on, Zotero ready, two collections and the result of a reading; then Zotero
-  // closed. The answers are the page's own (route): the shared service stays switched off and asks no Zotero
+  // lit-34a and lit-34b: the Zotero section turned on, Zotero ready, two collections; the result of «Обновить»;
+  // then Zotero closed. The answers are the page's own (route): the shared service stays off and asks no Zotero
   async "lit34-zotero-settings"(page) {
     const view = (zotero, job) => ({
       enabled: true,
@@ -4808,14 +4808,25 @@ const scenes = {
     const done = {
       id: "01900000-0000-7000-8000-000000000034",
       state: "done",
-      total: 14,
-      done: 14,
+      total: 314,
+      done: 314,
       failed: 0,
-      result: { new: 12, known: 2, attachments: 9, files_known: 1, failed: 0, complete: true },
+      result: {
+        new: 12,
+        known: 302,
+        changed: 3,
+        gone: 2,
+        gone_known: true,
+        refresh: true,
+        attachments: 55,
+        files_known: 1,
+        failed: 0,
+        complete: true,
+      },
       started_at: "2026-12-26T09:00:00Z",
       finished_at: "2026-12-26T09:00:04Z",
     };
-    let answer = view({ state: "ready", version: "10.0.11" }, done);
+    let answer = view({ state: "ready", version: "10.0.11" }, null);
     await page.route(
       (url) => url.pathname.endsWith("/api/v1/zotero"),
       (route) =>
@@ -4845,6 +4856,10 @@ const scenes = {
     await section();
     await page.getByText(t("zotero.whole"), { exact: true }).waitFor();
     await shot(page, "lit34-zotero-settings");
+    answer = view({ state: "ready", version: "10.0.11" }, done);
+    await section();
+    await page.locator(".zotero__result").waitFor();
+    await shot(page, "lit34-zotero-result");
     answer = view({ state: "closed", version: null }, null);
     await section();
     await page.getByText(t("zotero.closed"), { exact: true }).waitFor();
