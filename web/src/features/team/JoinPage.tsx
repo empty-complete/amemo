@@ -62,12 +62,16 @@ export function browserDevice(): string {
   return fresh;
 }
 
-type Refusal = "invalid" | "too_many" | "tomorrow" | "failed";
+type Refusal = "invalid" | "too_many" | "tomorrow" | "failed" | "not_yours" | "bad_name";
 
-/** Отказ сервера словами страницы: неверный, истёкший и использованный код неотличимы. */
+/** Отказ сервера словами страницы: неверный, истёкший и использованный код неотличимы. Приглашение для человека
+ * (identity_mismatch) берут в своём amemo; имя, которое сервер не принял (400), — слово об имени; «Нет связи» —
+ * только сеть и 5xx. */
 function refused(status: number, body: { code?: string } | null, wait: string | null): Refusal {
+  if (body?.code === "identity_mismatch") return "not_yours";
   if (body?.code === "invitation_invalid" || status === 403) return "invalid";
   if (status === 429) return Number(wait ?? 0) > 3600 ? "tomorrow" : "too_many";
+  if (status === 400) return "bad_name";
   return "failed";
 }
 
@@ -99,6 +103,8 @@ export function JoinPage() {
   const [busy, setBusy] = useState(false);
   const [joined, setJoined] = useState<Joined | null>(null);
   const [copied, setCopied] = useState(false);
+  // этот браузер уже вошёл: сначала «Открыть», новый токен заменит прежний только после «Войти заново»
+  const [again, setAgain] = useState(() => !auth.token());
   const link = `${typeof window === "undefined" ? "" : window.location.origin}/join#${code}`;
 
   useEffect(() => {
@@ -146,7 +152,11 @@ export function JoinPage() {
           // хранилище закрыто: нечего убирать
         }
         setJoined(body as Joined);
-      } else setFailure(refused(status, body, wait));
+      } else {
+        const why = refused(status, body, wait);
+        setFailure(why);
+        if (why === "not_yours") setHere(false); // путь, который работает: «Открыть в amemo»
+      }
     } catch {
       setFailure("failed");
     } finally {
@@ -187,7 +197,19 @@ export function JoinPage() {
             {forMember && seen.member?.name && (
               <p className="muted">{t("join.you", { name: seen.member.name })}</p>
             )}
-            {!here ? (
+            {!again ? (
+              <>
+                <p className="muted">{t("join.signed_in")}</p>
+                <div className="signin__row">
+                  <a className="pillbtn" href="/ui/">
+                    {t("join.open")}
+                  </a>
+                  <Button type="button" variant="ghost" className="pillbtn" onPress={() => setAgain(true)}>
+                    {t("join.again")}
+                  </Button>
+                </div>
+              </>
+            ) : !here ? (
               <div className="signin__row">
                 <a
                   className="pillbtn"

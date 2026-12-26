@@ -1337,12 +1337,13 @@
     "copied": "Copied",
     "copy_failed": "Could not copy",
     "title": "Sign in to the shared service",
-    "why": "This service is shared: sign in with a token from its owner (amemo token create). The token goes nowhere but this service.",
+    "why": "This service is shared: sign in with a token from its owner (amemo token create). The token goes nowhere but this service. To a cloud crystal: by invitation.",
     "token": "Token",
     "remember": "Remember on this device",
     "enter": "Sign in",
     "rejected": "The token did not work: a typo, or it was revoked. Ask the owner for a new one.",
-    "leave": "Sign out"
+    "leave": "Sign out",
+    "leave_note": "You can sign in again only with a new link."
   },
   "updates": {
     "title": "Version and updates",
@@ -2054,7 +2055,11 @@
     "here": "Join here",
     "remember": "Remember",
     "you": "You are {{name}} there",
-    "tomorrow": "Try tomorrow"
+    "tomorrow": "Try tomorrow",
+    "not_yours": "This link is for your amemo.",
+    "bad_name": "This name cannot be used.",
+    "signed_in": "You are signed in.",
+    "again": "Sign in again"
   },
   "recordCard": {
     "record": "Record",

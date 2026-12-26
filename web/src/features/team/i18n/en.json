@@ -194,7 +194,9 @@
       "too_many": "Wait a minute.",
       "tomorrow": "Try tomorrow.",
       "finish": "Finish",
-      "crystal_not_its_own": "The server named a crystal that is not its own."
+      "crystal_not_its_own": "The server named a crystal that is not its own.",
+      "bad_name": "This name cannot be used.",
+      "identity_remote": "This amemo has another id. Ask for an invitation for a new member."
     },
     "link": "Link",
     "from_browser": "Server: {{host}}",
