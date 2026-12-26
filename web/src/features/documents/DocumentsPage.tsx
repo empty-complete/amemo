@@ -1,14 +1,15 @@
-// The page «Документы» (literature, lit-6, lit-17a): every document in one list, «Добавить», the filters and the
-// search, the top lines. The rows come from GET /documents without offset (lit-15): a card by its title, or a file
-// without a card by its name, a page at a time by a cursor. The side panel of documents (DocumentsPanel) still lives
-// beside it; lit-17b takes it away.
-import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useState } from "react";
+// The page «Документы» (literature, lit-6, lit-8, lit-17a): every document in one list, «Добавить», files dropped
+// on the page, the filters and the search, the top lines. The rows come from GET /documents without offset (lit-15):
+// a card by its title, or a file without a card by its name, a page at a time by a cursor. The side panel of
+// documents (DocumentsPanel) still lives beside it; lit-17b takes it away.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ComponentType, type DragEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
 import { AddDocument } from "./AddDocument";
+import { addBytes } from "./addBytes";
 import { DocumentRow } from "./DocumentRow";
 import { Filters } from "./Filters";
 import { JobBar } from "./JobBar";
@@ -16,14 +17,13 @@ import { type DocumentFilter, useDocuments } from "./useDocuments";
 import "./i18n/load";
 import "./documents.css";
 
-// Top lines of the page: each part puts its own file in ./top (plan, rule 3.2) and edits no one else's. A file
-// exports Top, which takes what the first page knows and shows nothing when it has nothing to say.
+/** What a top line may use from the first page of the list. */
 export type TopProps = { noCard: number };
-const TOPS = Object.entries(
-  import.meta.glob<{ Top: (props: TopProps) => ReactNode }>("./top/*.tsx", { eager: true }),
-)
+// the lines at the top of the page, one file per part (plan, rule 3.2), each exporting Top, which shows nothing when
+// it has nothing to say: top/Held.tsx (lit-8), top/NoCard.tsx (lit-17a)
+const TOP = Object.entries(import.meta.glob<{ Top: ComponentType<TopProps> }>("./top/*.tsx", { eager: true }))
   .sort(([a], [b]) => a.localeCompare(b))
-  .map(([path, mod]) => ({ path, Top: mod.Top }));
+  .map(([path, m]) => ({ path, Top: m.Top }));
 
 export function DocumentsPage() {
   const { t } = useTranslation();
@@ -34,14 +34,50 @@ export function DocumentsPage() {
   const docs = useDocuments(owner, filter, search);
   const { rows } = docs;
   const narrowed = filter !== "all" || search !== "";
+  const client = useQueryClient();
+  const [over, setOver] = useState(false);
+  const dropped = useMutation({
+    mutationFn: async (files: File[]) => {
+      for (const file of files) await addBytes(file, "drop");
+      return files.length;
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
+  });
+  // files dragged from the system (HTML5 drag: the desktop window gives bytes, not a path): amemo finds them on the
+  // disk or holds them until a place is known; records dragged inside the page are not files and pass
+  const onDrop = (e: DragEvent) => {
+    if (!e.dataTransfer.types.includes("Files")) return;
+    e.preventDefault();
+    setOver(false);
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length && owner) dropped.mutate(files);
+  };
   return (
-    <section className="docs-page" aria-labelledby="docs-title">
+    <section
+      className="docs-page"
+      aria-labelledby="docs-title"
+      data-over={over || undefined}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={onDrop}
+    >
       <header className="docs-page__head">
         <h1 id="docs-title">{t("docs.title")}</h1>
         {owner && <AddDocument />}
       </header>
+      {owner && TOP.map(({ path, Top }) => <Top key={path} noCard={docs.noCard} />)}
       {owner && <JobBar />}
-      {owner && TOPS.map(({ path, Top }) => <Top key={path} noCard={docs.noCard} />)}
+      {owner && (
+        <p className="docs-drop muted" aria-hidden={!over}>
+          {t("docs.drop")}
+        </p>
+      )}
+      {dropped.data ? <p role="status">{t("docs.added", { count: dropped.data })}</p> : null}
+      {dropped.error && <p role="alert">{errorText(dropped.error, t("chat.offline"))}</p>}
       {owner && <Filters filter={filter} onFilter={setFilter} onSearch={setSearch} />}
       {docs.error && <p role="alert">{errorText(docs.error, t("chat.offline"))}</p>}
       {docs.isLoading && <RegionState state="loading" />}

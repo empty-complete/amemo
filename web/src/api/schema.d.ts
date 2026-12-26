@@ -281,6 +281,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. */
+        post: operations["documentFind"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/held": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files waiting for a place: their number and bytes (lit-8) */
+        get: operations["documentHeld"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/held/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Сохранить»: the held bytes go to «Загрузки» of the documents folder as an ordinary file with a place; no copy in the store (lit-8) */
+        post: operations["documentHeldSave"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/held/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Удалить»: erase the held bytes of a file without a place; a file records cite is kept (409 records with their count) */
+        delete: operations["documentHeldDelete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/jobs": {
         parameters: {
             query?: never;
@@ -5629,7 +5697,8 @@ export interface components {
             manage: boolean;
             archived: boolean;
             /** @enum {string|null} */
-            state?: "copy" | "in_place" | "not_found" | null;
+            state?: "copy" | "in_place" | "not_found" | "no_place" | null;
+            digest?: string | null;
         };
         DocumentAdded: {
             added: {
@@ -5645,6 +5714,11 @@ export interface components {
                  * @description The card of the file (lit-15); null when a record already holds it
                  */
                 card?: string | null;
+                /**
+                 * @description Bytes without a path: found on the disk, or held until a place is known (lit-8)
+                 * @enum {string}
+                 */
+                state?: "in_place" | "no_place";
             }[];
             refused: {
                 name: string;
@@ -5682,6 +5756,8 @@ export interface components {
             pages: number | null;
             records: number;
             proposals: number;
+            /** @description The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8) */
+            digest?: string | null;
         };
         DocumentRows: {
             items: components["schemas"]["DocumentRow"][];
@@ -8301,7 +8377,7 @@ export interface components {
              * @description Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
              * @enum {string|null}
              */
-            state?: "copy" | "in_place" | "not_found" | null;
+            state?: "copy" | "in_place" | "not_found" | "no_place" | null;
         };
         ObjectView: {
             id: string;
@@ -10482,7 +10558,11 @@ export interface operations {
     };
     documentAdd: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description With bytes: the name of the file */
+                name?: string;
+                source?: "drop" | "picker" | "capture";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -10496,6 +10576,7 @@ export interface operations {
                     /** @description A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network. */
                     identifier?: string;
                 };
+                "application/octet-stream": string;
             };
         };
         responses: {
@@ -10694,6 +10775,115 @@ export interface operations {
                     };
                 };
             };
+        };
+    };
+    documentFind: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    ticket?: string;
+                    paths?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        bound: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentHeld: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        count: number;
+                        size: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentHeldSave: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    digests?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        saved: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentHeldDelete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        deleted: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
         };
     };
     documentJobs: {

@@ -91,6 +91,7 @@ d AS (
 ),
 x AS (
   SELECT d.*, o.kind AS kind, coalesce(o.original_name, o.url) AS name, v.size AS size, f.pages AS pages,
+    v.digest AS digest,
     """ + STATE + """ AS state,
     (SELECT count(*) FROM card_proposal cp WHERE cp.atom_id = d.card AND cp.state = 'open') AS proposals
   FROM d LEFT JOIN object o ON o.id = d.object
@@ -98,7 +99,7 @@ x AS (
   LEFT JOIN object_facts f ON f.digest = v.digest
 )
 SELECT x.id, x.card, x.object, x.version, x.label, x.name, x.bib, x.status, x.is_card, x.kind, x.size, x.pages,
-  x.state, x.proposals, """ + RECORDS.replace("d.", "x.") + """ AS records,
+  x.digest, x.state, x.proposals, """ + RECORDS.replace("d.", "x.") + """ AS records,
   (SELECT coalesce(jsonb_agg(jsonb_build_array(p.host, p.value)), '[]'::jsonb) FROM object_place p
      WHERE p.object_id = x.object AND p.n = x.version AND p.kind = 'path' AND p.gone_at IS NULL) AS live
 FROM x WHERE {where}
@@ -150,7 +151,7 @@ def _row(rec: dict) -> dict:
             "type": (bib.get("type") or "document") if bib is not None else None,
             "author": _first_family(bib) if bib else None, "year": year or None, "status": status,
             "state": state, "kind": rec["kind"], "size": rec["size"], "pages": rec["pages"],
-            "records": rec["records"], "proposals": rec["proposals"]}
+            "records": rec["records"], "proposals": rec["proposals"], "digest": rec.get("digest")}
 
 
 def _limit(value) -> int:

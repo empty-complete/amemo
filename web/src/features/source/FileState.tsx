@@ -19,6 +19,7 @@ const ICONS: Record<State, IconName> = {
   no_access: "lock",
   not_downloaded: "cloudOff",
   no_file: "dash",
+  no_place: "inbox",
 };
 
 /** Где лежит файл версии: на месте, копия, не найден. «Не найден» — тоном ожидания, не красным (П3.2). */

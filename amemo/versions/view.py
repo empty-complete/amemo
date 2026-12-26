@@ -47,11 +47,13 @@ def _home(alias: str) -> str:
 def _family_sql(alias: str, passes: str) -> str:
     """SQL: the cloud row alias stands under the row of another crystal (atom_family folded, not «Разные записи»)
     and that row is visible to the call, passes the same filters (passes, written on vpo, read on afh) and is in
-    use unless alias itself is retired: a live row never hides under a retired one."""
+    use unless alias itself is retired: a live row never hides under a retired one. Only the id of alias is asked:
+    the map (recipes.overview) folds rows that carry no status."""
     head = re.sub(r"\bvpo\b", "afh", passes)
-    return (f"EXISTS (SELECT 1 FROM atom_family aff JOIN atom afh ON afh.id = aff.head WHERE aff.atom = {alias}.id "
-            f"AND aff.folded_at IS NOT NULL AND aff.apart IS NULL AND {visibility.sql('afh')} "
-            f"AND (afh.status <> ALL({_RETIRED}) OR {alias}.status = ANY({_RETIRED})) AND ({head}))")
+    return (f"EXISTS (SELECT 1 FROM atom_family aff JOIN atom afh ON afh.id = aff.head JOIN atom afr ON afr.id = aff.atom "
+            f"WHERE aff.atom = {alias}.id AND aff.folded_at IS NOT NULL AND aff.apart IS NULL "
+            f"AND {visibility.sql('afh')} "
+            f"AND (afh.status <> ALL({_RETIRED}) OR afr.status = ANY({_RETIRED})) AND ({head}))")
 
 
 def _steps_back_from(cloud: str) -> str:

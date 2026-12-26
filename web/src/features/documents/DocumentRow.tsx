@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Icon, type IconName } from "../../ui/icons";
 import { FileState } from "../source/FileState";
+import { RemoveHeld } from "./RemoveHeld";
 import type { DocumentRowData } from "./useDocuments";
 
 const TYPE_ICONS: Record<string, IconName> = {
@@ -46,6 +47,7 @@ export function DocumentRow({ doc }: { doc: DocumentRowData }) {
       )}
       {by && <span className="muted docs-row__by">{by}</span>}
       <FileState state={doc.state} />
+      {doc.state === "no_place" && doc.digest && <RemoveHeld row={doc} />}
       {doc.records > 0 && (
         <span className="muted docs-row__records">{t("docs.records", { count: doc.records })}</span>
       )}

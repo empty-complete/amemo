@@ -192,15 +192,6 @@
   font: inherit;
   outline: none;
 }
-.docs-top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-sm, 10px);
-  padding: var(--s-xs) var(--s-sm, 10px);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-}
 .docs-row__label {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -219,4 +210,41 @@ fieldset.docs-filters__set {
   padding: 0;
   border: 0;
   min-width: 0;
+}
+
+/* files without a place (lit-8): the line «Где лежат файлы?», the drop hint, «Удалить» of a row */
+/* a line at the top of the page (top/*.tsx): its words and buttons in one row, wrapping on a narrow window */
+.docs-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-md);
+  padding: var(--s-xs) var(--s-md);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.docs-top p {
+  margin: 0;
+}
+.docs-held__do {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+.docs-drop {
+  margin: 0;
+  padding: var(--s-sm, 8px);
+  border: 1px dashed var(--separator);
+  border-radius: var(--radius);
+  text-align: center;
+}
+.docs-page[data-over] .docs-drop {
+  border-color: var(--accent);
+  color: inherit;
+}
+.docs-row__remove {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
 }

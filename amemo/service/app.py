@@ -148,7 +148,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
             await anyio.to_thread.run_sync(app.state.migrations.close)
             await anyio.to_thread.run_sync(pool.close)
 
-    from . import http_add, http_cards, http_documents, http_jobs, http_research
+    from . import http_add, http_cards, http_documents, http_held, http_jobs, http_research
     from . import http_identity, http_people
     from . import http_catalyst_team
     from . import http_catalyst_jobs, http_catalyst_memory, http_catalyst_policy, http_dialogue, http_ontology, http_revision
@@ -156,7 +156,7 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
 
     app = Starlette(
         routes=[Route("/health", health, methods=["GET"]), *http_v1.ROUTES, *http_catalyst_policy.ROUTES, *http_catalyst_memory.ROUTES, *http_chat.ROUTES, *http_catalyst_jobs.ROUTES, *http_dialogue.ROUTES, *http_ontology.ROUTES, *http_derived.ROUTES, *http_enrichment.ROUTES, *http_speech.ROUTES, *http_connections.ROUTES, *maintenance_http.ROUTES, *http_team.ROUTES, *http_sync.ROUTES, *http_versions.ROUTES, *http_cloud.ROUTES, *http_about.ROUTES,
-                *http_add.ROUTES, *http_jobs.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_people.ROUTES, *http_cards.ROUTES,
+                *http_add.ROUTES, *http_held.ROUTES, *http_jobs.ROUTES, *http_documents.ROUTES, *http_research.ROUTES, *http_catalyst_team.ROUTES, *http_revision.ROUTES, *http_identity.ROUTES, *http_people.ROUTES, *http_cards.ROUTES,
                 Route(session.MCP, endpoint, methods=["GET", "POST", "DELETE"]), *ui.ROUTES],
         middleware=[Middleware(timing.Middleware),
                     Middleware(updates.Track, activity=activity),
@@ -170,6 +170,10 @@ def create_app(settings: Settings, *, provider: embed.EmbeddingProvider | None =
     app.state.provider_lock = threading.Lock()
     app.state.provider_chosen = provider is not None
     app.state.store = ObjectStore(settings.data, settings.docs)      # только чтение копий: корень создаёт первая запись файла
+    from .. import held as held_, places as places_
+    held_.configure(settings.state)                   # придержанные байты файлов без пути (lit-8): папка состояния
+    places_.AMEMO_ROOTS[:] = [p for p in (settings.data, settings.state) if p is not None]
+    places_.DOCS_ROOTS[:] = [settings.docs] if settings.docs is not None else []
     app.state.catalyst_registry = catalyst_registry or catalyst_dispatch.default_registry(store=app.state.store)
     app.state.base_id = None
     app.state.ui_root = None                          # lifespan запоминает корень сборки /ui (_preload)

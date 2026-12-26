@@ -586,7 +586,8 @@
       "changing": "Changing",
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
-      "no_file": "No file"
+      "no_file": "No file",
+      "no_place": "No place"
     },
     "check": {
       "unchecked": "Not checked"
@@ -1753,7 +1754,8 @@
       "not_readable": "The file cannot be read.",
       "job_running": "This job is running already.",
       "folder_too_large": "Too many files in the folder.",
-      "document_cited": "Records cite this document."
+      "document_cited": "Records cite this document.",
+      "records": "Records cite the file."
     }
   },
   "roles": {

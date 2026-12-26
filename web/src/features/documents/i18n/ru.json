@@ -9,7 +9,8 @@
       "add": "Добавить",
       "folder": "Папка",
       "create": "Создать",
-      "more": "Ещё"
+      "more": "Ещё",
+      "choose": "Выбрать"
     },
     "empty": "Документов нет.",
     "added": "Добавлено: {{count}}",
@@ -44,6 +45,26 @@
     "search": "Поиск",
     "no_card": "Без карточки: {{count}}",
     "none": "Ничего не нашлось.",
-    "records": "Записи: {{count}}"
+    "drop": "Перетащите файлы",
+    "held": {
+      "question": "Где лежат файлы?",
+      "do": {
+        "pick": "Указать папку",
+        "save": "Сохранить",
+        "remove": "Удалить"
+      },
+      "remove_one": "Удалить {{count}} файл?",
+      "remove_few": "Удалить {{count}} файла?",
+      "remove_many": "Удалить {{count}} файлов?",
+      "waiting_one": "Ждут места: {{count}} файл, {{size}}",
+      "waiting_few": "Ждут места: {{count}} файла, {{size}}",
+      "waiting_many": "Ждут места: {{count}} файлов, {{size}}",
+      "remove_other": "Удалить {{count}} файла?",
+      "waiting_other": "Ждут места: {{count}} файла, {{size}}"
+    },
+    "records": "Записи: {{count}}",
+    "role": {
+      "source": "Источник"
+    }
   }
 }
