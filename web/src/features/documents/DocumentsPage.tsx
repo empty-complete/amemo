@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
+import type { components } from "../../api/schema";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
@@ -14,6 +15,8 @@ import { FileState } from "../source/FileState";
 import { AddDocument } from "./AddDocument";
 import "./i18n/load";
 import "./documents.css";
+
+type DocumentList = components["schemas"]["DocumentList"];
 
 export function DocumentsPage() {
   const { t, i18n } = useTranslation();
@@ -24,7 +27,7 @@ export function DocumentsPage() {
     enabled: !!owner,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) =>
-      data(await api.GET("/documents", { params: { query: { offset: pageParam } } })),
+      data(await api.GET("/documents", { params: { query: { offset: pageParam } } })) as DocumentList,
     getNextPageParam: (last) => last.next ?? undefined,
   });
   const rows = docs.data?.pages.flatMap((p) => p.items) ?? [];

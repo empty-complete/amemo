@@ -1574,6 +1574,7 @@
       "507": "No space left"
     },
     "code": {
+      "document_cited": "Records cite this document.",
       "bad_answer": "There is no amemo server at this address.",
       "bad_request": "Bad request",
       "bad_agent": "Bad program name",

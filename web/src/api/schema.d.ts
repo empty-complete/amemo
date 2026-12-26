@@ -132,7 +132,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List visible documents */
+        /**
+         * List visible documents
+         * @description With offset: the earlier list of files (DocumentList), for the side panel until lit-17b. Without offset: the rows of the page Documents (DocumentRows, literature lit-15): a card, or a file without a card by its name. One query a page; cursor is the opaque value of the former page. filter: all, drafts (cards not checked), not_found, copy, proposals (open proposals), no_place (bytes wait for a place). q: words of the label, the file name, the author or the number, or an identifier equal to a card key (DOI, ISBN, arXiv, designation).
+         */
         get: operations["documentList"];
         put?: never;
         post?: never;
@@ -151,8 +154,127 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. The answer names no path. */
+        /** Add documents where they lie (literature, section 6.2): a single-use ticket of the desktop dialog, or the absolute paths of the signed-in person in a browser without the app (403 ticket_required from the service of the app). Nothing is copied: amemo records the place, the fingerprint and the text. Every added file has a card (lit-15), also when only its name is known; a file that a record already holds gets no second one. The answer names no path. */
         post: operations["documentAdd"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The seventeen simple types of a card and the fields the form shows at once (types.yaml); another CSL type is kept as it came */
+        get: operations["documentTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/{id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open proposals of one card: per field the current and the proposed value and where it comes from */
+        get: operations["documentProposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/proposals/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept proposals: one revision per card. Without edit the value keeps the origin of the proposal, with edit it is the person (person:<uid>). A proposal whose base changed is stale and is not accepted */
+        post: operations["acceptProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/proposals/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline proposals: the same value from the same origin is not proposed again */
+        post: operations["declineProposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Верно»: the person marks cards checked (status verified); a machine changes no field of a checked card afterwards */
+        post: operations["documentStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Создать»: cards for files that have none (files of an older base). The service never makes them by itself. Up to limit cards a call (default 500); left says how many files still have no card */
+        post: operations["documentCards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Убрать»: rows of Documents (card ids or file ids) leave the list; their places are marked gone and the page text is forgotten. The file on disk, a copy and held bytes stay. 409 document_cited with records (the number of current records that cite them) when any is cited; then nothing is removed */
+        post: operations["documentRemove"];
         delete?: never;
         options?: never;
         head?: never;
@@ -166,7 +288,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read one visible document */
+        /**
+         * Read one visible document
+         * @description The id of a card first (DocumentCard), then the id of a file (DocumentEntry, as before).
+         */
         get: operations["getDocument"];
         put?: never;
         post?: never;
@@ -4976,11 +5101,129 @@ export interface components {
                 created: boolean;
                 changing: boolean;
                 pages: number | null;
+                /**
+                 * Format: uuid
+                 * @description The card of the file (lit-15); null when a record already holds it
+                 */
+                card?: string | null;
             }[];
             refused: {
                 name: string;
                 code: string;
             }[];
+            /** @description Cards made from an identifier (lit-15) */
+            cards?: string[];
+        };
+        /** @description One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name). */
+        DocumentRow: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            card: string | null;
+            /** Format: uuid */
+            object: string | null;
+            version: number | null;
+            label: string;
+            name: string | null;
+            type: string | null;
+            author: string | null;
+            year: string | null;
+            /** @enum {string|null} */
+            status: "draft" | "checked" | null;
+            /** @enum {string|null} */
+            state: "changing" | "copy" | "in_place" | "not_downloaded" | "no_access" | "not_found" | "in_zotero" | "in_cloud" | "no_place" | "not_here" | "no_file" | null;
+            /** @enum {string|null} */
+            kind: "file" | "web" | "message" | null;
+            size: number | null;
+            pages: number | null;
+            records: number;
+            proposals: number;
+        };
+        DocumentRows: {
+            items: components["schemas"]["DocumentRow"][];
+            cursor: string | null;
+            /** @description Files without a card («Без карточки: 4 800»); on the first page only, else null */
+            no_card: number | null;
+        };
+        DocumentFile: {
+            /** Format: uuid */
+            object: string;
+            version: number;
+            name: string;
+            /** @enum {string} */
+            kind: "file" | "web" | "message";
+            size: number | null;
+            pages: number | null;
+            digest: string | null;
+            /** @enum {string|null} */
+            state: "changing" | "copy" | "in_place" | "not_downloaded" | "no_access" | "not_found" | "in_zotero" | "in_cloud" | "no_place" | "not_here" | "no_file" | null;
+        };
+        DocumentCard: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            card: string;
+            /** Format: uuid */
+            revision: string;
+            label: string;
+            type: string | null;
+            /** @enum {string} */
+            status: "draft" | "checked";
+            bib: Record<string, never>;
+            bib_en: Record<string, never> | null;
+            bib_by: {
+                [key: string]: string;
+            };
+            records: number;
+            proposals: number;
+            files: components["schemas"]["DocumentFile"][];
+        };
+        DocumentTypes: {
+            items: {
+                code: string;
+                csl: string;
+                genre: string | null;
+                name: {
+                    ru: string;
+                    en: string;
+                };
+                fields: string[];
+            }[];
+        };
+        CardProposal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            card: string;
+            /** @description zotero, import, service, agent, pattern, file */
+            origin: string;
+            /** Format: date-time */
+            created: string;
+            fields: {
+                name: string;
+                value: unknown;
+                current: unknown;
+                latin?: unknown;
+            }[];
+            tags?: string[];
+        };
+        CardProposals: {
+            items: components["schemas"]["CardProposal"][];
+        };
+        ProposalAccept: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                /** @description Only these fields of the proposal; absent — all */
+                fields?: string[];
+                /** @description Values the person changed before «Принять»: these fields get person:<uid> */
+                edit?: Record<string, never>;
+            }[];
+        };
+        ProposalAccepted: {
+            accepted: number;
+            stale: number;
+            cards: string[];
         };
         DocumentList: {
             items: components["schemas"]["DocumentEntry"][];
@@ -9354,6 +9597,10 @@ export interface operations {
         parameters: {
             query?: {
                 offset?: number;
+                filter?: "all" | "drafts" | "not_found" | "copy" | "proposals" | "no_place";
+                q?: string;
+                cursor?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -9367,7 +9614,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentList"];
+                    "application/json": components["schemas"]["DocumentRows"] | components["schemas"]["DocumentList"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -9386,6 +9633,8 @@ export interface operations {
                     /** Format: uuid */
                     ticket?: string;
                     paths?: string[];
+                    /** @description A DOI, an ISBN, an arXiv id or an address: a card without a file with this identifier, origin person (lit-15). Nothing goes to the network. */
+                    identifier?: string;
                 };
             };
         };
@@ -9397,6 +9646,192 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentAdded"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentTypes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentTypes"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardProposals"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    acceptProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalAccept"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalAccepted"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    declineProposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        declined: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checked: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCards: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    limit?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        created: number;
+                        left: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRemove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ids: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: number;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -9419,7 +9854,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DocumentEntry"];
+                    "application/json": components["schemas"]["DocumentCard"] | components["schemas"]["DocumentEntry"];
                 };
             };
             default: components["responses"]["Problem"];
