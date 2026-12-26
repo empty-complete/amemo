@@ -6794,6 +6794,7 @@ components:
         readmit: { $ref: "#/components/schemas/TeamRole", description: "Only for a device invitation of a removed member: the role they come back with" }
         author: { type: [string, "null"], format: uuid, description: "The uid this invitation admits under itself, or null" }
         closed: { type: array, items: { type: string, format: uuid }, description: "With close: the tokens closed at once" }
+        invitations_deleted: { type: integer, description: "With close: unused invitations those tokens made, deleted as by «Отозвать»" }
 
     TeamSettings:
       type: object

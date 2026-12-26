@@ -132,7 +132,8 @@ async def change_member(request: Request) -> JSONResponse:
     if set(body) != {"role"}:
         raise problems.Problem(400, "bad_request", "body: only the field role is required")
     return JSONResponse(await _team_call(request, lambda conn: team.set_role(
-        conn, request.path_params["uid"], body["role"], actor=principal.person, address=_address(request))))
+        conn, request.path_params["uid"], body["role"], actor=principal.person, address=_address(request),
+        token=principal.token_id)))
 
 
 async def remove_member(request: Request) -> JSONResponse:
@@ -140,7 +141,8 @@ async def remove_member(request: Request) -> JSONResponse:
     principal = _principal(request)
     chain = request.query_params.get("chain") in ("1", "true")
     return JSONResponse(await _team_call(request, lambda conn: team.remove(
-        conn, request.path_params["uid"], actor=principal.person, address=_address(request), with_chain=chain)))
+        conn, request.path_params["uid"], actor=principal.person, address=_address(request), with_chain=chain,
+        token=principal.token_id)))
 
 
 async def list_invitations(request: Request) -> JSONResponse:
@@ -233,7 +235,7 @@ async def put_settings(request: Request) -> JSONResponse:
     if set(body) != {"pass_on"}:
         raise problems.Problem(400, "bad_request", "body: only the field pass_on is required")
     return JSONResponse(await _team_call(request, lambda conn: team.set_pass_on(
-        conn, body["pass_on"], actor=principal.person, address=_address(request))))
+        conn, body["pass_on"], actor=principal.person, address=_address(request), token=principal.token_id)))
 
 
 async def list_authors(request: Request) -> JSONResponse:

@@ -5824,6 +5824,8 @@ export interface components {
             author?: string | null;
             /** @description With close: the tokens closed at once */
             closed?: string[];
+            /** @description With close: unused invitations those tokens made, deleted as by «Отозвать» */
+            invitations_deleted?: number;
         };
         TeamSettings: {
             /** @description «Приглашают: все» — true; «администраторы» — false (the default) */
