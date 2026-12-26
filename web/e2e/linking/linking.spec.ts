@@ -114,7 +114,7 @@ test("история опубликованной связи: обе цитат�
 
 test("машинная связь без проверки — «статус неизвестен», не «установлена»", async ({ page }) => {
   const panel = await openLinkHistory(page, info.question, "Ключ от мастерской");
-  await expect(panel.getByText(/^Статус неизвестен: машинная связь без записи о проверке/)).toBeVisible();
+  await expect(panel.getByText(/^Статус неизвестен: машинная связь без проверки/)).toBeVisible();
   await expect(panel.getByText("Для этой связи нет доступной истории проверки.")).toBeVisible();
 });
 
@@ -167,7 +167,7 @@ test("настройки Каталиста: состояние простыми
   const sec = page.locator(".keeper-set");
   await expect(sec.getByRole("status").first()).toHaveText(/Выключена|Ждёт следующего прохода|На паузе/);
   // в изолированном окружении нет ни Claude Code, ни Codex: проверка честно недоступна
-  await expect(sec.getByText("Программа агента не найдена на компьютере службы.").first()).toBeVisible();
+  await expect(sec.getByText("Агент не найден на компьютере службы.").first()).toBeVisible();
   await fits(page, ".keeper-set");
   await shot(page, "settings-before");
 
@@ -252,6 +252,6 @@ test("устаревшая страница: повторный «Вернуть
     .click();
   await expect(other.getByRole("region", { name: /убрана владельцем/ })).toHaveCount(0);
   await stale.getByRole("button", { name: "Вернуть" }).click();
-  await expect(page.getByRole("alert")).toContainText("Пока страница была открыта, связь изменилась");
+  await expect(page.getByRole("alert")).toContainText("Связь изменилась. Проверьте списки");
   await expect(page.getByRole("region", { name: /убрана владельцем/ })).toHaveCount(0);
 });

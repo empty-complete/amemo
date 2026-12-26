@@ -735,6 +735,18 @@ def server_head(conn, atom: uuid.UUID) -> tuple[set[str], tuple[uuid.UUID, dict]
     return wires, (row[0], row[1]) if row else None
 
 
+def confirmed_on_server(conn, atom: uuid.UUID) -> tuple[bool, set[str]]:
+    """(whether the read of this cloud row's server is complete, the wire ids of the row's revisions that server
+    confirmed): a revision without a confirmed sync_known row is no base the server has, whatever its state — a lost
+    one, a declined branch it never sent back (send-r6-base-lost-branch-never-ends). One statement."""
+    row = conn.execute(
+        "SELECT rm.complete AND rm.cursor > 0, coalesce(array_agg(coalesce(r.origin, r.id)::text) FILTER "
+        "(WHERE r.id IS NOT NULL), '{}') FROM atom a JOIN remote rm ON rm.crystal = a.crystal "
+        "LEFT JOIN atom_revision r ON r.atom_id = a.id AND EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id "
+        "AND k.remote = rm.id AND k.confirmed) WHERE a.id = %s GROUP BY rm.complete, rm.cursor", (atom,)).fetchone()
+    return (bool(row[0]), set(row[1])) if row else (False, set())
+
+
 def point(conn, revision: uuid.UUID | None) -> dict | None:
     """VersionPoint of a revision (local or wire id)."""
     if revision is None:

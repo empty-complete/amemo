@@ -395,7 +395,8 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
         # one even when every cloud row is newer than every own row (a base uploaded as a bundle:
         # r4v-suggest-only-cloud-rows)
         rows = _shown_rows(conn, rows, lambda only: conn.execute(
-            sql.replace("{only}", "AND a.id = ANY(%(only)s::uuid[]) "), {**params, "only": only, "take": len(only)}
+            sql.replace("{only}", "AND a.id = ANY(%(only)s::uuid[]) AND r.atom_id = ANY(%(only)s::uuid[]) "),
+            {**params, "only": only, "take": len(only)}
         ).fetchall())[:3]
     return [{"ref": f"atm:{record_id}", "title": (private.strip(label).strip().splitlines() or [""])[0][:220],
              "recorded_at": _iso(at), "crystal": {"id": str(place), "name": place_name}}
@@ -1504,7 +1505,8 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
     # version it is shown as when that one passes the same conditions (text, kind), so a pick names the own record
     # even when every cloud row is newer than every own row (r4v-suggest-only-cloud-rows)
     rows = _shown_rows(conn, rows, lambda only: conn.execute(
-        sql.replace("{only}", "AND r.id = ANY(%(only)s::uuid[]) "), {**params, "only": only, "limit": len(only)}
+        sql.replace("{only}", "AND r.id = ANY(%(only)s::uuid[]) AND c.atom_id = ANY(%(only)s::uuid[]) "),
+        {**params, "only": only, "limit": len(only)}
     ).fetchall())[:limit]
     return [{"ref": f"atm:{i}", "target": t, "kind_or_class": k, "label": label or f"atm:{i}"}
             for i, t, k, label in rows]
@@ -1513,15 +1515,18 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
 def _shown_rows(conn: psycopg.Connection, rows: list, read) -> list:
     """rows (first column the record id) with each row replaced by the version it is shown as in «Все кристаллы»
     (versions.view.shown_as) when read(ids) — the same query for those ids — returns that version, i.e. it passes
-    the same conditions; else the row stays itself. Order kept, repeats removed."""
+    the same conditions; else the row stays itself. Order kept, repeats removed by the record shown."""
     from .versions import view as versions_view
     shown = versions_view.shown_as(conn, [r[0] for r in rows])
     passing = {r[0]: r for r in read(sorted(set(shown.values())))} if shown else {}
     out, seen = [], set()
     for row in rows:
-        row = passing.get(shown.get(row[0]), row)
-        if row[0] not in seen:
-            seen.add(row[0])
+        # repeats go by the record a row is shown as: two cloud versions of one record whose own row does not pass
+        # are one suggestion (view-r6-suggest-two-cloud-versions-twice)
+        key = shown.get(row[0], row[0])
+        row = passing.get(key, row)
+        if key not in seen:
+            seen.add(key)
             out.append(row)
     return out
 

@@ -23,7 +23,7 @@ test("only the main crystal: its count, the mark, a hint and a merge that is off
   expect(main).toHaveTextContent(/\d+ атом/);
   expect(within(main as HTMLElement).getByRole("button", { name: /нельзя влить/ })).toBeDisabled();
   expect(within(main as HTMLElement).getByRole("button", { name: "Переименовать" })).toBeEnabled();
-  expect(screen.getByText(/Пока у вас один кристалл/)).toBeInTheDocument();
+  expect(screen.getByText(/Пока один кристалл/)).toBeInTheDocument();
 });
 
 test("create in the row: a taken name is said under it and Save is off; Enter saves, Esc cancels", async () => {
@@ -34,9 +34,7 @@ test("create in the row: a taken name is said under it and Save is off; Enter sa
   expect(field).toHaveFocus();
   expect(screen.queryByRole("button", { name: "Создать кристалл" })).not.toBeInTheDocument();
   await user.type(field, "основной");
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "Кристалл «Основной» уже есть. Регистр букв в именах не различается.",
-  );
+  expect(screen.getByRole("alert")).toHaveTextContent("«Основной» уже есть (регистр не важен).");
   expect(screen.getByRole("button", { name: "Сохранить" })).toBeDisabled();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
@@ -72,11 +70,11 @@ test("merge asks once, names the count and the target, and reports the result", 
   expect(work).toHaveTextContent("2 атома");
   await user.click(within(work).getByRole("button", { name: "Влить в другой кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Влить «Работа» в другой кристалл" });
-  expect(dialog).toHaveTextContent("Все 2 атома перейдут в выбранный кристалл");
+  expect(dialog).toHaveTextContent("Все 2 атома со связями перейдут в выбранный");
   expect(selectTrigger("Влить в", dialog)).toHaveTextContent("Основной");
   await user.click(within(dialog).getByRole("button", { name: "Влить 2 атома в «Основной»" }));
   expect(await screen.findByRole("status")).toHaveTextContent(
-    "Кристалл «Работа» влит в «Основной»: перенесено 2 атома.",
+    "«Работа» влит в «Основной»: перенесено 2 атома.",
   );
   await waitFor(() => expect(rows()).toHaveLength(1));
 });
@@ -167,9 +165,7 @@ test("projects: the person of the local service binds a folder, replaces another
     within(within(row as HTMLElement).getByRole("alert")).getByRole("button", { name: "Отвязать" }),
   );
   await waitFor(() => expect(db.projects).toEqual([]));
-  expect(
-    await screen.findByText("Папка отвязана: .amemo.toml удалён. Закоммитьте удаление."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Папка отвязана. Закоммитьте удаление .amemo.toml.")).toBeInTheDocument();
 });
 
 test("projects: without the local service there is nothing to bind", async () => {
@@ -185,7 +181,7 @@ test("projects: an empty list says what binding gives; the form takes focus, Esc
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
-  expect(await screen.findByText(/Привяжите папку проекта/)).toBeInTheDocument();
+  expect(await screen.findByText(/Агенты из папки проекта будут писать/)).toBeInTheDocument();
   const open = screen.getByRole("button", { name: "Привязать папку" });
   await user.click(open);
   const form = screen.getByRole("form", { name: "Привязать папку" });

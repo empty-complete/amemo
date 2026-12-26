@@ -438,3 +438,12 @@ def test_a_tag_added_only_here_stays_mine_newer(kb):
     my_edit(kb, mine, {"tags": ["старый", "мой"]}, agent=PERSON)
     assert store.summary(kb, lab)["counts"]["mine_newer"] == 1
     assert store.summary(kb, lab)["counts"]["sets_only"] == 0
+
+
+def test_view_r6_two_cloud_versions_whose_own_row_fails_the_query_are_one_suggestion(kb):
+    mine, first, second = two_clouds(kb, note("Насос ЦНС"))
+    write(kb, {**head(kb, mine)[2], "label": {"ru": "Агрегат ЦНС"}}, record_id=mine, agent=PERSON)
+    shown = [s["ref"] for s in api.suggest(kb, q="насос")]
+    assert len(shown) == 1 and shown[0] in (ref(first), ref(second))
+    thoughts = [t["ref"] for t in api.thought_suggestions(kb, "насос")]
+    assert len(thoughts) == 1 and thoughts[0] in (ref(first), ref(second))
