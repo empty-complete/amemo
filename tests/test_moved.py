@@ -99,3 +99,19 @@ def test_p6_5_open_through_the_address_finds_a_file_renamed_in_its_folder(serve,
     got = client.post(f"/api/v1/documents/{added['id']}/open", json={"version": added["version"]})
     assert got.status_code == 200, got.text
     assert got.json()["extension"] == ".pdf"
+
+
+def test_p7_7_after_bind_the_quotes_of_the_file_are_checked_again(pg, store, tmp_path):
+    from amemo import db, records
+    db.prepare(pg)
+    file = make_pdf(tmp_path / "away" / "журнал.pdf", [PAGE])
+    v = _add(pg, store, file)
+    quote = "Журнал наблюдений станции МС-1: скорость ветра, температура, влажность за январь."
+    payload = {"kind": "fact", "label": {"ru": "Журнал"}, "body": {"ru": "Январь."},
+               "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest,
+                            "quote": quote, "selectors": [{"type": "page", "value": "1"}]}]}
+    records.commit(pg, [records.Item("atom", payload)], agent="person:ann")
+    pg.execute("UPDATE source SET verdict = 'no_file' WHERE object_id = %s", (v.object_id,))
+    moved.bind(pg, store, v.object_id, v.n, file, agent="person:ann")
+    assert pg.execute("SELECT verdict, page FROM source WHERE object_id = %s AND quote IS NOT NULL",
+                      (v.object_id,)).fetchone() == ("ok", 1)

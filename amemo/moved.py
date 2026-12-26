@@ -90,6 +90,43 @@ def bind(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
     if held._sha(Path(file)) != digest:
         raise MovedError("the file has other bytes", "other_file")
     _note(conn, object_id, n, Path(file), agent)
+    recheck(conn, store, digest)
+
+
+def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str) -> int:
+    """Файл с этим отпечатком снова здесь («Указать», «Найти»; 7.4): источники с итогом no_file у текущих и ждущих
+    ревизий кристаллов без облачной связи сверяются заново (level2.judge_source), итог — в строку source; у ревизии,
+    где неподтверждённых источников не осталось, закрываются пункты imported. Число сверенных источников."""
+    from .check import level2
+    from .check.report import Report
+    rows = conn.execute(
+        "SELECT s.atom_revision_id, s.position, r.payload FROM source s JOIN atom_revision r ON r.id = "
+        "s.atom_revision_id JOIN atom a ON a.id = r.atom_id JOIN object_version v ON v.object_id = s.object_id "
+        "AND v.n = s.object_version WHERE v.digest = %s AND s.verdict = 'no_file' "
+        "AND (r.id IN (SELECT id FROM atom_current) OR r.review_state = 'pending') "
+        "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) ORDER BY 1, 2", (digest,)).fetchall()
+    done, touched = 0, set()
+    for revision_id, position, payload in rows:
+        listed = (payload or {}).get("sources") or []
+        if position >= len(listed) or not isinstance(listed[position], dict):
+            continue
+        try:
+            got = level2.judge_source(conn, store, "atom", listed[position], position, Report())
+        except (objects.StoreError, objects.ObjectError, OSError):
+            continue
+        if got.verdict is None or got.verdict == "no_file":
+            continue
+        conn.execute("UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = now() "
+                     "WHERE atom_revision_id = %s AND position = %s",
+                     (got.verdict, got.page, got.anchor, revision_id, position))
+        done += 1
+        touched.add(revision_id)
+    for revision_id in touched:
+        conn.execute(
+            "UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE atom_revision_id = %s AND reason = "
+            "'imported' AND state = ANY(%s) AND NOT EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = %s AND "
+            "s.verdict IN ('fuzzy', 'not_found', 'no_file'))", (revision_id, list(review.OPEN), revision_id))
+    return done
 
 
 def _not_found(conn, store) -> list[tuple]:
@@ -117,6 +154,7 @@ def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
         file = held._search([Path(folder)], name or "", size or 0, digest)
         if file is not None:
             _note(conn, object_id, n, file, agent)
+            recheck(conn, store, digest)
             found += 1
     return found, len(missing)
 
