@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import json
+import logging
 import os
 import secrets
 import time
@@ -27,6 +28,7 @@ from dataclasses import dataclass, field
 
 from . import limits, live_room
 
+log = logging.getLogger("amemo.live")
 FORMAT = "amem.live/1"
 
 TIMES: dict[str, float] = {
@@ -365,11 +367,23 @@ class Hub:
             self.refused[(asker.who.person, record)] = now
             self._put(asker, "answer", {"record": record, "yes": False, "from": who})
             return None
+        # «Правила», 3: only one who is in the room lets another in; nobody answers her own question
+        if stream.who.person == asker.who.person:
+            raise Refused(409, "no_question", "nobody else asks you about this record")
         room = self.rooms.get(record)
-        if room is None:
-            share = body.get("share")
+        share = body.get("share")
+        if room is not None and room.conns():
+            if stream.id not in room.conns():
+                raise Refused(409, "not_in_room", "only one who is in the room lets another in")
+        elif room is not None and stream.who.person in {p.uid for p in room.people.values()}:
+            self._back_in(stream, room, share, base)       # the room waits for its people: she comes back first
+        else:
+            if stream.id not in self.editing.get(record, {}):
+                raise Refused(409, "no_question", "you do not edit this record now")
             if not isinstance(share, dict):
                 raise Refused(400, "bad_message", "share: {base, payload, slot, client} of the first yes is required")
+            if room is not None:
+                self.rooms.pop(record, None)               # an empty room of others: its text is not given out
             room = self._new_room(stream, record, share, base)
         self.asks.pop((asker.id, record), None)
         self._put(asker, "answer", {"record": record, "yes": True, "room": room.id, "key": room.key, "from": who})
@@ -393,6 +407,15 @@ class Hub:
         self.rooms[record] = room
         self._put(stream, "room.open", room.state(stream.id))
         return room
+
+    def _back_in(self, stream: Stream, room: live_room.Room, share, base: dict | None) -> None:
+        """One of the room's people enters its empty room again; her draft is merged as room.resume merges it."""
+        share = share if isinstance(share, dict) else {}
+        room.join(stream.who.person, stream.who.name, stream.id, share.get("client"))
+        left = []
+        if isinstance(share.get("payload"), dict) and base and base.get("ancestor") is not None:
+            _update, left = room.merge_in(share["payload"], base["ancestor"], live_room.UNKNOWN)
+        self._put(stream, "room.open", {**room.state(stream.id), "mine_left": left})
 
     def join(self, stream: Stream, body) -> None:
         room = next((r for r in self.rooms.values() if r.id == body.get("room")), None)
@@ -495,8 +518,8 @@ class Hub:
             raise Refused(409, "room_moved", "this version of the room is not frozen (or no longer): freeze again")
         return room, snap
 
-    def saved(self, room: live_room.Room, revision: dict) -> None:
-        room.saved(revision)
+    def saved(self, room: live_room.Room, revision: dict, snap: live_room.Snapshot | None = None) -> None:
+        room.saved(revision, snap)
         self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"], "version": room.version})
 
     def bases(self) -> dict[str, str]:
@@ -513,8 +536,9 @@ class Hub:
         try:
             update, left = room.merge_in(current["payload"], ancestor, live_room.BASE, revision=current.get("n"),
                                          by=by)
-        except Refused:
-            return                                   # a revision the room cannot take stays outside; the room goes on
+        except Exception as e:                       # noqa: BLE001 — a revision the room cannot take stays outside
+            log.warning("live: revision %s stays outside the room: %s: %s", current.get("n"), type(e).__name__, e)
+            return
         room.base = current
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
                                               "revision": current.get("n"), "version": room.version})
@@ -525,7 +549,7 @@ class Hub:
         now = self.clock()
         for stream in list(self.streams.values()):
             if now - stream.last > self.times["silence"]:
-                self.close(stream.id, None)
+                self.close(stream.id, "stopped")      # end goes out: the response finishes and the client reconnects
         self.sweep_rooms()
 
     def apply_check(self, tokens: dict[str, tuple[bool, str | None, str | None, str | None]], seq: int | None) -> None:

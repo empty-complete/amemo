@@ -8636,6 +8636,10 @@ export interface components {
                 uid: string | null;
                 name: string | null;
                 agent: string | null;
+                /** @description Only in the own app, to the person: the number among equal names here, above 1 */
+                num?: number | null;
+                /** @description Only in the own app, to the person: «My name for them» */
+                label?: string | null;
             };
             /** Format: date-time */
             at: string;
@@ -10721,6 +10725,15 @@ export interface components {
         VersionPerson: {
             /** @description Who made the change, in the nominative («Анна»); null with others */
             name: string | null;
+            /**
+             * Format: uuid
+             * @description The person of name; null without a name
+             */
+            uid?: string | null;
+            /** @description Only in the own app, to the person: the number among equal names here, above 1 */
+            num?: number | null;
+            /** @description Only in the own app, to the person: «My name for them» */
+            label?: string | null;
             /** @description Several people changed it: the screen says «другие участники» / others */
             others: boolean;
             /** @description The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author */
@@ -20731,6 +20744,11 @@ export interface operations {
                      * @default false
                      */
                     everywhere?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description The uid of «Вы там: …» the window showed; the id of this computer changes to it only when the fresh check names the same one, otherwise 409 identity_mismatch before the code is spent
+                     */
+                    member?: string | null;
                     /**
                      * @description «Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
                      * @default full

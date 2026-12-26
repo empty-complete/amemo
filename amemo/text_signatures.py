@@ -307,6 +307,56 @@ def take(conn, revision, items: Any) -> int:
     return n
 
 
+def take_bundled(conn, revision, items: Any, *, record: str, author: str | None,
+                 proved: set[tuple[str, str]]) -> int:
+    """Импорт подборки (часть 8): подписи показанной ревизии. Хранится только подпись, что сошлась здесь целиком:
+    ключом компьютера, который заверен утверждением computer; `record` — id записи в подборке; `text` — ключ версии
+    записанного тела; uid — человек ревизии в подборке (если он назван) и id этого uid доказан утверждением person.
+    Третий человек узнаёт так, что текст подписал этот id; чей он — только со слов подборки."""
+    row = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (revision,)).fetchone()
+    if row is None:
+        return 0
+    text = None
+    n = 0
+    for item in items if isinstance(items, list) else []:
+        if not _valid_envelope(item):
+            continue
+        claim = keys.parse_signed(item["signed"])
+        if not claim or claim.get("what") != "text" or claim.get("as") not in ROLES:
+            continue
+        if claim.get("record") != record or (author is not None and claim.get("uid") != author):
+            continue
+        if (str(claim.get("uid")), claim.get("id")) not in proved and not conn.execute(
+                "SELECT 1 FROM person_key WHERE person::text = %s AND id = %s AND signed IS NOT NULL",
+                (str(claim.get("uid")), claim.get("id"))).fetchone():
+            continue
+        public = _public(conn, claim.get("key")) if keys.valid_id(claim.get("key")) else None
+        if public is None or not _vouched_ever(conn, claim.get("id"), claim.get("key")):
+            continue
+        if keys.check({"signed": item["signed"], "sig": item["sig"]}, "text", public) != keys.FITS:
+            continue
+        if text is None:
+            text = text_key(conn, None, row[0], None)
+        if claim.get("text") != text:
+            continue
+        try:
+            person = uuid.UUID(str(claim["uid"]))
+            sig = keys.unb64url(item["sig"])
+        except (ValueError, TypeError):
+            continue
+        try:
+            first = datetime.fromisoformat(item["first_seen"].replace("Z", "+00:00"))
+            first = first if first.tzinfo is not None else None
+        except (KeyError, AttributeError, ValueError):
+            first = None
+        conn.execute("INSERT INTO revision_signature (revision, person, role, id, key, signed, sig, fits, first_seen) "
+                     "VALUES (%s, %s, %s, %s, %s, %s, %s, true, least(coalesce(%s, now()), now())) "
+                     "ON CONFLICT (revision, person, role) DO NOTHING",
+                     (revision, person, claim["as"], claim["id"], claim["key"], item["signed"], sig, first))
+        n += 1
+    return n
+
+
 def of_revisions(conn, revisions: Iterable) -> dict[uuid.UUID, list[dict]]:
     """Подписи ревизий для документа ревизии и подборки: revision → [{signed, sig, first_seen}]."""
     wanted = list(revisions)
@@ -387,7 +437,8 @@ def check(conn, revision) -> dict | None:
             return {"mark": "unconfirmed", "why": "bad", "date": None}
         if fits is None:
             continue                                    # ключ ещё не заверен, unchecked — без пометки
-        known = conn.execute("SELECT id, state, since FROM person_key WHERE person = %s", (person,)).fetchall()
+        known = conn.execute("SELECT id, state, since FROM person_key WHERE person = %s "   # a bundle's word loses
+                             "ORDER BY (by = 'import') DESC, since", (person,)).fetchall()
         mine = {k: (state, since) for k, state, since in known}
         if id_ in mine and mine[id_][0] == "barred":
             return {"mark": "unconfirmed", "why": "other_id", "date": None}
