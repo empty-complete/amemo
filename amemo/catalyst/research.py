@@ -360,8 +360,9 @@ def register(registry, *, connections=tariffs.candidates, store=None):
         snap = context_snapshot(conn, owner, spec["context"])
         if jobs.digest(snap) != spec["sources"]:
             raise Refused("selection_changed", 409)
+        chosen = connections(conn)
         snap["revision"].update(
-            connections=[asdict(c) for c in connections(conn)], tariff=tariffs.VERSION, consent_epoch=spec["epoch"]
+            connections=[asdict(c) for c in chosen], tariff=tariffs.VERSION, consent_epoch=spec["epoch"]
         )
         from .scope import current_step
 
@@ -379,6 +380,15 @@ def register(registry, *, connections=tariffs.candidates, store=None):
             browser_generation=spec["browser_generation"],
         )
         snap["tools"] = ["read_research_sources"]
+        # whole records cut to the budget as in a question (orchestrator.fitted), after the consent check above, so
+        # the consent still names the selection as chosen
+        from . import resources
+
+        instructions = [registry.steps[k].instruction for k in ("dialectician", "research_review")]
+        inputs, cut = orchestrator.fit(snap["inputs"], orchestrator.budget(resources.settings(conn, owner), chosen,
+                                                                           instructions))
+        if cut:
+            snap["inputs"] = {**inputs, "cut": cut}
         return snap
 
     def read(conn, owner, snap, args):
@@ -454,6 +464,8 @@ def register(registry, *, connections=tariffs.candidates, store=None):
             research=True,
             claim="\n\n".join(filter(None, [f["claim"], f["alternative"], f["limitations"], "\n".join(references)])),
         )
+        if envelope.inputs.get("cut"):        # a record sent only in part says so, as in a question
+            result["cut"] = envelope.inputs["cut"]
         return Outcome(result, partial=f["unverified"])
 
     def verify_sources(envelope):

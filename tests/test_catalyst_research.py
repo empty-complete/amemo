@@ -361,3 +361,36 @@ def test_browser_rules_saved_during_a_research_end_it_and_keep_what_it_found(cas
     assert len(calls) == paid
     if paid:
         assert any(s["state"] == "completed" and s["role"] != "reviewer" for s in value["steps"])
+
+
+def test_six_long_records_fit_a_research_after_consent(monkeypatch):
+    """Whole records of 4000 Cyrillic characters are cut to the budget of the mode, not refused as plan_limit."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from amemo.catalyst import dispatch, jobs, orchestrator, research, resources, scope, tariffs
+
+    crystal = str(uuid4())
+    sources = [{"atom": str(uuid4()), "crystal": crystal, "revision": str(uuid4()), "number": 1, "field": "body",
+                "language": "ru", "start": 0, "end": 4000, "quote": "ж" * 4000} for _ in range(6)]
+    spec = {"context": {"scope": {"crystals": [crystal], "atoms": [s["atom"] for s in sources]}}, "sources": "d",
+            "epoch": 1, "browser_generation": None, "words": [], "url": None, "dynamic": False, "action": "read"}
+
+    class Conn:
+        def execute(self, sql, args=()):
+            row = (spec,) if "catalyst_research_offer" in sql else None
+            return SimpleNamespace(fetchone=lambda: row, fetchall=lambda: [])
+
+    monkeypatch.setattr(research, "context_snapshot", lambda conn, owner, ctx: {
+        "scope": ctx["scope"], "revision": {}, "inputs": {"sources": sources, "message": "?", "documents": []},
+        "tools": []})
+    monkeypatch.setattr(jobs, "digest", lambda snap: "d")
+    monkeypatch.setattr(tariffs, "signins", lambda conn: [dispatch.Connection()])
+    monkeypatch.setattr(scope, "current_step", lambda: SimpleNamespace(epoch=1))
+    monkeypatch.setattr(resources, "settings", lambda conn, owner, **kw: {"mode": "balanced"})
+    registry = dispatch.default_registry()
+    offer = str(uuid4())
+    snap = registry.resolvers["research"](Conn(), "owner", {**spec["context"], "offer": offer})
+    assert orchestrator.sent(snap["inputs"]) <= resources.CONTEXT_BYTES["balanced"]
+    assert snap["inputs"]["cut"] == 6
+    jobs.build(registry, "research", snap, {"mode": "balanced"})

@@ -154,7 +154,7 @@ def scenario_8(world):
             d2.cli("import", str(WORK / "v8d.zip"), "--apply")
             w.adopt(d2)
         with step("8: both computers connect, the laptop with a device invitation: one summary each"):
-            d1.connect(world.server.invite(role="member"))
+            d1.connect(world.server.invite(role="member", author=d1.uid))
             d2.connect(world.server.invite(member=d1.uid))
             for m in (d1, d2):
                 m.exchange()
