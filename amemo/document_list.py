@@ -14,7 +14,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import cards, places, visibility
+from . import cards, page_text, places, visibility
 from .catalyst.dispatch import Refused
 
 PAGE, MAX_PAGE = 50, 200
@@ -348,8 +348,7 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
                 "SELECT DISTINCT v.digest FROM object_version v WHERE v.object_id = ANY(%s) AND v.digest IS NOT NULL "
                 "AND NOT EXISTS (SELECT 1 FROM object_version w WHERE w.digest = v.digest "
                 "AND NOT (w.object_id = ANY(%s)))", (objects_, objects_))]
-            if digests:
-                conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
-                conn.execute("DELETE FROM object_text WHERE digest = ANY(%s)", (digests,))
-                conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+            # with the mark «forgotten» and the text around quotes, as «Забыть текст»: a later read must not store
+            # the text of a removed document again (6.8)
+            page_text._forget_digests(conn, digests)
     return {"removed": len(cards_) + len(files)}

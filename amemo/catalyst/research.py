@@ -240,6 +240,37 @@ def context_snapshot(conn, owner, ctx):
     return orchestrator.resolve(conn, owner, ctx)
 
 
+def card_for(conn, store, docs, url: str, *, agent: str, crystal) -> str | None:
+    """A source of a research with a DOI or an address points to a document card (literature 11.5, П11.6): the card of
+    the crystal with the same trusted key or the same address, else a new card «Без файла» made for it, origin of the
+    person who saves the finding. Not a DOI, arXiv id, ISBN or address — None. The net is not asked."""
+    from .. import api, cards, cards_fill
+    got = cards_fill.parse_identifier(url)
+    if got is None:
+        return None
+    field, value, kind = got
+    if kind:
+        key = {"doi": cards.doi, "arxiv": cards.arxiv, "isbn": cards.isbn13}[kind](value)
+        row = conn.execute(
+            "SELECT a.id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE k.kind = %s AND k.value = %s "
+            "AND k.trusted AND a.crystal = %s AND a.status <> ALL(%s) ORDER BY a.id LIMIT 1",
+            (kind, key, crystal, list(cards.RETIRED))).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT a.id FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE a.kind = 'document' "
+            "AND a.crystal = %s AND a.status <> ALL(%s) AND r.payload -> 'bib' ->> 'URL' = %s ORDER BY a.id LIMIT 1",
+            (crystal, list(cards.RETIRED), value)).fetchone()
+    if row is not None:
+        return f"atm:{row[0]}"
+    body = {"kind": "document", "label": {"ru": value}, "bib": {"type": "document", field: value}}
+    try:
+        result = api.submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": body}],
+                            crystal=crystal, reason="A card for a source of a Catalyst research", routed=True)
+    except api.CheckRejected:
+        return None                                # the source stays a plain address, as before
+    return f"atm:{result['records'][0]['record_id']}"
+
+
 def selected(conn, registry, owner, login, spec):
     if spec["origin"]:
         f = spec["origin"]

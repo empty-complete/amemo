@@ -134,6 +134,25 @@ def test_a_reading_of_zotero_in_its_own_thread_is_not_ended_stopped_or_listed_by
     assert all(j["kind"] != "zotero" for j in doc_jobs.view(pg))
 
 
+def test_a_step_whose_place_the_base_refuses_fails_the_job_and_frees_the_runner(pg):
+    # text-lookup-5: a NUL in the cursor made the UPDATE raise outside the step; the job stayed running and its step
+    # was asked again for ever, ahead of every later job
+    asked = []
+
+    def bad(conn, ctx, params, cursor):
+        asked.append(cursor)
+        return {"answer": "a\x00b"}, True
+
+    doc_jobs.register("test_nul", bad)
+    try:
+        job = doc_jobs.start(pg, "test_nul", params={}, total=2, by=None)
+        doc_jobs.tick(pg, SimpleNamespace(), budget=0.5)
+        assert doc_jobs._row(pg, doc_jobs._uuid(job["id"]))["state"] == "failed"
+        assert asked == [0]
+    finally:
+        doc_jobs.STEPS.pop("test_nul", None)
+
+
 def test_running_jobs_are_stepped_in_turn_so_a_young_list_job_is_not_starved(monkeypatch):
     # lists-6: an older folder job used to take every step of a tick; a list started later got none
     import time
