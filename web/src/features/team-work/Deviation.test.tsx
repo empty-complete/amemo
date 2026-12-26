@@ -533,3 +533,29 @@ test("«было» текстом в кристалле, где человек �
     rememberCrystal(null);
   }
 });
+
+test("«было» — файл: он источник заметки «было», связь supersedes к ней, а не к файлу", () => {
+  const OBJ = "obj:019a0000-0000-7000-8000-000000000009";
+  const batch = deviationBatch(
+    {
+      was: { ref: OBJ, label: "схема.png" },
+      wasText: "",
+      failed: "Чертёж не учёл грунт.",
+      decided: "Бетонное основание.",
+      about: { ref: "atm:node", label: "Мачта" },
+      label: "",
+    },
+    "ru",
+    "019a0000-0000-7000-8000-0000000000aa",
+    { version: 2, digest: "abc" },
+  );
+  expect(batch.proposals.map((p) => p.payload.kind)).toEqual(["note", "deviation"]);
+  expect(batch.proposals[0]?.payload).toMatchObject({
+    ref: "@was",
+    label: { ru: "схема.png" },
+    sources: [{ object: OBJ, object_version: 2, digest: "abc" }],
+  });
+  expect(batch.proposals[0]?.payload.basis).toBeUndefined();
+  expect(batch.links).toEqual([{ rel: "supersedes", src: "@x", dst: "@was" }]);
+  expect(batch.crystal).toBeUndefined();
+});

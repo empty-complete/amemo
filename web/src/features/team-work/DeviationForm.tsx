@@ -59,9 +59,13 @@ export function deviationBatch(
   lang: string,
   /** Кристалл записи «было»: отклонение пишется туда же, иначе сервер откажет (cross_crystal). */
   crystal?: string | null,
+  /** «Было» — файл (документ, чертёж): его версия. Связь идёт только между записями, поэтому файл становится
+   * источником заметки «было», а supersedes указывает на неё. */
+  file?: { version: number; digest?: string | null } | null,
 ): { proposals: Proposal[]; links: LinkProposal[]; crystal?: string } {
   const text = (s: string): LangString => typedString(s.trim(), lang);
-  const wasRef = v.was?.ref ?? WAS;
+  const fromFile = !!v.was?.ref.startsWith("obj:");
+  const wasRef = v.was && !fromFile ? v.was.ref : WAS;
   const about = v.about?.ref ?? wasRef;
   const title = v.label.trim() || firstSentence(v.decided);
   const deviation: Proposal = {
@@ -79,24 +83,35 @@ export function deviationBatch(
     },
   };
   const proposals: Proposal[] = [deviation];
-  if (!v.was) {
+  if (!v.was || fromFile) {
+    const said = v.wasText.trim() || (v.was?.label ?? "");
     proposals.unshift({
       target: "atom",
       record_id: null,
       payload: {
         ref: WAS,
         kind: "note",
-        label: text(firstSentence(v.wasText)),
-        summary_plain: text(firstSentence(v.wasText, 200)),
-        body: text(v.wasText),
-        basis: "author",
+        label: text(firstSentence(said)),
+        summary_plain: text(firstSentence(said, 200)),
+        body: text(said),
+        ...(fromFile && v.was
+          ? {
+              sources: [
+                {
+                  object: v.was.ref,
+                  ...(file ? { object_version: file.version } : {}),
+                  ...(file?.digest ? { digest: file.digest } : {}),
+                },
+              ],
+            }
+          : { basis: "author" }),
       },
     });
   }
   return {
     proposals,
     links: [{ rel: "supersedes", src: SELF, dst: wasRef }],
-    ...(v.was && crystal ? { crystal } : {}),
+    ...(v.was && !fromFile && crystal ? { crystal } : {}),
   };
 }
 
@@ -202,7 +217,9 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
   // кристалл «было»: отклонение пишется в него, а не в выбранный переключателем
   const wasRecord = useQuery({ ...q.record(v.was?.ref ?? ""), enabled: !!v.was && !isFile(v.was.ref) });
   const wasCrystal = wasRecord.data?.crystal?.id ?? null;
-  const waiting = !!v.was && !isFile(v.was.ref) && !wasRecord.data;
+  // «было» — файл: его последняя версия становится источником заметки «было»
+  const wasFile = useQuery({ ...q.object((v.was?.ref ?? "").slice(4)), enabled: isFile(v.was?.ref) });
+  const waiting = !!v.was && (isFile(v.was.ref) ? !wasFile.data : !wasRecord.data);
   const title = labelEdited ? v.label : firstSentence(v.decided);
   // «было» не загрузилось (запись удалена, нет связи): сказать и дать выбрать заново, а не молчать на «Запомнить»
   const wasFailed =
@@ -226,7 +243,13 @@ export function DeviationForm({ was: wasRef, about: aboutRef }: { was?: string; 
     if (lack || waiting || sending.current) return;
     // два быстрых Enter до смены страницы не ставят в очередь два пакета
     sending.current = true;
-    const batch = deviationBatch({ ...v, label: title }, lang, wasCrystal);
+    const last = wasFile.data?.versions.at(-1);
+    const batch = deviationBatch(
+      { ...v, label: title },
+      lang,
+      wasCrystal,
+      last ? { version: last.n, digest: last.digest } : null,
+    );
     setIssues([]);
     submit(batch, {
       label: title,

@@ -167,8 +167,11 @@ test("a deviation departs from a file: «Было» is the document", async ({ p
   const reply = await sent;
   expect(reply.status(), await reply.text()).toBe(200);
   const body = reply.request().postDataJSON();
-  expect(body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: `obj:${id}` }));
-  expect(body.proposals[0].payload.about).toEqual([about]);
+  // links join records only: the file is the source of the «было» note, and the deviation supersedes that note
+  const [was, deviation] = body.proposals;
+  expect(was.payload.sources[0].object).toBe(`obj:${id}`);
+  expect(body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: was.payload.ref }));
+  expect(deviation.payload.about).toEqual([about]);
 });
 
 test("own kinds go into a crystal: «Добавить в кристалл» opens the wizard on the library", async ({
