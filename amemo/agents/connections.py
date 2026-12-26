@@ -93,7 +93,7 @@ class Row:
     plugin_api: int | None = None
     amemo_version: str = __version__
     last_seen: str | None = None
-    actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | switch_plugin | check
+    actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | switch_plugin | check | disconnect
     reason: str | None = None
     conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
     paste: str | None = None                     # manual_entry: the entry the person adds to the file by hand
@@ -291,6 +291,8 @@ def _settle(out: Row, configured: bool) -> Row:
         out.actions.insert(0, "connect")
     if configured:
         out.actions.append("check")
+        if out.id in AUTO:                       # «Отключить»: убрать то, что amemo записал в настройки программы
+            out.actions.append("disconnect")
     return out
 
 
@@ -715,6 +717,53 @@ def _connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, rep
         report = install.install(program, env, dry_run=dry_run, replace=replace)
         left = "restart" if program == "claude-desktop" else None
         return Result(program, True, bool(report.changes or report.commands), left=left)
+    except (install.InstallError, install.AgentCommandError, OSError) as e:
+        return Result(program, False, error=str(e))
+
+
+def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = None) -> Result:
+    """«Отключить» (строка «Подключений», после подтверждения): убрать у программы только то, что amemo в неё записал
+    (install.uninstall: свой сервер MCP, хуки, навыки; копия .amemo-backup, сделанная при подключении, остаётся), а у
+    Claude Code — ещё плагин amemo из каталога amemo и сам каталог, если его добавил amemo. Под тем же замком, что
+    подключение. Ошибка — Result(ok=False, error=…)."""
+    try:
+        lock = connect_lock(env, state_dir)
+        lock.__enter__()
+    except Busy as e:
+        return Result(program, False, error=str(e))
+    except OSError as e:
+        return Result(program, False, error=f"cannot take the connect lock: {e}")
+    with _held(lock):
+        try:
+            return _disconnect(program, env)
+        finally:
+            forget_plugins()
+
+
+def _disconnect(program: str, env: Mapping[str, str]) -> Result:
+    if program not in AUTO:
+        return Result(program, False, error="amemo does not write the settings of this program")
+    changed, notes = False, []
+    try:
+        if program == "claude-code":
+            claude = _which("claude", env)
+            ours = any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or [])
+            if claude is not None and ours:
+                code, text = _run([claude, "plugin", "uninstall", cowork.MARKETPLACE_ID, "--scope", "user"], env)
+                if code != 0:
+                    return Result(program, False, error=f"plugin uninstall: {text}".strip())
+                changed = True
+                path = _claude_settings(env)
+                settings_now = install._load_json(path, install._read(path)) if path.exists() else {}
+                if other_marketplace(settings_now) is None:
+                    code, text = _run([claude, "plugin", "marketplace", "remove", cowork.MARKETPLACE, "--scope",
+                                       "user"], env)
+                    if code != 0:
+                        notes.append(f"plugin marketplace remove: {text}".strip())
+            if install.inspect("claude-code", env) is None:
+                return Result(program, True, changed, notes=notes)
+        report = install.uninstall(program, env)
+        return Result(program, True, changed or bool(report.changes or report.commands), notes=notes + report.notes)
     except (install.InstallError, install.AgentCommandError, OSError) as e:
         return Result(program, False, error=str(e))
 

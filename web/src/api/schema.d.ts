@@ -751,6 +751,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/connections/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect); person in the app */
+        post: operations["disconnectProgram"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/connections/check": {
         parameters: {
             query?: never;
@@ -5395,7 +5412,7 @@ export interface components {
             plugin_api: number | null;
             amemo_version: string;
             last_seen: string | null;
-            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check")[];
+            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check" | "disconnect")[];
             /** @enum {string|null} */
             reason: "needs_cloud" | "no_mcp" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
@@ -9871,6 +9888,33 @@ export interface operations {
                     replace?: boolean;
                     /** @description with replace: conflict.hash of the text the person saw; a different file is not replaced */
                     shown?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionsDone"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disconnectProgram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    program: string;
                 };
             };
         };

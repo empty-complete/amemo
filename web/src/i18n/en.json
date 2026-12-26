@@ -2411,6 +2411,14 @@
       "cancel": "Cancel",
       "do": "Replace"
     },
+    "disconnect": {
+      "menu": "Disconnect",
+      "title": "Disconnect {{name}}?",
+      "text": "amemo removes only its own entries from its settings. The file copy stays.",
+      "cancel": "Cancel",
+      "do": "Disconnect",
+      "done": "Disconnected"
+    },
     "paste_hint": "Add this entry to mcpServers yourself:",
     "no_autostart": "amemo does not start with the system. Until it runs, programs cannot reach it.",
     "switch_note": "Updates itself, but gives no hint before a chat is compacted.",

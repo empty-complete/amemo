@@ -1124,7 +1124,7 @@ function connectionRows() {
       plugin_version: "0.1.0a19",
       plugin_api: 2,
       last_seen: ago(12),
-      actions: ["check"],
+      actions: ["check", "disconnect"],
     },
     {
       ...base,
@@ -1361,6 +1361,20 @@ const scenes = {
     });
     await page.waitForTimeout(400);
     await shot(page, "39-connections-end");
+    // «Отключить» from the row menu asks first: the row of a connected program has the menu, the dialog says
+    // that only amemo's own entries go and the file copy stays
+    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code` });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole("menuitem", { name: t("connections.disconnect.menu") }).click();
+    const leave = page.getByRole("dialog", {
+      name: t("connections.disconnect.title").replace("{{name}}", "Claude Code"),
+    });
+    await leave.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connections-disconnect");
+    await leave.getByRole("button", { name: t("connections.disconnect.cancel") }).click();
+    await leave.waitFor({ state: "detached" });
   },
   // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
   // «Подключить чат» → итог «облачным чатам открыт доступ»
