@@ -309,6 +309,7 @@ export function useTogether(i: TogetherInput): Together {
 
   const drop = () => {
     setUnsaved(null);
+    setFailed(null); // the reason of a refused «Продолжить» goes with its draft
     void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
   };
 
