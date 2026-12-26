@@ -62,6 +62,7 @@
         "save": "Save",
         "remove": "Delete"
       },
+      "narrower": "Name a narrower folder",
       "remove_one": "Delete {{count}} file?",
       "remove_other": "Delete {{count}} files?",
       "waiting_one": "Waiting for a place: {{count}} file, {{size}}",

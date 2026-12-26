@@ -201,6 +201,8 @@ def _folder_step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
     try:
         places.allowed(str(file), forbidden=getattr(ctx, "forbidden", ()))
         got = objects.add_file(conn, ctx.store, file, agent=params["agent"], only=objects.COVER_PAGES)
+        from . import held
+        held.settle(conn, file, got.version.digest, file.name)
     except (places.PathRefused, objects.ObjectError, OSError):
         return i + 1, False
     from . import cards_fill
