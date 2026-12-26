@@ -139,7 +139,7 @@ class ObjectStatus(str, Enum):
 
 class SourceVerdict(str, Enum):
     """
-    Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠; у no_text и external значка нет.
+    Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠; у no_file, no_text и external значка нет.
     """
     ok = "ok"
     moved = "moved"

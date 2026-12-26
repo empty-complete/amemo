@@ -135,7 +135,7 @@ enums:
   SourceVerdict:
     description: >-
       Итог сверки источника с текстом файла (уровень 2 автопроверки). Значок в выдаче — ✓, ≈ или ⚠;
-      у no_text и external значка нет.
+      у no_file, no_text и external значка нет.
     permissible_values:
       ok:
         annotations: {label_ru: "на месте", label_en: "ok", definition_ru: "Цитата найдена на указанной странице или страница не указана; одностраничный документ без цитаты — ссылка ведёт в нужный документ."}
@@ -150,7 +150,7 @@ enums:
       not_found:
         annotations: {label_ru: "цитата не найдена", label_en: "not found", definition_ru: "Цитаты в тексте файла нет."}
       no_file:
-        annotations: {label_ru: "нет файла", label_en: "no file", definition_ru: "Файла нет в хранилище копий."}
+        annotations: {label_ru: "нет файла", label_en: "no file", definition_ru: "Файла здесь нет: ни копии, ни файла на месте, текст не сохранён. Не ошибка — цитата остаётся, сверки нет."}
       no_text:
         annotations: {label_ru: "нет текста", label_en: "no text", definition_ru: "У файла нет извлекаемого текста: скан, чертёж, модель."}
       external:
