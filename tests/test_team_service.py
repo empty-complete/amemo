@@ -369,6 +369,13 @@ def test_a_readmit_invitation_and_a_repeat_preview_match_the_contract(server_, w
     assert seen["repeat"] is True and seen["role"] == "reader" and seen["device"] is True
 
 
+def test_the_preview_for_the_login_by_key_names_no_crystal(server_, world, kb):
+    """read-7 keys-people-4: without a link or a code nobody learns the name or the id of the crystal."""
+    client = server_()
+    seen = contract.check(client.post(f"{V1}/join/preview", json={"key": True}), "/join/preview", "post")
+    assert "crystal" not in seen and "join_key" in seen["features"]
+
+
 def test_join_answers_are_the_same_for_every_wrong_code(server_, world, kb):
     client = server_()
     used = team.invite(kb, role="reader")

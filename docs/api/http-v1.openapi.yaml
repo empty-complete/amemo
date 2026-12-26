@@ -5922,12 +5922,25 @@ paths:
             schema:
               type: object
               properties:
-                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10)" }
+                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {features, key_sets}, no name or id of the crystal (net-10)" }
                 key: { type: boolean }
                 uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
                 device: { type: string, description: "The device name that the join sends" }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationPreview" } } } }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/TeamInvitationPreview"
+                  - type: object
+                    description: "With key true and no code: what the server can do for the login by key; no name or id of the crystal"
+                    additionalProperties: false
+                    required: [features, key_sets]
+                    properties:
+                      features: { type: array, items: { type: string } }
+                      key_sets: { type: array, items: { type: string } }
         "403": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
@@ -6092,7 +6105,10 @@ paths:
     post:
       tags: [sync]
       operationId: keyRemoteCrystal
-      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. With moved — «Перейти»: the address of the owner's statement checked here (CrystalRemote.moved), never one of the page; none — 400 address_unknown. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { moved: { type: boolean } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -9823,6 +9839,17 @@ components:
         done: { type: boolean }
         before: { type: string }
         identity: { $ref: "#/components/schemas/Identity" }
+        join:
+          type: array
+          description: "With done, from a key file (net-10): its crystals, a row each with «Подключить» (POST /remotes/key with this url and id, good for 10 minutes); connected — this computer is connected already"
+          items:
+            type: object
+            required: [id, name, url, connected]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              url: { type: string }
+              connected: { type: boolean }
 
     Crystal:
       type: object

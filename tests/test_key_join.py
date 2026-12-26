@@ -48,6 +48,16 @@ def test_a_bound_member_joins_by_key_and_the_old_tokens_of_that_computer_go(kb, 
     assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'join_key'").fetchone()[0] == 2
 
 
+def test_a_cancel_of_a_former_id_this_server_never_knew_does_not_stop_the_login(kb, world):
+    """read-7 keys-people-2: a stolen laptop revoked under the old id, then «Новый ключ», then this crystal joined."""
+    anna = world["member"]
+    who, former = _bound(kb, anna), Who(77)
+    proof = _proof(kb, anna["uid"], who, nonce="nonce-old-cancel")
+    proof["keys"].append(former.cancel(0))
+    proof["public"] = {**proof["public"], **former.public()}
+    assert _join(kb, proof)["member"]["uid"] == anna["uid"]
+
+
 @pytest.mark.parametrize("change", ["server", "crystal", "clock", "nonce", "signature"])
 def test_the_proof_holds_for_this_server_this_crystal_and_this_moment(kb, world, change):
     anna = world["member"]
@@ -116,6 +126,18 @@ def test_an_old_client_joins_by_code_as_before(kb, world):
     """Код и proof вместе — обычный вход по коду: доказательство не нужно и не мешает."""
     made = team.join(kb, team.invite(kb, role="reader")["code"], name="Gleb")
     assert made["member"]["role"] == "reader"
+
+
+def test_a_link_after_access_closed_lets_the_key_try_again_later(kb):
+    """read-7 keys-people-3: remote._store (the road of every link) forgets «Доступ закрыт»."""
+    from versions_support import cloud_crystal
+    lab = cloud_crystal(kb)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync, sync_state) VALUES "
+               "(uuidv7(), 'lab', 'https://lab.example', '', %s, 'member', false, 'revoked')", (lab,))
+    key_join.note(kb, lab, "closed")
+    remote._store(kb, "https://lab.example", {"crystal": {"id": str(lab), "name": "lab"}, "token": "new",
+                                              "member": {"role": "member"}}, None)
+    assert key_join.noted(kb, lab) is None
 
 
 # --- без базы ---
@@ -191,3 +213,66 @@ def test_the_proof_carries_no_secret_and_a_new_nonce_each_time(monkeypatch):
     assert keys.check(one["join"], "join", computer.public()) == keys.FITS
     claims = [keys.parse_signed(p["join"]["signed"]) for p in (one, two)]
     assert claims[0]["nonce"] != claims[1]["nonce"] and claims[0]["server"] == SERVER
+
+
+def test_the_crystals_of_an_entered_key_file_offer_only_their_own_addresses(monkeypatch):
+    """Ввести ключ (net-10): кристаллы файла получают строки «Подключить»; адрес для POST /remotes/key — только из
+    файла, и до нажатия ни одного запроса наружу."""
+    from amemo import keyfile
+
+    def nothing(*a, **kw):
+        raise AssertionError("no request may leave before «Подключить»")
+    monkeypatch.setattr(remote, "_request", nothing)
+    lab, kitchen = str(uuid.uuid4()), str(uuid.uuid4())
+    rows = keyfile._offer(_NoRows(), uuid.uuid4(), [
+        {"id": lab, "name": "Лаборатория", "url": "https://lab.example/"},
+        {"id": kitchen, "name": "Кухня", "url": "ftp://kitchen.example"},      # не адрес сервера: строки нет
+        {"id": "not a uuid", "name": "?", "url": "https://x.example"},
+    ])
+    assert rows == [{"id": lab, "name": "Лаборатория", "url": "https://lab.example", "connected": False}]
+    assert key_join.checked_address(_NoRows(), "https://lab.example", lab) == "https://lab.example"
+    with pytest.raises(remote.RemoteError) as e:                         # адрес страницы, а не файла
+        key_join.checked_address(_NoRows(), "https://evil.example", lab)
+    assert e.value.code == "address_unknown"
+
+
+def test_go_to_a_moved_crystal_logs_in_by_key_only_at_the_checked_address(monkeypatch):
+    """«Перейти» (net-10, net-17): адрес — из утверждения владельца, проверенного здесь (about.moved); нет его — 400
+    address_unknown и ни одного запроса наружу; отказ нового сервера не ставит «Доступ закрыт»."""
+    from amemo import about, api
+
+    def nothing(*a, **kw):
+        raise AssertionError("no request may leave")
+    monkeypatch.setattr(remote, "_request", nothing)
+    crystal = uuid.uuid4()
+    monkeypatch.setattr(about, "moved", lambda conn, cid: None)
+    with pytest.raises(remote.RemoteError) as e:
+        api.remote_key(_NoRows(), str(crystal), agent="person:ann", moved=True)
+    assert e.value.code == "address_unknown" and e.value.status == 400
+    went, notes = [], []
+    monkeypatch.setattr(about, "moved", lambda conn, cid: {"url": "https://new.example", "host": "new.example",
+                                                           "n": 2, "from": "server"})
+    monkeypatch.setattr(key_join, "note", lambda conn, c, outcome: notes.append(outcome))
+
+    def refused(conn, url, c, *, agent, moved=False):
+        went.append((url, c, moved))
+        raise remote.RemoteError("refused", code="key_refused", status=403)
+    monkeypatch.setattr(key_join, "connect", refused)
+    with pytest.raises(remote.RemoteError):
+        api.remote_key(_NoRows(), str(crystal), agent="person:ann", moved=True)
+    assert went == [("https://new.example", crystal, True)] and notes == []
+
+
+def test_a_new_connection_forgets_the_closed_note_and_the_paused_tries(monkeypatch):
+    """read-7 keys-people-3: after «Доступ закрыт» the person comes back by a link; a later 401 tries the key again."""
+    deleted = []
+
+    class _Meta(_NoRows):
+        def execute(self, sql, params=None):
+            if sql.startswith("DELETE FROM meta"):
+                deleted.append(params[0])
+            return self
+    crystal = uuid.uuid4()
+    monkeypatch.setitem(key_join._TRIES, "lab", (0.0, float("inf")))
+    key_join.forget(_Meta(), crystal, "lab")
+    assert deleted == [f"key_join:{crystal}"] and "lab" not in key_join._TRIES

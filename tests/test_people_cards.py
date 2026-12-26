@@ -227,6 +227,22 @@ def test_a_member_who_names_another_s_id_cannot_take_that_card_off_the_server(kb
         == [boris.id]
 
 
+def test_an_id_accepted_later_still_belongs_to_the_one_who_presented_it_first(kb, world):
+    """read-7 keys-people-0: Борис ждёт с дня 0, Вера назвала его id в день 1, в день 7 id Бориса принят (since
+    сдвинулся). id держит Борис: DELETE /people/cards/me Веры ничего не снимает."""
+    from amemo import people_net, sync_docs
+    crystal = sync_docs.team_crystal(kb)
+    boris, member = _member(kb, world)
+    people_net.take(kb, member, {"cards": [_own(boris)], "mine": [boris.id]}, crystal=crystal)
+    vera = uuid.UUID(world["reader"]["uid"])
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, 'waiting', "
+               "'put', now() + interval '1 day', now() + interval '1 day')", (vera, crystal, boris.id))
+    kb.execute("UPDATE person_key SET since = now() + interval '7 days' WHERE person = %s AND crystal = %s AND id = %s",
+               (member.person, crystal, boris.id))
+    assert people.holder(kb, boris.id, crystal) == str(member.person)
+    assert people_net.delete_mine(kb, vera, crystal=crystal) == {"removed": 0}
+
+
 def test_a_card_named_by_another_crystal_never_replaces_the_known_one_by_date(kb):
     """signatures-3: кристалл A назвал id X человека раньше, кристалл B позже назвал свой Z и дал визитку Z с датой
     завтра. На странице — визитка X; визитка Z — отдельно, «по словам: B»."""

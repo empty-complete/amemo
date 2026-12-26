@@ -42,6 +42,8 @@ export const keyMock = {
   isYou: false,
   /** crystals in the key file: the window must not list them (net-10) */
   crystals: [] as string[],
+  /** the rows of the key file after the key is written: «Подключить» each (net-10) */
+  join: [] as { id: string; name: string; url: string; connected: boolean }[],
   /** the name in the key file; null — a file saved by a person without a name */
   name: "Анна" as string | null,
   /** «Компьютеры» (net-6): rows of GET /identity; the bodies of POST …/revoke and …/mine */
@@ -56,6 +58,7 @@ export const keyMock = {
     keyMock.isYou = false;
     keyMock.asks = [];
     keyMock.crystals = [];
+    keyMock.join = [];
     keyMock.name = "Анна";
     keyMock.computers = [];
     keyMock.sent = [];
@@ -263,7 +266,7 @@ export const keyHandlers = [
     Object.assign(db.key, { state: "locked", id, saved: "2026-12-24T05:02:11Z" });
     db.save();
     spend();
-    return HttpResponse.json({ ...found, done: true, identity: identityView() });
+    return HttpResponse.json({ ...found, done: true, identity: identityView(), join: keyMock.join });
   }),
   http.post("/api/v1/identity/computers/:key/revoke", async ({ request, params }) => {
     const data = await body(request);

@@ -5841,7 +5841,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server */
+        /** «Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. With moved — «Перейти»: the address of the owner's statement checked here (CrystalRemote.moved), never one of the page; none — 400 address_unknown. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server */
         post: operations["keyRemoteCrystal"];
         delete?: never;
         options?: never;
@@ -9447,6 +9447,14 @@ export interface components {
             done?: boolean;
             before?: string;
             identity?: components["schemas"]["Identity"];
+            /** @description With done, from a key file (net-10): its crystals, a row each with «Подключить» (POST /remotes/key with this url and id, good for 10 minutes); connected — this computer is connected already */
+            join?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                url: string;
+                connected: boolean;
+            }[];
         };
         /** @description A local crystal of this base (amemo.crystals); the main crystal has the id of the base */
         Crystal: {
@@ -23711,7 +23719,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10) */
+                    /** @description Without it and with key true — what the server can do for the login by key: {features, key_sets}, no name or id of the crystal (net-10) */
                     code?: string;
                     key?: boolean;
                     /**
@@ -23731,7 +23739,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TeamInvitationPreview"];
+                    "application/json": components["schemas"]["TeamInvitationPreview"] | {
+                        features: string[];
+                        key_sets: string[];
+                    };
                 };
             };
             403: components["responses"]["Problem"];
@@ -23981,7 +23992,13 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    moved?: boolean;
+                };
+            };
+        };
         responses: {
             /** @description Connected */
             201: {

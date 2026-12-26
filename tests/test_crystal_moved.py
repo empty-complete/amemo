@@ -222,3 +222,41 @@ def test_read6_a_hostile_page_does_not_take_the_crystal_list_away(kb):
     about.store(kb, lab, {"hash": "h2", "moved": statement(thief, crystal=lab, n=3_000_000_000)})
     listed = {c["id"]: c for c in api.crystal_list(kb)["crystals"]}
     assert listed[str(lab)]["remote"]["moved"] is None
+
+
+def test_go_there_by_key_takes_the_checked_address_and_asks_the_new_server_itself(kb, monkeypatch):
+    """net-10: «Перейти» by key, without a code. The address is the one of the owner's statement; the join_key mark
+    of the old server does not count for the new one: a new server without it is never sent a proof."""
+    from amemo import api, identity, key_join, keyfile, keys as keys_, person_keys, remote, sync
+    from psycopg.types.json import Jsonb
+    from test_service_write import PERSON
+    owner = _pair()
+    lab, rid = _connected(kb, owner.id())
+    kb.execute("UPDATE remote SET token = 'old-token-secret', sync_state = 'offline', about = about || "
+               "jsonb_build_object('moved', %s::jsonb) WHERE crystal = %s",
+               (__import__("json").dumps(statement(owner, crystal=lab)), lab))
+    kb.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (f"versions_features:{lab}", Jsonb(["join_key"])))
+    me = identity.find(kb, PERSON) or identity.show(kb, PERSON)
+    monkeypatch.setattr(person_keys, "HOME", ["/state"])
+    monkeypatch.setattr(keyfile, "works", lambda: True)
+    monkeypatch.setattr(key_join, "proof", lambda conn, state, uid, *, server, crystal: {"join": {"server": server}})
+    monkeypatch.setattr(sync, "attach", lambda conn, name, **kw: None)
+    crystal = {"id": str(lab), "name": "lab"}
+    features, asked = [], []
+
+    def server(method, url, *, body=None, **kw):
+        asked.append(url)
+        assert url.startswith("https://new.example.org/") and "old-token-secret" not in str(kw)
+        if url.endswith("/join/preview"):
+            return {"crystal": crystal, "features": features, "key_sets": [keys_.SET]}
+        assert body["proof"]["join"]["server"] == "https://new.example.org"
+        return {"crystal": crystal, "token": "new", "token_id": None,
+                "member": {"uid": me["uid"], "role": "member", "name": "Anna"}}
+    monkeypatch.setattr(remote, "_request", server)
+    with pytest.raises(remote.RemoteError) as e:
+        api.remote_key(kb, str(lab), agent=PERSON, moved=True)
+    assert e.value.code == "key_refused" and asked == ["https://new.example.org/api/v1/join/preview"]
+    features.append("join_key")
+    api.remote_key(kb, str(lab), agent=PERSON, moved=True)
+    assert kb.execute("SELECT id, url, token FROM remote WHERE crystal = %s", (lab,)).fetchone() == \
+        (rid, "https://new.example.org", "new")

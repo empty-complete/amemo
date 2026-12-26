@@ -2147,14 +2147,25 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
             "keep": keep}
 
 
-def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None) -> dict:
+def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None, moved=False) -> dict:
     """«Подключить» у кристалла этой базы без подключения (net-10): вход по ключу по запомненному адресу или
-    crystal.mirror. url — только адрес, уже проверенный вызывающим (утверждение переезда, net-17), никогда не адрес из
-    запроса страницы. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт», «Сервер восстановлен»)."""
-    from . import key_join, remote
+    crystal.mirror. url — только адрес, уже проверенный вызывающим, никогда не адрес из запроса страницы. moved —
+    «Перейти» (net-17): адрес берётся из утверждения переезда, проверенного по запомненному id владельца
+    (about.moved: со своего сервера или вставленный человеком и подтверждённый утверждением); нет такого — 400
+    address_unknown, запроса наружу нет. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт»,
+    «Сервер восстановлен»); у moved — нет: там остаётся код приглашения."""
+    from . import about, key_join, remote
 
     _person_crystals(agent, "connects a team crystal")
+    if not isinstance(moved, bool):
+        raise BadRequest("moved: true or false")
     crystal = _uuid_param(crystal_id, "crystal")
+    if moved:
+        found = about.moved(conn, crystal)
+        if not found:
+            raise remote.RemoteError("no checked statement of a new address is here", code="address_unknown",
+                                     status=400)
+        return _key_connect(conn, found["url"], crystal, agent=agent, moved=True)
     where = remote.base_url(url) if url is not None else key_join.address_of(conn, crystal)
     return _key_connect(conn, where, crystal, agent=agent)
 
@@ -2170,13 +2181,13 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
     return _key_connect(conn, where, _uuid_param(crystal, "crystal"), agent=agent)
 
 
-def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str) -> dict:
+def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str, moved: bool = False) -> dict:
     from . import key_join, remote, sync
 
     try:
-        made = key_join.connect(conn, url, crystal, agent=agent)
+        made = key_join.connect(conn, url, crystal, agent=agent, moved=moved)
     except remote.RemoteError as e:
-        if e.code in ("restored", "key_refused"):
+        if e.code in ("restored", "key_refused") and not moved:
             key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
         raise
     try:
