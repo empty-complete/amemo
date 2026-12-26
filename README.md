@@ -316,8 +316,8 @@ A cloud crystal shared by two computers has not been tried on a real server on t
 
 **What leaves the computer, and when.**
 
-- To a cloud crystal: a record, its card, quotes and cited files, for records written there or published. **What
-  leaves** shows it first. The text of the pages and the place of a file never leave.
+- To a cloud crystal: a record, its card and quotes, for records written there or published; a document file only
+  with the **Send file** tick. **What leaves** shows it first. Page text and file places never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your card after **Show**.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; a **Search in others** query to its crystals.
   To the model: the first pages of a file after **Catalyst** → **Ask**.

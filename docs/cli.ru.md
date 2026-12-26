@@ -40,7 +40,7 @@ amemo crystal [list]|create|rename|move|merge|publish|kinds   кристаллы
 amemo news [КРИСТАЛЛ] [--topic --read]    что записали другие с прошлого прочтения
 amemo project bind|show|trust|untrust     привязать репозиторий к кристаллу
 amemo remote add|list|sync|status|remove  подключённые облачные кристаллы
-amemo team init|invite|members|role|remove|log   сервер облачного кристалла (выполняют на сервере)
+amemo team init|invite|members|role|remove|log|admit   сервер облачного кристалла (выполняют на сервере)
 amemo identity [adopt UID] [--name ИМЯ]   ваш постоянный id и имя
 amemo token create|list|revoke            токены общей службы
 

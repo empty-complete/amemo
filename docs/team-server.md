@@ -407,6 +407,11 @@ the same id, with their copy and unsent records. A member without a key on that 
 
 The login by key needs `AMEMO_PUBLIC_URL`: the proof of a member is signed for that address and no other.
 
+A restored server holds the login by key until an administrator checks the members: the crystal page shows
+«Копия от …: проверьте участников.» (Copy of …: check the members) with «Впустить» (Let in), or run `amemo team admit`
+in the `exec amemo` form (`POST /api/v1/team/admit`). Until then a member's press of «Подключить» waits; afterwards it
+makes them a member again under the same id (`POST /api/v1/join` with a proof and no code).
+
 The restore prints the members with their roles as of the copy. Check them as said above, then make a device
 invitation for each member (`amemo team invite --member <uid>` in the `exec amemo` form) and send it: each member
 connects the crystal again in the app with that link (Settings → Crystals → Connect a crystal; Настройки → Кристаллы →
@@ -694,16 +699,18 @@ record), the text stays on the screen with «Скопировать» and «Ск
 
 ## Documents in a cloud crystal
 
-A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole.
-Some fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and
-the call number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). The files the record cites go with it;
-the text of their pages and the places of files never do. When two members hold one work, their cards become a pair
-and are compared by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and
-«Нужно посмотреть: N».
+A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
+fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить
+файл» tick (Send file), off by default; pictures of notes go as before. The text of pages and the places of files
+never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
+`403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
+and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared
+by fields: the summary of the crystal counts «Документы: N изменено», «Документы: N новее» and «Нужно посмотреть: N».
 
-Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server
-(the first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите сервер.»
-(Update the server), and nothing is sent to it.
+Members need amemo 0.1.0a19 for records with cards; an older member's exchange stops with a sign from the server (the
+first card in the crystal sets it), and their data stays whole. An older server is named in the window as «Обновите
+сервер.» (Update the server), and nothing is sent to it.
 
 ## Known limits
 

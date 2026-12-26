@@ -40,7 +40,7 @@ amemo crystal [list]|create|rename|move|merge|publish|kinds   crystals of this d
 amemo news [CRYSTAL] [--topic --read]     what others wrote since you last read
 amemo project bind|show|trust|untrust     bind a repository to a crystal
 amemo remote add|list|sync|status|remove  connected cloud crystals
-amemo team init|invite|members|role|remove|log   the server of a cloud crystal (run on the server)
+amemo team init|invite|members|role|remove|log|admit   the server of a cloud crystal (run on the server)
 amemo identity [adopt UID] [--name NAME]  your permanent id and name
 amemo token create|list|revoke            tokens of a shared service
 
