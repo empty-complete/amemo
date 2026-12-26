@@ -329,6 +329,15 @@ def _public(conn, secret: bytes) -> str:
     return id_
 
 
+def _vouch(conn, doc: dict, uid: uuid.UUID, secret: bytes) -> None:
+    """The secret is open on one action: sign `computer` for this computer (spec «Ввести ключ»), or a locked key
+    never lets this computer log in by key (read-7 keys-people-1)."""
+    from . import person_keys
+
+    computer = keys.derive(_bytes(doc["computer"]["secret"], COMPUTER_SECRET), "computer")
+    person_keys.vouch_this(conn, uid, secret, computer)
+
+
 def _bind(conn, uid: uuid.UUID, id_: str, by: str = "here") -> None:
     """id становится своим: прежняя строка own — replaced (next_id — новый), новая — own. На строке, которая
     становится своей, не остаётся заявления против неё: next_signed, next_sig, next_sig_to и stolen сбрасываются."""
@@ -660,8 +669,10 @@ def saved(conn, state: Path | str, uid: uuid.UUID, document: dict, password: Any
                 or keys.derive(opened_["secret"], "identity").id() != person["id"]:
             raise KeyfileError("changed", "the key changed while the file was being saved: save again")
         if person["state"] == "open":
-            doc["person"] = _person_locked(document, made=person.get("made"))
-            write(state, doc)
+            with conn.transaction():
+                _vouch(conn, doc, uid, opened_["secret"])
+                doc["person"] = _person_locked(document, made=person.get("made"))
+                write(state, doc)
     return view(conn, state, uid)
 
 
@@ -881,6 +892,7 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
         with conn.transaction():
             _public(conn, entered["secret"])
             _bind(conn, uid, id_, by="import")
+            _vouch(conn, doc, uid, entered["secret"])
     return {**base, "case": case, "done": True, "identity": view(conn, state, uid)}
 
 
@@ -896,6 +908,7 @@ def _place(conn, state, uid: uuid.UUID, entered: dict) -> None:
         with conn.transaction():
             _public(conn, entered["secret"])
             _bind(conn, uid, entered["id"], by="import")
+            _vouch(conn, doc, uid, entered["secret"])
 
 
 def _take_uid(conn, agent: str, uid: uuid.UUID, other: uuid.UUID | None) -> uuid.UUID:

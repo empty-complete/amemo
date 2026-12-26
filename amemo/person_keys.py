@@ -847,12 +847,7 @@ def own_statements(conn, state, uid: uuid.UUID) -> tuple[list[dict], dict]:
         items.append(_envelope(vsigned, vsig))
     if not any(k == key for k, _s, _g in vouched_here) and person is not None and person.get("state") == "open" \
             and person.get("id") == id_:
-        pair = keys.derive(keyfile._bytes(person["secret"], keyfile.PERSON_SECRET), "identity")
-        cenv = keys.sign_claim(pair, {"what": "computer", "at": _iso(_now()), "id": id_, "key": key})
-        conn.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, %s, %s) "
-                     "ON CONFLICT (id, key) DO UPDATE SET signed = EXCLUDED.signed, sig = EXCLUDED.sig",
-                     (id_, key, uid, cenv["signed"], keys.unb64url(cenv["sig"])))
-        items.append(cenv)
+        items.append(vouch_this(conn, uid, keyfile._bytes(person["secret"], keyfile.PERSON_SECRET), computer))
     mine = [r[0] for r in conn.execute("SELECT id FROM person_key WHERE person = %s AND crystal IS NULL",
                                        (uid,)).fetchall()]
     for csigned, csig in conn.execute("SELECT cancel_signed, cancel_sig FROM computer_key WHERE id = ANY(%s) "
@@ -867,6 +862,20 @@ def own_statements(conn, state, uid: uuid.UUID) -> tuple[list[dict], dict]:
         c = _claim(e)
         ids |= {c.get(k) for k in ("id", "key", "to", "from") if isinstance(c.get(k), str)}
     return items, publics(conn, ids)
+
+
+def vouch_this(conn, uid: uuid.UUID, secret: bytes, computer) -> dict:
+    """The person's secret is open for one action: sign `computer` for the key of this computer and keep it. Then the
+    login by key works after the key is locked again (a key file entered on a new computer, «Сохранить»):
+    own_statements sends every stored signed `computer` of this id."""
+    pair = keys.derive(secret, "identity")
+    env = keys.sign_claim(pair, {"what": "computer", "at": _iso(_now()), "id": pair.id(), "key": computer.id()})
+    conn.execute("INSERT INTO key_public (id, set, public) VALUES (%s, %s, %s) ON CONFLICT (id) DO NOTHING",
+                 (computer.id(), keys.SET, computer.public()))
+    conn.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, %s, %s) "
+                 "ON CONFLICT (id, key) DO UPDATE SET signed = EXCLUDED.signed, sig = EXCLUDED.sig",
+                 (pair.id(), computer.id(), uid, env["signed"], keys.unb64url(env["sig"])))
+    return env
 
 
 def send(conn, remote, transport, server_state: dict) -> dict | None:

@@ -385,6 +385,23 @@ def test_enter_a_key_file_on_another_computer_takes_its_uid(kb, state, me, tmp_p
     assert kb.execute("SELECT uid FROM person_was").fetchall() == [(new_me,)]
 
 
+def test_a_key_file_entered_on_a_new_computer_vouches_this_computer_for_the_login_by_key(kb, state, me, tmp_path):
+    """read-7 keys-people-1: the secret is open on the one action of «Подключить»; it signs `computer` for this
+    computer, so the proof of the login by key carries it while the key stays locked."""
+    from amemo import key_join
+
+    document = locked(kb, tmp_path / "there", me)                 # the file made on the lost computer
+    kb.execute("DELETE FROM person_key")
+    kb.execute("DELETE FROM computer_key")
+    keyfile.enter(kb, state, PERSON, me, {"file": document, "password": PASSWORD}, yes=True)
+    assert doc(state)["person"]["state"] == "locked"
+    this = keys.derive(keys.unb64url(doc(state)["computer"]["secret"]), "computer").id()
+    proof = key_join.proof(kb, state, me, server="https://team.example", crystal=uuid.uuid4())
+    vouches = [keys.parse_signed(e["signed"]) for e in proof["keys"]
+               if (keys.parse_signed(e["signed"]) or {}).get("what") == "computer"]
+    assert [(c["id"], c["key"]) for c in vouches] == [(document["id"], this)]
+
+
 def test_enter_words_with_nothing_to_compare_asks_yours(kb, state, me):
     secret = bytes(range(16))
     found = keyfile.enter(kb, state, PERSON, me, {"words": " ".join(keyfile.to_words(secret))})
