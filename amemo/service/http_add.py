@@ -9,7 +9,8 @@ POST /documents/add — {"ticket": id} от приложения (окно вы�
   поля пути нет, оно шлёт только билет;
 - каждый путь проходит places.allowed (абсолютный, документный тип по первым байтам, без частей на точку, не в
   папках amemo). Файл не копируется: amemo записывает место, отпечаток и текст (objects.add_file).
-Ответ не называет путей: добавленные — id и имя файла, отказанные — имя и код.
+Ответ не называет путей: добавленные — id и имя файла, отказанные — имя и код. Папка (вид «folder» у билета или
+один вставленный путь папки) — одна работа со счётом (amemo/doc_jobs.py, lit-7): ответ — её id.
 
 PUT /objects/{id}/agents — {"allowed": bool}: галочка «Для AI» (object_agents), только человек."""
 from __future__ import annotations
@@ -20,7 +21,7 @@ from pathlib import Path, PurePath
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import objects, places, team
+from .. import doc_jobs, objects, places, team
 from ..catalyst.dispatch import Refused
 from . import problems, session, tickets
 from .app import API
@@ -40,8 +41,26 @@ def _forbidden(settings) -> tuple:
 def add(conn, settings, store, agent: str, kind: str, paths: list[str]) -> dict:
     if team.initialised(conn):
         raise Refused("unavailable", 403)
-    if kind == "folder":
-        raise Refused("path_not_document", 422)
+    folders = []
+    if kind == "folder" or len(paths) == 1:
+        # a folder (the dialog «Папка», or one pasted path that is a folder): one job with a count (lit-7)
+        try:
+            root = places.allowed(paths[0], forbidden=_forbidden(settings), folder=True)
+        except places.PathRefused as e:
+            if kind == "folder":
+                raise Refused(e.code, 422) from None
+        else:
+            if root.is_dir():
+                folders.append(root)
+    if folders:
+        try:
+            files = doc_jobs.folder_files(folders[0], forbidden=_forbidden(settings))
+            if not files:
+                raise Refused("path_not_document", 422)
+            job = doc_jobs.start(conn, "folder", params={"files": files, "agent": agent}, total=len(files), by=agent)
+        except doc_jobs.JobError as e:
+            raise Refused(e.code, e.status) from None
+        return {"added": [], "refused": [], "job": job["id"]}
     added, refused = [], []
     for path in paths:
         name = PurePath(path.replace("\\", "/")).name or path

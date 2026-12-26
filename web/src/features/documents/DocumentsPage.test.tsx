@@ -24,6 +24,7 @@ function mock(asked: unknown[]) {
   let rows: (typeof ROW)[] = [];
   server.use(
     http.get("/api/v1/documents", () => HttpResponse.json({ items: rows, next: null })),
+    http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
     http.post("/api/v1/documents/add", async ({ request }) => {
       asked.push(await request.json());
       rows = [ROW];

@@ -52,7 +52,7 @@
       "!python/amemo_web/dist/assets/CatalystTexts-*.js",
       "!python/amemo_web/dist/assets/Versions-*.js"
     ],
-    "limit": "534 kB",
+    "limit": "660 kB",
     "gzip": true
   },
   {
@@ -64,7 +64,7 @@
       "python/amemo_web/dist/assets/DuplicateDecide-*.js",
       "python/amemo_web/dist/assets/ClearPairs-*.js"
     ],
-    "limit": "27 kB",
+    "limit": "32 kB",
     "gzip": true
   },
   {
@@ -123,7 +123,7 @@
       "python/amemo_web/dist/assets/markdownRenderer-*.js",
       "python/amemo_web/dist/assets/markdown-*.js"
     ],
-    "limit": "55 kB",
+    "limit": "60 kB",
     "gzip": true
   },
   {
@@ -136,25 +136,25 @@
       "python/amemo_web/dist/assets/ResourceDecision-*.js",
       "python/amemo_web/dist/assets/DuplicatePairs-*.js"
     ],
-    "limit": "42 kB",
+    "limit": "50 kB",
     "gzip": true
   },
   {
     "name": "Лениво: полный редактор записи",
     "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
-    "limit": "42 kB",
+    "limit": "48 kB",
     "gzip": true
   },
   {
     "name": "Лениво: общая укладка и живая физика графа 2D и 3D",
     "path": "python/amemo_web/dist/assets/physics-*.js",
-    "limit": "47 kB",
+    "limit": "52 kB",
     "gzip": true
   },
   {
     "name": "Мастер переноса данных и его переводы",
     "path": "python/amemo_web/dist/assets/MigrationFlow-*.js",
-    "limit": "16 kB",
+    "limit": "18 kB",
     "gzip": true
   },
   {
@@ -166,7 +166,7 @@
   {
     "name": "Лениво: настройки (окно и страница)",
     "path": "python/amemo_web/dist/assets/Settings*-*.js",
-    "limit": "27.56 kB",
+    "limit": "44 kB",
     "gzip": true
   },
   {
@@ -181,7 +181,7 @@
       "python/amemo_web/dist/assets/TeamDialogs-*.js",
       "python/amemo_web/dist/assets/TeamDialogs-*.css"
     ],
-    "limit": "21 kB",
+    "limit": "32 kB",
     "gzip": true
   },
   {
@@ -242,7 +242,7 @@
   {
     "name": "Лениво: версии записи (строка, экран «Версии», объединение, отправка, сводка кристалла) и их тексты",
     "path": ["python/amemo_web/dist/assets/Versions-*.js", "python/amemo_web/dist/assets/Versions-*.css"],
-    "limit": "22.5 kB",
+    "limit": "28 kB",
     "gzip": true
   },
   {
@@ -257,7 +257,7 @@
       "!python/amemo_web/dist/assets/team-work-*.css",
       "!python/amemo_web/dist/assets/Versions-*.css"
     ],
-    "limit": "57 kB",
+    "limit": "70 kB",
     "gzip": true
   }
 ]

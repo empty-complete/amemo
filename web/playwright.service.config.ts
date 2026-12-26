@@ -12,8 +12,9 @@ import { TOKENS } from "./e2e/service/tokens";
 const PORT = Number(process.env.AMEMO_E2E_PORT ?? 8768);
 const python = process.env.AMEMO_PYTHON ?? "python";
 const state = join(tmpdir(), `amemo-e2e-${process.pid}`);
-// the state folder of the service for the statements that write a ticket of the desktop dialog (documents-add)
-process.env.AMEMO_E2E_STATE = join(state, "state");
+// the state folder of the service for the statements that write a ticket of the desktop dialog (documents-add); a
+// worker reads this file again under its own pid, so the folder of the main process stays
+process.env.AMEMO_E2E_STATE ??= join(state, "state");
 const env = {
   PATH: testAgentPath(state),
   AMEMO_DSN: process.env.AMEMO_DSN ?? "",
