@@ -784,6 +784,16 @@ def deny(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     return show(conn, state, uid, name, opener, denies=True)
 
 
+def _no_key_elsewhere(conn, uid: str) -> None:
+    """A computer without the person's key, while a server already names an id of this uid (or the exchange asked
+    for the key, keys_ask): it makes no key of its own — a second id would bar the real one at the server. «Ввести
+    ключ» brings the key here."""
+    if conn.execute("SELECT 1 FROM person_key WHERE person::text = %s AND crystal IS NOT NULL AND by <> 'import'",
+                    (uid,)).fetchone() or conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%'").fetchone():
+        raise PeopleError("the key of this person is on another computer: enter it here", code="key_elsewhere",
+                          status=409)
+
+
 def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None, *,
          today: date | None = None, denies: bool = False) -> dict:
     """«Показать» и «Готово»: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой черновика,
@@ -803,6 +813,7 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     if same is None:
         # новая версия: ключ человека (сделан при первом «Показать»), секрет открыт на одно действие
         if (keyfile.read(state) or {}).get("person") is None:
+            _no_key_elsewhere(conn, uid)
             keyfile.make(conn, state, uuid.UUID(uid))
         secret = keyfile.opened(state, opener)
         pair = keys.derive(secret, "identity")

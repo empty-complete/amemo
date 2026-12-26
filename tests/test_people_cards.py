@@ -235,3 +235,24 @@ def test_the_exchange_reads_cards_only_from_a_server_with_people_and_keeps_them(
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"
     kb.execute("DELETE FROM remote WHERE id = %s", (rid,))
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"
+
+
+# --- signatures-0: «Показать» на компьютере без ключа, когда сервер уже называет id ---
+
+def test_show_makes_no_second_key_when_a_server_already_names_an_id_of_this_person(kb, tmp_path, monkeypatch):
+    """Ноутбук без ключа: сервер уже назвал id этого uid. «Показать» не делает своего ключа (он закрыл бы настоящий
+    id на сервере), а отвечает 409 key_elsewhere; файл ключа не появляется."""
+    from amemo import ids, keyfile
+    monkeypatch.setattr(keyfile, "works", lambda: True)
+    remote, crystal, uid = ids.uuid7(), ids.uuid7(), str(uuid.uuid4())
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote,))
+    people.save_draft(kb, uid, {"about": "lab.example.org", "where": [str(remote)]})
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'bound', 'server')",
+               (uid, crystal, ID))
+    state = tmp_path / "state"
+    with pytest.raises(people.PeopleError) as got:
+        people.show(kb, state, uid, "Анна")
+    assert (got.value.code, got.value.status) == ("key_elsewhere", 409)
+    assert (keyfile.read(state) or {}).get("person") is None
+    assert kb.execute("SELECT count(*) FROM person_key WHERE state = 'own'").fetchone()[0] == 0

@@ -1584,6 +1584,7 @@
       "kept_in_full": "The crystal is kept in full.",
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",
+      "key_elsewhere": "The key is on another computer. Profile → “Enter key”.",
       "key_needed": "The private key is needed.",
       "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
