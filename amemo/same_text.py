@@ -11,7 +11,8 @@
   decide(conn, object_id, old_n, new_n, pages) — True и строка object_text_equal, когда текст тот же.
   same(conn, a, b) — отпечатки a и b одной группы.
   kin(conn, object_id, n) — другие версии объекта с тем же текстом, что у n, сначала новые: файл любой из них
-    показывает источник версии n (6.6; только показ — не обмен и не отправка: там нужны те же байты)."""
+    показывает источник версии n (6.6; только показ — не обмен и не отправка: там нужны те же байты); более старая
+    версия — только при известном равном тексте (documents-pages-1)."""
 from __future__ import annotations
 
 import hashlib
@@ -78,7 +79,13 @@ def kin(conn: psycopg.Connection, object_id: uuid.UUID, n: int) -> list[int]:
     if conn.execute("SELECT to_regclass('object_text_equal')").fetchone()[0] is None:      # база до 0070
         return []
     root = ("coalesce((SELECT e.same_as FROM object_text_equal e WHERE e.digest = {v}.digest), {v}.digest)")
+    # the group proves only that the quotes of an older version stand in a newer one: an older version stands for a
+    # newer one only when both texts are known to be equal (documents-pages-1), else a quote from the new text
+    # would open a file without it
     return [r[0] for r in conn.execute(
         f"SELECT w.n FROM object_version w JOIN object_version v ON v.object_id = w.object_id AND v.n = %s "
+        f"LEFT JOIN object_facts fw ON fw.digest = w.digest LEFT JOIN object_facts fv ON fv.digest = v.digest "
         f"WHERE w.object_id = %s AND w.n <> v.n AND w.digest IS NOT NULL AND v.digest IS NOT NULL "
-        f"AND {root.format(v='w')} = {root.format(v='v')} ORDER BY w.n DESC", (n, object_id)).fetchall()]
+        f"AND {root.format(v='w')} = {root.format(v='v')} "
+        f"AND (w.n > v.n OR (fw.text_norm IS NOT NULL AND fw.text_norm = fv.text_norm)) "
+        f"ORDER BY w.n DESC", (n, object_id)).fetchall()]

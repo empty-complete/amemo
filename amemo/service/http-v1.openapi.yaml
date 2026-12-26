@@ -709,10 +709,10 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /documents/lookup:
     post:
-      summary: "«В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job"
+      summary: "«В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job; {job, close: true} — «Убрать»: the job leaves the bar (also after «Принять» on a set)"
       operationId: documentLookup
       tags: [maintenance]
-      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "search": {"type": "boolean"}, "job": {"type": "string", "format": "uuid"}}}}}}
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"cards": {"type": "array", "minItems": 1, "maxItems": 500, "items": {"type": "string", "format": "uuid"}}, "search": {"type": "boolean"}, "job": {"type": "string", "format": "uuid"}, "close": {"type": "boolean", "enum": [true]}}}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/LookupPlan"}, {"$ref": "#/components/schemas/LookupResults"}]}}}}
         default: { $ref: "#/components/responses/Problem" }
