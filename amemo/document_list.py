@@ -14,7 +14,7 @@ import re
 import uuid
 from pathlib import Path
 
-from . import cards, places, visibility
+from . import cards, page_text, places, visibility
 from .catalyst.dispatch import Refused
 
 PAGE, MAX_PAGE = 50, 200
@@ -70,7 +70,8 @@ RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current
   AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
   AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND cs.edition_id = d.card)))"""
 
-# Строки двух родов. Карточка и старая запись document: объект — первый собственный источник-файл.
+# Строки двух родов. Карточка, старая запись document и редакция без текущей edition_of (5.9): объект — первый
+# собственный источник-файл.
 ROWS = """
 WITH held AS (""" + HELD + """), attached AS (""" + ATTACHED + """),
 d AS (
@@ -80,7 +81,9 @@ d AS (
   FROM atom a JOIN atom_current r ON r.atom_id = a.id
   LEFT JOIN LATERAL (SELECT s.object_id, s.object_version FROM source s WHERE s.atom_revision_id = r.id
     AND s.quote IS NULL AND s.object_id IS NOT NULL ORDER BY s.position LIMIT 1) own ON true
-  WHERE a.kind = 'document' AND a.status <> ALL(%(retired)s) AND {atoms}
+  WHERE (a.kind = 'document' OR (a.kind = 'edition' AND NOT EXISTS (SELECT 1 FROM edition e
+      JOIN atom ea ON ea.id = e.edition_of WHERE e.atom_id = a.id AND ea.status <> ALL(%(retired)s))))
+    AND a.status <> ALL(%(retired)s) AND {atoms}
   UNION ALL
   SELECT o.id, NULL, o.id, (SELECT max(n) FROM object_version mv WHERE mv.object_id = o.id),
     coalesce(o.original_name, o.url, ''), NULL, NULL, false
@@ -300,7 +303,8 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         cards_ = [r[0] for r in conn.execute(
-            "SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND a.kind = 'document' AND a.status <> ALL(%s) AND "
+            "SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND a.kind IN ('document', 'edition') "
+            "AND a.status <> ALL(%s) AND "
             + visibility.sql("a"), (wanted, RETIRED))]
         own = conn.execute(
             "SELECT DISTINCT s.object_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
@@ -344,8 +348,7 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
                 "SELECT DISTINCT v.digest FROM object_version v WHERE v.object_id = ANY(%s) AND v.digest IS NOT NULL "
                 "AND NOT EXISTS (SELECT 1 FROM object_version w WHERE w.digest = v.digest "
                 "AND NOT (w.object_id = ANY(%s)))", (objects_, objects_))]
-            if digests:
-                conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
-                conn.execute("DELETE FROM object_text WHERE digest = ANY(%s)", (digests,))
-                conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
+            # with the mark «forgotten» and the text around quotes, as «Забыть текст»: a later read must not store
+            # the text of a removed document again (6.8)
+            page_text._forget_digests(conn, digests)
     return {"removed": len(cards_) + len(files)}

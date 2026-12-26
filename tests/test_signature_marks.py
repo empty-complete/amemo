@@ -97,14 +97,18 @@ def test_my_text_from_this_computer_stays_mine(signing):
 def _unsigned(monkeypatch, member, label):
     from test_text_signatures import _published
     from sync_support import doc
-    monkeypatch.setattr(text_signatures, "sign", lambda *a, **k: None)
-    _published(member, doc(label))
-    monkeypatch.undo()
+    with monkeypatch.context() as m:                    # undo() снял бы и подмены фикстур
+        m.setattr(text_signatures, "sign", lambda *a, **k: None)
+        _published(member, doc(label))
 
 
 def test_unsigned_is_written_once_on_receipt_when_the_id_was_known(signing, monkeypatch):
+    from test_text_signatures import _published
+    from sync_support import doc
     a, b = signing["a"], signing["b"]
+    _published(a, doc("С подписью"))                    # id человека доходит, когда у него есть текст в кристалле
     b.exchange()                                        # id a здесь известен, полное чтение дошло до конца
+    assert b.conn.execute("SELECT 1 FROM person_key WHERE person = %s", (a.uid,)).fetchone()
     _unsigned(monkeypatch, a, "Без подписи")
     b.exchange()
     rev = _revision_of(b.conn, "Без подписи")
@@ -115,10 +119,13 @@ def test_unsigned_is_written_once_on_receipt_when_the_id_was_known(signing, monk
 
 
 def test_the_first_full_read_writes_no_unsigned_for_older_texts(signing, monkeypatch):
+    from amemo import sync
     a, b = signing["a"], signing["b"]
     _unsigned(monkeypatch, a, "Старый текст")
-    b.conn.execute("UPDATE remote SET complete = false")
-    b.exchange()                                        # первое чтение: id a приходит позже текста
+    b.conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, complete = true")    # строка от remote.add
+    sync.attach(b.conn, b.name, b.transport)
+    b.exchange()                                        # первое чтение: id a приходит вместе со старым текстом
+    assert b.conn.execute("SELECT 1 FROM person_key WHERE person = %s", (a.uid,)).fetchone()
     rev = _revision_of(b.conn, "Старый текст")
     assert not b.conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s", (rev,)).fetchone()
     assert text_signatures.sign_line(b.conn, rev) is None

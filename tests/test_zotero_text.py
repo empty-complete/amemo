@@ -34,9 +34,10 @@ def test_the_surroundings_are_at_most_300_characters_each_side():
 
 
 def test_p6_29_no_line_of_object_text_after_the_check_and_the_text_of_a_page(kb, store, docs, zotero):
+    put_file(zotero, FILE, LATIN, indexed=3)                 # Zotero прочитал 3 страницы из 5: весь текст — из файла
     read_all(kb, store, docs, zotero)
     object_id, n, digest = version_of(kb, FILE)
-    verdict, page, result = cite(kb, store, docs, FILE, 3, QUOTE)
+    verdict, page, result = cite(kb, store, docs, FILE, 3, LATIN[2])
     assert (verdict, page) == ("ok", 3), result.report
     pages = objects.extraction(kb, store, object_id, n).pages            # «Текст страницы»: в память
     assert pages and len(pages) == 5

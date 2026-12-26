@@ -121,3 +121,18 @@ def test_earlier_copies_are_noted_and_counted(pg, store, tmp_path):
     assert pg.execute("SELECT layout, origin FROM object_copy").fetchone() == ("object", "before")
     assert copies.counts(pg)["files"] == 1 and copies.counts(pg)["bytes"] > 0
     assert copies.note_existing(pg, store) == 0
+
+
+def test_p6_17_settings_count_and_preview_before_remove_copies(pg, store, tmp_path, monkeypatch):
+    """П6.17 (lit-10b): «Копии: 2 файла, …»; перед «Убрать копии» — сколько уйдёт, скольких больше нигде нет и на каких
+    дисках останутся файлы."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    here = make_pdf(tmp_path / "work" / "на-месте.pdf", [PAGE])
+    gone = make_pdf(tmp_path / "work" / "ушёл.pdf", ["<p>Акт приёмки узла примыкания к перекрытию.</p>"])
+    a, b = _add(pg, store, here), _add(pg, store, gone)
+    copies.keep(pg, store, a.object_id, a.n, by="person:ann")
+    copies.keep(pg, store, b.object_id, b.n, by="person:ann")
+    gone.unlink()
+    got = copies.counts(pg)
+    assert got["files"] == 2 and got["bytes"] >= here.stat().st_size
+    assert copies.preview(pg, store) == {"will": 1, "nowhere": 1, "drives": [copies.drive(here)]}

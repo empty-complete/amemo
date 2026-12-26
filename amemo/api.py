@@ -3643,7 +3643,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
            reason=None, activity: uuid.UUID | None = None, provider=None, client_key=None, crystal=None,
            routed: bool = False, inferred_destination: bool = False, person_status: str = "verified",
            quotes: str = "strict", typed: bool = False, signer: uuid.UUID | None = None,
-           together: dict | None = None) -> dict:
+           together: dict | None = None, room_base: bool = False) -> dict:
     """submit with an optional client_key (capture idempotency, migration 0016): the first accepted batch under
     the key stores its response; a repeat with the same agent and body returns it with replayed: true and writes
     nothing; the same key with another body or agent — ReceiptConflict. Concurrent repeats wait on an advisory
@@ -3656,7 +3656,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     signature differs every time) and kept on the revision it signs (text_signatures.keep; signer — the person of
     the token on a team server). typed — the person typed the texts in the editor of their own service
     (http_v1.submit after session.person_only, drafts.deliver): the batch is marked written_here author, and an edit
-    of a cloud record leaves signed as author."""
+    of a cloud record leaves signed as author.
+
+    room_base — a shared text (http_live.save): base_revision was set by its room, not by the request, so the receipt
+    leaves it out (and an atm: before record_id): a repeat of the request is the same batch."""
     signatures, proposals = _take_signatures(proposals)
     crystal = _crystal(conn, crystal)
     from . import visibility
@@ -3723,7 +3726,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             sign_as = None if shared_text else \
                 "author" if typed else "agent" if agent.startswith("model:") else "sender"
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
-            if isinstance(result, dict) and result.get("changeset_id") and not shared_text:
+            # sent from here, also a shared text (not signed): the copy that comes back is still this person's
+            if isinstance(result, dict) and result.get("changeset_id"):
                 from . import text_signatures
                 text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
             _catch_up(conn, remote, store)
@@ -3741,7 +3745,10 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     if not isinstance(client_key, str) or not CLIENT_KEY.fullmatch(client_key):
         raise BadRequest("client_key: 8-200 characters of A-Z, a-z, 0-9, ':', '_', '.', '-' are required")
     # the crystal is part of the batch only when given: digests of receipts written before it stay the same
-    digest = hashlib.sha256(json.dumps({"proposals": proposals, "links": links or [], "reason": reason,
+    asked = [{**{k: v for k, v in p.items() if k != "base_revision"},
+              "record_id": str(p.get("record_id")).split(":")[-1]} if isinstance(p, dict) else p
+             for p in proposals] if room_base else proposals
+    digest = hashlib.sha256(json.dumps({"proposals": asked, "links": links or [], "reason": reason,
                                         **({"crystal": str(crystal)} if crystal is not None and not inferred_destination else {})},
                                        sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
     rejected = None

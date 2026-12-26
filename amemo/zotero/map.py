@@ -177,13 +177,18 @@ def tags(data: dict) -> list[str]:
     return seen
 
 
+_SUFFIX = re.compile(r"\.[A-Za-z]\w{0,4}$")            # расширение файла, но не год: «СП 20.13330.2016»
+
+
 def attachment_title(data: dict) -> str:
-    """Название карточки вложения без родителя: его title, а без него — имя файла без расширения."""
-    title = _text(data.get("title"))
-    if title:
-        return title
+    """Название карточки вложения без родителя: его title, а без него — имя файла; у имени файла — без расширения
+    (5.5). Title добавленного файла — чаще всего тоже имя файла: у него расширение то же, что у filename."""
     name = _text(data.get("filename"))
-    return name.rsplit(".", 1)[0] if "." in name.strip(".") else name
+    title = _text(data.get("title")) or name
+    suffix = _SUFFIX.search(name)
+    if suffix and len(title) > len(suffix[0]) and title.lower().endswith(suffix[0].lower()):
+        return title[:-len(suffix[0])]
+    return title
 
 
 # --- обратно: блок bib → новый элемент Zotero («Отправить», lit-37) ---

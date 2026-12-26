@@ -154,7 +154,9 @@ async def crystal_apply(request: Request) -> JSONResponse:
     from ..versions import actions
     body = await _body(request)
     crystal, agent, pool = request.path_params["id"], request.state.agent, request.app.state.pool
-    run = await _call(request, lambda conn: actions.crystal_apply(conn, crystal, body, agent=agent, pool=pool))
+    store = request.app.state.store
+    run = await _call(request, lambda conn: actions.crystal_apply(conn, crystal, body, agent=agent, pool=pool,
+                                                                  objects=store))
     return JSONResponse(run, status_code=202 if run.get("state") == "running" else 200)
 
 
