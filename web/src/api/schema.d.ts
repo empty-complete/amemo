@@ -21556,6 +21556,8 @@ export interface operations {
             content: {
                 "application/json": {
                     q: string;
+                    /** @description The crystals the hint named (GET /search/far): only those of them still kept in brief are asked */
+                    crystals?: string[];
                 };
             };
         };

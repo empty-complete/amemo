@@ -349,9 +349,10 @@ def own(conn: psycopg.Connection, crystal_id, wire, *, agent: str, target=None, 
 
 # --- «Искать в других» ---
 
-def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
+def search(conn: psycopg.Connection, q, *, agent: str, crystals=None) -> dict:
     """The query, without its <private> parts, to every crystal in brief at once (at most FAR_SEARCH_AT_ONCE
-    together, each waits FAR_SEARCH_WAIT seconds), with quiet=1. A record that is here already is not repeated."""
+    together, each waits FAR_SEARCH_WAIT seconds), with quiet=1. A record that is here already is not repeated.
+    crystals — the ids the hint named («Запрос увидят: …»): only those that are still in brief are asked."""
     from concurrent.futures import ThreadPoolExecutor
 
     from . import sync
@@ -361,8 +362,14 @@ def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
     query = private.strip(q).strip()
     if not query:
         raise FarError("q: the text of the query is required")
-    remotes = [sync.get(conn, n) for (n,) in conn.execute(
-        f"SELECT r.name FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} ORDER BY r.name").fetchall()]
+    named = None
+    if crystals is not None:
+        if not isinstance(crystals, list) or len(crystals) > 200:
+            raise FarError("crystals: a list of at most 200 crystal ids")
+        named = {str(_uuid(c, "crystals")) for c in crystals}
+    remotes = [sync.get(conn, n) for (n, cid) in conn.execute(
+        f"SELECT r.name, r.crystal FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} "
+        "ORDER BY r.name").fetchall() if named is None or str(cid) in named]
     ways = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes]
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
 
@@ -371,13 +378,17 @@ def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
         try:
             answer = transport.request("GET", "/api/v1/search", headers=headers,
                                        params={"q": query, "quiet": "1", "limit": limits.FAR_FOUND})
-        except Exception as e:                   # noqa: BLE001 — any failure of the way is «Нет связи»
+            if answer.status in (401, 403):
+                return remote, "closed", None, None
+            if answer.status >= 300 or len(answer.body or b"") > limits.FAR_ANSWER_MAX:
+                return remote, "no_connection", None, None
+            found = answer.json()
+        except Exception as e:                   # noqa: BLE001 — any failure of the way or the answer is «Нет связи»
             return remote, "no_connection", None, e
-        if answer.status in (401, 403):
-            return remote, "closed", None, None
-        if answer.status >= 300 or len(answer.body or b"") > limits.FAR_ANSWER_MAX:
+        if not isinstance(found, dict) or not isinstance(found.get("items", []), list):
+            # one broken server (a parked domain, a captive network) never fails the search in the others (far-7)
             return remote, "no_connection", None, None
-        return remote, "fresh", answer.json(), None
+        return remote, "fresh", found, None
 
     with ThreadPoolExecutor(max_workers=max(1, min(limits.FAR_SEARCH_AT_ONCE, len(ways)))) as pool:
         answers = list(pool.map(one, ways))

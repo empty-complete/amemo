@@ -210,6 +210,24 @@ def test_the_news_of_a_crystal_in_brief_ask_its_server_nothing(kb, monkeypatch):
     assert wire.requests == []
 
 
+def test_the_search_in_others_asks_only_the_named_crystals_and_survives_a_broken_one(kb, monkeypatch):
+    from versions_support import cloud_crystal
+    lab, wire = brief(kb, monkeypatch, {"/api/v1/search": (200, {"items": []})})
+    ways = {"lab": wire}
+    for name in ("parked", "store"):
+        cid = cloud_crystal(kb, name)
+        kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync) VALUES "
+                   "(%s, %s, 'https://other.example', 't', %s, 'member', false)", (uuid.uuid4(), name, cid))
+        ways[name] = Wire({})
+    ways["parked"].request = lambda *a, **kw: Answer(200, b"<html>parked</html>", "text/html")
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: ways[name])
+    parked = kb.execute("SELECT crystal FROM remote WHERE name = 'parked'").fetchone()[0]
+    found = far.search(kb, "ножи", agent=PERSON, crystals=[str(lab), str(parked)])
+    assert {g["crystal"]["id"]: g["state"] for g in found["groups"]} == {str(lab): "fresh",
+                                                                         str(parked): "no_connection"}
+    assert ways["store"].requests == []           # made brief after the hint was shown: not named, not asked
+
+
 def test_a_model_or_an_agent_gets_403_on_every_far_route(start):
     from test_service_write import V1
     some = uuid.uuid4()

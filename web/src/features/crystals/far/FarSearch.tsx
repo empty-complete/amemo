@@ -35,7 +35,14 @@ export function FarSearch({ q }: { q: string }) {
     setBusy(true);
     setFailure("");
     try {
-      setFound({ q, data: await farApi.search(q) });
+      // only the crystals the hint names are asked (far-7)
+      setFound({
+        q,
+        data: await farApi.search(
+          q,
+          crystals.map((c) => c.id),
+        ),
+      });
     } catch (e) {
       setFailure(errorText(e, t("far.no_link")));
     } finally {

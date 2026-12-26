@@ -5344,7 +5344,7 @@ paths:
       summary: "«Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person"
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [q], properties: { q: { type: string } } } } }
+        content: { application/json: { schema: { type: object, required: [q], properties: { q: { type: string }, crystals: { type: array, maxItems: 200, items: { type: string, format: uuid }, description: "The crystals the hint named (GET /search/far): only those of them still kept in brief are asked" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarSearch" } } } }
         default: { $ref: "#/components/responses/Problem" }

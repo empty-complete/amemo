@@ -74,8 +74,8 @@ async def search(request: Request) -> JSONResponse:
     session.person_only(request, PERSON)
     body = await _body(request)
     agent = request.state.agent
-    return JSONResponse(await _far_call(request, lambda conn: far.search(conn, body.get("q"), agent=agent)),
-                        headers=NO_STORE)
+    return JSONResponse(await _far_call(request, lambda conn: far.search(
+        conn, body.get("q"), agent=agent, crystals=body.get("crystals"))), headers=NO_STORE)
 
 
 C = f"{API}/crystals/{{id}}/far"
