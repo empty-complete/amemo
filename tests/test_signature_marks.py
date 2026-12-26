@@ -136,3 +136,13 @@ def test_rows_with_empty_fits_are_checked_again_when_a_computer_arrives(signing)
     field = person_keys.person_doc_keys(server, uuid.UUID(str(a.uid)), a.crystal)
     person_keys.take_person_keys(b.conn, uuid.UUID(str(a.uid)), b.crystal, field)
     assert b.conn.execute("SELECT fits FROM revision_signature WHERE revision = %s", (rev,)).fetchone()[0] is True
+
+
+def test_a_text_of_another_member_leaves_as_sender_not_with_their_role(signing, tmp_path):
+    """signatures-1: у ревизии Анны её подпись author; Борис отправляет её дальше (потерянная, другой кристалл) —
+    sender, а не author его ключом."""
+    import uuid
+    from amemo import keyfile
+    b, rev = _published_to_b(signing)
+    keyfile.make(b.conn, tmp_path / "state-bella", uuid.UUID(str(b.uid)))
+    assert text_signatures.role(b.conn, rev) == "sender"

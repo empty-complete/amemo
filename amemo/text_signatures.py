@@ -125,10 +125,19 @@ def role(conn, revision) -> str | None:
             or report == authorship.TAG_REPORT:
         under = _under_rename(conn, atom_id, n)
         return decide(rename=role(conn, under) if under is not None and under != revision else "sender")
+    from . import keyfile
+    own = keyfile._own(conn)
+    me = own[1] if own else None
     before = conn.execute("SELECT role FROM revision_signature WHERE revision = %s AND role <> 'none' "
-                          "ORDER BY first_seen LIMIT 1", (revision,)).fetchone()
+                          "AND person = %s ORDER BY first_seen LIMIT 1", (revision, me)).fetchone()
     if before is not None:
-        return decide(before=before[0])
+        return decide(before=before[0])                 # 11: роль моей прежней подписи
+    # текст другого человека (его подпись у ревизии или его пакет) — «передал, сам не писал»
+    if conn.execute("SELECT 1 FROM revision_signature WHERE revision = %(r)s AND role <> 'none' "
+                    "AND person IS DISTINCT FROM %(m)s UNION ALL SELECT 1 FROM changeset WHERE id = %(c)s "
+                    "AND person IS NOT NULL AND person IS DISTINCT FROM %(m)s",
+                    {"r": revision, "m": me, "c": changeset}).fetchone():
+        return "sender"
     typed = conn.execute("SELECT 1 FROM written_here WHERE changeset = %s AND how = 'author'",
                          (changeset,)).fetchone() is not None
     credit = _credit(conn, revision)
