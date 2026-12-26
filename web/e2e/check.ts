@@ -8,9 +8,3 @@ export async function tick(box: Locator, on = true) {
   if (on) await expect(box).toBeChecked();
   else await expect(box).not.toBeChecked();
 }
-
-/** Chooses a radio of the app (ui/Radios.tsx) by clicking its label, as a person does: the input is hidden as well. */
-export async function pick(radio: Locator) {
-  await radio.locator("xpath=ancestor::label[1]").click();
-  await expect(radio).toBeChecked();
-}

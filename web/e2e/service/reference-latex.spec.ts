@@ -1,7 +1,7 @@
 // «Из текста», «Латиницей» and «Для LaTeX» against the real service (literature 8.3–8.6, lit-24): a pasted article
 // gives the list of its labels; a Russian card goes into Latin script; the LaTeX block reaches the clipboard.
 import { expect, test } from "@playwright/test";
-import { pick, tick } from "../check";
+import { tick } from "../check";
 
 const RU = {
   type: "article-journal",
@@ -52,8 +52,12 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   const dialog = page.getByRole("dialog", { name: "Список литературы" });
   await expect(dialog.getByText(/Колмогоров/)).toBeVisible();
 
-  await pick(dialog.getByRole("radio", { name: "По алфавиту" }));
-  await pick(dialog.getByRole("radio", { name: "По порядку" }));
+  // a radio of the app (ui/Radios.tsx) keeps its input under the drawn box: the person presses the label
+  const label = "xpath=ancestor::label[1]";
+  await dialog.getByRole("radio", { name: "По алфавиту" }).locator(label).click();
+  await expect(dialog.getByRole("radio", { name: "По алфавиту" })).toBeChecked();
+  await dialog.getByRole("radio", { name: "По порядку" }).locator(label).click();
+  await expect(dialog.getByRole("radio", { name: "По порядку" })).toBeChecked();
   await dialog.getByRole("button", { name: "Скопировать" }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\[1\] А\.Н\. Колмогоров/);
 

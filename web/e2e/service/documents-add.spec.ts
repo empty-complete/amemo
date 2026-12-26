@@ -6,7 +6,6 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { tick } from "../check";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -45,7 +44,9 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   await expect(block).toBeVisible();
   await block.getByRole("button", { name: "Ещё" }).click();
   await expect(block.getByText("Отпечаток")).toBeVisible();
-  await tick(block.getByRole("checkbox", { name: "Для AI" }));
+  // the app's checkbox keeps its input under the drawn box: the person presses the label (e2e/check.ts)
+  await block.getByRole("checkbox", { name: "Для AI" }).locator("xpath=ancestor::label[1]").click();
+  await expect(block.getByRole("checkbox", { name: "Для AI" })).toBeChecked();
   const popup = page.waitForEvent("popup");
   await block.getByRole("link", { name: "Открыть" }).click();
   await (await popup).close();
