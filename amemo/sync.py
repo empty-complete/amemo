@@ -2193,45 +2193,72 @@ def _held_there(conn, remote: Remote, object_id, n) -> bool:
         (object_id, remote.id, n)).fetchone() is not None
 
 
-def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None, list]:
-    """The bytes a unit sends (digest, data), read before it is marked sent, the local reason (code, text) when it
-    has to wait, and the names of the files chosen to be sent that leave without their bytes. Only this object's own bytes, the personal file of the pair or files this server delivered: never a
-    private file that happens to have the digest (review paths-3). A file not here: the server holds it — nothing to
-    send; a server with files_optional — the version leaves with stored false (lit-29), and the record goes without
-    it; an older server — the unit waits and names the file (changed in place: cite it again)."""
+def _same_file(path, digest: str) -> bool:
+    """The file at path has these bytes, read in pieces (a unit may cite many large files, reading copies-send-5)."""
     import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return "sha256:" + h.hexdigest() == digest
 
+
+def _not_read(conn, remote: Remote, body: dict, object_id, n: int, changed: bool, left: list) -> tuple[str, str] | None:
+    """A file of the unit that cannot be sent now: the server holds it — nothing to send; a server with
+    files_optional — the version leaves with stored false (lit-29) and its name goes to left; an older server — the
+    reason (code, text) the unit waits with (changed in place: cite it again)."""
+    from .sync_ids import Ids
+    if _held_there(conn, remote, object_id, n):
+        return None
+    wire = str(Ids(conn, remote.id, remote.crystal).object_wire(object_id))
+    version = next((v for o in body.get("objects") or [] if o["id"] == wire for v in o.get("versions") or []
+                    if v["n"] == n), None)
+    name = (outgoing_name(conn, object_id)) or "file"
+    if version is not None and server_has(conn, remote.crystal, "files_optional"):
+        version["stored"] = False
+        left.append(name)
+        return None
+    if changed:
+        return "file_changed", f"not sent: the file «{name}» changed after it was cited: cite it again"
+    return "file_not_here", (f"not sent: the file «{name}» is not on this computer; the record leaves by itself when "
+                             "the file is back")
+
+
+def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None, list]:
+    """The files a unit sends [(digest, path, object_id, n)], checked before it is marked sent and read one by one
+    only at their own PUT, the local reason (code, text) when it has to wait, and the names of the files chosen to be
+    sent that leave without their bytes. Only this object's own bytes, the personal file of the pair or files this
+    server delivered: never a private file that happens to have the digest (review paths-3). A file not here or
+    changed: _not_read."""
     from . import objects
+    from .ocfl_store import StoreError
     if store is None:
         return [], None, []
-    optional = server_has(conn, remote.crystal, "files_optional")
-    wire = {(o["id"], v["n"]): v for o in body.get("objects") or [] for v in o.get("versions") or []}
-    from .sync_ids import Ids
-    ids = Ids(conn, remote.id, remote.crystal)
     out, left = [], []
     for object_id, n, digest in files:
         changed = False
         try:
-            data = objects.locate(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id)).read_bytes()
-            if "sha256:" + hashlib.sha256(data).hexdigest() == digest:
-                out.append((digest, data))
+            path = objects.locate(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
+            if _same_file(path, digest):
+                out.append((digest, path, object_id, n))
                 continue
             changed = True                             # the file changed after it was cited (paths-2)
-        except Exception:                              # noqa: BLE001 — the file is not here
+        except (StoreError, objects.ObjectError, OSError):  # the file is not here; never a MemoryError
             pass
-        if _held_there(conn, remote, object_id, n):
-            continue
-        version = wire.get((str(ids.object_wire(object_id)), n))
-        name = (outgoing_name(conn, object_id)) or "file"
-        if optional and version is not None:
-            version["stored"] = False
-            left.append(name)
-            continue
-        if changed:
-            return [], ("file_changed", f"not sent: the file «{name}» changed after it was cited: cite it again"), []
-        return [], ("file_not_here", f"not sent: the file «{name}» is not on this computer; the record leaves "
-                                     "by itself when the file is back"), []
+        waiting = _not_read(conn, remote, body, object_id, n, changed, left)
+        if waiting is not None:
+            return [], waiting, []
     return out, None, left
+
+
+def _read_same(path, digest: str) -> bytes | None:
+    """The bytes of one file just before its PUT, or None when it cannot be read or changed since the check."""
+    import hashlib
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return data if "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
 
 
 def outgoing_name(conn, object_id) -> str | None:
@@ -2330,10 +2357,6 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         # not hold yet goes without bytes to a server with files_optional; an older server would refuse the unit, so
         # it stays unsent with a reason that names the file and leaves by itself when the file is back
         uploads, waiting, left = _bytes_of(conn, remote, store, body, files)
-        # files chosen to be sent that could not be read: the record leaves without them, and the reason names them
-        # and stays after the answer (reading copies-send-4)
-        left_report = Jsonb(_local_report("file_left_here", "sent without the file " + ", ".join(
-            f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")) if left else None
         if waiting is not None:
             conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s",
                          (Jsonb(_local_report(*waiting)), unit_id))
@@ -2349,8 +2372,27 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         if not marked:
             continue
         try:
-            for digest, data in uploads:
+            waiting = None
+            for digest, path, object_id, n in uploads:
+                # one file in memory at a time: read just before its own PUT and checked again (copies-send-5)
+                data = _read_same(path, digest)
+                if data is None:
+                    waiting = _not_read(conn, remote, body, object_id, n, True, left)
+                    if waiting is not None:
+                        break
+                    continue
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
+                del data
+            if waiting is not None:
+                # an older server: the unit waits as it would have before it was marked sent
+                conn.execute("UPDATE sync_outbox SET state = CASE WHEN %s = 'unsent' THEN 'unsent' ELSE state END, "
+                             "reason = %s WHERE id = %s", (before, Jsonb(_local_report(*waiting)), unit_id))
+                blocked |= set(recs)
+                continue
+            # files chosen to be sent that could not be read: the record leaves without them, and the reason names
+            # them and stays after the answer (reading copies-send-4)
+            left_report = Jsonb(_local_report("file_left_here", "sent without the file " + ", ".join(
+                f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")) if left else None
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
                 "features": list(CLIENT_FEATURES),
