@@ -2360,7 +2360,10 @@
       "new_id": "New id: {{name}}",
       "save_key": "Save your private key",
       "later": "Later",
-      "mine": "Is “{{name}}” yours?"
+      "mine": "Is “{{name}}” yours?",
+      "accepted": "Accepted: {{crystal}}",
+      "asks": "Requests: {{count}}",
+      "made_on": "Your id was made on “{{name}}”. Is this you?"
     },
     "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",

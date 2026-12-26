@@ -210,7 +210,7 @@ def test_a_chain_removal_is_one_transaction(kb, monkeypatch):
 
 def test_the_state_names_the_last_person_a_member_brought(kb):
     w = world(kb)
-    assert sync_docs._team_state(kb, "admin") == {"pass_on": False, "team": {"joined": None, "name": None}}
+    assert sync_docs._team_state(kb, "admin") == {"pass_on": False, "team": {"joined": None, "name": None, "asks": 0}}
     team.set_pass_on(kb, True, actor=w["admin"])
     team.join(kb, team.invite(kb, role="reader", actor=w["member"])["code"], name="Vera")
     team.join(kb, team.invite(kb, role="reader", actor=w["admin"])["code"], name="Gleb")    # от администратора
