@@ -121,7 +121,8 @@ test.describe("the chosen rows and the card", () => {
     // the switch on and the library read: the button shows only then
     await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
     await page.goto("./documents");
-    await page.getByRole("checkbox", { name }).check();
+    // the row box is the app's Check: its input lies under the drawn box, the person presses the label
+    await page.getByRole("checkbox", { name }).locator("xpath=ancestor::label[1]").click();
     await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
     const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
     // exactly the chosen card: one to create

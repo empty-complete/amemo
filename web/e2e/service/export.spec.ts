@@ -22,7 +22,11 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
   await page.getByLabel("Путь").fill(file);
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  await page.getByRole("checkbox", { name: `export-${tag}` }).check();
+  // the app's Check and Radios keep the input under the drawn box: the label is pressed, as a person does
+  await page
+    .getByRole("checkbox", { name: `export-${tag}` })
+    .locator("xpath=ancestor::label[1]")
+    .click();
   await page.locator(".docs-select").getByRole("button", { name: "Экспорт" }).click();
   const dialog = page.getByRole("dialog", { name: "Экспорт" });
   await expect(dialog.getByRole("radio", { name: "LaTeX · .bib" })).toBeChecked();
@@ -35,8 +39,13 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
   let got = await saved;
   expect(got.suggestedFilename()).toBe("references.bib");
   expect(readFileSync((await got.path()) as string, "utf8")).not.toContain(file);
-  await dialog.getByRole("radio", { name: "EndNote, Mendeley · .ris" }).check();
-  await dialog.getByRole("checkbox", { name: "С путями" }).check();
+  await dialog
+    .getByRole("radio", { name: "EndNote, Mendeley · .ris" })
+    .locator("xpath=ancestor::label[1]")
+    .click();
+  await expect(dialog.getByRole("radio", { name: "EndNote, Mendeley · .ris" })).toBeChecked();
+  await dialog.getByRole("checkbox", { name: "С путями" }).locator("xpath=ancestor::label[1]").click();
+  await expect(dialog.getByRole("checkbox", { name: "С путями" })).toBeChecked();
   saved = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
   got = await saved;
