@@ -62,6 +62,9 @@ export function Lookup({
     queryKey: ["lookup-plan", cards],
     queryFn: async () => data(await api.POST("/documents/lookup", { body: { cards } })) as Plan,
     enabled: job === null,
+    // the line names what leaves: always asked anew, never an old answer of a card edited since
+    staleTime: 0,
+    gcTime: 0,
   });
   const search = useMutation({
     mutationFn: async () =>
@@ -204,7 +207,7 @@ export function Lookup({
             {!job ? (
               <Button
                 size="sm"
-                isDisabled={!lines.length}
+                isDisabled={!lines.length || plan.isFetching}
                 isPending={search.isPending}
                 onPress={() => search.mutate()}
               >

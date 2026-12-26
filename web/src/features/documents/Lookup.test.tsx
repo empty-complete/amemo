@@ -2,7 +2,8 @@
 // with search goes out before «Искать»; the result is a list with ticks, sure matches ticked, and one «Принять».
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { HttpResponse, http } from "msw";
+import { delay, HttpResponse, http } from "msw";
+import { useState } from "react";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { Lookup } from "./Lookup";
@@ -138,4 +139,35 @@ test("a running set opened by its job shows the count and «Стоп» in the wi
   await waitFor(() => expect(screen.queryByRole("button", { name: "Стоп" })).toBeNull());
   await userEvent.click(screen.getByRole("button", { name: "Закрыть" }));
   expect(closed).toHaveBeenCalled();
+});
+
+test("the line before «Искать» is asked anew when the window opens again: an edited card names its new recipient", async () => {
+  // text-lookup-4: the cached line still said the DOI goes to doi.org, while the press sent the title to Crossref
+  let to = "doi";
+  server.use(
+    http.post("/api/v1/documents/lookup", async () => {
+      const now = to;
+      if (now === "title") await delay(200);
+      return HttpResponse.json({ recipients: [{ to: now, count: 1 }], cards: 1 });
+    }),
+  );
+  function Again() {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <Lookup cards={[card(1)]} onClose={() => setOpen(false)} />
+    ) : (
+      <button type="button" onClick={() => setOpen(true)}>
+        again
+      </button>
+    );
+  }
+  renderWithApp(<Again />);
+  expect(await screen.findByText("DOI уйдёт на doi.org и в его реестр.")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  to = "title";
+  await userEvent.click(await screen.findByRole("button", { name: "again" }));
+  expect(screen.queryByText("DOI уйдёт на doi.org и в его реестр.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Искать" })).toBeDisabled();
+  expect(await screen.findByText("Название уйдёт в Crossref.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Искать" })).toBeEnabled();
 });
