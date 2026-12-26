@@ -152,7 +152,7 @@ other records.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
   the map picks one crystal or **All crystals**. New records go to «Входящие» (inbox), agents' records to «От агентов».
-- **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Moving from another app**: amemo shows what it
+- **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
@@ -256,7 +256,7 @@ The server is installed from a ready Docker image. One person with several compu
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-dark.png">
-  <img alt="Settings → Crystals: the list of crystals, Connect a crystal, moving from another app and projects" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-light.png" width="100%">
+  <img alt="Settings → Crystals: the list of crystals, Connect a crystal, Move notes and projects" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/crystals-light.png" width="100%">
 </picture>
 
 - **Invitation.** The server administrator issues an invitation. A member opens Settings → Crystals → **Connect a
