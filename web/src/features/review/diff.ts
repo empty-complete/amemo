@@ -79,7 +79,10 @@ function word(k: string): string {
 }
 
 const empty = (x: unknown) =>
-  x == null || x === "" || (Array.isArray(x) && !x.length) || (typeof x === "object" && !Object.keys(x).length);
+  x == null ||
+  x === "" ||
+  (Array.isArray(x) && !x.length) ||
+  (typeof x === "object" && !Object.keys(x).length);
 
 /** A value of a property: its name, then the amount or the bounds with the unit, then the rest (state, note,
  * qualifiers). Recognised by `property` together with an amount, bounds or a value text. */
@@ -89,9 +92,7 @@ function valueItem(o: Record<string, unknown>): string | null {
   if (!has) return null;
   const name = (o.label && typeof o.label === "object" ? langText(o.label, false) : null) || o.property;
   const range =
-    !empty(o.lower_bound) || !empty(o.upper_bound)
-      ? `${o.lower_bound ?? "…"}–${o.upper_bound ?? "…"}`
-      : "";
+    !empty(o.lower_bound) || !empty(o.upper_bound) ? `${o.lower_bound ?? "…"}–${o.upper_bound ?? "…"}` : "";
   const amount = [o.value_text, o.amount != null ? String(o.amount) : "", range]
     .filter((x) => !empty(x))
     .join(" ");

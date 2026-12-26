@@ -1082,7 +1082,8 @@
       "calibration": "Calibration: your answer is compared with the model's. Right?",
       "imported": "Came with a bundle: accept into the crystal?",
       "divergence": "Edited from an older revision; the server has a newer one. Accept?",
-      "duplicate": "These look like one record: merge them?"
+      "duplicate": "These look like one record: merge them?",
+      "proposal": "A version is suggested. Accept?"
     },
     "by": "{{who}} · {{when}}",
     "issues": "Check issues",
@@ -1283,7 +1284,8 @@
       "label": "name",
       "title": "title",
       "page": "page"
-    }
+    },
+    "closed_item": "Already decided."
   },
   "basepage": {
     "scope": "Entire crystal",

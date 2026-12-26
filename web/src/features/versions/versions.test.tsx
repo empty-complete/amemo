@@ -1,8 +1,11 @@
 // The first promise of the versions of a record: no own text is lost, changed or sent without a click. The strip,
 // the merge step, sending and the crystal summary against the mocks of the contract (mocks/versions.ts).
+
+import { QueryClient } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import { refreshVersions } from "../../api/queries/versions";
 import { server } from "../../mocks/node";
 import { LAB, R, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
@@ -451,4 +454,13 @@ test("the bulk «Обновить» names the chats that would read the cloud te
   expect(calls("crystal")).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: V.exposes_ok }));
   await waitFor(() => expect(calls("crystal")).toHaveLength(1));
+});
+
+test("after an answer the queue, its counters and every record are read again", () => {
+  const qc = new QueryClient();
+  const spy = vi.spyOn(qc, "invalidateQueries");
+  refreshVersions(qc, VERSIONED);
+  const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0]);
+  for (const k of ["review-items", "review-item", "review-stats", "record", "versions"])
+    expect(keys).toContain(k);
 });

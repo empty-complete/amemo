@@ -213,7 +213,11 @@ export function ReviewItemPane({
       )}
       <p className="ritem__q">
         <Icon name={REASON_ICON[item.reason]} />
-        {t(`review.q.${item.reason}`)}
+        {t(
+          item.reason === "divergence" && (item.details as { proposal?: boolean } | null)?.proposal
+            ? "review.q.proposal"
+            : `review.q.${item.reason}`,
+        )}
       </p>
       {advice}
       <div className="ritem__head">
@@ -326,7 +330,16 @@ export function ReviewItemPane({
         </Suspense>
       )}
       {item.reason === "edit" && v.data.proposed && <Diff v={v.data} />}
-      {item.reason === "divergence" && (
+      {item.reason === "divergence" && (item.state === "done" || item.state === "obsolete") && (
+        // a closed item: what was decided, without buttons
+        <>
+          <p className="recsync__status" role="status">
+            {t("review.closed_item")}
+          </p>
+          {v.data.proposed && <Diff v={v.data} />}
+        </>
+      )}
+      {item.reason === "divergence" && item.state !== "done" && item.state !== "obsolete" && (
         <Suspense fallback={null}>
           {/* a suggested version: the merge step of the screen «Версии» (part 5 of the versions) */}
           <ProposalPane

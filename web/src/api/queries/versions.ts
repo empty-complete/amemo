@@ -181,8 +181,19 @@ export const versionsApi = {
 /** After an action: the record, its versions, lists with marks and the crystal summaries read again. */
 export function refreshVersions(qc: QueryClient, ref?: string) {
   void qc.invalidateQueries({ queryKey: ["versions"] });
+  // the opened record first, then every other: a suggestion lives in a record of its own
   if (ref) void qc.invalidateQueries({ queryKey: ["record", ref] });
-  void qc.invalidateQueries({ queryKey: ["history"] });
-  void qc.invalidateQueries({ queryKey: ["records"] });
-  void qc.invalidateQueries({ queryKey: ["search"] });
+  void qc.invalidateQueries({ queryKey: ["record"] });
+  // an answered suggestion leaves the queue, its counters and the marks of the crystal
+  for (const k of [
+    "history",
+    "records",
+    "search",
+    "review-items",
+    "review-item",
+    "review-stats",
+    "base",
+    "sync-records",
+  ])
+    void qc.invalidateQueries({ queryKey: [k] });
 }
