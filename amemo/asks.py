@@ -212,8 +212,10 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
             held = conn.execute("SELECT id, role FROM invitation WHERE hash = %s", (code_hash,)).fetchone()
             if held is not None:                      # a refused join: its invitation now lets this uid in
                 invitation, role = held
-                conn.execute("UPDATE invitation SET author = %s, ask = %s, expires_at = greatest(expires_at, now() "
-                             "+ %s) WHERE id = %s", (uid, aid, timedelta(days=DAYS), invitation))
+                # the one who answers gives it now (asks-second-3): its maker may have lost the right to invite
+                conn.execute("UPDATE invitation SET author = %s, ask = %s, created_by = %s, expires_at = "
+                             "greatest(expires_at, now() + %s) WHERE id = %s",
+                             (uid, aid, actor, timedelta(days=DAYS), invitation))
             else:
                 invitation = uuid7()
                 conn.execute("INSERT INTO invitation (id, hash, role, created_by, expires_at, ask, author) "
