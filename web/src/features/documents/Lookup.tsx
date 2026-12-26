@@ -112,7 +112,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
           {stateText(t, null, r)}
         </p>
       ) : hit ? (
-        <Row line={hit.line} retracted={hit.retracted !== undefined} />
+        <Row line={hit.line} retracted={hit.retracted !== undefined} container={hit.as === "container"} />
       ) : (
         <ul className="lookup__list">
           {r.candidates.map((c, i) => (
@@ -122,7 +122,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
                 onChange={(on) => toggle(r.card, i, on)}
                 label={c.line}
               >
-                <Row line={c.line} retracted={c.retracted !== undefined} />
+                <Row line={c.line} retracted={c.retracted !== undefined} container={c.as === "container"} />
               </Check>
             </li>
           ))}
@@ -142,7 +142,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
                   onChange={(on) => toggle(r.card, 0, on)}
                   label={c.line}
                 >
-                  <Row line={c.line} retracted={c.retracted !== undefined} />
+                  <Row line={c.line} retracted={c.retracted !== undefined} container={c.as === "container"} />
                 </Check>
               ) : (
                 <span className="lookup__miss">
@@ -210,12 +210,13 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
   );
 }
 
-function Row({ line, retracted }: { line: string; retracted: boolean }) {
+function Row({ line, retracted, container }: { line: string; retracted: boolean; container?: boolean }) {
   const { t } = useTranslation();
   return (
     <span className="lookup__ref">
       {line}
       {retracted && <span className="lookup__retracted">{t("docs.card.retracted")}</span>}
+      {container && <span className="lookup__miss">{t("docs.lookup.container")}</span>}
     </span>
   );
 }

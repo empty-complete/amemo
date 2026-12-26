@@ -267,6 +267,15 @@ def as_container(csl: dict, pages: int | None) -> bool:
     return csl.get("type") in CONTAINERS and pages is not None and 0 < pages <= SHORT_FILE
 
 
+def _same_work(bib: dict, csl: dict) -> bool:
+    """The answer is the card's own work, not its container: the card is already a book or journal, or its own title
+    is the answer's title. The first page alone does not decide: a chapter often prints the title of its book."""
+    if bib.get("type") in CONTAINERS:
+        return True
+    found = score(csl.get("title"), _text(bib.get("title")))
+    return found is not None and found >= SURE and len(_norm(_text(bib.get("title")))) >= len(_norm(csl["title"])) // 2
+
+
 def container_changes(csl: dict) -> dict:
     """Ответ-контейнер → поля контейнера главы или статьи. DOI, ISBN тома на части не ставятся: это ключ контейнера
     (5.8), а не работы."""
@@ -349,7 +358,7 @@ def look(bib: dict, *, first_page: str | None, pages: int | None, title_by: str 
         if not csl.get("title"):
             continue
         one = {"csl": csl, "line": line(csl), **flags(raw)}
-        if to == "doi" and as_container(csl, pages):
+        if to == "doi" and as_container(csl, pages) and not _same_work(bib, csl):
             one["as"] = "container"
         found.append(one)
     if not found:
@@ -357,4 +366,8 @@ def look(bib: dict, *, first_page: str | None, pages: int | None, title_by: str 
     against = first_page
     if not against and cards.rank(title_by) == 0:          # без первой страницы — название, которое набрал человек
         against = _text(bib.get("title"))
-    return {"state": "found", "to": to, "candidates": compare(found, against)}
+    candidates = compare(found, against)
+    for c in candidates:
+        if c.get("as") == "container":
+            c["sure"] = False              # the line is the book or journal of the document: never one press
+    return {"state": "found", "to": to, "candidates": candidates}
