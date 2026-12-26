@@ -129,3 +129,12 @@ def test_a_decomposed_file_name_chosen_by_the_person_is_allowed_by_its_nfc_path(
     if os.path.exists(value):
         pytest.skip("this file system compares names in NFC")
     assert places.allowed(value, side="posix").samefile(file)
+
+
+def test_a_text_or_a_picture_is_taken_when_chosen_in_the_dialog_and_refused_when_pasted(tmp_path):
+    note = tmp_path / "notes.md"
+    note.write_text("# Заметка", encoding="utf-8")
+    assert places.allowed(str(note), side="posix", chosen=True) == note
+    with pytest.raises(places.PathRefused) as refused:
+        places.allowed(str(note), side="posix")
+    assert refused.value.code == "path_not_document"
