@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, private, records
+from . import authorship, canon, cards, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -51,6 +51,10 @@ from . import numbering                    # noqa: E402 — номер реви�
 STATES = ("in_sync", "partial", "offline", "revoked", "other_server", "history_changed", "format_newer", "conflict",
           "detached", "ontology_changed")
 STOPPED = ("revoked", "other_server", "history_changed", "format_newer", "detached")   # обмен ждёт человека
+# what this amemo can read beyond amem.sync/1 (literature 10.5): named to the server in GET /sync/state, GET
+# /sync/changes and every push; a crystal that needs more answers with its stop sign (format_newer here)
+CLIENT_FEATURES = ("cards",)
+FEATURES_KEY = "sync_features"          # meta: the list this amemo named the last time it started
 ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link", "review")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 REVIEW_STATES = ("none", "pending", "accepted", "declined")
@@ -350,6 +354,22 @@ def by_crystal(conn: psycopg.Connection, crystal) -> Remote | None:
     return _remote(row) if row else None
 
 
+def after_update(conn: psycopg.Connection) -> int:
+    """Once after an update (literature 10.5): the list of what this amemo can read grew, or was never kept — every
+    crystal stopped at format_newer goes back to the background exchange, which brings what it could not read
+    before; nothing to press. A server that is still newer stops it again at that exchange. Returns how many."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (FEATURES_KEY,)).fetchone()
+    known = set(row[0]) if row and isinstance(row[0], list) else None
+    if known is not None and set(CLIENT_FEATURES) <= known:
+        return 0
+    with conn.transaction():
+        lifted = conn.execute("UPDATE remote SET sync_state = NULL, sync_error = NULL "
+                              "WHERE sync_state = 'format_newer'").rowcount
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (FEATURES_KEY, Jsonb(sorted(set(CLIENT_FEATURES) | (known or set())))))
+    return lifted
+
+
 def set_state(conn: psycopg.Connection, remote_id: uuid.UUID, state: str, error: str | None = None) -> None:
     conn.execute("UPDATE remote SET sync_state = %s, sync_error = %s WHERE id = %s",
                  (state, (error or "")[:2000] or None, remote_id))
@@ -395,7 +415,7 @@ def server_state(transport: Transport) -> dict:
     """GET /sync/state. Сервер без этого пути (0.1.0a18 и старше: синхронизации ещё нет) отвечает 404 not_found —
     это server_old с понятной причиной, а не «сервер ответил 404» (найдено живой проверкой обновления с 0.1.0a18)."""
     try:
-        answer = _call(transport, "GET", "/api/v1/sync/state")
+        answer = _call(transport, "GET", "/api/v1/sync/state", params={"features": ",".join(CLIENT_FEATURES)})
     except SyncError as e:
         if e.code in ("not_found", "http_404"):
             raise SyncError("the team server runs an older amemo without synchronisation: ask its administrator to "
@@ -1473,7 +1493,7 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             retry_parked(conn, remote)
             remote = get(conn, name)
         while True:
-            params = {"after": remote.cursor, "limit": limit}
+            params = {"after": remote.cursor, "limit": limit, "features": ",".join(CLIENT_FEATURES)}
             if remote.cursor:
                 params["mark"] = str(remote.cursor_mark)
             try:
@@ -1911,7 +1931,7 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
     ids = Ids(conn, remote.id, remote.crystal)
     recs = conn.execute("SELECT r.atom_id, r.id, r.n, r.payload, r.content_hash, r.origin_hash, a.kind, "
                         "EXISTS (SELECT 1 FROM crystal_log l WHERE l.atom_id = r.atom_id AND l.action = 'move' "
-                        "AND l.crystal = %s) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                        "AND l.crystal = %s), a.status FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
                         "WHERE r.id = ANY(%s) ORDER BY r.id", (remote.crystal, unit["revisions"])).fetchall()
     # the marks of the records (net-2) go only to a server that named the feature same
     marks = dict(conn.execute("SELECT id, same FROM atom WHERE id = ANY(%s) AND same IS NOT NULL",
@@ -1921,7 +1941,7 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
                          "WHERE id = ANY(%s) ORDER BY id", (unit["links"],)).fetchall()
     inside = {r[0] for r in recs}
     out_records, hashes = [], {}
-    for atom_id, rev_id, n, payload, content_hash, origin_hash, kind, moved in recs:
+    for atom_id, rev_id, n, payload, content_hash, origin_hash, kind, moved, status in recs:
         body, _ = outgoing.wire(payload)
         refused, _ = outgoing.refusals(conn, kind=kind, source=payload, body=body, crystal=remote.crystal,
                                        together=inside, person=moved)
@@ -1936,7 +1956,9 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
             if wire_hash not in (content_hash, origin_hash):
                 hashes[rev_id] = wire_hash
         out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
-                            "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {})})
+                            "payload": on_wire, **({"same": list(marks[atom_id])} if atom_id in marks else {})},
+                            # the person marked the card as right (literature 5.7): the server gives it verified
+                            **({"checked": True} if cards.is_card(kind, payload) and status == "verified" else {})})
     out_links = []
     there = held(conn, remote.crystal, {dst for _, _, _, dst, _, _, _ in links} - inside)
     for i, rel, src, dst, note, q, c in links:
@@ -2040,7 +2062,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     # Stage local edits even if the first request to the server fails. Sending
     # still requires the remote ontology check and the current generation.
     queue_units(conn, remote)
-    offered = (state if state is not None else _state(conn, remote, transport)).get("ontology")
+    state = state if state is not None else _state(conn, remote, transport)
+    offered = state.get("ontology")
     pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
     rows = conn.execute("SELECT id, agent, records, revisions, links, state FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
@@ -2070,6 +2093,12 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             continue
         unit = {"id": unit_id, "revisions": list(revs), "links": list(links)}
         body, files, problem = _unit_body(conn, remote, unit)
+        if problem is None and "cards" not in (state.get("features") or []) and any(
+                cards.is_card(r["payload"].get("kind"), r["payload"]) for r in body["records"]):
+            # a new amemo, an older server (literature 10.5): the card does not leave, and the person reads «Обновите
+            # сервер.»
+            problem = ("server_too_old", "the server of this cloud crystal is older and cannot take document cards: "
+                                         "ask its administrator to update amemo there — nothing was sent")
         if problem is not None:
             _reject_unit(conn, unit_id, _local_report(*problem))
             rejected += 1
@@ -2100,6 +2129,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
+                "features": list(CLIENT_FEATURES),
                 **({'installation': inst} if (inst := installation(conn, remote)) else {}),
                 **({'ontology': pin} if pin else {})})
             try:
@@ -2686,7 +2716,8 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         if server_max is not None and server_max == base and base < n:
             _keep_wire_hashes(conn, remote, probe["wire_hashes"])
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
-                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit]}).json()
+                "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+                "features": list(CLIENT_FEATURES)}).json()
             same = any(u.get("state") == "accepted" for u in answer.get("units") or [])
         if same:
             conn.execute("UPDATE sync_known SET confirmed = true WHERE ref = %s", (rev_id,))
@@ -3231,6 +3262,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                             "instead of publishing", code="version_there", status=409)
         chosen, frontier = set(start), list(start)
         chain: set[uuid.UUID] = set()
+        documents: set[uuid.UUID] = set()           # own cards the records cite: they leave as copies (10.8)
         while frontier:
             atom_id = frontier.pop()
             targets = {r[0] for r in conn.execute(
@@ -3240,10 +3272,14 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                 if ref.startswith(("atm:", "ent:")) and _safe_uuid(ref[4:]) is not None:
                     targets.add(_safe_uuid(ref[4:]))
             published = held(conn, remote.crystal, targets - chosen)
+            cited_cards = cards.card_ids(conn, targets - chosen - set(published))
             for t in targets:
                 home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
                 if home is None or t in chosen or t in published:
                     continue                  # in the cloud crystal or its version is there: counts as published
+                if t in cited_cards:
+                    documents.add(t)          # a copy leaves, the own card stays at home
+                    continue
                 if not with_links:
                     chain.add(t)
                     continue
@@ -3257,7 +3293,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(f"the records refer to {len(chain)} personal records: publish the chain (with_links) or "
                             f"remove the references: {', '.join(f'atm:{c}' for c in sorted(chain))}",
                             code="chain_required", status=409)
-        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal)
+        leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal, documents=documents)
         try:
             outgoing.require_allowed(leaving["items"])
             outgoing.require_digest(digest, leaving["items"])
@@ -3272,6 +3308,8 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                 marks = family.marks_for(conn, a, remote.crystal)
                 if marks:
                     conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL", (marks, a))
+        # cards are not moved: each gets a copy in the cloud crystal and a pair (literature 10.8)
+        copies = [cards.publish_copy(conn, remote.crystal, d, agent=agent) for d in sorted(documents, key=str)]
         moved = crystals.move(conn, remote.crystal, [f"atm:{a}" for a in sorted(chosen)], agent=agent)
         # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
         # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
@@ -3285,7 +3323,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # everything the sending checks, before anything is final (review outgoing-8): a unit that would be refused
         # later refuses the publishing now, and the transaction leaves all as it was
         revisions = [r[0] for r in conn.execute("SELECT id FROM atom_current WHERE atom_id = ANY(%s) ORDER BY atom_id",
-                                                (sorted(chosen),)).fetchall()]
+                                                (sorted(chosen | set(copies)),)).fetchall()]
         links = [r[0] for r in conn.execute("SELECT id FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
                                             "ORDER BY id", (sorted(chosen),)).fetchall()]
         body, files, problem = _unit_body(conn, remote, {"id": uuid7(), "revisions": revisions, "links": links})
@@ -3301,7 +3339,8 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                             "sending", code=outgoing.MOVED, status=409)
     from .versions import family
     family.settle(conn, chosen)
-    return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")]}
+    return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")],
+            "documents": [f"atm:{c}" for c in copies]}
 
 
 def _shown(conn, remote: Remote, items: list[dict]) -> dict:
@@ -3538,7 +3577,10 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
             if home is not None and t != atom_id and t not in published:
                 personal.add(t)
-        return personal
+        cited[atom_id] = cards.card_ids(conn, personal)       # own cards leave as copies, not as a chain (10.8)
+        return personal - cited[atom_id]
+
+    cited: dict[uuid.UUID, set] = {}
 
     chosen = set(start)
     missing = set()
@@ -3574,9 +3616,19 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     # что уйдёт на сервер (amemo.outgoing — та же функция, что у publish): тела записей и цепочки, отказы, новые
     # теги, файлы, упоминания личных записей; digest — отпечаток без цепочки, digest_with_links — с ней
     from . import outgoing
-    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal)
-    alone = [i for i in leaving["items"] if i["record"] in set(start)]
+    docs_alone = set().union(*(cited.get(a, set()) for a in start))
+    docs_chain = set().union(*(cited.get(a, set()) for a in chain))
+    leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain)
+    alone = [i for i in leaving["items"]
+             if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
+    doc_labels = _labels(conn, list(docs_chain))
+    server = conn.execute("SELECT value FROM meta WHERE key = %s",
+                          (f"versions_features:{remote.crystal}",)).fetchone()
     return {"name": name, "records": [row(a) for a in start],
+            "documents": [{"ref": f"atm:{i['record']}", "label": doc_labels.get(i["record"], ""),
+                           "stays": i["stays"], "chain": i["record"] not in docs_alone}
+                          for i in leaving["items"] if i.get("document")],
+            "server_cards": ("cards" in server[0]) if server else None,
             "missing": [row(a, refers=True) for a in sorted(missing, key=str)],
             "chain": [row(a, refers=True) for a in sorted(chain - set(start), key=str)],
             "outgoing": [outgoing.as_json(i) for i in leaving["items"]],

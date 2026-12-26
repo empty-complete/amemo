@@ -6526,8 +6526,13 @@ export interface components {
         };
         SyncState: {
             ontology?: components["schemas"]["OntologyPackage"];
-            /** @constant */
-            format: "amem.sync/1";
+            /**
+             * @description amem.sync/2 — the stop sign only (with needs and nothing else): this crystal needs what the client did not name in features
+             * @enum {string}
+             */
+            format: "amem.sync/1" | "amem.sync/2";
+            /** @description With amem.sync/2: what the client must be able to read */
+            needs?: string[];
             /** Format: uuid */
             base: string;
             /** Format: uuid */
@@ -6546,7 +6551,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -6581,8 +6586,12 @@ export interface components {
         };
         SyncChanges: {
             ontology?: components["schemas"]["OntologyPackage"];
-            /** @constant */
-            format: "amem.sync/1";
+            /**
+             * @description amem.sync/2 — the stop sign only (with needs and nothing else), as in SyncState
+             * @enum {string}
+             */
+            format: "amem.sync/1" | "amem.sync/2";
+            needs?: string[];
             /** Format: uuid */
             base: string;
             /** Format: uuid */
@@ -6609,6 +6618,8 @@ export interface components {
             crystal: string;
             /** @description A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again */
             installation?: string;
+            /** @description What this client can read (cards). A crystal that needs what the client did not name refuses the push: 409 client_too_old */
+            features?: string[];
             units: {
                 /** Format: uuid */
                 id: string;
@@ -6633,6 +6644,11 @@ export interface components {
                      * @description With propose: the server's revision this version starts from
                      */
                     parent?: string;
+                    /**
+                     * @description A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request
+                     * @constant
+                     */
+                    checked?: true;
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -7462,6 +7478,16 @@ export interface components {
             digest_with_links?: string;
             /** @description The server takes marks (feature same, net-2): the box «Отметка: есть и в кристалле …» is shown, ticked */
             mark?: boolean;
+            /** @description Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true */
+            documents?: {
+                ref: string;
+                label: string;
+                /** @description Fields of the card that stay at home */
+                stays: ("abstract" | "note" | "keyword" | "accessed" | "citation-key" | "URL" | "call-number")[];
+                chain: boolean;
+            }[];
+            /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
+            server_cards?: boolean | null;
         };
         OutgoingRecord: {
             record: string;
@@ -7510,6 +7536,10 @@ export interface components {
                 label: string;
             }[];
             digest: string;
+            /** @description A cited own card that leaves as a copy (literature 10.8) */
+            document?: boolean;
+            /** @description document: the fields that stay at home */
+            stays?: string[];
         };
         PublishRecord: {
             ref: string;
@@ -18345,6 +18375,8 @@ export interface operations {
                     "application/json": {
                         name: string;
                         published: string[];
+                        /** @description The copies of the cited own cards made in the cloud crystal (literature 10.8): the own cards stay at home, whole */
+                        documents?: string[];
                     };
                 };
             };
@@ -19163,7 +19195,10 @@ export interface operations {
     };
     getSyncState: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description What this client can read, comma-separated (cards). A crystal that needs what the client did not name answers {format: amem.sync/2, needs}: the stop sign an older amemo shows as «update amemo» */
+                features?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19249,6 +19284,8 @@ export interface operations {
                 /** @description The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt) */
                 mark?: string;
                 limit?: number;
+                /** @description What this client can read, comma-separated (cards). A crystal that needs what the client did not name answers {format: amem.sync/2, needs}: the stop sign an older amemo shows as «update amemo» */
+                features?: string;
             };
             header?: never;
             path?: never;

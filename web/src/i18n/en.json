@@ -1522,6 +1522,8 @@
       "personal_kind": "A model writes records of this kind only to a personal crystal",
       "record_error": "The batch is not written",
       "personal_file": "The file is not in this crystal.",
+      "server_too_old": "Update the server.",
+      "card_label_differs": "The card title does not follow the rule.",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
       "digest_mismatch": "The file has changed: the checksum does not match the version",
@@ -1577,6 +1579,8 @@
     "code": {
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
+      "client_too_old": "Update amemo.",
+      "server_too_old": "Update the server.",
       "bad_request": "Bad request",
       "bad_agent": "Bad program name",
       "bad_origin": "Foreign request origin",

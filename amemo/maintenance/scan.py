@@ -46,6 +46,8 @@ def _decode(cursor: str):
 # One expression for the scan, its progress (progress.py) and the recall words of a batch (runner._batch_query).
 TEXT_JOIN = f"JOIN atom_revision h ON h.id = coalesce({authorship.text_revision_sql('c.atom_id', 'c.n')}, c.id)"
 TEXT_TIME = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
+# A document card is not in a pass window (literature 5.7): no link proposals, no recall words, not counted
+NOT_CARD = "NOT (a.kind = 'document' AND c.payload ? 'bib')"
 
 
 def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> dict:
@@ -75,7 +77,7 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
         rows = conn.execute(
             f"SELECT c.atom_id, c.n, a.kind, {t} AS t "
             f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
-            f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) "
+            f"WHERE {visibility.sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
             f"  AND {t} <= %s "
             f"  AND (%s::timestamptz IS NULL OR {t} > %s) "
             "  AND (%s::timestamptz IS NULL "

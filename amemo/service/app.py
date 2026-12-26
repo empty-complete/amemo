@@ -463,6 +463,7 @@ def _sync_once(app: Starlette) -> bool:
     with app.state.pool.connection() as conn:
         if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
             return True
+        sync.after_update(conn)        # what this amemo reads grew: crystals stopped at «update amemo» go on
     # the connection above is back in the pool: the exchange takes its own, one per crystal, and never holds one
     # while it waits for a server
     return sync.exchange_all(None, store=app.state.store, connect=app.state.pool.connection)

@@ -61,9 +61,11 @@ def _int(request: Request, name: str, default: int) -> int:
 async def sync_state(request: Request) -> JSONResponse:
     principal = _team(request)
     # name рядом с role: второй компьютер того же человека узнаёт новое имя («Доступ», «Имя»); keys_mark — расклад
-    # ключей этого человека (net-6)
+    # ключей этого человека (net-6); features — умения клиента (литература 10.5): клиент без нужного кристаллу
+    # умения получает знак «стоп»
+    features = request.query_params.get("features")
     return JSONResponse(await _sync_call(request, lambda conn: sync_docs.state(conn, principal.role,
-                                                                                principal.name,
+                                                                                principal.name, features,
                                                                                 person=principal.person)))
 
 
@@ -95,8 +97,9 @@ async def sync_changes(request: Request) -> JSONResponse:
     after = _int(request, "after", 0)
     limit = _int(request, "limit", sync_docs.LIMIT_DEFAULT)
     mark = request.query_params.get("mark")
+    features = request.query_params.get("features")
     return JSONResponse(await _sync_call(request, lambda conn: sync_docs.changes(conn, after=after, mark=mark,
-                                                                                  limit=limit)))
+                                                                                  limit=limit, features=features)))
 
 
 def _file_of(conn, store, digest: str):

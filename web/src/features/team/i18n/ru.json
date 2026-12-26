@@ -241,6 +241,21 @@
     "open": "Открыть",
     "yes": "Да",
     "no": "Нет",
+    "docs_cloud": {
+      "count": "Документы: {{count}}",
+      "stay": "Остаются дома: {{fields}}.",
+      "need": "Участникам нужен amemo 0.1.0a19.",
+      "update": "Обновите сервер.",
+      "field": {
+        "abstract": "аннотация",
+        "note": "заметка",
+        "keyword": "ключевые слова",
+        "accessed": "дата доступа",
+        "citation-key": "метка",
+        "URL": "адрес",
+        "call-number": "шифр"
+      }
+    },
     "ids": {
       "title": "Новые id",
       "first_one": "{{name}} · {{id}} · само через {{count}} день",

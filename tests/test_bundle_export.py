@@ -10,7 +10,7 @@ import pytest
 
 from ontology_support import activate_library
 
-from amemo import bundle, check, db, model_v1, records
+from amemo import bundle, check, db, lookup, model_v1, records
 from amemo.check import Proposal
 from amemo.records import Item
 from check_support import atom, entity, source_md, value
@@ -93,7 +93,9 @@ def test_record_rows_carry_current_revision_as_is(world, tmp_path):
     [src] = _rows(out / "sources.jsonl")
     assert src["revision_id"] == rev["id"] and src["position"] == 0 and src["verdict"] == "ok"
     [obj] = _rows(out / "objects.jsonl")
-    assert obj["kind"] == "file" and obj["logical_paths"] == ["заметка.md"] and obj["status"] is None
+    # П10.10: names of folders do not leave in a bundle; the object page here still has them
+    assert obj["kind"] == "file" and "logical_paths" not in obj and obj["status"] is None
+    assert lookup.get_object(pg, obj["id"])["logical_paths"] == ["заметка.md"]
     assert f"obj:{obj['id']}" == rev["payload"]["sources"][0]["object"]
     model_v1.ObjectRecord.model_validate({k: v for k, v in obj.items() if k != "status"})
 

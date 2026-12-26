@@ -4715,7 +4715,7 @@ paths:
                 mark: { type: boolean, default: true, description: "net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ" }
                 digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } }, documents: { type: array, items: { type: string }, description: "The copies of the cited own cards made in the cloud crystal (literature 10.8): the own cards stay at home, whole" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /records/{ref}/personal-copy:
@@ -5209,6 +5209,8 @@ paths:
       tags: [sync]
       operationId: getSyncState
       summary: "Team server: the format of exchange, the base, the last position of the change log and the role of the token. Reader"
+      parameters:
+        - { name: features, in: query, required: false, schema: { type: string }, description: "What this client can read, comma-separated (cards). A crystal that needs what the client did not name answers {format: amem.sync/2, needs}: the stop sign an older amemo shows as «update amemo»" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncState" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5263,6 +5265,7 @@ paths:
         - { name: after, in: query, required: false, schema: { type: integer, minimum: 0, default: 0 } }
         - { name: mark, in: query, required: false, schema: { type: string, format: uuid }, description: "The mark of the position after; required when after > 0. Another mark — 409 cursor_unknown (the server was restored or rebuilt)" }
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 1000, default: 500 } }
+        - { name: features, in: query, required: false, schema: { type: string }, description: "What this client can read, comma-separated (cards). A crystal that needs what the client did not name answers {format: amem.sync/2, needs}: the stop sign an older amemo shows as «update amemo»" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SyncChanges" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -7415,7 +7418,8 @@ components:
       required: [format, base, crystal, last, mark, role]
       properties:
         ontology: { $ref: "#/components/schemas/OntologyPackage" }
-        format: { type: string, const: "amem.sync/1" }
+        format: { type: string, enum: ["amem.sync/1", "amem.sync/2"], description: "amem.sync/2 — the stop sign only (with needs and nothing else): this crystal needs what the client did not name in features" }
+        needs: { type: array, items: { type: string }, description: "With amem.sync/2: what the client must be able to read" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
         last: { type: integer }
@@ -7433,7 +7437,7 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
         keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present" }
@@ -7466,7 +7470,8 @@ components:
       required: [format, base, crystal, after, next, mark, more, documents]
       properties:
         ontology: { $ref: "#/components/schemas/OntologyPackage" }
-        format: { type: string, const: "amem.sync/1" }
+        format: { type: string, enum: ["amem.sync/1", "amem.sync/2"], description: "amem.sync/2 — the stop sign only (with needs and nothing else), as in SyncState" }
+        needs: { type: array, items: { type: string } }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
         after: { type: integer }
@@ -7484,6 +7489,7 @@ components:
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
         installation: { type: string, pattern: "^sha256:[0-9a-f]{64}$", description: "A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again" }
+        features: { type: array, items: { type: string }, description: "What this client can read (cards). A crystal that needs what the client did not name refuses the push: 409 client_too_old" }
         units:
           type: array
           minItems: 1
@@ -7495,7 +7501,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               reason: { type: [string, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" } } } }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" }, checked: { type: boolean, const: true, description: "A document card its person marked as right (feature cards): the server gives it verified, without it auto_verified. Only on a body with bib and with a person's token, else 400 bad_request" } } } }
               links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
               objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
     SyncPushed:
@@ -8228,6 +8234,11 @@ components:
         digest: { type: string, description: "The digest of the sending of refs alone; publish carries it" }
         digest_with_links: { type: string, description: "The digest of the sending of refs with the chain" }
         mark: { type: boolean, description: "The server takes marks (feature same, net-2): the box «Отметка: есть и в кристалле …» is shown, ticked" }
+        documents:
+          type: array
+          description: "Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true"
+          items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
+        server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
 
     OutgoingRecord:
       type: object
@@ -8245,6 +8256,8 @@ components:
         mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
         references: { type: array, items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }, description: "Structured references to personal records that do not leave with it" }
         digest: { type: string }
+        document: { type: boolean, description: "A cited own card that leaves as a copy (literature 10.8)" }
+        stays: { type: array, items: { type: string }, description: "document: the fields that stay at home" }
 
     PublishRecord:
       type: object

@@ -210,7 +210,8 @@ def metadata_sql(crystals):
                          AND oc.scheme=a.kind_scheme AND oc.code=a.kind) AS kind_known
           FROM atom a JOIN atom_current r ON r.atom_id=a.id JOIN crystal_ontology o ON o.crystal=a.crystal
           LEFT JOIN search_document sd ON sd.target='atom' AND sd.record_id=a.id AND sd.revision_id=r.id
-          WHERE {visibility.sql("a")}
+          -- a document card is no page of a revision (literature 5.7)
+          WHERE {visibility.sql("a")} AND NOT (a.kind='document' AND r.payload ? 'bib')
         ), endpoints AS (
           SELECT l.id::text,l.src_atom,l.dst_atom,l.rel,src.crystal<>dst.crystal AS crosses,
                  coalesce(oc.body->'pairs' ? 'atom>atom',oc.body IS NOT NULL) AS valid
