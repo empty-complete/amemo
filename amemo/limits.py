@@ -101,3 +101,8 @@ def address_key(address: str, prefix: int = MINUTE_PREFIX) -> str:
     if ip.ipv4_mapped is not None:
         return str(ip.ipv4_mapped)
     return str(ipaddress.IPv6Network((int(ip), prefix), strict=False))   # без зоны %eth0
+
+# --- свидетельства сверки (литература 10.6, lit-30a; значения — до измерения 10 главы 14) ---
+WITNESSES_UNIT = 200            # свидетельств в одной единице отправки; больше — 413 too_large
+WITNESSES_PUSH = 1000           # свидетельств во всей отправке
+WITNESS_BYTES = 24 << 10        # байт одного свидетельства на проводе (signed 4 КБ и sig 16 КБ в base64)

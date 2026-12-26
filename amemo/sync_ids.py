@@ -55,6 +55,18 @@ def held(conn, crystal, records, *, outside: bool = False) -> dict[uuid.UUID, uu
         + (" AND a.crystal <> %(c)s" if outside else ""), {"c": crystal, "ids": ids}).fetchall())
 
 
+def records_as_sent(conn, crystal, payload):
+    """people-4: a stored body with its record references (atm:, ent:) as they travel: coalesce(origin, id) of the
+    atoms of this crystal, as Ids.same_body does. obj: ids stay local (text_key finds a file's digest by them)."""
+    def swap(prefix, local):
+        if prefix == "obj":
+            return local
+        row = conn.execute("SELECT coalesce(origin, id) FROM atom WHERE id = %s AND crystal = %s",
+                           (local, crystal)).fetchone()
+        return row[0] if row else local
+    return Ids(conn, None, crystal)._walk(payload, swap)
+
+
 class Ids:
     """Translation for one connection (remote id, crystal). Caches both directions for the life of a batch."""
 

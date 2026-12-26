@@ -384,12 +384,15 @@ def verify(conn, revision, *, record_wire: str | None = None) -> int:
     """Шаги 2–4 копии над строками ревизии с пустым fits: подпись над строкой как пришла (ключом компьютера, который
     она называет), вид и поля, uid — человек ревизии или его прежний uid, `text` посчитан здесь. fits true / false
     (why bad); набор незнаком или ключа ещё нет — остаётся пустым (проверится, когда ключ придёт). Число проверенных."""
-    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id) FROM atom_revision r "
+    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id), a.crystal FROM atom_revision r "
                        "JOIN changeset cs ON cs.id = r.changeset_id JOIN atom a ON a.id = r.atom_id "
                        "WHERE r.id = %s", (revision,)).fetchone()
     if row is None:
         return 0
-    payload, person, record = row
+    payload, person, record, crystal = row
+    if crystal is not None:             # people-4: signed over the body as sent, before taken ids were replaced
+        from .sync_ids import records_as_sent
+        payload = records_as_sent(conn, crystal, payload)
     record = record_wire or str(record)
     n = 0
     for person_id, role_, signed, sig in conn.execute(
@@ -428,6 +431,10 @@ def check(conn, revision) -> dict | None:
     rows = conn.execute(
         "SELECT s.person, s.role, s.id, s.key, s.fits, s.why, s.waiting, s.first_seen FROM revision_signature s "
         "WHERE s.revision = %s ORDER BY s.first_seen", (revision,)).fetchall()
+    # people-3: the word of a crystal holds only for its own texts; a bundle's waiting row proves nothing
+    home = conn.execute("SELECT a.crystal FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE r.id = %s",
+                        (revision,)).fetchone()
+    home = home[0] if home else None
     for person, role_, id_, key, fits, why, waiting, first_seen in rows:
         if role_ == "none":
             if why == "elsewhere":
@@ -438,7 +445,8 @@ def check(conn, revision) -> dict | None:
         if fits is None:
             continue                                    # ключ ещё не заверен, unchecked — без пометки
         known = conn.execute("SELECT id, state, since, crystal, seen FROM person_key WHERE person = %s "
-                             "ORDER BY (by = 'import') DESC, since", (person,)).fetchall()   # a bundle's word loses
+                             "AND (crystal = %s OR crystal IS NULL) AND NOT (by = 'import' AND state = 'waiting') "
+                             "ORDER BY (by = 'import') DESC, since", (person, home)).fetchall()  # a bundle's word loses
         mine = {k: (state, since) for k, state, since, _, _ in known}
         if id_ in mine and mine[id_][0] == "barred" and mine[id_][1] < first_seen:
             return {"mark": "unconfirmed", "why": "other_id", "date": None}     # people-1: only texts after it
