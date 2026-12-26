@@ -273,6 +273,8 @@ export const handlersDocuments = [
   ),
   // jobs with a count (lit-7): none running in the sample
   http.get("*/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
+  // the sample files carry no highlights (lit-36)
+  http.get("*/api/v1/documents/:id/highlights", () => HttpResponse.json({ failed: false, highlights: [] })),
   http.get("*/api/v1/documents/:id/proposals", ({ params }) =>
     HttpResponse.json({ items: proposals.filter((p) => p.card === params.id) }),
   ),

@@ -552,13 +552,6 @@ class Member:
         self.personal = next(c["id"] for c in crystals if c["main"])
         return s
 
-    def make_key(self) -> dict:
-        """The person's private key, made as the amemo app does it: with the word only this system user can read."""
-        door = self.home / "state" / "keys" / "door"
-        if not door.exists():
-            self.cli("identity")
-        return self.request("POST", "/api/v1/identity/make", {}, extra={"X-Amemo-Door": door.read_text().strip()})
-
     # crystals and the exchange
 
     def crystals(self) -> dict:
@@ -1109,17 +1102,25 @@ class Team:
         return iter([self.admin, *self.members, *self.readers])
 
 
-def main(scenarios: list[str], *, setup, teardown=None, go_on: bool = False) -> int:
+def main(scenarios: list[str], *, setup, teardown=None, go_on: bool = False, chains: tuple[str, ...] = ()) -> int:
     """Run scenario modules in order. By default the first failure stops the run (later ones depend on its state,
-    s01–s09). go_on — independent scenarios (s10–s29, l*, each with its own World.team()): a failure is reported, the
-    members the scenario started are stopped, the next one runs, and the end names every scenario that failed."""
+    s01–s09). go_on — independent scenarios (s10–s35, l*, each with its own World.team()): a failure is reported, the
+    members the scenario started are stopped, the next one runs, and the end names every scenario that failed.
+    chains — with go_on, the beginnings of names that depend on one another (s0, v): their members stay, and a failure
+    leaves out only the rest of that chain."""
     sys.path.insert(0, str(Path(__file__).parent))
     world = setup()
     if hasattr(world.server, "watch"):
         world.server.watch()
     failed: list[str] = []
     try:
+        broken: set[str] = set()
         for name in scenarios:
+            chain = next((c for c in chains if name.startswith(c)), None)
+            if chain in broken:
+                failed.append(name)
+                log(f"=== {name}: not run, it goes on from a scenario that failed")
+                continue
             module = __import__(name)
             log(f"=== {name}: {(module.__doc__ or '').strip().splitlines()[0]}")
             before = set(world.members)
@@ -1135,7 +1136,9 @@ def main(scenarios: list[str], *, setup, teardown=None, go_on: bool = False) -> 
                 world.server.logs()
                 if not go_on:
                     break
-            if go_on:
+                if chain:
+                    broken.add(chain)
+            if go_on and not chain:
                 for key in set(world.members) - before:                 # its people are its own: stopped
                     world.members[key].stop()
         if go_on and failed:
