@@ -263,6 +263,20 @@ def test_a_file_chosen_as_a_link_is_not_uploaded_by_send_files_later(kb, store, 
     assert kb.execute("SELECT file FROM zotero_sent WHERE atom_id = %s", (atom,)).fetchone()[0] == "none"
 
 
+def test_a_file_that_is_not_here_is_counted_as_not_sent_and_the_items_are_created(kb, store, docs, zotero):
+    """r8 web-service: objects.locate raised NotHere for a card whose file was gone, and «Создать» answered 500."""
+    ready(kb, store, docs, zotero)
+    path = pdf(docs, "gone.pdf", "A file that left its folder.")
+    card(kb, store, docs, {"type": "report", "title": "A file that left its folder"}, file=path)
+    path.unlink()
+    zotero.window = "always"
+    with zotero.sending():
+        result = send.send(kb, store, files="stored", base=zotero.base)
+    assert (result["created"], result["not_sent"]) == (1, 1)
+    with zotero.sending():
+        assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 1
+
+
 def test_send_files_uploads_again_into_the_attachment_that_is_there(kb, store, docs, zotero):
     """together-send-6: after a failed upload «Передать файлы» created the same attachment key again, Zotero
     refused it, and the file could never go."""

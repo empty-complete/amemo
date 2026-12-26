@@ -38,7 +38,10 @@ test("перенос ветки мышью и с клавиатуры сохра
     await expand("Ресурсы").click();
     await expand("Астралит").click();
     await expand("Листы").click();
-    const link = nav.getByRole("link", { name: record.label, exact: true });
+    // the row of this very record: another record may bear the same label (two editions of one work, card-editions)
+    const link = nav
+      .locator(`li[data-ref="${record.ref}"]`)
+      .getByRole("link", { name: record.label, exact: true });
     const href = await link.getAttribute("href");
     // Dropping on a descendant must leave the entire subtree and its record where they were.
     await row("Астралит").dragTo(row("Листы"));

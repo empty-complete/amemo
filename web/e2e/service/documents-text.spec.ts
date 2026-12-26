@@ -1,10 +1,10 @@
 // lit-11: the text of pages. «Забыть текст» on the page of a document takes its text away for good (the box asks
 // first); in the settings «Текст: …» shows the stored text and «Забыть лишний» forgets the text of versions no record
 // cites that are not the newest.
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { addByPath, filesFolder, openDocument } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -15,15 +15,13 @@ const pdf = (text: string) =>
   );
 
 test("«Забыть текст» on a document and «Забыть лишний» in the settings", async ({ page }) => {
-  const folder = mkdtempSync(join(tmpdir(), "amemo-text-"));
+  const folder = filesFolder("text");
   const file = join(folder, "wind-survey.pdf");
   writeFileSync(file, pdf("Wind survey of the site, three winter months"));
   await page.goto("./documents");
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addByPath(page, file);
   // the card is named by the largest text of its first page (lit-20)
-  await page.getByRole("link", { name: "Wind survey of the site, three winter months", exact: true }).click();
+  await openDocument(page, "Wind survey of the site, three winter months");
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё", exact: true }).click();
   await block.getByRole("button", { name: "Забыть текст" }).click();
