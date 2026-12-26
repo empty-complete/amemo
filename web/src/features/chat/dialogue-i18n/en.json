@@ -105,6 +105,7 @@
     "busy": "Other steps are running. This one waits for a free slot.",
     "catalyst_off": "Catalyst takes no new jobs. Turn it on: Settings → Catalyst.",
     "clarify_scope": "Say which records or crystal to look at.",
+    "cloud_ontology": "The server's administrator changes the schema of a cloud crystal.",
     "kind_not_allowed": "This kind of record is off in the crystal.",
     "configure_ontology": "Set up the ontology in the crystal settings first.",
     "confirmation_required": "Confirm the action first.",

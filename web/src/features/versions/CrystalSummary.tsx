@@ -52,13 +52,15 @@ type Place = {
   crystal: { id: string; name: string };
   /** connect — the last step of the connect dialog; row — the crystal's row in Settings (one line, «Открыть»). */
   place: "connect" | "row";
+  /** A link to a page: close the windows over it (Settings, the connect dialog), or the page opens unseen. */
+  onLeave?: () => void;
 };
 
 export function CrystalSummary(props: Place) {
   return (
     <>
       <Summary {...props} />
-      <NotSent crystal={props.crystal} />
+      <NotSent crystal={props.crystal} onLeave={props.onLeave} />
     </>
   );
 }
@@ -66,7 +68,7 @@ export function CrystalSummary(props: Place) {
 /** Records the server refused (a lost record sent again included, sync.resend_lost «failed»): one line with the
  * number and «Показать», which lists them; each record page offers sending it again. Nothing when there are none or
  * the crystal is not connected here. */
-function NotSent({ crystal }: { crystal: { id: string; name: string } }) {
+function NotSent({ crystal, onLeave }: { crystal: { id: string; name: string }; onLeave?: () => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const q = useQuery({ ...teamQ.records(crystal.id), retry: false });
@@ -83,7 +85,7 @@ function NotSent({ crystal }: { crystal: { id: string; name: string } }) {
         <ul className="vsum__unsent" aria-label={t("versions.summary.unsent", { count: refused.length })}>
           {refused.map((r) => (
             <li key={r.ref}>
-              <Link className="navlink" {...recordPath(r.ref)}>
+              <Link className="navlink" {...recordPath(r.ref)} onClick={onLeave}>
                 {r.label || r.ref}
               </Link>
             </li>
@@ -94,7 +96,7 @@ function NotSent({ crystal }: { crystal: { id: string; name: string } }) {
   );
 }
 
-function Summary({ crystal, place }: Place) {
+function Summary({ crystal, place, onLeave }: Place) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [open, setOpen] = useState(place === "connect");
@@ -270,6 +272,7 @@ function Summary({ crystal, place }: Place) {
                   className="navlink vsum__show"
                   to="/records"
                   search={{ crystal: crystal.id, versions: r.show } as never}
+                  onClick={onLeave}
                 >
                   {t("versions.summary.show")}
                 </Link>

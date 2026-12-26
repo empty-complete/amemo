@@ -283,7 +283,14 @@ export function ConnectDialog({
               {/* after the first exchange: what this crystal holds of my records; nothing was replaced */}
               {!running && (
                 <Suspense fallback={null}>
-                  <CrystalSummary crystal={{ id: step.id, name: step.name }} place="connect" />
+                  <CrystalSummary
+                    crystal={{ id: step.id, name: step.name }}
+                    place="connect"
+                    onLeave={() => {
+                      settingsWindow.close();
+                      onClose();
+                    }}
+                  />
                 </Suspense>
               )}
               <div className="crymerge__actions">
