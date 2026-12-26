@@ -65,3 +65,10 @@ test("a preview line has no Markdown marks and no formula source, codes keep the
   expect(plainPreview("**Жирный** и _курсив_, SNIP_2.01")).toBe("Жирный и курсив, SNIP_2.01");
   expect(plainPreview("формула $x^2$ и $$\\int f$$ конец")).toBe("формула и конец");
 });
+
+test("money and file paths in a preview are words, not formulas", () => {
+  expect(plainPreview("Цена от $5 до $7 за метр")).toBe("Цена от $5 до $7 за метр");
+  expect(plainPreview("Лежит в C:\\Works\\load.pdf и \\\\nas\\docs")).toBe(
+    "Лежит в C:\\Works\\load.pdf и \\\\nas\\docs",
+  );
+});

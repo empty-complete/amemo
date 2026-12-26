@@ -233,7 +233,7 @@
 }
 .home__head h1 {
   margin: 0;
-  font-size: var(--t-section);
+  font-size: var(--t-title);
   font-weight: 600;
 }
 .home__line {
@@ -344,7 +344,7 @@
   .home__head:not(:has(.navlink)) .home__intro {
     display: contents;
   }
-  /* the vault name, its summary and the actions (author, statistics, filters) each get a full row: the name never
+  /* the heading, its summary and the actions (author, statistics, filters) each get a full row: the heading never
      shares its row with the controls, so it stays on one line */
   .home__head:not(:has(.navlink)) .home__intro h1 {
     grid-column: 1 / -1;

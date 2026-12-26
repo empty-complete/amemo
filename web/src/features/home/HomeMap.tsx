@@ -73,7 +73,6 @@ export function HomeMap({
   const readView = useRef<() => MapView>(null);
   const home = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(visit?.focus);
-  const base = useQuery(q.base());
   const [selected, setSelected] = useState<string | null>(visit?.selected ?? null);
   const [depth, setDepth] = useState(visit?.depth ?? 2);
   const [summary, setSummary] = useState<MapSummary | null>(null);
@@ -213,21 +212,15 @@ export function HomeMap({
   }
 
   const folders = flatFolders(tree.data?.folders ?? []);
-  // the title is the switcher's value; with one crystal only, the name of the base (= its main crystal)
-  const title = chosen?.name ?? (crystals.length > 1 ? t("crystals.all") : (base.data?.name ?? "amemo"));
-  const line = summary
-    ? t("home.summary", {
-        scope:
-          center || scoped || chosen || crystals.length < 2
-            ? center
-              ? t("map.around")
-              : scoped
-                ? t("home.filtered")
-                : t("map.name")
-            : `${t("map.name")} · ${t("crystals.count", { count: crystals.length })}`,
-        atoms: t("home.atoms", { count: summary.atoms }),
-      })
-    : "";
+  // the page is the map; which crystal is shown stands on the switcher beside it, so the line only counts
+  const part = center
+    ? t("map.around")
+    : scoped
+      ? t("home.filtered")
+      : !chosen && crystals.length > 1
+        ? t("crystals.count", { count: crystals.length })
+        : "";
+  const line = summary ? [part, t("home.atoms", { count: summary.atoms })].filter(Boolean).join(" · ") : "";
 
   const kindOptions = kinds.data ?? [];
   const highlights = [...fams].map((f) => t(`home.f_${f}`));
@@ -262,7 +255,7 @@ export function HomeMap({
     <div ref={home} className="home">
       <header className="home__head">
         <div className="home__intro">
-          <h1>{title}</h1>
+          <h1>{t("map.name")}</h1>
           {line && <p className="home__line">{line}</p>}
         </div>
         <div className="home__actions">

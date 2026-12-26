@@ -217,7 +217,7 @@ test("3D keeps the same world positions for visible nodes in Mine", async ({ pag
 });
 
 for (const width of [390, 412]) {
-  test(`${width}px: the vault name stays on one line, apart from the author switch, and the map keeps its height`, async ({
+  test(`${width}px: the heading stays on one line, apart from the author switch, and the map keeps its height`, async ({
     page,
   }, info) => {
     await page.setViewportSize({ width, height: 844 });

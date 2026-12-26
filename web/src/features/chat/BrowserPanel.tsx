@@ -34,7 +34,7 @@ export function BrowserSettings({ scope }: { scope: unknown[] }) {
       <h3>{t("research.browser")}</h3>
       {p && (
         <fieldset disabled={update.isPending}>
-          <Row label={t("research.enable")}>
+          <Row label={t("research.enable")} info={t("research.domain_policy")}>
             <Switch
               label={t("research.enable")}
               checked={p.enabled}

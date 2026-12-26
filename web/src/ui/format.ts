@@ -232,7 +232,8 @@ export function usd(cents: number, language: string) {
  * math tokens around it (T_d, =, a, -) go together, so no stump of the formula is left. */
 function dropTex(text: string) {
   const parts = text.split(/(\s+)/);
-  const tex = (w: string) => /\\[a-zA-Z]+/.test(w);
+  // a path (C:\Works\a.pdf, \\server\share) holds backslashes too and is a word to read
+  const tex = (w: string) => /\\[a-zA-Z]+/.test(w) && !/^["«(]?([A-Za-z]:\\|\\\\)/.test(w);
   const math = (w: string) => /^[\w{}()^=+\-*/.,:;<>|]{1,4}$/.test(w);
   const drop = parts.map((w) => tex(w));
   for (let i = 0; i < parts.length; i++) {
@@ -253,7 +254,8 @@ export function plainPreview(text: string) {
         .replace(/\$\$[\s\S]*?(\$\$|$)/g, " ")
         .replace(/\\\[[\s\S]*?(\\\]|$)/g, " ")
         .replace(/\\\([\s\S]*?(\\\)|$)/g, " ")
-        .replace(/\$[^$\n]*\$/g, " "),
+        // as in Markdown: no space inside the marks, no digit after them («from $5 to $7» is money)
+        .replace(/\$(?!\s)[^$\n]*?(?<!\s)\$(?!\d)/g, " "),
     )
       .replace(/[#*`>|[\]]+/g, "")
       // «_» of emphasis goes; inside a code (SNIP_2) it stays
