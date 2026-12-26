@@ -164,7 +164,9 @@ def source_of(conn, style_id: str) -> dict:
     body = _parent_body(rows, row[8]) if row[8] else row[4]
     if body is None:
         raise StyleBroken(f"needs the style {row[8]}")
-    return {"id": style_id, "body": body, "locale": row[7] or csl.default_locale(row[4])}
+    # prints: the style whose file prints, so the corrections after citeproc-py (csl._fix) follow the parent
+    prints = _renamed().get(row[8], ALIASES.get(row[8], row[8])) if row[8] else style_id
+    return {"id": style_id, "body": body, "locale": row[7] or csl.default_locale(row[4]), "prints": prints}
 
 
 def remove(conn, style_id: str) -> dict:
@@ -289,7 +291,8 @@ def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "
             source, own = str(path(BY_ID[style])), BY_ID[style].own_locale
         # a dependent style prints by its parent's file with its own default-locale
         locale = (own if isinstance(own, str) else None) if own else ("ru-RU" if lang == "ru" else "en-US")
-        lines = csl.render(entries, source, style_id=style, locale=locale)
+        prints = (added or {}).get("prints") or style
+        lines = csl.render(entries, source, style_id=ALIASES.get(prints, prints), locale=locale)
         lines = [(key, _with_note(r, extra[key]) if key in extra else r) for key, r in lines]
     if progress:
         progress(len(lines))

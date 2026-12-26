@@ -62,3 +62,15 @@ def test_a_date_typed_by_hand_keeps_its_year_and_access_date_in_every_style():
                                    "accessed": {"raw": "24.12.2026"}}}
     assert "24.12.2026" in all_styles.render([page], "gost-2018")["lines"][0]["text"]
     assert "2026" in all_styles.render([page], "apa")["lines"][0]["text"]
+
+
+@pytest.mark.parametrize("parent", ["nlm-citation-sequence", "ieee", "chicago-author-date"])
+def test_styles_2_a_dependent_style_prints_exactly_like_its_parent(parent):
+    # a child of Vancouver, IEEE or Chicago lost the corrections csl._fix chooses by the parent's name
+    from amemo.cite import styles as all_styles
+    cards = [{"id": f"atm:{k}", "bib": CARDS[k]} for k in ("article_en", "book_3")]
+    body = all_styles.path(all_styles.BY_ID[parent]).read_text(encoding="utf-8")
+    child = {"id": "some-journal", "body": body, "sorts": False, "prints": parent}
+    got = all_styles.render(cards, "some-journal", added=child)["lines"]
+    want = all_styles.render(cards, parent)["lines"]
+    assert [line["text"] for line in got] == [line["text"] for line in want]
