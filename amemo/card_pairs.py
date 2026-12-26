@@ -202,6 +202,14 @@ def _differ(conflict: dict) -> bool:
     return va != vb
 
 
+_HELD = ("bib.title", "bib.number", "valid_from", "valid_to")
+
+
+def _own_files(card: dict) -> list[dict]:
+    return [s for s in card["payload"].get("sources") or [] if not s.get("quote")
+            and isinstance(s.get("object"), str) and s["object"].startswith("obj:")]
+
+
 def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None = None) -> dict:
     """«Другая редакция»: по записи-редакции на файл под старшей карточкой; младшая объединяется со старшей;
     старшая теряет собственные источники-файлы в той же ревизии объединения, так что его можно отменить. Значения
@@ -211,7 +219,10 @@ def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None 
     if a is None or b is None:
         raise merges.MergeError("both cards must be live", code="merge_missing")
     plan = merges.plan(a["payload"], b["payload"], f"atm:{a['id']}", f"atm:{b['id']}", choices)
-    differ = [c for c in plan["conflicts"] if _differ(c)]
+    # what an edition record holds (5.9: its label, valid_from, valid_to) stays on the younger card's own editions:
+    # those values need no choice; without a file of its own the younger card gets no edition, and nothing is held
+    held = set(_HELD) if _own_files(b) else set()
+    differ = [c for c in plan["conflicts"] if _differ(c) and c["field"] not in held]
     if differ:
         fields = ", ".join(c["field"] for c in differ)
         raise merges.MergeError(f"the cards differ in {fields}: choose which value stays (choices)",
@@ -219,11 +230,12 @@ def edition(conn, store, survivor, retired, *, agent: str, choices: dict | None 
     choices = {**(choices or {}), **{c["field"]: "survivor" for c in plan["conflicts"]}}
     made = []
     for card in (a, b):
-        own = [s for s in card["payload"].get("sources") or [] if not s.get("quote")
-               and isinstance(s.get("object"), str) and s["object"].startswith("obj:")]
-        label = card["payload"].get("label") or {"ru": str(card["bib"].get("number") or card["bib"].get("title"))}
-        for src in own:
-            made.append(Proposal("atom", {"ref": f"@e{len(made)}", "kind": "edition", "label": label,
+        # the label of the card's own fields (number and title, cards.label), so the words of each edition stay
+        label = cards.label(card["bib"], card["payload"].get("bib_en")) or card["payload"].get("label") or \
+            {"ru": str(card["bib"].get("number") or card["bib"].get("title"))}
+        dates = {k: card["payload"][k] for k in ("valid_from", "valid_to") if card["payload"].get(k)}
+        for src in _own_files(card):
+            made.append(Proposal("atom", {"ref": f"@e{len(made)}", "kind": "edition", "label": label, **dates,
                                           "edition_of": f"atm:{a['id']}", "sources": [src]}))
     editions: list[str] = []
     if made:
