@@ -744,9 +744,7 @@ def _server_state(conn, out: Outgoing) -> tuple[dict, Any]:
             raise VersionError("sending a version needs a connection: nothing is queued", code="needs_connection",
                                status=409) from None
         raise
-    from psycopg.types.json import Jsonb
-    conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
-                 "EXCLUDED.value", (f"versions_features:{out.crystal}", Jsonb(list(state_.get("features") or []))))
+    # sync._state wrote the features for the versions view (sync.remember_features)
     try:
         sync_docs.require_feature(state_, "propose")
     except sync_docs.ServerTooOld as e:
