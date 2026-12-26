@@ -154,6 +154,7 @@
     },
     "proposal": {
       "title": "Proposal",
+      "tags": "Tags: {{count}}",
       "do": {
         "accept": "Accept",
         "no": "No",
@@ -290,6 +291,21 @@
       "outside": "Files outside the backup: {{count}}",
       "text": "The backup holds document text.",
       "notice": "Backup without files: {{count}}."
+    },
+    "export": {
+      "latex": "LaTeX · .bib",
+      "zotero": "Zotero · .json",
+      "ris": "EndNote, Mendeley · .ris",
+      "pandoc": "Pandoc, Obsidian · .json",
+      "paths": "With paths",
+      "changed": "The file was changed elsewhere.",
+      "do": {
+        "export": "Export",
+        "save": "Save",
+        "refresh": "Refresh",
+        "replace": "Replace",
+        "beside": "Save beside"
+      }
     }
   }
 }

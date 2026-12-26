@@ -28,6 +28,10 @@
     "add": "Add",
     "remove": "Remove",
     "make_owner": "Make owner",
-    "new_owner": "New owner: {{name}} · {{date}}"
+    "new_owner": "New owner: {{name}} · {{date}}",
+    "new_address": "New address",
+    "address": "Address",
+    "sign": "Sign",
+    "statement": "Statement"
   }
 }

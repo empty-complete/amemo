@@ -299,6 +299,74 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/export:
+    post:
+      summary: "«Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server"
+      operationId: exportReferences
+      tags: [references]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExportRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFile" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files:
+    get:
+      summary: "The remembered export files, newest first. Only the person of this amemo; off on a team server"
+      operationId: listExportFiles
+      tags: [references]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExportFileRemembered" } } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      summary: "Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo"
+      operationId: rememberExportFile
+      tags: [references]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/ExportRequest"
+                - type: object
+                  properties:
+                    ticket: { type: string }
+                    path: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFileRemembered" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files/{id}:
+    delete:
+      summary: "amemo no longer writes this file; the file stays on the disk. Only the person of this amemo"
+      operationId: forgetExportFile
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Forgotten }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files/{id}/refresh:
+    post:
+      summary: "«Обновить»: the file is written again, through a temporary file. 409 export_changed — the file was changed elsewhere (line ends do not count): send how replace («Заменить») or beside («Сохранить рядом», a new name). Only the person of this amemo"
+      operationId: refreshExportFile
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { how: { type: string, enum: [replace, beside] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFileRemembered" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles/restore:
     post:
       summary: "«Вернуть исходные»: every removed shipped style is back; a person's styles are not touched. Only the person of this amemo"
@@ -1487,7 +1555,7 @@ paths:
               type: object
               required: [for]
               properties:
-                for: { type: string, enum: [save, words, enter, new, revoke, mine] }
+                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved] }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -5274,6 +5342,25 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /about/moved:
+    put:
+      tags: [team]
+      operationId: putAboutMoved
+      summary: "net-17: the owner's statement of a new address {signed, sig, public}: kept when the owner's id signed it, it names this crystal (or it in was), n is greater than the kept one, the address is https and the date is not after tomorrow. 409 owner_unknown, moved_old, other_crystal, clock; 403 not_owner, bad_signature. An administrator, a person"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MovedStatement" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MovedStatement" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    get:
+      tags: [team]
+      operationId: getAboutMoved
+      summary: "net-17: the kept statement of a new address, or 404 until the owner made one. Without sign-in"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MovedStatement" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /neighbours:
     get:
       tags: [team]
@@ -5366,6 +5453,31 @@ paths:
         content: { application/json: { schema: { type: object, required: [uid], properties: { uid: { type: string, format: uuid } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/moved:
+    post:
+      tags: [sync]
+      operationId: lookCrystalMoved
+      summary: "net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. Answer: the checked new address or null. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [url], properties: { url: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [moved], properties: { moved: { type: ["object", "null"] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /crystals/{id}/about/moved:
+    post:
+      tags: [sync]
+      operationId: signCrystalMoved
+      summary: "net-17 «Подписать»: the owner signs the new address with the private key of this amemo (window as for /identity/…, opener when the key is locked) and puts the statement on the server when it answers. Answer: the statement for «Скопировать» and whether the server took it. 403 not_owner — the remembered owner is someone else. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [url, window], properties: { url: { type: string }, window: { type: string }, opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [statement, put], properties: { statement: { type: string }, put: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/neighbours:
@@ -5469,7 +5581,7 @@ paths:
       summary: "«Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person"
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [q], properties: { q: { type: string } } } } }
+        content: { application/json: { schema: { type: object, required: [q], properties: { q: { type: string }, crystals: { type: array, maxItems: 200, items: { type: string, format: uuid }, description: "The crystals the hint named (GET /search/far): only those of them still kept in brief are asked" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/FarSearch" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5699,7 +5811,7 @@ paths:
     post:
       tags: [sync]
       operationId: connectRemote
-      summary: "«Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server"
+      summary: "«Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; keep brief while a copy with records is here — 409 copy_here; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server"
       requestBody:
         required: true
         content:
@@ -5814,6 +5926,7 @@ paths:
                 properties:
                   name: { type: string }
                   crystal: { $ref: "#/components/schemas/CrystalRef" }
+                  keep: { type: string, enum: [full, brief], description: "As chosen in the connect window: brief starts no first exchange" }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/remote:
@@ -6329,9 +6442,10 @@ paths:
     get:
       tags: [sync]
       operationId: getSyncObject
-      summary: "Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. Reader"
+      summary: "Team server: the bytes of a file cited by a revision of the team crystal; the client checks the digest. A file sent without its bytes (files_optional, lit-29) answers 404 not_sent. Reader"
       responses:
         "200": { description: OK, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
     put:
       tags: [sync]
@@ -6939,6 +7053,7 @@ components:
         kept: { type: boolean }
         opened_at: { type: [string, "null"], format: date-time }
         own: { type: [string, "null"], description: "The own version here, atm:<UUID>" }
+        exposes: { $ref: "#/components/schemas/VersionExposure", description: "Who would read the text after «Своя версия» takes it into the main personal crystal; empty lists — no question" }
     FarOwn:
       type: object
       required: [ref, created]
@@ -7648,10 +7763,10 @@ components:
     BrowserPolicy: {"type": "object", "additionalProperties": false, "required": ["enabled", "allowed", "denied", "generation"], "properties": {"enabled": {"type": "boolean"}, "allowed": {"type": "array", "items": {"type": "string"}}, "denied": {"type": "array", "items": {"type": "string"}}, "generation": {"type": "integer"}, "dynamic": {"type": ["boolean", "null"], "readOnly": true, "description": "Whether a trial render of a constant page in the isolated browser succeeded on this device; null while the trial runs"}}}
     DocumentEntry: {"type": "object", "additionalProperties": false, "required": ["id", "kind", "name", "url", "version", "size", "count", "manage", "archived"], "properties": {"id": {"type": "string", "format": "uuid"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "name": {"type": "string"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "size": {"type": ["integer", "null"]}, "count": {"type": "integer"}, "manage": {"type": "boolean"}, "archived": {"type": "boolean"}, "state": {"type": ["string", "null"], "enum": ["copy", "in_place", "not_found", "no_place", null]}, "digest": {"type": ["string", "null"]}}}
     DocumentAdded: {"type": "object", "additionalProperties": false, "required": ["added", "refused"], "properties": {"added": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "version", "name", "created", "changing", "pages"], "properties": {"id": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "created": {"type": "boolean"}, "changing": {"type": "boolean"}, "pages": {"type": ["integer", "null"]}, "card": {"type": ["string", "null"], "format": "uuid", "description": "The card of the file (lit-15); null when a record already holds it"}, "state": {"type": "string", "enum": ["in_place", "no_place"], "description": "Bytes without a path: found on the disk, or held until a place is known (lit-8)"}}}}, "refused": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "code"], "properties": {"name": {"type": "string"}, "code": {"type": "string"}}}}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}, "description": "Cards made from an identifier (lit-15)"}, "job": {"type": "string", "format": "uuid", "description": "A folder: the id of the job with a count that adds its documents (lit-7)"}}}
-    DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}}}
+    DocumentRow: {"type": "object", "additionalProperties": false, "description": "One row of Documents: a card (card is set), an older record of kind document without bib (card is set, type null), or a file without a card (card null, label is the file name).", "required": ["id", "card", "object", "version", "label", "name", "type", "author", "year", "status", "state", "kind", "size", "pages", "records", "proposals"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": ["string", "null"], "format": "uuid"}, "object": {"type": ["string", "null"], "format": "uuid"}, "version": {"type": ["integer", "null"]}, "label": {"type": "string"}, "name": {"type": ["string", "null"]}, "type": {"type": ["string", "null"]}, "author": {"type": ["string", "null"]}, "year": {"type": ["string", "null"]}, "status": {"type": ["string", "null"], "enum": ["draft", "checked", null]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}, "kind": {"type": ["string", "null"], "enum": ["file", "web", "message", null]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "digest": {"type": ["string", "null"], "description": "The fingerprint of the file version; the address of «Удалить» of a row «Без места» (lit-8)"}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
     DocumentRows: {"type": "object", "additionalProperties": false, "required": ["items", "cursor", "no_card"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentRow"}}, "cursor": {"type": ["string", "null"]}, "no_card": {"type": ["integer", "null"], "description": "Files without a card («Без карточки: 4 800»); on the first page only, else null"}}}
     DocumentFile: {"type": "object", "additionalProperties": false, "required": ["object", "version", "name", "kind", "size", "pages", "digest", "state"], "properties": {"object": {"type": "string", "format": "uuid"}, "version": {"type": "integer"}, "name": {"type": "string"}, "kind": {"type": "string", "enum": ["file", "web", "message"]}, "size": {"type": ["integer", "null"]}, "pages": {"type": ["integer", "null"]}, "digest": {"type": ["string", "null"]}, "state": {"type": ["string", "null"], "enum": ["changing", "copy", "in_place", "not_downloaded", "no_access", "not_found", "in_zotero", "in_cloud", "no_place", "not_here", "no_file", null]}}}
-    DocumentCard: {"type": "object", "additionalProperties": false, "required": ["id", "card", "revision", "label", "type", "status", "bib", "bib_en", "bib_by", "records", "proposals", "files"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "type": {"type": ["string", "null"]}, "status": {"type": "string", "enum": ["draft", "checked"]}, "bib": {"type": "object", "additionalProperties": true}, "bib_en": {"type": ["object", "null"], "additionalProperties": true}, "bib_by": {"type": "object", "additionalProperties": {"type": "string"}}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentFile"}}}}
+    DocumentCard: {"type": "object", "additionalProperties": false, "required": ["id", "card", "revision", "label", "type", "status", "bib", "bib_en", "bib_by", "records", "proposals", "files"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "revision": {"type": "string", "format": "uuid"}, "label": {"type": "string"}, "type": {"type": ["string", "null"]}, "status": {"type": "string", "enum": ["draft", "checked"]}, "bib": {"type": "object", "additionalProperties": true}, "bib_en": {"type": ["object", "null"], "additionalProperties": true}, "bib_by": {"type": "object", "additionalProperties": {"type": "string"}}, "records": {"type": "integer"}, "proposals": {"type": "integer"}, "files": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentFile"}}, "zotero": {"type": ["object", "null"], "additionalProperties": false, "required": ["library", "item", "trash"], "description": "The item of Zotero where the document lies (read from Zotero or sent there; lit-34a): «В Zotero» opens zotero://select of it, trash gives «В корзине Zotero.»; null — not in Zotero", "properties": {"library": {"type": "string"}, "item": {"type": "string"}, "trash": {"type": "boolean"}}}}}
     FileRequests: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["id", "name", "path", "client", "asked"], "properties": {"id": {"type": "string", "format": "uuid"}, "name": {"type": "string"}, "path": {"type": "string"}, "client": {"type": ["string", "null"], "description": "The program that asked (MCP client name), null when unknown"}, "asked": {"type": "string", "format": "date-time"}}}}}}
     DocumentTypes: {"type": "object", "additionalProperties": false, "required": ["items"], "properties": {"items": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["code", "csl", "genre", "name", "fields"], "properties": {"code": {"type": "string"}, "csl": {"type": "string"}, "genre": {"type": ["string", "null"]}, "name": {"type": "object", "additionalProperties": false, "required": ["ru", "en"], "properties": {"ru": {"type": "string"}, "en": {"type": "string"}}}, "fields": {"type": "array", "items": {"type": "string"}}}}}}}
     CardProposal: {"type": "object", "additionalProperties": false, "required": ["id", "card", "origin", "created", "fields"], "properties": {"id": {"type": "string", "format": "uuid"}, "card": {"type": "string", "format": "uuid"}, "origin": {"type": "string", "description": "zotero, import, service, agent, pattern, file"}, "created": {"type": "string", "format": "date-time"}, "fields": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["name", "value", "current"], "properties": {"name": {"type": "string"}, "value": {}, "current": {}, "latin": {}}}}, "tags": {"type": "array", "items": {"type": "string"}}}}
@@ -8494,6 +8609,14 @@ components:
               link: { type: [string, "null"], description: "The label of the crystal link it came by" }
               no_address: { type: boolean, description: "The server saw no address (a private one)" }
 
+    MovedStatement:
+      type: object
+      additionalProperties: false
+      required: [signed, sig, public]
+      properties:
+        signed: { type: string, description: "The canonical claim crystal {crystal, url, was, n, id}" }
+        sig: { type: string }
+        public: { type: string, description: "The public key of the owner's id" }
     AboutPage:
       type: object
       description: "The page of a crystal (net-8)"
@@ -8506,7 +8629,7 @@ components:
         topics: { type: array, items: { $ref: "#/components/schemas/AboutTopic" } }
         records: { type: integer }
         counted_at: { type: [string, "null"] }
-        owner: { oneOf: [{ type: "null" }, { type: object, required: [uid, name], properties: { uid: { type: string }, name: { type: [string, "null"] }, id: { type: [string, "null"] } } }] }
+        owner: { oneOf: [{ type: "null" }, { type: object, required: [uid, name], properties: { uid: { type: string }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, public: { type: string } } }] }
         moved: { type: ["object", "null"] }
         hash: { type: [string, "null"] }
         neighbours: { type: array, items: { $ref: "#/components/schemas/Neighbour" } }
@@ -9515,6 +9638,16 @@ components:
       properties:
         name: { type: string }
         busy: { type: boolean, description: "An exchange with the server runs now (the first one after connecting, exchange now, the background one)" }
+        moved:
+          type: [object, "null"]
+          description: "net-17: the new address of the crystal from a statement checked by the remembered id of the owner; from — its own server or an address the person pasted. Nothing moves until «Перейти»"
+          additionalProperties: false
+          required: [url, host, n, from]
+          properties:
+            url: { type: string }
+            host: { type: string }
+            n: { type: integer }
+            from: { type: string, enum: [server, pasted] }
         member: { type: [string, "null"], format: uuid, description: "The uid of this person on the team server" }
         device: { type: [string, "null"], format: uuid, description: "The id of the token of this device on the team server (not the token)" }
         url: { type: string }
@@ -9677,7 +9810,7 @@ components:
         removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
         refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
         new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
-        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files it cites, exactly as they leave" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time }, send: { type: boolean, description: "lit-29: whether the bytes of the file leave; until the box of lit-31, true" } } }, description: "The files it cites, exactly as they leave" }
         links: { type: array, items: { type: object, required: [rel, target, label, note, qualifiers, confidence], properties: { rel: { type: string }, target: { type: string }, label: { type: string }, note: { type: [string, "null"] }, qualifiers: { type: [object, "null"] }, confidence: { type: [number, "null"] } } }, description: "The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest" }
         mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50" }
         mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
@@ -11966,6 +12099,41 @@ components:
         updated: { type: [string, "null"] }
         parent: { type: [string, "null"], description: "The independent parent of a dependent style" }
         here: { type: boolean }
+    ExportRequest:
+      type: object
+      required: [source]
+      properties:
+        source:
+          type: object
+          description: "Exactly one of refs, folder, tag, keys or text"
+          properties:
+            refs: { type: array, items: { type: string } }
+            folder: { type: string }
+            tag: { type: string }
+            keys: { type: array, items: { type: string } }
+            text: { type: string }
+        format: { type: string, enum: [bibtex, ris, csl], default: bibtex }
+        paths: { type: boolean, default: false }
+    ExportFile:
+      type: object
+      required: [text, name, mime, count]
+      properties:
+        text: { type: string }
+        name: { type: string }
+        mime: { type: string }
+        count: { type: integer }
+    ExportFileRemembered:
+      type: object
+      required: [id, name, folder, format, paths, reachable]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        folder: { type: string }
+        format: { type: string, enum: [bibtex, ris, csl] }
+        paths: { type: boolean }
+        source: { type: object, additionalProperties: true }
+        written_at: { type: [string, "null"], format: date-time }
+        reachable: { type: boolean, description: "false — this computer cannot reach the folder (another side)" }
     StyleTableChange:
       type: object
       required: [styles, last]

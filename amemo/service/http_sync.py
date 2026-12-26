@@ -111,6 +111,9 @@ def _file_of(conn, store, digest: str):
         (digest, sync_docs.team_crystal(conn))).fetchone()
     if row is None:
         raise sync_docs.SyncError("no file of the team crystal has this content", code="not_found", status=404)
+    # a version sent without its bytes, or whose bytes were taken back (lit-29, literature 10.7): no store error
+    if not sync_docs.stored(conn, sync_docs.team_crystal(conn), digest):
+        raise sync_docs.SyncError("the file of this record was not sent to the server", code="not_sent", status=404)
     from .. import objects
     try:
         return objects.locate(conn, store, row[0], row[1])  # на сервере команды — только копии
@@ -297,6 +300,8 @@ async def remote_finish(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
     done = await _call(request, lambda conn: api.remote_finish(conn, body.get("name"), agent=request.state.agent))
+    if done.get("keep") == "brief":                  # «кратко»: no copy, no first exchange (far-5)
+        return JSONResponse(done)
     sync.BUSY.add(done["name"])
     threading.Thread(target=_first_exchange, args=(request.app, done["name"]), daemon=True,
                      name=f"amemo-first-exchange-{done['name']}").start()

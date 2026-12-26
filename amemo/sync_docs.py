@@ -35,13 +35,16 @@ FORMAT = "amem.sync/1"
 # keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
 # people — визитки: GET и PUT /people/cards, DELETE /people/cards/me, номер people в состоянии (net-12)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
-            "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask")
+            "same", "about", "neighbours", "cards", "signatures", "live", "together", "people", "ask",
+            "files_optional")
+# files_optional — a file version without bytes ({n, digest, size, pages, stored: false}) in push, pages and stored of
+# a version in the changes to a client that named it, 404 not_sent for its bytes (literature 10.5, 10.7; lit-29)
 # ask — заявки на доступ: POST /asks, /asks/look, /asks/withdraw без входа, GET и POST /team/asks (net-14)
 # signatures — подпись текста у записи push и у предложения /submit, signatures документа ревизии (net-11)
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
 # отвечают этим форматом — клиент 0.1.0a18 говорит «обновите amemo» и ждёт; клиенту a19 — всегда FORMAT
 STOP_FORMAT = "amem.sync/2"
-NEEDS = ("cards",)                       # умения из sync_need, которые сервер умеет требовать сам
+NEEDS = ("cards", "files_optional")      # умения из sync_need, которые сервер умеет требовать сам
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -215,7 +218,7 @@ def changes(conn: psycopg.Connection, *, after: int = 0, mark: str | None = None
             refs.setdefault(r.kind, set()).add(r.ref)
         from .ontology import exchange
         ontology = exchange.package(conn, crystal)
-        documents = build(conn, crystal, refs)
+        documents = build(conn, crystal, refs, client_features(features))
         # last — optional: where the journal ends in this snapshot, so a client shows how far its first read is
         journal_end = last(conn)[0]
     end = rows[-1] if rows else None
@@ -238,7 +241,7 @@ def _ids(values) -> list[uuid.UUID]:
     return sorted({v for v in values if v is not None})
 
 
-def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set]) -> list[dict]:
+def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set], features=frozenset()) -> list[dict]:
     """Документы для указателей журнала refs (вид → id) с замыканием ссылок, в порядке ORDER."""
     atoms: set[uuid.UUID] = set(refs.get("atom", ()))
     revisions: set[uuid.UUID] = set(refs.get("revision", ()))
@@ -287,7 +290,7 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set]) ->
                                crystal=crystal, journal=set(named))
     folders = sorted({rec["folder"] for rec in records if rec["folder"]})
     _scrub_candidates(conn, crystal, [c.get("check_report") for c in cs_rows] + [r.get("details") for r in reviews])
-    docs = (person_rows + cs_rows + _object_rows(conn, _ids(objects_))
+    docs = (person_rows + cs_rows + _object_rows(conn, _ids(objects_), features, crystal)
             + _folder_rows(conn, folders) + records + rev_rows + links + reviews)
     for d in docs:
         for key, value in list(d.items()):
@@ -369,13 +372,31 @@ def _changeset_rows(conn, ids: list) -> list[dict]:
              "created_at": _iso(r[5]), "check_report": r[6] if (r[7] or 0) <= REPORT_MAX else None} for r in rows]
 
 
-def _object_rows(conn, ids: list) -> list[dict]:
+def stored(conn, crystal, digest: str) -> bool:
+    """The server holds the bytes of this file (lit-29): no row of sync_file says they were never sent or taken
+    back. A file of a base before 0072 has no row: its bytes came with it."""
+    if conn.execute("SELECT to_regclass('sync_file')").fetchone()[0] is None:
+        return True
+    return conn.execute("SELECT 1 FROM sync_file WHERE crystal = %s AND digest = %s AND (sent_by IS NULL OR "
+                        "removed_at IS NOT NULL)", (crystal, digest)).fetchone() is None
+
+
+def _object_rows(conn, ids: list, features=frozenset(), crystal=None) -> list[dict]:
+    """Objects of a page; to a client that named files_optional each file version also says how many pages it has
+    and whether the server holds its bytes (stored). A client a18 gets neither (literature 10.5, П10.26)."""
     rows = conn.execute("SELECT id, kind, original_name, media_type, format_puid, url, retrieved_at, created_at "
                         "FROM object WHERE id = ANY(%s) ORDER BY id", (ids,)).fetchall()
     versions: dict = {}
-    for v in conn.execute("SELECT object_id, n, digest, size, recorded_at FROM object_version "
-                          "WHERE object_id = ANY(%s) ORDER BY object_id, n", (ids,)).fetchall():
-        versions.setdefault(v[0], []).append({"n": v[1], "digest": v[2], "size": v[3], "recorded_at": _iso(v[4])})
+    optional = "files_optional" in features
+    for v in conn.execute("SELECT v.object_id, v.n, v.digest, v.size, v.recorded_at, f.pages, "
+                          "(sf.digest IS NULL OR (sf.sent_by IS NOT NULL AND sf.removed_at IS NULL)) "
+                          "FROM object_version v LEFT JOIN object_facts f ON f.digest = v.digest "
+                          "LEFT JOIN sync_file sf ON sf.crystal = %s AND sf.digest = v.digest "
+                          "WHERE v.object_id = ANY(%s) ORDER BY v.object_id, v.n", (crystal, ids)).fetchall():
+        version = {"n": v[1], "digest": v[2], "size": v[3], "recorded_at": _iso(v[4])}
+        if optional and v[2]:
+            version |= {"pages": v[5], "stored": bool(v[6])}
+        versions.setdefault(v[0], []).append(version)
     return [{"type": "object", "id": r[0], "kind": r[1], "original_name": r[2], "media_type": r[3],
              "format_puid": r[4], "url": r[5], "retrieved_at": _iso(r[6]), "created_at": _iso(r[7]),
              "versions": versions.get(r[0], [])} for r in rows]
@@ -611,6 +632,15 @@ def _check_unit(unit) -> dict:
                     (digest is not None and (not isinstance(digest, str) or not DIGEST.fullmatch(digest))):
                 raise SyncError("units[].objects[].versions[]: {n, digest: sha256:<64 hex> or null}",
                                 code="bad_request")
+            # files_optional (lit-29): pages a whole number, stored true or false, and a version without bytes names
+            # its size
+            pages, kept = v.get("pages"), v.get("stored", True)
+            if (pages is not None and (not isinstance(pages, int) or isinstance(pages, bool) or pages < 0)) \
+                    or not isinstance(kept, bool) or (kept is False and (
+                        digest is None or not isinstance(v.get("size"), int) or isinstance(v.get("size"), bool)
+                        or v["size"] < 0)):
+                raise SyncError("units[].objects[].versions[]: pages a whole number, stored true or false; a version "
+                                "with stored false has its digest and size", code="bad_request")
         out["objects"].append({**o, "id": _fresh(o.get("id"), "objects[].id")})
     return out
 
@@ -785,7 +815,7 @@ def stage_upload(state_dir, digest: str, stream, person) -> None:
 
 
 def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tuple[uuid.UUID, int]], *,
-                    agent: str, person) -> tuple[str | None, list]:
+                    agent: str, person, crystal=None) -> tuple[str | None, list]:
     """Объекты источников единицы — с id участника. Версия уже есть — сверка digest. Объекта нет — он создаётся
     (у файла — из присланного файла, со сверкой хэша при записи в хранилище). К существующему объекту новые версии не
     добавляются: участник не переписывает чужой объект. Вернуть (код отказа или None, использованные присланные
@@ -829,6 +859,18 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
         if kind == "file":
             if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
                 return "object_missing", used
+            _facts(conn, digest, want.get("pages"))
+            if want.get("stored") is False:
+                # a file version without its bytes (lit-29): the record arrives, the file stays with its author.
+                # sync_file says so (sent_by NULL: never sent), and the crystal now needs files_optional of its
+                # clients: a client a18 reads «обновите amemo» instead of asking for bytes that are not here
+                conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                             "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, want["size"]))
+                if crystal is not None:
+                    conn.execute("INSERT INTO sync_file (crystal, digest, sent_by) VALUES (%s, %s, NULL) "
+                                 "ON CONFLICT (crystal, digest) DO NOTHING", (crystal, digest))
+                    require_need(conn, crystal, "files_optional")
+                continue
             path = _staged(state_dir, digest, person)
             if not path.is_file():
                 return "file_missing", used
@@ -843,6 +885,7 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
                          "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, path.stat().st_size))
             if held and head > n:
                 used.append(path)
+                _sent_file(conn, crystal, digest, person)
                 continue
             if object_id in created:
                 # a record that cites version 2 of a file whose version 1 never left the person's computer: the store
@@ -856,10 +899,28 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
                 copies.add(conn, store, object_id, n, path, o.get("original_name") or "file", digest, user=agent,
                            message=f"amemo sync: obj:{object_id}", origin="fetched")
             used.append(path)
+            _sent_file(conn, crystal, digest, person)
         else:
             conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, %s, now())",
                          (object_id, kind, n))
     return None, used
+
+
+def _facts(conn, digest: str, pages) -> None:
+    """The number of pages a member named for a file (files_optional): kept once, as this server knows it."""
+    if isinstance(pages, int) and not isinstance(pages, bool) and pages >= 0:
+        conn.execute("INSERT INTO object_facts (digest, pages) VALUES (%s, %s) ON CONFLICT (digest) DO NOTHING",
+                     (digest, pages))
+
+
+def _sent_file(conn, crystal, digest: str, person) -> None:
+    """Who sent the bytes of a file to the crystal (sync_file, literature 10.7); bytes that come for a file sent
+    without them before make it stored."""
+    if crystal is None:
+        return
+    conn.execute("INSERT INTO sync_file (crystal, digest, sent_by) VALUES (%s, %s, %s) ON CONFLICT (crystal, digest) "
+                 "DO UPDATE SET sent_by = EXCLUDED.sent_by, sent_at = now(), removed_by = NULL, removed_at = NULL "
+                 "WHERE sync_file.sent_by IS NULL", (crystal, digest, person))
 
 
 class _Undo(Exception):
@@ -989,7 +1050,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                     if wanted:
                         code, used = _ensure_objects(conn, store, state_dir, unit["objects"],
                                                      {(o, n) for o, n in wanted if isinstance(n, int)}, agent=agent,
-                                                     person=person)
+                                                     person=person, crystal=crystal)
                         if code:
                             raise _Undo(_report(code, "the files of the sources are missing or differ: send them "
                                                       "first"))

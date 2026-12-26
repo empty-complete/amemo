@@ -154,6 +154,7 @@
     },
     "proposal": {
       "title": "Предложение",
+      "tags": "Теги: {{count}}",
       "do": {
         "accept": "Принять",
         "no": "Нет",
@@ -290,6 +291,21 @@
       "outside": "Файлов вне бэкапа: {{count}}",
       "text": "В бэкапе есть текст документов.",
       "notice": "Бэкап без файлов: {{count}}."
+    },
+    "export": {
+      "latex": "LaTeX · .bib",
+      "zotero": "Zotero · .json",
+      "ris": "EndNote, Mendeley · .ris",
+      "pandoc": "Pandoc, Obsidian · .json",
+      "paths": "С путями",
+      "changed": "Файл изменён не amemo.",
+      "do": {
+        "export": "Экспорт",
+        "save": "Сохранить",
+        "refresh": "Обновить",
+        "replace": "Заменить",
+        "beside": "Сохранить рядом"
+      }
     }
   }
 }

@@ -635,9 +635,20 @@ def build(runtime: Runtime) -> MCPServer:
             language: Annotated[Literal["en", "ru"], Field(
                 description="language of the words of a CSL style without its own language")] = "en",
             latin: Annotated[bool, Field(description="Latin script for Cyrillic cards (CSL styles)")] = False,
+            format: Annotated[Literal["list", "bibtex", "ris", "csl"], Field(
+                description="list — the printed list; bibtex, ris or csl — the cards as a file, without paths")]
+            = "list",
     ) -> CallToolResult:
         def work(conn, caller):
             from . import http_references
+            if format != "list":
+                from .. import exchange, reference_list
+                source = {k: v for k, v in (("refs", refs), ("keys", keys), ("text", text)) if v}
+                try:
+                    out, count = exchange.text_of(conn, source, format)
+                except exchange.ExchangeError as e:
+                    raise http_references._refuse(reference_list.ListError(e.code, str(e), **e.details)) from None
+                return {"format": format, "text": out, "count": count}
             body = {"refs": refs, "keys": keys, "text": text, "style": style or "elsevier-with-titles",
                     "order": order, "language": language, "latin": latin}
             try:
