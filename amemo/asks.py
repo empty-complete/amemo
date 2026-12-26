@@ -234,15 +234,28 @@ def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None
                                 "AND coalesce(sync_state, '') <> ALL(%s)", (crystal, list(sync.STOPPED))).fetchone():
         raise AskError("you are connected to this crystal already", code="member", status=409)
     who = name if isinstance(name, str) and name.strip() else identity.show(conn, agent)["name"]
-    code, hashed = new_code()
-    remote.outside("POST", f"{base}/api/v1/asks", {"link": secret, "code_hash": hashed, "name": who,
-                                                   **({"note": note} if isinstance(note, str) and note else {})})
-    aid = uuid7()
-    row = conn.execute(f"INSERT INTO asked (id, url, crystal, name, link, code, via, next_at) VALUES "
-                       f"(%s, %s, %s, %s, %s, %s, %s, now() + interval '5 minutes') RETURNING {COLUMNS}",
-                       (aid, base, crystal, page["crystal"].get("name"), link, code,
-                        uuid.UUID(str(via)) if via else None)).fetchone()
-    return _view(row)
+    # the row with the code is written before the request leaves (asks-pair-6): when the answer is lost, the server may
+    # hold the request, and the next press sends the same hash again (the server changes nothing) instead of a new one
+    kept = conn.execute("SELECT id, code FROM asked WHERE url = %s AND crystal IS NOT DISTINCT FROM %s "
+                        "AND state = 'waiting' AND checked_at IS NULL ORDER BY created_at DESC LIMIT 1",
+                        (base, crystal)).fetchone()
+    if kept is not None:
+        aid, code = kept
+    else:
+        aid, code = uuid7(), new_code()[0]
+        conn.execute("INSERT INTO asked (id, url, crystal, name, link, code, via, next_at) VALUES "
+                     "(%s, %s, %s, %s, %s, %s, %s, now() + interval '5 minutes')",
+                     (aid, base, crystal, page["crystal"].get("name"), link, code,
+                      uuid.UUID(str(via)) if via else None))
+    try:
+        remote.outside("POST", f"{base}/api/v1/asks", {"link": secret, "code_hash": team.digest(code), "name": who,
+                                                       **({"note": note} if isinstance(note, str) and note else {})})
+    except remote.RemoteError as e:
+        # a clear refusal: the server holds nothing of a new request. No answer: the row stays, its look says
+        if kept is None and e.code not in ("unreachable", "bad_answer") and e.status < 500:
+            conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
+        raise
+    return _view(conn.execute(f"SELECT {COLUMNS} FROM asked WHERE id = %s", (aid,)).fetchone())
 
 
 def _check(conn, aid, url, code, created, now) -> str:

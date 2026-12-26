@@ -194,3 +194,24 @@ def test_a_role_that_is_not_a_word_is_dropped_and_the_list_stays(kb, monkeypatch
     asks.mine_ask(kb, "https://evil.example.org/about#abcdefgh123", agent="person:test", name="Вера")
     kb.execute("UPDATE asked SET next_at = now() - interval '1 second'")
     assert [(a["state"], a["role"]) for a in asks.mine(kb)] == [("yes", None)]
+
+
+def test_a_lost_answer_keeps_the_code_and_the_next_press_sends_the_same_hash(kb, monkeypatch):
+    from amemo import remote
+    hashes, lost = [], [True]
+
+    def outside(method, url, body=None):
+        if url.endswith("/about/look"):
+            return {"crystal": {"id": "0193b7c2-0000-7000-8000-0000000000b3", "name": "Кухня"}, "features": ["ask"]}
+        hashes.append(body["code_hash"])
+        if lost[0]:
+            lost[0] = False
+            raise remote.RemoteError("no answer", code="unreachable", status=503)
+        return {"state": "waiting"}
+    monkeypatch.setattr(remote, "outside", outside)
+    link = "https://team2.example.org/about#abcdefgh123"
+    with pytest.raises(remote.RemoteError):
+        asks.mine_ask(kb, link, agent="person:test", name="Вера")
+    asks.mine_ask(kb, link, agent="person:test", name="Вера")
+    assert len(hashes) == 2 and hashes[0] == hashes[1]
+    assert kb.execute("SELECT count(*) FROM asked").fetchone()[0] == 1
