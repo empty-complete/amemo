@@ -51,11 +51,17 @@ export const versionsQ = {
       staleTime: 30_000,
     }),
   /** Not cached between openings: a merge must start from the heads of now. */
-  mergePreview: (ref: string, other: string) =>
+  /** base "taken": the merge opened from the send window compares from the taken text, as the send does */
+  mergePreview: (ref: string, other: string, base?: "taken") =>
     queryOptions({
-      queryKey: ["versions", ref, "merge", other],
+      queryKey: ["versions", ref, "merge", other, ...(base ? [base] : [])],
       queryFn: async () =>
-        data(await api.POST("/records/{ref}/versions/merge/preview", { ...rec(ref), body: { with: other } })),
+        data(
+          await api.POST("/records/{ref}/versions/merge/preview", {
+            ...rec(ref),
+            body: { with: other, ...(base ? { base } : {}) },
+          }),
+        ),
       staleTime: 0,
       gcTime: 0,
       retry: false,
@@ -63,7 +69,7 @@ export const versionsQ = {
   /** The result with the given choices: the text that will be written and its digest, which the write carries. */
   mergeResult: (
     ref: string,
-    aim: { with: string } | { item: string },
+    aim: { with: string; base?: "taken" } | { item: string },
     choices: VersionChoice[],
     digest: string,
   ) =>
@@ -74,7 +80,7 @@ export const versionsQ = {
           "with" in aim
             ? await api.POST("/records/{ref}/versions/merge/preview", {
                 ...rec(ref),
-                body: { with: aim.with, choices, digest },
+                body: { with: aim.with, choices, digest, ...(aim.base ? { base: aim.base } : {}) },
               })
             : await api.POST("/records/{ref}/versions/proposals/{id}/preview", {
                 params: { path: { ref, id: aim.item } },
@@ -149,11 +155,12 @@ export const versionsApi = {
     heads: S["VersionHeads"],
     choices: VersionChoice[],
     digest: string,
+    base?: "taken",
   ) =>
     data(
       await api.POST("/records/{ref}/versions/merge", {
         ...rec(ref),
-        body: { with: other, heads, choices, digest },
+        body: { with: other, heads, choices, digest, ...(base ? { base } : {}) },
       }),
     ),
   send: async (ref: string, crystal: string, digest: string, head: string) =>

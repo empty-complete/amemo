@@ -11,7 +11,7 @@ import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { DiffFields } from "../review/DiffFields";
 import { fromServiceChanges } from "../review/diff";
-import { OutgoingFields } from "../team/Outgoing";
+import { OutgoingFields, OutgoingFile } from "../team/Outgoing";
 import { versionError } from "./words";
 import "./i18n/load";
 import "./versions.css";
@@ -100,8 +100,7 @@ export function SendVersion({
                   <ul>
                     {p.files.map((f) => (
                       <li key={f.object}>
-                        {f.name || f.object}
-                        {f.url && <span className="vsend__url"> · {f.url}</span>}
+                        <OutgoingFile f={f} className="vsend__url" />
                       </li>
                     ))}
                   </ul>

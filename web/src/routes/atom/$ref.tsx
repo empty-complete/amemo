@@ -10,10 +10,21 @@ export const Route = createFileRoute("/atom/$ref")({
     /** the chosen dot of the screen «Версии» (a revision id) and the merge step opened from the strip */
     at: z.string().optional().catch(undefined),
     step: z.literal("merge").optional().catch(undefined),
+    /** the merge opened from the send window: compared from the text my version was taken from, as the send is */
+    base: z.literal("taken").optional().catch(undefined),
   }),
   component: function AtomRoute() {
     const { ref } = Route.useParams();
-    const { view, revision, at, step } = Route.useSearch();
-    return <RecordPage recordRef={ref} view={view ?? "human"} revision={revision} at={at} step={step} />;
+    const { view, revision, at, step, base } = Route.useSearch();
+    return (
+      <RecordPage
+        recordRef={ref}
+        view={view ?? "human"}
+        revision={revision}
+        at={at}
+        step={step}
+        base={base}
+      />
+    );
   },
 });

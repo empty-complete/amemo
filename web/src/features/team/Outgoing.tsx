@@ -1,19 +1,52 @@
 // What leaves for the server, record by record, exactly as the publish preview built it (amemo.outgoing): the text,
 // fields that stay home, why a record may not leave, new tags, files with their addresses, links with their note and
 // qualifiers, personal records the text names. The person sends the digest of this list and nothing else.
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
+import { kindLabel } from "../records/RecordList";
 import { readable } from "../review/diff";
 
 type Out = components["schemas"]["OutgoingRecord"];
 /** Fields a person reads first; the rest follow in the order the service sent them. */
 const FIRST = ["label", "summary_plain", "body", "text", "tags"];
 
+type OutFile = Out["files"][number];
+
+/** A file as it leaves: its name, kind, media type, date of retrieval and address, every value under the digest. */
+export function OutgoingFile({ f, className }: { f: OutFile; className: string }) {
+  const { t, i18n } = useTranslation();
+  const date = f.retrieved_at ? new Date(f.retrieved_at) : null;
+  const parts = [
+    t(`review.file_kind.${f.kind}`, { defaultValue: f.kind }),
+    f.media_type ? `${t("review.part.media_type")}: ${f.media_type}` : "",
+    date && !Number.isNaN(date.getTime())
+      ? `${t("review.part.retrieved_at")}: ${date.toLocaleDateString(i18n.language)}`
+      : "",
+  ].filter(Boolean);
+  return (
+    <>
+      {f.name || f.object}
+      <span className={className}> · {parts.join(" · ")}</span>
+      {f.url && <span className={className}> · {f.url}</span>}
+    </>
+  );
+}
+
 export function OutgoingFields({ body }: { body: Record<string, unknown> }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const vocab = useQuery({ ...q.vocab("kind"), enabled: typeof body.kind === "string" });
+  // coded values in the words the app has: the kind from the vocabulary, the basis from the record words
+  const shown = (k: string): string => {
+    const v = body[k];
+    if (k === "kind" && typeof v === "string") return kindLabel(vocab.data, v, i18n.language);
+    if (k === "basis" && typeof v === "string") return t(`record.basis.${v}`, { defaultValue: v });
+    return readable(v);
+  };
   const keys = Object.keys(body)
     .filter((k) => body[k] != null && body[k] !== "")
     .sort((a, b) => (FIRST.indexOf(a) + 1 || 99) - (FIRST.indexOf(b) + 1 || 99));
@@ -22,7 +55,7 @@ export function OutgoingFields({ body }: { body: Record<string, unknown> }) {
       {keys.map((k) => (
         <div key={k}>
           <dt>{t(`review.field.${k}`, { defaultValue: k })}</dt>
-          <dd>{readable(body[k])}</dd>
+          <dd>{shown(k)}</dd>
         </div>
       ))}
     </dl>
@@ -65,8 +98,7 @@ export function Outgoing({ items }: { items: Out[] }) {
                 <ul>
                   {o.files.map((f) => (
                     <li key={f.object}>
-                      {f.name || f.object}
-                      {f.url && <span className="teamout__url"> · {f.url}</span>}
+                      <OutgoingFile f={f} className="teamout__url" />
                     </li>
                   ))}
                 </ul>
@@ -80,6 +112,12 @@ export function Outgoing({ items }: { items: Out[] }) {
                     <li key={`${l.rel}:${l.target}`}>
                       {t(`record.rel.${l.rel}`, { defaultValue: l.rel })} → {l.label || l.target}
                       {l.note && <span className="teamout__url"> · {l.note}</span>}
+                      {l.confidence != null && (
+                        <span className="teamout__url">
+                          {" "}
+                          · {t("review.part.confidence")}: {l.confidence}
+                        </span>
+                      )}
                       {l.qualifiers && Object.keys(l.qualifiers).length > 0 && (
                         <span className="teamout__url"> · {readable(l.qualifiers).replace(/\n/g, "; ")}</span>
                       )}

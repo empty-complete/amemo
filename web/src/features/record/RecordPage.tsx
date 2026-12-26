@@ -294,11 +294,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       setNote(errorText(e, t("region.offline")));
     }
   };
-  const openVersions = (at?: string, step?: "merge") =>
+  const openVersions = (at?: string, step?: "merge", base?: "taken") =>
     navigate({
       to: "/atom/$ref",
       params: { ref: view.ref },
-      search: { view: "versions", ...(at ? { at } : {}), ...(step ? { step } : {}) } as never,
+      search: {
+        view: "versions",
+        ...(at ? { at } : {}),
+        ...(step ? { step } : {}),
+        ...(base ? { base } : {}),
+      } as never,
     });
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
@@ -558,6 +563,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           onEdit={() => setEditing(true)}
           onVersions={openVersions}
         />
+        {/* under the header, where the menu was pressed: the question comes before anything is written */}
+        {askOwn && (
+          <Exposure
+            exposes={view.versions?.exposes}
+            crystal={view.crystal?.name ?? ""}
+            onCancel={() => setAskOwn(false)}
+            onOk={() => {
+              setAskOwn(false);
+              void ownVersion();
+            }}
+          />
+        )}
 
         {editing && templates.data ? (
           <>
@@ -722,17 +739,6 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             />
           </Suspense>
         )}
-        {askOwn && (
-          <Exposure
-            exposes={view.versions?.exposes}
-            crystal={view.crystal?.name ?? ""}
-            onCancel={() => setAskOwn(false)}
-            onOk={() => {
-              setAskOwn(false);
-              void ownVersion();
-            }}
-          />
-        )}
         <Suspense fallback={null}>
           {publishing && (
             <PublishDialog
@@ -779,6 +785,7 @@ export function RecordPage({
   revision,
   at,
   step,
+  base,
 }: {
   recordRef: string;
   view?: RecordMode;
@@ -786,6 +793,8 @@ export function RecordPage({
   /** The chosen dot of the screen «Версии». */
   at?: string;
   step?: "merge";
+  /** The merge opened from the send window compares from the taken text. */
+  base?: "taken";
 }) {
   const { t } = useTranslation();
   // the screen «Версии» replaces the history fold and the bare page of an old revision: ?revision=n opens that dot
@@ -794,7 +803,9 @@ export function RecordPage({
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <VersionsView recordRef={recordRef} at={at} atN={revision} step={step} />
+        {/* another record is another screen: nothing of the previous one stays (the revision is not in the key:
+            the first click on a dot drops ?revision from the address) */}
+        <VersionsView key={recordRef} recordRef={recordRef} at={at} atN={revision} step={step} base={base} />
       </Suspense>
     );
   if (rec.isPending) return <RegionState state="loading" />;
