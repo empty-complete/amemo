@@ -33,7 +33,7 @@ interface Picked {
 }
 
 export type MergeAim =
-  | { kind: "merge"; recordRef: string; other: string; otherName: string }
+  | { kind: "merge"; recordRef: string; other: string; otherName: string; base?: "taken" }
   | { kind: "proposal"; recordRef: string; item: string; otherName: string }
   /** An unsaved draft against the text saved since it was started: nothing is written here; the merged body goes
    * back to the editor (onMerged) and is saved by the ordinary save. */
@@ -83,7 +83,7 @@ export function MergeStep({
   const focused = useRef(false);
   const preview = useQuery(
     aim.kind === "merge"
-      ? versionsQ.mergePreview(aim.recordRef, aim.other)
+      ? versionsQ.mergePreview(aim.recordRef, aim.other, aim.base)
       : aim.kind === "draft"
         ? versionsQ.draftPreview(aim.recordRef, aim.base, aim.payload)
         : versionsQ.proposalPreview(aim.recordRef, aim.item),
@@ -105,13 +105,30 @@ export function MergeStep({
   const asked = useQuery({
     ...versionsQ.mergeResult(
       aim.recordRef,
-      aim.kind === "merge" ? { with: aim.other } : { item: aim.kind === "proposal" ? aim.item : "" },
+      aim.kind === "merge"
+        ? { with: aim.other, ...(aim.base ? { base: aim.base } : {}) }
+        : { item: aim.kind === "proposal" ? aim.item : "" },
       list,
       p?.digest ?? "",
     ),
     enabled: !!p && aim.kind !== "draft" && p.places.length > 0 && allChosen,
   });
-  const shown = p && (p.places.length === 0 || aim.kind === "draft" ? p : asked.data);
+  // a draft's result before the choices is not the text that goes back to the editor: none is shown while it has places
+  const shown = p && (p.places.length === 0 ? p : aim.kind === "draft" ? undefined : asked.data);
+  // a refused result is said next to the buttons: a moved text reads the places again, anything else can be retried
+  const askedError = asked.error;
+  const [askFailed, setAskFailed] = useState(false);
+  useEffect(() => {
+    if (!askedError) return;
+    if (codeOf(askedError) === "version_moved") {
+      setFailure(t("versions.merge.moved"));
+      setAskFailed(false);
+      void preview.refetch();
+    } else {
+      setFailure(versionError(askedError, t));
+      setAskFailed(true);
+    }
+  }, [askedError, t, preview.refetch]);
   // a new preview (after «version moved») keeps only the choices that still fit
   useEffect(() => {
     if (p) setChoices((old) => keptChoices(old, p.places));
@@ -168,7 +185,7 @@ export function MergeStep({
       }
       const r =
         aim.kind === "merge"
-          ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, written)
+          ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, written, aim.base)
           : await versionsApi.answer(
               aim.recordRef,
               aim.item,
@@ -273,16 +290,18 @@ export function MergeStep({
       <Fold
         level={3}
         summary={t("versions.merge.result")}
-        defaultOpen={ready}
-        key={ready ? "open" : "closed"}
+        defaultOpen={ready && !!shown}
+        key={ready && shown ? "open" : "closed"}
       >
         {!shown ? (
           asked.isError ? (
             <p className="crymerge__error">{versionError(asked.error, t)}</p>
           ) : (
-            <p className="muted">
-              {allChosen ? t("versions.merge.reading") : t("versions.merge.choose_first")}
-            </p>
+            !(aim.kind === "draft" && allChosen) && (
+              <p className="muted">
+                {allChosen ? t("versions.merge.reading") : t("versions.merge.choose_first")}
+              </p>
+            )
           )
         ) : shown.result.changes.length ? (
           <DiffFields changes={fromServiceChanges(shown.result.changes)} />
@@ -311,6 +330,22 @@ export function MergeStep({
       {failure && (
         <p className="crymerge__error" role="alert">
           {failure}
+          {askFailed && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="linkbtn"
+                onClick={() => {
+                  setFailure("");
+                  setAskFailed(false);
+                  void asked.refetch();
+                }}
+              >
+                {t("region.retry")}
+              </button>
+            </>
+          )}
         </p>
       )}
       <div className="vmerge__acts">

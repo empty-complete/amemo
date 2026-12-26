@@ -64,7 +64,11 @@ export const versionsMock = {
   /** the cloud record (CLOUD_REF) has no own version yet: «Вести свою версию» */
   ownMissing: false,
   places: 2,
+  /** who would read a cloud text in the main personal crystal: RecordView.versions of my record, and of a cloud
+   * record without an own version («Вести свою»); a cloud record with an own version carries none, as the service */
   exposes: { chats: [] as { id: string; name: string }[], catalyst: false },
+  /** the same for the cloud and branch lines of the graph, a value of its own (the line, not the opened record) */
+  lineExposes: { chats: [] as { id: string; name: string }[], catalyst: false },
   summary: {
     running: null as S["CrystalVersions"]["running"],
     done: 0,
@@ -107,6 +111,7 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       dot: false,
       can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
       send_off: null,
+      exposes: m.exposes,
     };
   if (m.state === null || (ref !== VERSIONED && ref !== CLOUD_REF)) return undefined;
   const member = m.role !== "reader";
@@ -139,7 +144,7 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       suggested: m.state.startsWith("suggested") ? R.proposal : null,
     },
     dot: m.dot || quiet,
-    exposes: m.exposes,
+    ...(ref === CLOUD_REF ? {} : { exposes: m.exposes }),
     can: {
       update: live && m.state !== "same" && m.state !== "mine_newer" && ref === VERSIONED,
       merge: live && m.state.startsWith("apart") && ref === VERSIONED,
@@ -265,7 +270,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       : null,
     can: ["compare", "different"],
     retired: m.state === "retired",
-    exposes: m.exposes,
+    exposes: m.lineExposes,
   };
   const versions = [own, cloud];
   const take: S["VersionNode"]["can"] = ref === CLOUD_REF ? ["own"] : ["take", "merge"];
@@ -315,7 +320,7 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       answer: null,
       can: ["compare"],
       retired: false,
-      exposes: m.exposes,
+      exposes: m.lineExposes,
     });
     const mineProposal = m.state === "suggested_mine";
     nodes.splice(
@@ -563,7 +568,7 @@ export const handlersVersions = [
           {
             object: "obj:0193b7c2-0000-7000-8000-0000000f0a02",
             name: "ГОСТ 30698",
-            kind: "page",
+            kind: "web",
             media_type: "text/html",
             url: "https://example.org/gost-30698",
             retrieved_at: "2026-12-20T10:00:00Z",

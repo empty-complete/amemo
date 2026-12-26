@@ -61,6 +61,7 @@ export function Pane({
   narrow,
   headingRef,
   initialStep,
+  base,
   onBack,
   onMoved,
 }: {
@@ -72,6 +73,8 @@ export function Pane({
   narrow: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
   initialStep?: "merge";
+  /** The merge step opened from the send window compares from the taken text. */
+  base?: "taken";
   onBack: () => void;
   /** An action was done: its sentence, its undo, and the dot it made (the new current one) to choose. */
   onMoved: (done?: { text: string; undo?: { changeset?: string; answer?: string }; id?: string }) => void;
@@ -315,7 +318,7 @@ export function Pane({
         <MergeStep
           aim={
             step.kind === "merge"
-              ? { kind: "merge", recordRef: ownRef, other: node.id, otherName: lineName(t, line) }
+              ? { kind: "merge", recordRef: ownRef, other: node.id, otherName: lineName(t, line), base }
               : { kind: "proposal", recordRef: proposalRef, item: step.item, otherName: lineName(t, line) }
           }
           crystal={cloudOf()?.crystal?.name ?? ""}
@@ -446,7 +449,7 @@ export function Pane({
             navigate({
               to: "/atom/$ref",
               params: { ref: recordRef },
-              search: { view: "versions", at: sendTo.head, step: "merge" } as never,
+              search: { view: "versions", at: sendTo.head, step: "merge", base: "taken" } as never,
             })
           }
           onDone={(text) => onMoved({ text })}

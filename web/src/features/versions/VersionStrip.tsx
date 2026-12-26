@@ -40,7 +40,7 @@ export function VersionStrip({
   onDone,
 }: {
   view: View;
-  onVersions: (at?: string, step?: "merge") => void;
+  onVersions: (at?: string, step?: "merge", base?: "taken") => void;
   onDone: (done: Done) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -201,7 +201,7 @@ export function VersionStrip({
           crystal={o.crystal}
           head={view.revision_id ?? ""}
           onClose={() => setSending(false)}
-          onMerge={() => onVersions(o.head, "merge")}
+          onMerge={() => onVersions(o.head, "merge", "taken")}
           onDone={(text) => {
             onDone({ text });
             refreshVersions(qc, view.ref);

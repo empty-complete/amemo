@@ -7,8 +7,18 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
+import mainRu from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { CLOUD_REF, ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
+import {
+  CLOUD_REF,
+  ITEM,
+  LAB,
+  R,
+  recordVersions,
+  resultDigest,
+  VERSIONED,
+  versionsMock,
+} from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { Author } from "../../ui/Author";
 import { RecordPage } from "../record/RecordPage";
@@ -21,6 +31,7 @@ import { VersionsView } from "./VersionsView";
 import { personName, personSpoken } from "./words";
 
 const V = ru.versions;
+const M = mainRu;
 const calls = (path: string) => versionsMock.calls.filter((c) => c.path === path);
 /** Nothing that writes a text was asked of the service. */
 const WRITES = ["take", "merge", "keep", "own", "send", "proposals", "different", "crystal"];
@@ -181,6 +192,50 @@ test("merge: a version that moved writes nothing and keeps the choices that stil
   // the places were read again and my choice is still there
   await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(before));
   expect(within(screen.getByRole("radiogroup")).getByRole("radio", { checked: true })).toBeInTheDocument();
+});
+
+test("merge: a refused result says so next to the buttons and reads the places again", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 1;
+  await renderWithApp(merge(vi.fn()));
+  const group = await screen.findByRole("radiogroup");
+  const before = calls("merge/preview").length;
+  // the second preview (with the choice) finds the text moved
+  server.use(
+    http.post("/api/v1/records/:ref/versions/merge/preview", async ({ request }) => {
+      const body = (await request.clone().json()) as { choices?: unknown[] };
+      if (body.choices?.length)
+        return HttpResponse.json(
+          { type: "about:blank", title: "Conflict", status: 409, code: "version_moved", detail: "moved" },
+          { status: 409 },
+        );
+      return undefined;
+    }),
+  );
+  await user.click(within(group).getByRole("radio", { name: /^Лаборатория/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(V.merge.moved);
+  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(before));
+});
+
+test("merge: a failed result offers «Повторить»", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 1;
+  await renderWithApp(merge(vi.fn()));
+  const group = await screen.findByRole("radiogroup");
+  let refuse = true;
+  server.use(
+    http.post("/api/v1/records/:ref/versions/merge/preview", async ({ request }) => {
+      const body = (await request.clone().json()) as { choices?: unknown[] };
+      return body.choices?.length && refuse ? HttpResponse.error() : undefined;
+    }),
+  );
+  await user.click(within(group).getByRole("radio", { name: /^Лаборатория/ }));
+  const retry = await within(await screen.findByRole("alert")).findByRole("button", { name: mainRu.region.retry });
+  refuse = false;
+  await user.click(retry);
+  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
 });
 
 test("merge: a failed save leaves the step open with the choices", async () => {
@@ -478,7 +533,7 @@ test("the bulk «Обновить» names the chats that would read the cloud te
   await user.click(await screen.findByRole("button", { name: V.summary.update }));
   expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
   expect(calls("crystal")).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: V.exposes_ok }));
+  await user.click(screen.getByRole("button", { name: M.versions.exposes_ok }));
   await waitFor(() => expect(calls("crystal")).toHaveLength(1));
 });
 
@@ -496,13 +551,67 @@ test("after an answer the queue, its counters and every record are read again", 
 test("«Взять эту» on a cloud dot names the chats that read only my crystal, from the line of that dot", async () => {
   const user = userEvent.setup();
   versionsMock.state = "newer";
-  versionsMock.exposes = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
+  // only the cloud line names the chat: my own record (the opened one) names nobody
+  versionsMock.lineExposes = CHAT;
   await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} />, `/atom/${VERSIONED}`);
   await user.click(await screen.findByRole("button", { name: V.act.take }));
   expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
   expect(calls("take")).toHaveLength(0);
-  await user.click(screen.getByRole("button", { name: V.exposes_ok }));
+  // «Отмена» writes nothing
+  await user.click(screen.getByRole("button", { name: M.versions.cancel }));
+  expect(calls("take")).toHaveLength(0);
+  await user.click(await screen.findByRole("button", { name: V.act.take }));
+  await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
   await waitFor(() => expect(calls("take")).toHaveLength(1));
+});
+
+/** The cloud record's page as the service answers it (the shared mock serves only my record's page). */
+async function serveCloudPage() {
+  const mine = await (
+    await fetch(`${location.origin}/api/v1/records/${encodeURIComponent(VERSIONED)}`)
+  ).json();
+  server.use(
+    http.get(`/api/v1/records/${encodeURIComponent(CLOUD_REF)}`, () =>
+      HttpResponse.json({ ...mine, ref: CLOUD_REF, crystal: LAB, versions: recordVersions(CLOUD_REF) }),
+    ),
+  );
+}
+const CHAT = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
+
+test("«Вести свою» on a cloud line names the chats; nothing is written before «Взять» or after «Отмена»", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "newer";
+  versionsMock.ownMissing = true;
+  versionsMock.lineExposes = CHAT;
+  await serveCloudPage();
+  await renderWithApp(<VersionsView recordRef={CLOUD_REF} at={R.lab3} />, `/atom/${CLOUD_REF}`);
+  await user.click(await screen.findByRole("button", { name: V.act.own }));
+  expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
+  expect(calls("own")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: M.versions.cancel }));
+  expect(calls("own")).toHaveLength(0);
+  await user.click(await screen.findByRole("button", { name: V.act.own }));
+  await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
+  await waitFor(() => expect(calls("own")).toHaveLength(1));
+});
+
+test("«Вести свою версию» in the record menu asks in Russian first; nothing is written before «Взять»", async () => {
+  const user = userEvent.setup();
+  versionsMock.ownMissing = true;
+  versionsMock.exposes = CHAT;
+  await serveCloudPage();
+  await renderWithApp(<RecordPage recordRef={CLOUD_REF} view="human" />, `/atom/${CLOUD_REF}`);
+  await user.click(await screen.findByRole("button", { name: mainRu.record.more }));
+  await user.click(await screen.findByRole("menuitem", { name: mainRu.version.menu_own }));
+  expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("Текст увидят");
+  expect(calls("own")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: M.versions.cancel }));
+  expect(calls("own")).toHaveLength(0);
+  await user.click(await screen.findByRole("button", { name: mainRu.record.more }));
+  await user.click(await screen.findByRole("menuitem", { name: mainRu.version.menu_own }));
+  await user.click(await screen.findByRole("button", { name: M.versions.exposes_ok }));
+  await waitFor(() => expect(calls("own")).toHaveLength(1));
 });
 
 test("a revision the record does not have is said, not replaced by another text", async () => {
@@ -532,6 +641,47 @@ test("sending with places both changed says «Сначала объединит�
   expect(calls("send")).toHaveLength(0);
 });
 
+test("the merge opened from the send window compares from the taken text in all three calls", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 1;
+  await renderWithApp(
+    <VersionsView recordRef={VERSIONED} at={R.lab3} step="merge" base="taken" />,
+    `/atom/${VERSIONED}`,
+  );
+  const save = await screen.findByRole("button", { name: V.merge.save });
+  await user.click(within(screen.getByRole("radiogroup")).getByRole("radio", { name: /^Лаборатория/ }));
+  await waitFor(() => expect(save).toBeEnabled());
+  await user.click(save);
+  await waitFor(() => expect(calls("merge")).toHaveLength(1));
+  const sent = [...calls("merge/preview"), ...calls("merge")].map((c) => (c.body as { base?: string }).base);
+  expect(sent.length).toBeGreaterThanOrEqual(3);
+  expect(sent.every((b) => b === "taken")).toBe(true);
+});
+
+test("a merge opened from the dots carries no base", async () => {
+  versionsMock.state = "apart_same";
+  versionsMock.places = 1;
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} step="merge" />, `/atom/${VERSIONED}`);
+  await screen.findByRole("button", { name: V.merge.save });
+  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(0));
+  expect(calls("merge/preview").every((c) => !("base" in (c.body as object)))).toBe(true);
+});
+
+test("«Объединить» of the send window on the strip asks for the taken base in the address", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  versionsMock.places = 1;
+  const { router } = await renderWithApp(
+    <RecordPage recordRef={VERSIONED} view="human" />,
+    `/atom/${VERSIONED}`,
+  );
+  await user.click(await screen.findByRole("button", { name: V.act.send }));
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  await user.click(await within(dialog).findByRole("button", { name: V.act.merge }));
+  await waitFor(() => expect(router.state.location.search).toMatchObject({ step: "merge", base: "taken" }));
+});
+
 test("the send window prints the text that leaves", async () => {
   versionsMock.state = "mine_newer";
   await renderWithApp(
@@ -539,6 +689,12 @@ test("the send window prints the text that leaves", async () => {
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(V.send.text)).toBeInTheDocument();
+  // a file leaves with its kind, media type and date of retrieval: each is printed in plain words
+  const page = within(dialog).getByText(/ГОСТ 30698/).closest("li") as HTMLElement;
+  expect(page).toHaveTextContent(mainRu.review.file_kind.web);
+  expect(page).toHaveTextContent("text/html");
+  expect(page).toHaveTextContent(new Date("2026-12-20T10:00:00Z").toLocaleDateString("ru"));
+  expect(page).not.toHaveTextContent(/\bweb\b|2026-12-20T/);
 });
 
 test("in a suggestion the sides are «Сейчас» and its author, and places carry their names", async () => {
@@ -674,7 +830,9 @@ test("a second quote of the same record with another number opens that revision"
 test("a quote of another record opens its revision, nothing of the first one stays", async () => {
   versionsMock.state = "newer";
   // the cloud record's page, as the service answers it (the shared mock has only my record's page)
-  const mine = await (await fetch(`${location.origin}/api/v1/records/${encodeURIComponent(VERSIONED)}`)).json();
+  const mine = await (
+    await fetch(`${location.origin}/api/v1/records/${encodeURIComponent(VERSIONED)}`)
+  ).json();
   server.use(
     http.get(`/api/v1/records/${encodeURIComponent(CLOUD_REF)}`, () =>
       HttpResponse.json({ ...mine, ref: CLOUD_REF, crystal: LAB }),

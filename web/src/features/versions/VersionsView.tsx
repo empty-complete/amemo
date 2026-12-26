@@ -120,6 +120,7 @@ export function VersionsView({
   at,
   atN,
   step,
+  base,
 }: {
   recordRef: string;
   /** The chosen dot (revision id) from the address. */
@@ -128,6 +129,8 @@ export function VersionsView({
   atN?: number;
   /** «Объединить…» from the strip: the merge step opens at once for the chosen dot. */
   step?: "merge";
+  /** The merge opened from the send window: compared from the taken text (base: "taken" in all three calls). */
+  base?: "taken";
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -485,6 +488,7 @@ export function VersionsView({
               narrow={narrow}
               headingRef={paneHeading}
               initialStep={step === "merge" && node.id === at ? "merge" : undefined}
+              base={step === "merge" && node.id === at ? base : undefined}
               onBack={() => {
                 // Esc in the difference returns to the dot
                 const option = listRef.current?.querySelector<HTMLElement>(

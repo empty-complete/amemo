@@ -55,7 +55,7 @@ export function VersionBar({
   team: ReturnType<typeof useRecordTeam>;
   onEdit: () => void;
   /** Open the screen «Версии», at a dot when given. */
-  onVersions: (at?: string) => void;
+  onVersions: (at?: string, step?: "merge", base?: "taken") => void;
 }) {
   const [done, setDone] = useState<Done | null>(null);
   const [busy, setBusy] = useState(false);
