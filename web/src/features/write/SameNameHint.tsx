@@ -24,13 +24,16 @@ export function SameNameHint({
   kind,
   label,
   exclude,
+  crystal,
 }: {
   kind: string;
   label: string;
   exclude?: string | null;
+  /** The crystal the record is written into: «Уже есть» looks there. */
+  crystal?: string | null;
 }) {
   const { t, i18n } = useTranslation();
-  const vocab = useKindVocab();
+  const vocab = useKindVocab(crystal);
   const entry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
     (e) => e.code === kind,
   );
@@ -41,7 +44,7 @@ export function SameNameHint({
     return () => clearTimeout(id);
   }, [label]);
   const found = useQuery({
-    ...dup.candidates(kind, typed, exclude),
+    ...dup.candidates(kind, typed, exclude, crystal),
     enabled: thing && typed.trim().length > 1,
   });
   const items = thing ? (found.data?.items ?? []) : [];

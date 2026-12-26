@@ -515,7 +515,7 @@ export function RecordEditor(p: RecordEditorProps) {
           {issues.label}
         </p>
       )}
-      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} />}
+      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? p.crystal} />}
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker
