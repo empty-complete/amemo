@@ -5112,6 +5112,15 @@ async function teamWorkRecords(page) {
 }
 
 async function kindsMock(page, crystal, allowed) {
+  // the made-up cloud crystal has no ontology on this service: its kinds are those of the main crystal
+  await page.route(
+    (u) => u.pathname === "/api/v1/vocab/kind" && u.searchParams.get("crystal") === crystal,
+    async (route) => {
+      const url = new URL(route.request().url());
+      url.searchParams.delete("crystal");
+      await route.fulfill({ response: await route.fetch({ url: url.toString() }) });
+    },
+  );
   await page.route(
     (u) => u.pathname === `/api/v1/crystals/${crystal}/kinds`,
     (route) =>
