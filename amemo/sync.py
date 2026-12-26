@@ -3026,7 +3026,7 @@ def enable(conn: psycopg.Connection, name: str, transport: Transport | None = No
     return {"name": name, "crystal": str(crystal), **pull(conn, name, transport, store=store)}
 
 
-def attach(conn: psycopg.Connection, name: str, transport: Transport | None = None) -> uuid.UUID:
+def attach(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, brief: bool = False) -> uuid.UUID:
     """Первая часть включения: база и кристалл — из /sync/state сервера; в своей базе — кристалл с id кристалла
     сервера (имя — crystal_name подключения, при совпадении с другим — с номером). Записи не скачиваются: их приносит
     обмен (pull). Так кристалл виден в списке сразу после подключения, пока идёт первый обмен."""
@@ -3064,8 +3064,9 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
                     n += 1
                     final = f"{wanted[:crystals.NAME_MAX - 6]} ({n})"
             conn.execute("INSERT INTO crystal (id, name) VALUES (%s, %s)", (crystal, final))
-        conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = true, sync_state = NULL, sync_error = NULL, "
-                     "role = coalesce(%s, role) WHERE id = %s", (base, crystal, state.get("role"), remote.id))
+        # brief («кратко», net-9): the crystal is set up without a copy, so no exchange takes it (far-5)
+        conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = %s, sync_state = NULL, sync_error = NULL, "
+                     "role = coalesce(%s, role) WHERE id = %s", (base, crystal, not brief, state.get("role"), remote.id))
         mirror(conn, remote.id)
         # what the server can do: a crystal kept in brief has no exchange that would read it later (far-0)
         remember_features(conn, crystal, state)

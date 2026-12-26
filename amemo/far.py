@@ -362,7 +362,7 @@ def search(conn: psycopg.Connection, q, *, agent: str) -> dict:
     if not query:
         raise FarError("q: the text of the query is required")
     remotes = [sync.get(conn, n) for (n,) in conn.execute(
-        f"SELECT r.name FROM remote r WHERE {BRIEF} AND r.crystal IS NOT NULL ORDER BY r.name").fetchall()]
+        f"SELECT r.name FROM remote r JOIN crystal cr ON cr.id = r.crystal WHERE {BRIEF} ORDER BY r.name").fetchall()]
     ways = [(r, _way(conn, r, limits.FAR_SEARCH_WAIT)) for r in remotes]
     headers = {} if agent.startswith("person:") else {"X-Amemo-Agent": agent}
 

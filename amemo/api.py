@@ -2042,6 +2042,12 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",
                                  code="already_connected", status=409)
+    if keep == "brief" and seen["detached"] and conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM atom WHERE crystal::text = %s)", (str(seen["crystal"]["id"]),)).fetchone()[0]:
+        # an old copy with records is here: «кратко» would only clear the flag, and the copy would go stale with its
+        # unsent records; connected in full first, «Хранить кратко» asks where they go (far-5). The code is not spent
+        raise remote.RemoteError("this crystal has a copy here: connect it in full, then keep it in brief",
+                                 code="copy_here", status=409)
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
@@ -2050,6 +2056,9 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     named = seen["member"].get("uid") if isinstance(seen.get("member"), dict) else None
     made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
                       adopt=isinstance(member, str) and member == named)
+    if keep == "brief":
+        # the flag holds the choice from the start: an unfinished connection is never copied by the background (far-5)
+        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
     if name is not None:
         if name != identity.show(conn, agent)["name"]:
             identity.rename(conn, agent, name, everywhere=everywhere)
@@ -2061,11 +2070,10 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     try:
         if not seen["detached"]:
             conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s", (label, made["name"]))
-        sync.attach(conn, made["name"])
+        sync.attach(conn, made["name"], brief=keep == "brief")
     except Exception as e:                                   # noqa: BLE001 — любая: подключение остаётся видимым
         _unfinished(conn, made["name"], e)
     if keep == "brief":
-        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
         try:
             crystal_about_fresh(conn, made["crystal"], agent=agent)
         except Exception as e:                               # noqa: BLE001 — the page is read again by «Обновить»
@@ -2100,14 +2108,16 @@ def remote_finish(conn: psycopg.Connection, name, *, agent: str) -> dict:
     _person_crystals(agent, "connects a team crystal")
     name = _str(name, "name")
     remote_ = sync.get(conn, name or "")
+    keep = "full" if remote_.sync else "brief"           # chosen in the window, held by the flag (far-5)
     if remote_.base is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s",
                                                  (remote_.crystal,)).fetchone():
-        return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)}}
+        return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)},
+                "keep": keep}
     try:
-        crystal = sync.attach(conn, name)
+        crystal = sync.attach(conn, name, brief=keep == "brief")
     except Exception as e:                                   # noqa: BLE001 — то же: остаётся видимо незавершённым
         _unfinished(conn, name, e)
-    return {"name": name, "crystal": {"id": str(crystal), "name": _crystal_name(conn, crystal)}}
+    return {"name": name, "crystal": {"id": str(crystal), "name": _crystal_name(conn, crystal)}, "keep": keep}
 
 
 def _crystal_name(conn, crystal_id) -> str:

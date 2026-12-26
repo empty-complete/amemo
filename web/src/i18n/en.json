@@ -1689,6 +1689,7 @@
       "file_missing": "This edition's file is not here",
       "access_revoked": "Access to the server is closed.",
       "already_connected": "This crystal is already connected.",
+      "copy_here": "This crystal has a copy here. Connect it in full, then “Keep in brief”.",
       "already_queued": "The record is already waiting to be sent.",
       "batch_mixed": "Part of this batch is in a cloud crystal. Undo its records one by one.",
       "binding_exists": "The folder is bound to another crystal.",

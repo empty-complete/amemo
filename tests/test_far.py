@@ -179,6 +179,30 @@ def test_a_disconnected_crystal_is_not_brief_and_gets_no_words(kb, monkeypatch):
                                         (lab,)).fetchone()[0] == "detached"
 
 
+def test_brief_in_the_connect_window_never_copies_and_never_hides_an_old_copy(kb, monkeypatch):
+    from amemo import remote
+    from versions_support import cloud_crystal, write
+    # an unfinished connection in brief: nobody asks it, «Завершить» sets it up without a copy
+    cid, base = uuid.uuid4(), uuid.uuid4()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, crystal_name, role, sync, sync_state) VALUES "
+               "(%s, 'store', 'https://team.example', 't', %s, 'Склад', 'member', false, 'conflict')",
+               (uuid.uuid4(), cid))
+    wire = Wire({"/api/v1/sync/state": (200, {"format": sync.FORMAT, "base": str(base), "crystal": str(cid)})})
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: wire)
+    assert far.search(kb, "ножи", agent=PERSON)["groups"] == [] and wire.requests == []
+    assert api.remote_finish(kb, "store", agent=PERSON)["keep"] == "brief"
+    assert kb.execute("SELECT sync FROM remote WHERE name = 'store'").fetchone()[0] is False
+    # an old copy with records: «кратко» is refused before the code is spent
+    old = cloud_crystal(kb, "kitchen")
+    write(kb, _note("нож"), crystal=old)
+    monkeypatch.setattr(remote, "preview", lambda *a, **kw: {"connected": False, "detached": True, "label": "kitchen",
+                                                             "crystal": {"id": str(old), "name": "kitchen"}})
+    monkeypatch.setattr(remote, "add", lambda *a, **kw: pytest.fail("the code is spent"))
+    with pytest.raises(remote.RemoteError) as refused:
+        api.remote_connect(kb, agent=PERSON, url="https://team.example", code="c" * 20, keep="brief")
+    assert refused.value.code == "copy_here"
+
+
 def test_a_model_or_an_agent_gets_403_on_every_far_route(start):
     from test_service_write import V1
     some = uuid.uuid4()
