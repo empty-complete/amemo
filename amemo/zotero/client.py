@@ -297,7 +297,7 @@ FILE_MAX = 4 << 30              # больше 4 ГБ файл не переда
 
 
 class WriteError(ZoteroError):
-    """Отказ записи. kind: key — ключ погас или не выдан (403 на записи: просить новый, не повторять); wait — 429
+    """Отказ записи. kind: key — ключ погас или не выдан (401 по документации, 403 прежде: просить новый, не повторять); wait — 429
     (больше пяти окон за минуту); amemo — 428 (в запросе amemo нет нужного заголовка: ошибка amemo); denied — человек
     отказал в окне Zotero; update — нет /api/local/authorize; changed, other_zotero — как у чтения."""
 
@@ -328,8 +328,9 @@ def _post(path: str, body: bytes, *, base: str, content_type: str, headers: dict
             raise ZoteroError("silent", f"Zotero did not answer ({type(e).__name__})") from None
         answer = _Answer(response.status, response.headers, data)
     status, sid = answer.status, answer.header("Zotero-Server-ID")
-    if status == 403:
-        raise WriteError("key", "the write key is spent or refused", status=403)
+    if status in (401, 403):
+        # documentation of the local API: a write with a spent or unknown key answers 401 — authorize again
+        raise WriteError("key", "the write key is spent or refused", status=status)
     if status == 412:
         if server_id is not None and sid is not None and sid != server_id:
             raise WriteError("other_zotero", "this is another Zotero", status=412, server_id=sid)
@@ -356,7 +357,7 @@ def authorize(*, server_id: str, base: str = ZOTERO_URL) -> Grant:
         answer = _post("local/authorize", json.dumps({"appName": "amemo"}).encode(), base=base,
                        content_type="application/json", headers={"Zotero-Server-ID": server_id}, timeout=WINDOW)
     except WriteError as e:
-        if e.kind == "key":
+        if e.kind == "key" and e.status == 403:
             raise WriteError("denied", "the person refused in Zotero", status=403) from None
         raise
     got = _json(answer)

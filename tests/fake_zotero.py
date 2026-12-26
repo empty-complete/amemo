@@ -517,7 +517,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             "Bearer ")
         with fake._lock:
             if key not in fake._keys:
-                return self._send(403, "Invalid key")            # ключ погас или не выдан
+                # документация: ключ погас или не выдан — 401 с WWW-Authenticate
+                return self._send(401, "Invalid key",
+                                  headers={"WWW-Authenticate": 'Zotero-API-Key realm="Zotero Local API"'})
         if "zotero-server-id" not in request.headers:
             return self._send(428, "Zotero-Server-ID required")
         if request.headers["zotero-server-id"] != fake.server_id:

@@ -60,6 +60,19 @@ def test_the_window_of_permission_is_asked_as_documented_and_waited_for(tmp_path
     assert client.WINDOW >= 120
 
 
+def test_a_spent_one_time_key_answers_401_and_reads_as_a_spent_key(tmp_path):
+    """The local API page: a write with a spent or unknown key gets 401, and the client must authorize again;
+    amemo knew only 403, so a spent key ended «Отправить» instead of opening the window again."""
+    with fake_zotero.serve(tmp_path) as zotero, zotero.sending():
+        grant = client.authorize(server_id=zotero.server_id, base=zotero.base)
+        item = {"key": "Z2Z3Z4Z5", "itemType": "book", "title": "Probe"}
+        client.create([item], grant=grant, server_id=zotero.server_id, version=zotero.version, base=zotero.base)
+        with pytest.raises(WriteError) as spent:
+            client.create([{**item, "key": "Z6Z7Z8Z9"}], grant=grant, server_id=zotero.server_id,
+                          version=zotero.version, base=zotero.base)
+    assert (spent.value.kind, spent.value.status) == ("key", 401)
+
+
 def test_zotero_10_0_5_is_too_old_to_send():
     assert not send._version_ok("10.0.5") and send._version_ok("10.0.6") and send._version_ok("11.0")
     assert not send._version_ok(None)
