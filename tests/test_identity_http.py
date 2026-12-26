@@ -17,7 +17,8 @@ def test_the_person_in_the_app_renames_themselves_and_their_records_are_signed_w
     assert me["agent"] == PERSON and me["name"] == "ann" and uuid.UUID(me["uid"])
     renamed = person.patch(f"{V1}/identity", json={"name": "  Анна Петрова  "})
     assert renamed.status_code == 200, renamed.text
-    assert contract.check(renamed, "/identity", "patch") == {**me, "name": "Анна Петрова"}
+    base = {k: me[k] for k in ("uid", "name", "agent")}           # GET несёт ещё личный ключ (net-5)
+    assert contract.check(renamed, "/identity", "patch") == {**base, "name": "Анна Петрова"}
     assert identity.find(kb, PERSON) == {"uid": me["uid"], "name": "Анна Петрова"}
     # авторство: Session.person и человек ревизии — то же имя
     assert person.get(f"{V1}/session").json()["person"] == {"uid": me["uid"], "name": "Анна Петрова"}
@@ -37,7 +38,7 @@ def test_only_the_person_in_the_app_changes_the_name(start, kb):
 def test_this_is_me_on_another_machine_takes_the_id_from_the_app(start, kb):
     """adopt из приложения: свой uid с другой машины — записи здесь следуют за ним; uid другого человека — отказ."""
     person = start(person=True)
-    mine = person.get(f"{V1}/identity").json()
+    mine = {k: v for k, v in person.get(f"{V1}/identity").json().items() if k in ("uid", "name", "agent")}
     other = str(ids.uuid7())
     taken = person.post(f"{V1}/identity/adopt", json={"uid": other})
     assert taken.status_code == 200, taken.text

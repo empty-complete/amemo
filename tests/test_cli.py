@@ -873,6 +873,7 @@ def test_backup_create_list_verify_restore(run, pgdb, tmp_path, monkeypatch):
     assert run("backup", "list", extra=extra)[:2] == (0, f"No backups in {folder}.\n")
     code, out, err = run("backup", "create", extra=extra)
     assert code == 0 and "Backup created" in out, err
+    assert backup.KEYS_NOTE in err and not list(folder.rglob("person.json"))   # <state>/keys в копию не идёт
     printed = Path(out.split("Backup created: ", 1)[1].splitlines()[0])   # сама копия, не папка
     assert printed.parent == folder and printed.suffix == ".dump" and printed.is_file()
     code, out, err = run("backup", "list", extra=extra)

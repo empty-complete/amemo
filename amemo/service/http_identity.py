@@ -34,6 +34,14 @@ def _problem(e: keyfile.KeyfileError) -> problems.Problem:
     return problems.Problem(e.status, e.code, str(e), **e.extra)
 
 
+def _window(request: Request, body: dict, purpose: str) -> dict:
+    """Данные открытого окна; нет, истекло или для другого действия — 403 window."""
+    try:
+        return _windows(request).get(body.get("window"), purpose)
+    except keyfile.KeyfileError as e:
+        raise _problem(e) from None
+
+
 async def _run(request: Request, what: str, operation):
     """operation(conn, state, agent, uid, name) в пуле потоков; отказ keyfile — problem+json с его кодом."""
     session.person_only(request, what)
@@ -80,7 +88,7 @@ async def save(request: Request) -> Response:
     """Документ файла ключа; ничего не меняет. Документ остаётся в окне до /identity/saved."""
     session.person_only(request, "saving the private key")
     body = await _body(request)
-    data = _windows(request).get(body.get("window"), "save")
+    data = _window(request, body, "save")
     document = await _run(request, "saving the private key",
                           lambda c, s, a, u, n: keyfile.save_document(c, s, u, n, body.get("password")))
     data["document"] = document
@@ -95,7 +103,7 @@ async def saved(request: Request) -> JSONResponse:
     session.person_only(request, "saving the private key")
     body = await _body(request)
     windows = _windows(request)
-    data = windows.get(body.get("window"), "save")
+    data = _window(request, body, "save")
     document = data.get("document")
     if document is None:
         raise problems.Problem(409, "not_saved", "save the file first")
@@ -109,7 +117,7 @@ async def words(request: Request) -> JSONResponse:
     """12 слов у `locked` по паролю; номера трёх для проверки остаются в окне."""
     session.person_only(request, "showing the 12 words")
     body = await _body(request)
-    data = _windows(request).get(body.get("window"), "words")
+    data = _window(request, body, "words")
     opener = body.get("opener") if isinstance(body.get("opener"), dict) else {}
     result = await _run(request, "showing the 12 words", lambda c, s, a, u, n: keyfile.words(s, opener.get("password")))
     data.update(expected=result["words"], asked=result["check"])
@@ -119,7 +127,7 @@ async def words(request: Request) -> JSONResponse:
 async def words_check(request: Request) -> JSONResponse:
     session.person_only(request, "checking the 12 words")
     body = await _body(request)
-    data = _windows(request).get(body.get("window"), "words")
+    data = _window(request, body, "words")
     if "expected" not in data:
         raise problems.Problem(409, "not_saved", "show the words first")
     try:
@@ -134,7 +142,7 @@ async def enter(request: Request) -> JSONResponse:
     session.person_only(request, "entering a private key")
     body = await _body(request)
     windows = _windows(request)
-    windows.get(body.get("window"), "enter")
+    _window(request, body, "enter")
     yes = body.get("yes") is True
     result = await _run(request, "entering a private key", lambda c, s, a, u, n: keyfile.enter(
         c, s, a, u, body.get("opener"), own=body.get("own"), yes=yes, without=body.get("without") is True,
@@ -149,7 +157,7 @@ async def new(request: Request) -> JSONResponse:
     session.person_only(request, "making a new private key")
     body = await _body(request)
     windows = _windows(request)
-    windows.get(body.get("window"), "new")
+    _window(request, body, "new")
     stolen = body.get("stolen") is True
     result = await _run(request, "making a new private key", lambda c, s, a, u, n: keyfile.renew(c, s, u, stolen))
     windows.spend(body["window"])
