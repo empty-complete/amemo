@@ -507,7 +507,14 @@ class _Level1:
                  f"{slot.label}: {where}", message, template=slot.origin, path=rule["path"], rule=kind, **extra)
 
     def hard_rules(self, label: str, target: str, body: dict) -> None:
-        """Что шаблоном не выразить: у значения или границы есть единица, границы по порядку, значение в границах."""
+        """Что шаблоном не выразить: у значения или границы есть единица, границы по порядку, значение в границах;
+        блок карточки (bib, bib_en, bib_by) — только у записи вида document (литература 4.1)."""
+        if target != "link" and body.get("kind") != "document":
+            for name in ("bib", "bib_en", "bib_by"):
+                if name in body:
+                    self.add("violation", "schema", f"{label}: {name}",
+                             f"{name} belongs to a record of kind document only, not {body.get('kind')!r}.",
+                             field=name, kind=body.get("kind"))
         for path in VALUES[target]:
             for where, v in canon.values_at(body, path):
                 if not isinstance(v, dict):

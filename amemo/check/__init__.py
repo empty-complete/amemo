@@ -170,6 +170,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
     batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal)
+    _no_cards_yet(batch, report)
     # виды кристалла: разрешённые и личные (план 2026-12-14-amemo-team-work, решения c и d) — тот же отказ на сервере
     # и на устройстве без сети
     team_kinds.check(conn, batch, report, crystal=crystal, agent=agent)
@@ -213,6 +214,19 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, prop
         report.add(1, "violation", "record_error", _where(str(e), batch), f"The batch is not written: {e}",
                    error=str(e))
     return _reject(conn, report, batch, levels, degraded=degraded, agent=agent, activity=activity, reason=reason)
+
+
+def _no_cards_yet(batch: Batch, report: Report) -> None:
+    """Временно, до правил карточки (план литературы, lit-12a → lit-12b): тело с bib, bib_en или bib_by отклоняется —
+    служба ещё не ставит название и происхождение карточки. Задвижку снимает lit-12b."""
+    for item in batch.items:
+        for name in BIB_FIELDS:
+            if isinstance(item.payload, dict) and name in item.payload:
+                report.add(1, "violation", "schema", f"{item.label}: {name}",
+                           f"{name}: document cards are not written yet")
+
+
+BIB_FIELDS = ("bib", "bib_en", "bib_by")
 
 
 def _check_call(conn, proposals: Sequence, links: Sequence, activity) -> None:
