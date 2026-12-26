@@ -126,7 +126,18 @@ test("«Закрыть прежние» waits for the tokens: a failed list says
       const body = (await request.json()) as { close?: string[] };
       close.push(body.close ?? []);
       return HttpResponse.json(
-        { id: "0193b7c2-0000-7000-8000-00000000e009", member: BORIS, code: "c0de", link: null },
+        {
+          id: "0193b7c2-0000-7000-8000-00000000e009",
+          role: null,
+          member: BORIS,
+          created_by: ME,
+          created_at: "2026-12-26T10:00:00Z",
+          expires_at: "2026-12-27T10:00:00Z",
+          used_at: null,
+          used_by: null,
+          code: "c0de",
+          link: null,
+        },
         { status: 201 },
       );
     }),

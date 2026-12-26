@@ -66,7 +66,7 @@ test("at «Приглашают: администраторы» a member sees wh
   await renderWithApp(<TeamSection place={{ kind: "remote", crystal: TEAM }} teamRole="member" me={BORIS} />);
   expect(await screen.findByText(W.members_admin_only)).toBeInTheDocument();
   expect(screen.queryByRole("region", { name: W.invitations })).not.toBeInTheDocument();
-  expect(screen.getByRole("region", { name: W.my_devices })).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: W.my_devices })).toBeInTheDocument();
 });
 
 test("removal: the box «Вошли за 7 дней» is on and takes those people too", async () => {

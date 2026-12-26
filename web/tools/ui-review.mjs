@@ -3208,7 +3208,10 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    await page.locator(".teamsec").getByText(t("team.section.who_invites")).first().waitFor();
+    await page
+      .locator(".teamsec")
+      .getByRole("combobox", { name: t("team.section.who_invites") })
+      .waitFor();
     await page.waitForTimeout(500);
     await shot(page, "90-team-invites");
     await page
@@ -3229,7 +3232,10 @@ const scenes = {
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: t("team.team_open") }).click();
-    await page.locator(".teamsec").getByText(t("team.section.who_invites")).first().waitFor();
+    await page
+      .locator(".teamsec")
+      .getByRole("combobox", { name: t("team.section.who_invites") })
+      .waitFor();
     await page
       .locator(".teamsec")
       .getByRole("button", { name: t("team.section.remove"), exact: true })

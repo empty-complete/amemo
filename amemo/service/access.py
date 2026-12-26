@@ -273,7 +273,8 @@ FEATURES: dict[str, tuple[str, str]] = {
     "crystals_edit": ("POST", f"{V}/crystals"), "crystals_move": ("POST", f"{V}/crystals/{{id}}/atoms"),
     "kinds_edit": ("PUT", f"{V}/packs/mine/templates/{{code}}"), "bundles_import": ("POST", f"{V}/bundles/import"),
     "migrations": ("POST", f"{V}/migrations"), "updates": ("GET", f"{V}/updates"), "backups": ("GET", f"{V}/backups"),
-    "team_admin": ("GET", f"{V}/team/members"), "team_log": ("GET", f"{V}/team/log"),
+    "team_admin": ("PATCH", f"{V}/team/members/{{uid}}"),   # GET members — и участнику: свои приглашённые
+    "team_log": ("GET", f"{V}/team/log"),
     "remotes": ("POST", f"{V}/remotes"), "sync": ("POST", f"{V}/crystals/{{id}}/sync"),
     "publish": ("POST", f"{V}/crystals/{{id}}/publish"), "documents": ("GET", f"{V}/settings/documents"),
 }
