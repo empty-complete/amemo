@@ -82,6 +82,12 @@ function Row({ row, labels, crystalName }: { row: NewsRow; labels: boolean; crys
               person={row.by.uid ? { uid: row.by.uid, name: row.by.name } : undefined}
               lang={lang}
             />
+          ) : row.by.uid && row.by.name ? (
+            <Author
+              agent={row.by.agent}
+              person={{ uid: row.by.uid, name: row.by.name, num: row.by.num, label: row.by.label }}
+              lang={lang}
+            />
           ) : (
             <span>{who}</span>
           )}

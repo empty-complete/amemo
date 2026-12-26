@@ -1,0 +1,114 @@
+// «В сети» (lit-28): П5.27 on the screen — a set of 40 cards shows one line per recipient and one button; no request
+// with search goes out before «Искать»; the result is a list with ticks, sure matches ticked, and one «Принять».
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
+import { server } from "../../mocks/node";
+import { renderWithApp } from "../../test/render";
+import { Lookup } from "./Lookup";
+
+const JOB = "0193b7c2-5e1a-7d40-9f2e-0000000000b1";
+const card = (i: number) => `0193b7c2-5e1a-7d40-9f2e-${String(i).padStart(12, "0")}`;
+const CARDS = Array.from({ length: 40 }, (_, i) => card(i + 1));
+const job = (state: string) => ({
+  id: JOB,
+  kind: "lookup",
+  state,
+  total: 40,
+  done: 40,
+  failed: 0,
+  started_at: "2026-12-26T10:00:00Z",
+  stopped_at: null,
+  finished_at: null,
+});
+const candidate = (i: number, isSure: boolean) => ({
+  csl: { title: `Work ${i}` },
+  line: `Author A. Work ${i}. Journal. 2020.`,
+  score: isSure ? 100 : 40,
+  sure: isSure,
+});
+
+function mock(asked: unknown[]) {
+  server.use(
+    http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
+    http.post("/api/v1/documents/lookup", async ({ request }) => {
+      const body = (await request.json()) as { cards?: string[]; search?: boolean; job?: string };
+      asked.push(body);
+      if (body.job || body.search)
+        return HttpResponse.json({
+          job: job("done"),
+          results: CARDS.map((c, i) => ({
+            card: c,
+            label: { ru: `Работа ${i}` },
+            state: i < 38 ? "found" : "nothing",
+            to: i < 34 ? "doi" : i < 37 ? "arxiv" : "title",
+            candidates: i < 38 ? [candidate(i, i % 2 === 0)] : [],
+          })),
+        });
+      return HttpResponse.json({
+        recipients: [
+          { to: "doi", count: 34 },
+          { to: "arxiv", count: 3 },
+          { to: "title", count: 3 },
+        ],
+        cards: 40,
+      });
+    }),
+    http.post("/api/v1/documents/lookup/apply", async ({ request }) => {
+      asked.push(await request.json());
+      return HttpResponse.json({ written: 19, proposals: 0, skipped: 0, cards: [] });
+    }),
+  );
+}
+
+test("p5_27 a set names one line per recipient, sends nothing before Search and accepts the ticked rows", async () => {
+  const asked: unknown[] = [];
+  mock(asked);
+  const closed = vi.fn();
+  renderWithApp(<Lookup cards={CARDS} onClose={closed} />);
+  expect(await screen.findByText("34 DOI уйдут на doi.org и в его реестр.")).toBeInTheDocument();
+  expect(screen.getByText("3 номера уйдут в arXiv.")).toBeInTheDocument();
+  expect(screen.getByText("3 названия уйдут в Crossref.")).toBeInTheDocument();
+  expect(screen.queryByText(/OpenLibrary/)).toBeNull();
+  expect(asked).toEqual([{ cards: CARDS }]);
+  await userEvent.click(screen.getByRole("button", { name: "Искать" }));
+  const accept = await screen.findByRole("button", { name: "Принять" });
+  expect(screen.getAllByRole("checkbox")).toHaveLength(38);
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(19);
+  await userEvent.click(accept);
+  await waitFor(() => expect(closed).toHaveBeenCalled());
+  const apply = asked.at(-1) as { job: string; picks: { card: string; candidate: number }[] };
+  expect(apply.job).toBe(JOB);
+  expect(apply.picks).toHaveLength(19);
+  expect(apply.picks[0]).toEqual({ card: card(1), candidate: 0 });
+});
+
+test("one card with one sure match shows the reference line with Correct and Not this", async () => {
+  const asked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/documents/lookup", async ({ request }) => {
+      const body = (await request.json()) as { search?: boolean; job?: string };
+      asked.push(body);
+      if (!body.search && !body.job)
+        return HttpResponse.json({ recipients: [{ to: "doi", count: 1 }], cards: 1 });
+      return HttpResponse.json({
+        job: { ...job("done"), total: 1, done: 1 },
+        results: [
+          {
+            card: card(1),
+            label: {},
+            state: "found",
+            to: "doi",
+            candidates: [{ ...candidate(1, true), retracted: "10.1/n" }],
+          },
+        ],
+      });
+    }),
+  );
+  renderWithApp(<Lookup cards={[card(1)]} onClose={() => {}} />);
+  expect(await screen.findByText("DOI уйдёт на doi.org и в его реестр.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Искать" }));
+  expect(await screen.findByRole("button", { name: "Верно" })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Не то" })).toBeInTheDocument();
+  expect(screen.getByText("Отозвана")).toBeInTheDocument();
+});

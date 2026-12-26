@@ -12,8 +12,9 @@ import { IconButton } from "../../../ui/IconButton";
 import { InfoTip } from "../../../ui/InfoTip";
 import { Icon } from "../../../ui/icons";
 import { useCopy } from "../../../ui/useCopy";
-import { IDENTITY, isStale, type KeyState, keyError, type Identity as Shown } from "./api";
+import { IDENTITY, isStale, type KeyState, keyError, type Identity as Shown, withDoor } from "./api";
 import { Computers } from "./Computers";
+import { DoorCode } from "./DoorCode";
 import { EnterKey } from "./EnterKey";
 import { NewKey } from "./NewKey";
 import { SaveKey } from "./SaveKey";
@@ -44,7 +45,7 @@ export function Identity() {
     setNote(line);
   };
   const make = useMutation({
-    mutationFn: async () => data(await api.POST("/identity/make")),
+    mutationFn: () => withDoor(async () => data(await api.POST("/identity/make"))),
     onSuccess: (next) => settle(next, ""),
     // a key made in another tab: the row was out of date — read it again, say nothing
     onError: (e) => {
@@ -177,6 +178,7 @@ export function Identity() {
           setOpen("new");
         }}
       />
+      <DoorCode />
       <span role="status" className="muted settings__note">
         {copy.message || note || (make.error ? keyError(make.error, t) : "")}
       </span>

@@ -58,3 +58,11 @@ test("the same text, folded: no buttons; apart: only «Отменить»", asyn
   await userEvent.click(screen.getByRole("button", { name: V.act.undo }));
   await waitFor(() => expect(calls).toEqual([{ path: "different", body: { with: KIN, undo: true } }]));
 });
+
+test("folded by «Одна запись»: only «Разные записи» is left, and it takes the click back", async () => {
+  const calls = recordCalls();
+  await renderWithApp(<FamilyRows recordRef={ME} family={[member({ folded: true, found: "person" })]} />);
+  expect(screen.queryByRole("button", { name: V.act.one })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: V.act.different }));
+  await waitFor(() => expect(calls).toEqual([{ path: "different", body: { with: KIN } }]));
+});

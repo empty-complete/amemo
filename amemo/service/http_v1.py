@@ -263,14 +263,16 @@ def _journal(request: Request, result: dict, query: str, started: float) -> None
 
 def search(request: Request) -> JSONResponse:
     started, q = time.monotonic(), _q(request, "q")
+    quiet = request.query_params.get("quiet") == "1"
     with connection(request) as conn:
         result = api.search(conn, q, agent=request.state.agent, kind=_many(request, "kind"),
                             status=_many(request, "status"), entity_class=_many(request, "entity_class"),
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
-                            crystal=_q(request, "crystal"))
+                            crystal=_q(request, "crystal"), quiet=quiet)
         _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
-    _journal(request, result, q, started)
+    if not quiet:                       # quiet=1 (net-9): no retrieval row, no line of the query journal
+        _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
 
 
@@ -316,20 +318,23 @@ def get_folders(request: Request) -> JSONResponse:
 
 def list_records(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.record_list(conn, target=_q(request, "target"),
-                                            folder=_q(request, "folder"), kind=_many(request, "kind"),
-                                            status=_many(request, "status"), tag=_many(request, "tag"),
-                                            about=_q(request, "about"), limit=_q(request, "limit"),
-                                            cursor=_q(request, "cursor"), nested=_q(request, "nested"),
-                                            author=_q(request, "author"), owner=_owner(request),
-                                            crystal=_q(request, "crystal"), versions=_q(request, "versions")),
-                            headers=_deprecated(request))
+        result = api.record_list(conn, target=_q(request, "target"),
+                                 folder=_q(request, "folder"), kind=_many(request, "kind"),
+                                 status=_many(request, "status"), tag=_many(request, "tag"),
+                                 about=_q(request, "about"), limit=_q(request, "limit"),
+                                 cursor=_q(request, "cursor"), nested=_q(request, "nested"),
+                                 author=_q(request, "author"), owner=_owner(request),
+                                 crystal=_q(request, "crystal"), versions=_q(request, "versions"))
+        _people_names(request, conn, [(item.get("credit") or {}).get("person") for item in result.get("items") or []])
+        return JSONResponse(result, headers=_deprecated(request))
 
 
 def get_record(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.record(conn, request.path_params["ref"], revision=_q(request, "revision"),
-                                       agent=request.state.agent))
+        result = api.record(conn, request.path_params["ref"], revision=_q(request, "revision"),
+                            agent=request.state.agent)
+        _people_names(request, conn, [(result.get("credit") or {}).get("person")])
+        return JSONResponse(result)
 
 
 def get_history(request: Request) -> JSONResponse:
@@ -394,9 +399,10 @@ def get_graph_bridge(request: Request) -> JSONResponse:
 
 def get_changes(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.changes(conn, since=_q(request, "since"), until=_q(request, "until"),
-                                        who=_q(request, "who"), limit=_q(request, "limit"),
-                                        crystal=_q(request, "crystal")))
+        result = api.changes(conn, since=_q(request, "since"), until=_q(request, "until"),
+                             who=_q(request, "who"), limit=_q(request, "limit"), crystal=_q(request, "crystal"))
+        _people_names(request, conn, [e.get("person") for e in result.get("events") or []])
+        return JSONResponse(result)
 
 
 def get_object(request: Request) -> JSONResponse:
@@ -1039,9 +1045,11 @@ async def put_crystal_kinds(request: Request) -> JSONResponse:
 
 def get_crystal_news(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.crystal_news(conn, request.path_params["id"], owner=_owner(request),
-                                             agent=request.state.agent, everything=_q(request, "all"),
-                                             topic=_q(request, "topic"), limit=_q(request, "limit")))
+        result = api.crystal_news(conn, request.path_params["id"], owner=_owner(request),
+                                  agent=request.state.agent, everything=_q(request, "all"),
+                                  topic=_q(request, "topic"), limit=_q(request, "limit"))
+        _people_names(request, conn, [e.get("by") for e in result.get("events") or [] if isinstance(e, dict)])
+        return JSONResponse(result)
 
 
 async def post_crystal_read(request: Request) -> JSONResponse:

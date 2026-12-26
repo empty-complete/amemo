@@ -558,6 +558,22 @@ One record that two servers hold (one bundle on both, or a record published into
 «Отметка: есть и в кристалле …») is one row in a member's amemo while the texts are equal; different texts show both
 rows until the person says «Одна запись» or «Разные записи».
 
+## Keeping a crystal in brief
+
+A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
+stay, but no copy of the records is made on the member's computer. The choice is in the connect window («Хранить:
+целиком · кратко», in full by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+
+- A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
+  других» are each one click, and only that click reaches the server.
+- The server sees what such a member opens and searches, and when. A search asks with `quiet=1`, so this server writes
+  no retrieval row and no line of the query journal for it; an older or a changed server may still record it.
+- An opened record is kept on the member's computer as a page (at most 200 a crystal, 1.5 MiB each, the oldest goes).
+  A page is not a record: it is in no search, map, hint, chat or backup, and it is removed when the crystal is kept in
+  full again or disconnected.
+- «Своя версия» takes the text of a page into a personal crystal. Links to records that are not on the computer and
+  sources whose files are not there are named before anything is written.
+- When the server cannot be reached, the kept pages and «Недавние» are still read; everything else says «Нет связи».
 ### Who edits
 
 When a member opens the editor of a record of the cloud crystal (the pencil), the others see «Анна правит» on that

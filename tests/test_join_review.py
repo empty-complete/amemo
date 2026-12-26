@@ -201,7 +201,7 @@ def test_a_device_link_for_another_id_connects_with_one_press_and_takes_that_id(
     made = team.invite(kb, member=boris)
     seen = api.remote_preview(pg2, agent="person:gleb", url=URL, code=made["code"])
     assert seen["member"]["uid"] == boris and before != boris
-    api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"])
+    api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"], member=boris)
     assert identity.show(pg2, "person:gleb")["uid"] == boris
     assert pg2.execute("SELECT count(*) FROM person WHERE uid = %s", (before,)).fetchone()[0] == 0
     assert str(pg2.execute("SELECT member FROM remote").fetchone()[0]) == boris
@@ -275,3 +275,17 @@ def test_the_own_name_with_a_hidden_character_is_refused_at_home(local):  # noqa
     joined = "Анна \U0001f469\u200d\U0001f4bb"             # an emoji made of two: its joiner is honest
     kept = local.patch(f"{V1}/identity", json={"name": joined}, headers=PERSON)
     assert kept.status_code == 200 and kept.json()["name"] == joined
+
+
+def test_the_app_adopts_only_the_id_the_window_showed(server_, world, kb, pg2, monkeypatch):
+    """people-repairs-1: «Подключить» берёт id приглашения устройства, только если окно показало «Вы там» с этим id;
+    свежий предпросмотр, назвавший другой (или окно не показало ничего), — identity_mismatch, код цел."""
+    http = server_()
+    db.prepare(pg2)
+    monkeypatch.setattr(remote, "_request", _through(http))
+    before = identity.show(pg2, "person:gleb")["uid"]
+    made = team.invite(kb, member=world["member"]["uid"])
+    with pytest.raises(remote.RemoteError) as refused:
+        api.remote_connect(pg2, agent="person:gleb", url=URL, code=made["code"], member=None)
+    assert refused.value.code == "identity_mismatch"
+    assert _unused(kb, made) and identity.show(pg2, "person:gleb")["uid"] == before

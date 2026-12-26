@@ -1920,7 +1920,7 @@ class BundleManifest(ConfiguredBaseModel):
 
     @field_validator('format')
     def pattern_format(cls, v):
-        pattern=re.compile(r"^amem\.bundle/[123]$")
+        pattern=re.compile(r"^amem\.bundle/[1234]$")
         if isinstance(v, list):
             for element in v:
                 if isinstance(element, str) and not pattern.fullmatch(element):

@@ -839,7 +839,7 @@
           "type": "string"
         },
         "format": {
-          "pattern": "^amem\\.bundle/[123]$",
+          "pattern": "^amem\\.bundle/[1234]$",
           "type": "string"
         },
         "packs": {

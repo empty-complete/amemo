@@ -706,6 +706,8 @@ class _Apply:
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
         self.touched: set[uuid.UUID] = set()  # local rows whose record or text this page changed (family.settle)
+        got = conn.execute("SELECT complete FROM remote WHERE id = %s", (remote.id,)).fetchone()
+        self.complete = bool(got and got[0])   # false — первое полное чтение (net-11, «без подписи»)
 
     def agent(self, server_agent: str | None) -> str | None:
         """Локальное имя агента сервера: человек, у которого здесь своё имя (сам участник), — оно; имя, занятое здесь
@@ -736,6 +738,9 @@ class _Apply:
             elif taken is not None and (uid is None or taken[0] != uid):
                 # имя занято здесь другим человеком (или человек сервера неизвестен): не выдавать чужое за своё
                 local = f"{server_agent}.{uid.hex[:8] if uid else self.remote.name}"
+        return self._agent_row(local, server_agent)
+
+    def _agent_row(self, local, server_agent):
         if len(local) > 200:
             raise SyncError(f"agent {server_agent!r}: not a name")
         try:
@@ -964,14 +969,37 @@ class _Apply:
         if writer and writer.startswith("person:"):
             person = credit.get("person")
             uid = _uuid(person["uid"], "credit.person.uid") if person else None
-            writer = self._local_agent(writer, uid)
+            server_writer, writer = writer, self._local_agent(writer, uid)
+            if uid is not None and self._elsewhere(d, local, uid, writer, new=new):
+                # текст под моим uid без признаков, что он мой: не в «Моих» — та же форма, что у имени, занятого
+                # другим (решается для каждой ревизии, а не раз на имя)
+                writer = self._agent_row(f"{server_writer}.{uid.hex[:8]}", server_writer)
         credits.save(self.conn, local, {**credit, "writer": writer})
 
-    def _signatures(self, d: dict, local) -> None:
-        """net-11: подписи текста из документа ревизии хранятся как пришли (проверка — вторая половина части)."""
+    def _elsewhere(self, d: dict, local, uid, writer, *, new: bool) -> bool:
+        """net-11, «Текст под моим uid»: writer — мой местный агент, а ревизия пришла обменом без признаков, что она
+        моя. Ревизия, записанная здесь (не new и без прежнего решения), — моя. Решение — строка none, why elsewhere."""
+        from . import text_signatures
+        own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone()
+        if own is None or own[0] != writer:
+            return False
+        if not new and not text_signatures.is_elsewhere(self.conn, local):
+            return False
+        if text_signatures.elsewhere(self.conn, self.remote.crystal, local, uid=uid, changeset=d.get("changeset"),
+                                     recorded_at=d.get("recorded_at")):
+            text_signatures.mark_elsewhere(self.conn, local, uid)
+            return True
+        text_signatures.clear_elsewhere(self.conn, local)
+        return False
+
+    def _signatures(self, d: dict, local, *, new: bool = False) -> None:
+        """net-11: подписи текста из документа ревизии хранятся и проверяются; новая ревизия без подписи — строка
+        none («без подписи»), если id человека здесь уже был (решается один раз, при получении)."""
+        from . import text_signatures
         if d.get("signatures"):
-            from . import text_signatures
             text_signatures.take(self.conn, local, d["signatures"])
+        if new:
+            text_signatures.unsigned(self.conn, self.remote.crystal, local, complete=self.complete)
 
     def revision(self, d: dict) -> None:
         wire = _uuid(d["id"], "revision.id")
@@ -999,8 +1027,8 @@ class _Apply:
                                   "WHERE id = %s", (d["review_state"], self.agent(d["reviewed_by"]),
                                                     d["reviewed_at"], local))
                 self.project(record_id)
-            self._credit(d, local)
             self._signatures(d, local)
+            self._credit(d, local)
             self.known(local, "revision")
             page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
             return
@@ -1045,8 +1073,8 @@ class _Apply:
             self.conn.execute('DELETE FROM revision_ontology WHERE revision=%s', (local,))
         else:
             self.conn.execute('UPDATE revision_ontology SET snapshot=%s WHERE revision=%s', (d['ontology'], local))
+        self._signatures(d, local, new=True)
         self._credit(d, local, new=True)
-        self._signatures(d, local)
         if d.get("verbatim"):
             self.conn.execute("INSERT INTO revision_verbatim (revision_id, target, strings) VALUES (%s, 'atom', %s)",
                               (local, Jsonb(d["verbatim"])))
@@ -2263,6 +2291,7 @@ def _signed_here(conn, ids, unit_id, revs, body: dict, got: dict) -> None:
     которые сервер сохранил (kept), хранятся и у своей ревизии: потерянная правка уйдёт с той же ролью."""
     from . import text_signatures
     text_signatures.written(conn, unit_id, "sent")
+    text_signatures.reclaim(conn)                          # запоздавшая строка sent возвращает текст в «Мои»
     kept = got.get("signatures") if isinstance(got.get("signatures"), dict) else {}
     by_wire = {str(ids.revision_wire(r)): r for r in revs}
     for record in body.get("records") or []:
@@ -2748,6 +2777,12 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
     remote = get(conn, name)
     sent, skipped, failed = [], [], []
     lost = lost_records(conn, remote)
+    # a retired record is never queued again (queue_units, _withdrawn once its known row is gone): it stays lost and
+    # only here, named in skipped, so nothing promises that a later exchange sends it
+    retired = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND status = 'deprecated'",
+                                          (lost,)).fetchall()} if lost else set()
+    skipped += [f"atm:{a}" for a in lost if a in retired]
+    lost = [a for a in lost if a not in retired]
     links = lost_links(conn, remote)
     if lost or links:
         # whole records and links the server lost: they become unsent again (their rows, revisions and links stay as
@@ -3765,7 +3800,12 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
                 "SELECT DISTINCT p.crystal FROM version_pair p WHERE p.mine = %s AND p.crystal <> %s "
                 "AND p.cloud IS NOT NULL AND p.different IS NULL", (a, remote.crystal)) if c in names]
             if family.marks_for(conn, a, remote.crystal):
-                out["same"] = sorted(also)
+                # the own mark of a record that lay in another cloud crystal names that crystal too
+                also += [names[c] for (c,) in conn.execute(
+                    f"SELECT DISTINCT cr.id FROM crystal_log l JOIN crystal cr ON cr.id IN (l.crystal, l.source) "
+                    f"WHERE l.atom_id = %s AND cr.id <> %s AND {family.store.CLOUD_CRYSTAL}", (a, remote.crystal))
+                    if c in names]
+                out["same"] = sorted(set(also))
         if refers:
             out["refers"] = [f"atm:{t}" for t in sorted(targets(a), key=str)]
         return out
