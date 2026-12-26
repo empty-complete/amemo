@@ -257,7 +257,8 @@ def test_a_file_chosen_as_a_link_is_not_uploaded_by_send_files_later(kb, store, 
     atom = card(kb, store, docs, {"type": "report", "title": "A file meant as a link"},
                 file=pdf(docs, "link.pdf", "A file meant as a link."))
     zotero.window = "always"
-    result = send.send(kb, store, files="linked", base=zotero.base)
+    with zotero.sending():
+        result = send.send(kb, store, files="linked", base=zotero.base)
     assert result["not_linked"] == 1                                      # no Windows path here
     assert kb.execute("SELECT file FROM zotero_sent WHERE atom_id = %s", (atom,)).fetchone()[0] == "none"
 
@@ -269,6 +270,8 @@ def test_send_files_uploads_again_into_the_attachment_that_is_there(kb, store, d
     card(kb, store, docs, {"type": "report", "title": "A file whose upload failed"},
          file=pdf(docs, "failed.pdf", "A file whose upload failed."))
     zotero.window, zotero.wrong_md5 = "always", True
-    assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 1
+    with zotero.sending():
+        assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 1
     zotero.wrong_md5 = False
-    assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
+    with zotero.sending():
+        assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
