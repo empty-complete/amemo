@@ -1,0 +1,89 @@
+{
+  "userID": 7350142,
+  "serverID": "5e1f0c2a-7b3d-4c9e-8a41-2d6f9b0e7c35",
+  "zoteroVersion": "10.0.11",
+  "schemaVersion": 44,
+  "libraryVersion": 120,
+  "collections": [
+    {"key": "C2D3E4F5", "version": 40, "data": {"name": "Фасады", "parentCollection": false}},
+    {"key": "C6D7E8F9", "version": 41, "data": {"name": "Reading list", "parentCollection": false}}
+  ],
+  "items": [
+    {"key": "A2B3C4D5", "version": 101, "data": {
+      "itemType": "journalArticle",
+      "title": "Тепловые мосты в навесных фасадах: опыт натурных замеров",
+      "creators": [{"creatorType": "author", "lastName": "Кравцова", "firstName": "Ирина"},
+                   {"creatorType": "author", "lastName": "Соломин", "firstName": "Пётр"}],
+      "publicationTitle": "Вестник условной строительной физики",
+      "volume": "14", "issue": "", "pages": "33-47", "date": "2021",
+      "DOI": "10.0000/fake.2021.0001", "language": "ru",
+      "tags": [{"tag": "фасады"}, {"tag": "теплотехника", "type": 1}],
+      "collections": ["C2D3E4F5"], "relations": {},
+      "dateAdded": "2026-03-02T09:14:00Z", "dateModified": "2026-03-02T09:20:00Z"}},
+    {"key": "P2Q3R4S5", "version": 102, "data": {
+      "itemType": "attachment", "parentItem": "A2B3C4D5", "linkMode": "imported_file",
+      "title": "Full Text PDF", "contentType": "application/pdf",
+      "filename": "Kravtsova 2021 - Тепловые мосты.pdf",
+      "tags": [], "relations": {},
+      "dateAdded": "2026-03-02T09:15:00Z", "dateModified": "2026-03-02T09:15:00Z"}},
+    {"key": "N2N3N4N5", "version": 103, "data": {
+      "itemType": "note", "parentItem": "A2B3C4D5",
+      "note": "<p>Сравнить с таблицей 2 из второй главы.</p>",
+      "tags": [], "relations": {},
+      "dateAdded": "2026-03-03T10:00:00Z", "dateModified": "2026-03-03T10:00:00Z"}},
+    {"key": "H2J3K4L5", "version": 104, "data": {
+      "itemType": "annotation", "parentItem": "P2Q3R4S5", "annotationType": "highlight",
+      "annotationText": "потери через кронштейны достигают трети",
+      "annotationComment": "главная цифра", "annotationColor": "#ffd400",
+      "annotationPageLabel": "34", "annotationSortIndex": "00001|000120|00210",
+      "annotationPosition": "{\"pageIndex\":1,\"rects\":[[72.0,601.5,410.2,615.0]]}",
+      "annotationAuthorName": "", "tags": [], "relations": {},
+      "dateAdded": "2026-03-03T10:05:00Z", "dateModified": "2026-03-03T10:05:00Z"}},
+    {"key": "U2V3W4X5", "version": 105, "data": {
+      "itemType": "annotation", "parentItem": "P2Q3R4S5", "annotationType": "underline",
+      "annotationText": "замеры шли в январе", "annotationComment": "",
+      "annotationColor": "#2ea8e5", "annotationPageLabel": "35",
+      "annotationSortIndex": "00002|000040|00120",
+      "annotationPosition": "{\"pageIndex\":2,\"rects\":[[72.0,700.0,250.0,712.0]]}",
+      "tags": [], "relations": {},
+      "dateAdded": "2026-03-03T10:06:00Z", "dateModified": "2026-03-03T10:06:00Z"}},
+    {"key": "B2C3D4E5", "version": 106, "data": {
+      "itemType": "book", "title": "Stone and Glass: A Field Guide",
+      "creators": [{"creatorType": "author", "lastName": "Ellery", "firstName": "Martin"}],
+      "publisher": "Northwind Press", "place": "Leeds", "date": "2019",
+      "ISBN": "978-0-00-000000-2", "numPages": "212", "edition": "", "language": "en",
+      "tags": [{"tag": "glass"}], "collections": ["C6D7E8F9"], "relations": {},
+      "dateAdded": "2026-04-11T08:00:00Z", "dateModified": "2026-04-11T08:00:00Z"}},
+    {"key": "E2F3G4H5", "version": 107, "data": {
+      "itemType": "attachment", "parentItem": "B2C3D4E5", "linkMode": "imported_url",
+      "title": "EPUB", "url": "https://example.org/stone-and-glass.epub",
+      "accessDate": "2026-04-11T08:01:00Z", "contentType": "application/epub+zip",
+      "filename": "Ellery - Stone and Glass.epub", "tags": [], "relations": {},
+      "dateAdded": "2026-04-11T08:01:00Z", "dateModified": "2026-04-11T08:01:00Z"}},
+    {"key": "R2S3T4U5", "version": 108, "data": {
+      "itemType": "report", "title": "Отчёт об испытаниях условного стеклопакета",
+      "creators": [{"creatorType": "author", "name": "Лаборатория условных испытаний"}],
+      "reportNumber": "17/2024", "institution": "Условный институт", "date": "2024-05",
+      "tags": [], "collections": ["C2D3E4F5"], "relations": {},
+      "dateAdded": "2026-05-20T12:00:00Z", "dateModified": "2026-05-20T12:00:00Z"}},
+    {"key": "K2L3M4N5", "version": 109, "data": {
+      "itemType": "attachment", "parentItem": "R2S3T4U5", "linkMode": "imported_file",
+      "title": "Отчёт.pdf", "contentType": "application/pdf", "filename": "otchet-17-2024.pdf",
+      "tags": [], "relations": {},
+      "dateAdded": "2026-05-20T12:01:00Z", "dateModified": "2026-05-20T12:01:00Z"}},
+    {"key": "W2X3Y4Z5", "version": 110, "data": {
+      "itemType": "attachment", "linkMode": "imported_file",
+      "title": "scan-07.pdf", "contentType": "application/pdf", "filename": "scan-07.pdf",
+      "tags": [], "collections": [], "relations": {},
+      "dateAdded": "2026-06-01T07:30:00Z", "dateModified": "2026-06-01T07:30:00Z"}},
+    {"key": "N6N7N8N9", "version": 111, "data": {
+      "itemType": "note", "note": "<p>Список на лето: две книги о стекле.</p>",
+      "tags": [], "collections": ["C6D7E8F9"], "relations": {},
+      "dateAdded": "2026-06-02T07:30:00Z", "dateModified": "2026-06-02T07:30:00Z"}},
+    {"key": "T2T3T4T5", "version": 112, "data": {
+      "itemType": "journalArticle", "title": "Черновик обзора, который убрали",
+      "creators": [{"creatorType": "author", "lastName": "Соломин", "firstName": "Пётр"}],
+      "date": "2020", "deleted": true, "tags": [], "collections": [], "relations": {},
+      "dateAdded": "2026-02-01T07:30:00Z", "dateModified": "2026-06-10T07:30:00Z"}}
+  ]
+}
