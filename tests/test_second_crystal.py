@@ -22,6 +22,14 @@ def test_a_record_of_another_cloud_crystal_is_never_moved_by_publishing():
     assert family.other_cloud([(mine, personal, False)], target) == []
 
 
+def test_the_records_already_there_reach_the_window_with_the_refusal():
+    from amemo.service import problems
+
+    there = [{"ref": f"atm:{uuid7()}", "label": "Насос"}]
+    p = problems.to_problem(sync.SyncError("already there", code="version_there", status=409, extra={"there": there}))
+    assert (p.status, p.code, p.extra["there"]) == (409, "version_there", there)
+
+
 # --- a database (GitHub runs these) ---
 
 
@@ -72,3 +80,44 @@ def test_publishing_the_own_version_into_a_second_crystal_keeps_the_first_row(tw
     was = b.conn.execute("SELECT status FROM atom WHERE id = %s", (c,)).fetchone()[0]
     b.conn.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (m,))
     assert b.conn.execute("SELECT crystal, status FROM atom WHERE id = %s", (c,)).fetchone() == (first, was)
+
+
+def test_the_preview_shows_records_already_there_apart_and_takes_the_others(two):
+    from amemo.versions import actions
+    from sync_support import doc
+
+    a, b = two["a"], two["b"]
+    c = _id(a.write(doc("Облачная запись")))
+    a.exchange()
+    b.exchange()
+    m = uuid.UUID(actions.own(b.conn, f"atm:{c}", {}, agent=b.agent)["ref"].split(":", 1)[1])
+    n = _id(b.write(doc("Новая своя"), crystal=None))
+    preview = sync.publish_preview(b.conn, b.name, [f"atm:{m}", f"atm:{n}"])
+    assert [r["ref"] for r in preview["there"]] == [f"atm:{m}"]
+    assert [r["ref"] for r in preview["records"]] == [f"atm:{n}"]
+    sync.publish(b.conn, b.name, [f"atm:{n}"], with_links=False, agent=b.agent, digest=preview["digest"])
+    with pytest.raises(sync.SyncError) as e:
+        sync.publish_preview(b.conn, b.name, [f"atm:{m}"])      # every record there: the refusal names them
+    assert e.value.code == "version_there" and [r["ref"] for r in e.value.extra["there"]] == [f"atm:{m}"]
+
+
+def test_the_summary_counts_records_also_in_another_crystal_and_the_different_texts(pg, monkeypatch):
+    from amemo import db
+    from versions_support import cloud_crystal, write
+
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    db.prepare(pg)
+    a, b = cloud_crystal(pg, "a"), cloud_crystal(pg, "b")
+    common, other = uuid7(), uuid7()
+    rows = []
+    for crystal, text, shared in ((a, "Насос", common), (b, "Насос", common), (a, "Кран", other),
+                                  (b, "Кран, правка", other)):
+        r = write(pg, {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "basis": "author"},
+                  crystal=crystal, agent="model:server", status="verified")
+        pg.execute("UPDATE atom SET origin = %s WHERE id = %s", (shared, r))
+        rows.append(r)
+    family.settle(pg, rows)
+    also = family.crystal_also(pg, a)
+    assert also["also"] == [{"crystal": {"id": str(b), "name": "b"}, "count": 2}]
+    assert also["also_differ"]["count"] == 1
+    assert [r["ref"] for r in also["also_differ"]["records"]] == [f"atm:{rows[2]}"]

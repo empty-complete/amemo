@@ -9950,6 +9950,10 @@ components:
           items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
         server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
         server_files: { type: boolean, description: "lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents" }
+        there:
+          type: array
+          description: "net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле: N» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there"
+          items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }
         already_there:
           type: array
           description: "Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave"
@@ -12474,6 +12478,29 @@ components:
             changed: { type: integer, minimum: 0 }
             newer: { type: integer, minimum: 0 }
             look: { type: integer, minimum: 0 }
+        also:
+          type: array
+          description: "Per other cloud crystal, how many live records of this one are in a family with a row there, not «Разные записи» (net-2): «Есть и в кристалле «X»: N»"
+          items:
+            type: object
+            required: [crystal, count]
+            properties:
+              crystal: { $ref: "#/components/schemas/CrystalRef" }
+              count: { type: integer, minimum: 0 }
+        also_differ:
+          type: object
+          description: "Of them, those whose present texts differ (net-2): «Текст другой: N», with up to 200 records for «Показать»; each pair is decided in «Версии»"
+          required: [count, records]
+          properties:
+            count: { type: integer, minimum: 0 }
+            records:
+              type: array
+              items:
+                type: object
+                required: [ref, label]
+                properties:
+                  ref: { type: string }
+                  label: { description: "The label of the record, a string or a text per language" }
         stamp: { type: string }
         synced_at: { type: [string, "null"], format: date-time }
         later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }

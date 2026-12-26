@@ -2997,6 +2997,8 @@
     "menu_own": "Own version",
     "open": "Versions and history",
     "icon": "Versions",
+    "other_text": "Different text in crystal “{{crystal}}”",
+    "also_in": "Also in crystal “{{crystal}}”",
     "icon_dot": "Versions: the cloud crystal has new changes",
     "filter": "Versions",
     "filter_any": "Any",
