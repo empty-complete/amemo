@@ -4,7 +4,7 @@
 // a time by a cursor.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ComponentType, type DragEvent, useState } from "react";
+import { type ComponentType, type DragEvent, lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -14,11 +14,14 @@ import { AddDocument } from "./AddDocument";
 import { addAll } from "./addBytes";
 import { DocumentRow } from "./DocumentRow";
 import { Filters } from "./Filters";
+import { isListFile } from "./importTypes";
 import { JobBar } from "./JobBar";
 import { SelectionBar } from "./SelectionBar";
 import { type DocumentFilter, type DocumentRowData, useDocuments } from "./useDocuments";
 import "./i18n/load";
 import "./documents.css";
+
+const Import = lazy(() => import("./Import"));
 
 /** What a top line may use from the first page of the list. */
 export type TopProps = { noCard: number };
@@ -75,6 +78,8 @@ export function DocumentsPage() {
   const clear = () => setChosen(new Map());
   const client = useQueryClient();
   const [over, setOver] = useState(false);
+  // a .bib, .ris or .json dropped on the page opens «Импорт» (lit-27); other files are added as documents
+  const [list, setList] = useState<File | null>(null);
   const dropped = useMutation({
     mutationFn: (files: File[]) => addAll(files, "drop"),
     onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
@@ -86,7 +91,11 @@ export function DocumentsPage() {
     e.preventDefault();
     setOver(false);
     const files = Array.from(e.dataTransfer.files);
-    if (files.length && owner) dropped.mutate(files);
+    if (!owner) return;
+    const lists = files.filter((f) => isListFile(f.name));
+    const rest = files.filter((f) => !isListFile(f.name));
+    if (lists[0]) setList(lists[0]);
+    if (rest.length) dropped.mutate(rest);
   };
   return (
     <section
@@ -108,6 +117,11 @@ export function DocumentsPage() {
       </header>
       {owner && TOP.map(({ path, Top }) => <Top key={path} noCard={docs.noCard} />)}
       {owner && <JobBar />}
+      {list && (
+        <Suspense fallback={null}>
+          <Import initial={list} onClose={() => setList(null)} />
+        </Suspense>
+      )}
       {owner && (
         <p className="docs-drop muted" aria-hidden={!over}>
           {t("docs.drop")}

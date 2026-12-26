@@ -1553,6 +1553,7 @@
       "external_source": "The source is a web page or a message: the place is not checked",
       "source_error": "Text extraction failed",
       "source_unchecked": "Source not checked",
+      "source_not_here": "File not here",
       "numbers_unchecked": "Nothing to check the numbers against: the sources have no fragment",
       "label_long": "The label is over 80 characters: put the claim in the text",
       "edition_filled": "The edition is filled in from the file",
@@ -1772,6 +1773,7 @@
       "version_conflict": "It changed. Open it again.",
       "version_moved": "The version changed. Open it again.",
       "version_there": "The version is already there.",
+      "cloud_elsewhere": "A record of another cloud crystal: publish your own version.",
       "role_forbidden": "Your role does not allow this.",
       "insufficient_scope": "This chat only reads.",
       "off_in_team": "Off on a team server.",
@@ -1833,8 +1835,14 @@
       "other_address": "The statement names another address.",
       "clock": "Check the computer clock.",
       "not_own": "This is not your key.",
+      "import_too_large": "The file is too large.",
+      "import_format": "This is not a .bib, .ris or .json file.",
+      "import_slow": "The file takes too long to read.",
       "export_changed": "The file was changed elsewhere.",
-      "not_yours": "Only the person who sent the file or an administrator can take it back."
+      "not_yours": "Only the person who sent the file or an administrator can take it back.",
+      "file_taken": "The author took the file back.",
+      "file_closed": "The file is closed.",
+      "not_sent": "The file is not in the cloud crystal."
     }
   },
   "roles": {
@@ -2361,7 +2369,10 @@
       "new_id": "New id: {{name}}",
       "save_key": "Save your private key",
       "later": "Later",
-      "mine": "Is “{{name}}” yours?"
+      "mine": "Is “{{name}}” yours?",
+      "accepted": "Accepted: {{crystal}}",
+      "asks": "Requests: {{count}}",
+      "made_on": "Your id was made on “{{name}}”. Is this you?"
     },
     "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",

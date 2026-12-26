@@ -349,7 +349,7 @@ class _Level2:
         if key not in self.labels:
             try:
                 file = objects.locate(self.conn, self.store, object_id, src["object_version"])
-            except (objects.ObjectError, OSError):
+            except (objects.ObjectError, objects.NotHere, OSError):  # no file here: the label from the card only
                 file = None
             self.labels[key] = cards.pdf_labels(file) if file is not None else None
         bib, span = None, None
@@ -387,6 +387,20 @@ class _Level2:
             self.texts[key] = (doc, got.ocr_unavailable)
         return self.texts[key]
 
+    def _witnessed(self, src: dict, quote) -> bool:
+        """A witness of a check that found this quote in this file stands somewhere here (source_witness)."""
+        if not isinstance(quote, str) or not quote:
+            return False
+        try:
+            from .. import witness
+            row = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                                    (src["object"], src["object_version"])).fetchone()
+            return bool(row and row[0]) and self.conn.execute(
+                "SELECT 1 FROM source_witness WHERE digest = %s AND quote_hash = %s AND verdict = ANY(%s) LIMIT 1",
+                (row[0], witness.quote_hash(quote), list(witness.FOUND))).fetchone() is not None
+        except (KeyError, TypeError, psycopg.Error):
+            return False
+
     def judge(self, i: int, src: dict, info, where: str, is_atom: bool) -> SourceCheck:
         kind, name, media_type = info
         p = place(src.get("selectors"), src.get("quote"))
@@ -420,7 +434,11 @@ class _Level2:
         except objects.NotHere:
             # ни копии, ни файла на месте, ни хранимого текста: итог no_file, а не ошибка хранилища. Запись модели
             # получает замечание: свидетельства сверки (lit-29 и дальше) у неё нет
-            if (self.agent or "").startswith("model:"):
+            if self._witnessed(src, p.quote):
+                # a witness of a check found this quote in this file elsewhere (lit-30b): a note, not a question
+                self.add("info", "source_not_here", where,
+                         f"The file «{name}» is not here; its author's check found the quote")
+            elif (self.agent or "").startswith("model:"):
                 self.add("warning", "source_unchecked", where,
                          f"The file «{name}» is not here and its text was never read: the place is not checked")
             return SourceCheck(i, "no_file", None, None)

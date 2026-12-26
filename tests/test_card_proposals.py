@@ -91,3 +91,19 @@ def test_the_same_open_proposal_is_not_added_twice(kb, store, docs):
     for _ in range(2):
         card_proposals.machine(kb, store, atom_id, {"title": "Метеостанции СССР"}, "agent", agent=PERSON)
     assert len(card_proposals.open_(kb, atom_id)["items"]) == 1
+
+
+def test_tags_with_a_colon_in_the_first_word_are_kept_in_the_form_the_record_accepts(kb, store, docs):
+    """cards-zotero-3: «status:read» made the whole body fail the rule of tags, and «Принять все» with it."""
+    import json
+    from amemo import cards
+    from amemo.ids import uuid7
+    assert [cards.tag(t) for t in ("status:read", "#фасады", "Physics::Optics", " ", "тема: стекло")] == [
+        "status/read", "фасады", "Physics//Optics", None, "тема/ стекло"]
+    atom_id = card(kb, store, docs, title="Метеостанции")
+    card_proposals.machine(kb, store, atom_id, {"title": "Метеостанции СССР"}, "zotero", agent=PERSON)
+    kb.execute("INSERT INTO card_proposal (id, atom_id, origin, fields) VALUES (%s, %s, 'zotero', %s)",
+               (uuid7(), atom_id, json.dumps({"tags": ["status:read", "фасады"]}, ensure_ascii=False)))
+    items = card_proposals.open_(kb, atom_id)["items"]
+    assert card_proposals.accept(kb, store, [{"id": p["id"]} for p in items], agent=PERSON)["accepted"] == 2
+    assert current(kb, atom_id)["tags"] == ["status/read", "фасады"]

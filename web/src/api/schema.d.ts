@@ -262,6 +262,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/import/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview of «Импорт» (literature 8.2): the bytes of a .bib, .ris or CSL-JSON file; amemo finds the format and the encoding (encoding — the person's choice of the menu «Кодировка»). Nothing is written. 413 import_too_large, 422 import_format or import_slow. Only the person of this amemo; off on a team server */
+        post: operations["inspectReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. Only the person of this amemo */
+        post: operations["runReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/import/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo an import as one: its new cards leave, the fields it filled come back, its open proposals are declined. A later edit of the person is not undone (skipped). Only the person of this amemo */
+        post: operations["undoReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/styles/restore": {
         parameters: {
             query?: never;
@@ -5546,6 +5597,45 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/objects/{id}/versions/{n}/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Открыть» a file of a cloud crystal (lit-31): the bytes come from the server into the view cache (at most 1 GB, not a copy), checked against the digest before anything opens them; then the content address gives them. Taken back — 404 file_taken; closed to the person — 403 file_closed; another file — 409 other_file. Only a person. Off on a team server */
+        post: operations["viewCloudFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/taken": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Убрать» or «Оставить» after «Автор забрал файл: N» (lit-31): remove true takes the copies of the taken versions out of the store, false keeps them; the line goes in both cases. Only the person's own press removes a copy. Only a person. Off on a team server */
+        post: operations["settleTakenFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}/files/{digest}": {
         parameters: {
             query?: never;
@@ -7332,7 +7422,7 @@ export interface components {
             manage: boolean;
             archived: boolean;
             /** @enum {string|null} */
-            state?: "copy" | "in_place" | "not_found" | "no_place" | null;
+            state?: "copy" | "in_place" | "not_found" | "no_place" | "in_cloud" | null;
             digest?: string | null;
         };
         DocumentAdded: {
@@ -8415,6 +8505,8 @@ export interface components {
                 /** @description The number of that log row */
                 joined: number | null;
                 name: string | null;
+                /** @description Requests for access that wait for an answer (feature ask, net-14; the point «Заявки: N») */
+                asks?: number;
             };
         };
         /** @description Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
@@ -9401,6 +9493,8 @@ export interface components {
                 joined: number | null;
                 /** @description The name of that person */
                 name: string | null;
+                /** @description Administrator only (feature ask, net-14): requests for access that wait for an answer (the point «Заявки: N») */
+                asks?: number;
                 /** @description Administrator only (feature keys): ids that wait for the administrator (the point «Новый id») */
                 ids?: {
                     waiting?: number;
@@ -9949,6 +10043,14 @@ export interface components {
             edition?: string;
             /** Format: date-time */
             checked_at?: string;
+            /** @description lit-31 (literature 10.6): the witness of a check shown at the source in a cloud crystal: own first, else the newest. by — the author of the record or another member; name and at — «Анна, 21 декабря» */
+            witness?: {
+                /** @enum {string} */
+                by: "author" | "member";
+                name: string | null;
+                /** Format: date-time */
+                at: string;
+            };
         };
         AttachmentView: {
             /** @description obj:<UUID> файла */
@@ -10383,10 +10485,10 @@ export interface components {
             recorded_at: string;
             cited_by?: number;
             /**
-             * @description Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
+             * @description in_cloud (lit-31): a file of a cloud crystal that is not here, or only in the view cache. Где файл версии на этом компьютере: копия в хранилище, файл с тем же содержимым в папке документов или нигде. Только в GET /objects/{id} и только у версии файла
              * @enum {string|null}
              */
-            state?: "copy" | "in_place" | "not_found" | "no_place" | null;
+            state?: "copy" | "in_place" | "not_found" | "no_place" | "in_cloud" | null;
         };
         ObjectView: {
             id: string;
@@ -10416,6 +10518,19 @@ export interface components {
             cited_by?: components["schemas"]["ObjectCitation"][];
             /** @description У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки */
             agents?: boolean;
+            /** @description lit-31: a file of a cloud crystal. stored — the server holds the bytes of the last version; mine — sent from this computer; sender — the author of the first record that cites it (null when mine); may_take_back — «Забрать файл» (the sender or an administrator); cached — the bytes are in the view cache; taken — versions the author took back of which this computer keeps a copy («Автор забрал файл: N») */
+            cloud?: {
+                crystal: string | null;
+                /** Format: uuid */
+                crystal_id: string | null;
+                remote: string;
+                stored: boolean;
+                mine: boolean;
+                sender: string | null;
+                may_take_back: boolean;
+                cached: boolean;
+                taken: number;
+            };
             /** @description У файла (lit-19): карточки, которые держат его своим источником; part — диапазон страниц файла («Ещё документ»), short — короткая ссылка */
             cards?: {
                 id: string;
@@ -11890,6 +12005,8 @@ export interface components {
             dot: boolean;
             /** @description A cloud row: the rows of other cloud crystals that are the same record (net-2) */
             family?: components["schemas"]["FamilyMember"][];
+            /** @description The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others */
+            held?: string[];
             exposes?: components["schemas"]["VersionExposure"];
             can: {
                 update: boolean;
@@ -12154,6 +12271,44 @@ export interface components {
             mime: string;
             count: number;
         };
+        ImportUnread: {
+            /** @description the line of the file where the entry starts (CSL-JSON: the number of the item) */
+            line: number;
+            /** @enum {string} */
+            reason: "broken" | "too_long" | "too_many" | "empty" | "refused";
+        };
+        ImportPreview: {
+            /** @enum {string} */
+            format: "bibtex" | "ris" | "csl";
+            /** @enum {string} */
+            encoding: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+            entries: number;
+            new: number;
+            known: number;
+            /** @description paths of files the list names; none is opened */
+            files: number;
+            unread: components["schemas"]["ImportUnread"][];
+            unread_count: number;
+            first: {
+                line: number;
+                title: string;
+                authors: string[];
+                year?: number | null;
+                type: string;
+            }[];
+        };
+        ImportDone: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            format: "bibtex" | "ris" | "csl";
+            encoding: string;
+            added: number;
+            proposals: number;
+            known: number;
+            unread: components["schemas"]["ImportUnread"][];
+            unread_count: number;
+        };
         ExportFileRemembered: {
             /** Format: uuid */
             id: string;
@@ -12373,6 +12528,8 @@ export interface components {
                 changed: number;
                 newer: number;
                 look: number;
+                /** @description The own cards counted in look, up to 200: listed under «Показать», each opens its versions (literature 10.9). Absent when look is 0 and from an older service */
+                look_cards?: components["schemas"]["RefLabel"][];
             };
             stamp: string;
             /** Format: date-time */
@@ -12984,6 +13141,96 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    inspectReferenceImport: {
+        parameters: {
+            query?: {
+                name?: string;
+                encoding?: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    runReferenceImport: {
+        parameters: {
+            query?: {
+                name?: string;
+                encoding?: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDone"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoReferenceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        undone: number;
+                        skipped: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -18461,7 +18708,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        state: null | ("copy" | "in_place" | "not_found" | "no_place");
+                        state: null | ("copy" | "in_place" | "not_found" | "no_place" | "in_cloud");
                     };
                 };
             };
@@ -19055,6 +19302,10 @@ export interface operations {
                      * @enum {string}
                      */
                     answer?: "edition";
+                    /** @description With answer edition: which value stays where the two cards hold different values (the conflicts of the merge preview); without it such cards answer 409 merge_choice_required and nothing is written */
+                    choices?: {
+                        [key: string]: "survivor" | "retired";
+                    };
                 };
             };
         };
@@ -23152,6 +23403,64 @@ export interface operations {
                 content: {
                     "application/json": {
                         [key: string]: unknown;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    viewCloudFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "in_cloud" | "copy" | "in_place" | "no_place";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    settleTakenFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    remove: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        removed: number;
                     };
                 };
             };

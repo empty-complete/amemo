@@ -7,7 +7,8 @@ from amemo.check import Proposal
 
 pytest_plugins = ["test_service_write"]
 PERSON = "person:ann"
-TEXT = "Ветровая нагрузка на фасад определяется по своду правил, страница {n}."
+# Latin letters: the built-in font of insert_text has no Cyrillic, such a page reads back as dots
+TEXT = "The wind load on the facade is found by the code of rules, page {n}."
 
 
 def pdf(path, pages=3, labels=None):
@@ -47,6 +48,7 @@ def test_p7_2_the_check_writes_the_printed_page_into_the_selector_label(kb, stor
 
     def note(version, page):
         return {"ref": f"@n{page}", "kind": "note", "label": {"ru": f"Заметка {page}"},
+                "summary_plain": {"ru": f"Ветровая нагрузка, страница {page}."},
                 "sources": [{"object": f"obj:{version.object_id}", "object_version": version.n,
                              "digest": version.digest, "selectors": [{"type": "page", "value": str(page)}],
                              "quote": TEXT.format(n=page)}]}

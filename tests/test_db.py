@@ -62,7 +62,7 @@ def test_trigger_functions_are_renamed(pg):
                      "amemo_record_ontology_change", "amemo_link_rel_definition", "amemo_init_ontology",
                      "amemo_atom_kind_definition", "amemo_definition_key", "amemo_version_answer_append_only",
                      "amemo_mirror_object", "amemo_text_guard", "amemo_file_request_open", "amemo_card_raw_append_only",
-                     "amemo_key_note"}
+                     "amemo_key_note", "amemo_sync_note_files"}
 
 
 def test_migrate_needs_utf8_database():

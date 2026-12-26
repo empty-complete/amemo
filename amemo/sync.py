@@ -35,7 +35,7 @@ from urllib.parse import urlencode
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import authorship, canon, cards, live, private, records
+from . import authorship, canon, cards, limits, live, private, records
 from .catalyst import credits
 from .ids import uuid7
 
@@ -815,11 +815,18 @@ class _Apply:
             # what the server says of the file (files_optional, lit-29): applied to a version here already too, so a
             # file sent without bytes shows an honest state and is not asked for
             if d["kind"] == "file" and v.get("digest") and ("stored" in v or "pages" in v):
-                self.conn.execute(
+                # taken_at (lit-31): the server held the bytes and holds them no more — the author took the file
+                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»)
+                taken = self.conn.execute(
                     "INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, %s, %s, %s) "
                     "ON CONFLICT (remote, digest) DO UPDATE SET pages = coalesce(EXCLUDED.pages, cloud_file.pages), "
-                    "stored = coalesce(EXCLUDED.stored, cloud_file.stored)",
-                    (self.remote.id, v["digest"], v.get("pages"), v.get("stored")))
+                    "stored = coalesce(EXCLUDED.stored, cloud_file.stored), taken_at = CASE WHEN EXCLUDED.stored IS "
+                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END "
+                    "RETURNING stored IS FALSE",
+                    (self.remote.id, v["digest"], v.get("pages"), v.get("stored"))).fetchone()
+                if taken and taken[0]:
+                    from . import view_cache          # the view cache lets a taken file go at the next exchange
+                    view_cache.drop(self.conn, v["digest"])
 
     def folder(self, d: dict) -> None:
         self.conn.execute("INSERT INTO folder (path, created_at, created_by) VALUES (%s, %s, %s) "
@@ -1014,11 +1021,14 @@ class _Apply:
         from . import text_signatures
         if d.get("signatures"):
             text_signatures.take(self.conn, local, d["signatures"])
-        if d.get("witnesses"):                          # lit-30a: also to a revision that is already here
-            from . import witness
-            witness.take_doc(self.conn, local, _uuid(d["id"], "revision.id"), d["witnesses"])
         if new:
             text_signatures.unsigned(self.conn, self.remote.crystal, local, complete=self.complete)
+
+    def _witnesses(self, d: dict, local) -> None:
+        """lit-30a: the witnesses of checks in a revision document, placed by its source rows (witness.take_doc)."""
+        if d.get("witnesses"):
+            from . import witness
+            witness.take_doc(self.conn, local, _uuid(d["id"], "revision.id"), d["witnesses"])
 
     def revision(self, d: dict) -> None:
         wire = _uuid(d["id"], "revision.id")
@@ -1047,6 +1057,7 @@ class _Apply:
                                                     d["reviewed_at"], local))
                 self.project(record_id)
             self._signatures(d, local)
+            self._witnesses(d, local)                   # lit-30a: also to a revision that is already here
             self._credit(d, local)
             self.known(local, "revision")
             page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
@@ -1114,6 +1125,8 @@ class _Apply:
                  Jsonb(s["selectors"]) if s.get("selectors") is not None else None, s.get("quote"),
                  edition, s.get("role"), s.get("verdict"), s.get("page"), s.get("anchor"),
                  s.get("checked_at")))
+        # after the sources: a witness is placed by the source rows of its revision (read-7 witness-programs-2)
+        self._witnesses(d, local)
         self.project(record_id)
         self.known(local, "revision")
 
@@ -1622,7 +1635,8 @@ def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
 
 
 def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, store) -> int:
-    """Содержимое файлов копии, которого ещё нет в хранилище: GET /sync/objects/{digest} во временный файл, сверка
+    """Содержимое файлов копии, которого ещё нет в хранилище (кроме файлов документов, lit-31: их приносит
+    «Открыть» в кэш просмотра; картинки заметок — как раньше): GET /sync/objects/{digest} во временный файл, сверка
     sha256 (ObjectStore.add_version считает хэш заново); файл с другим содержимым не сохраняется. Каждый файл — сам
     по себе: неудача одного (нет на сервере, слишком большой, не тот хэш) не мешает остальным и не меняет состояние
     связи; следующая попытка — после паузы, которая растёт (sync_fetch)."""
@@ -1640,6 +1654,11 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
         # a file the server holds no bytes of (sent without them, lit-29) is not asked for: it would answer not_sent
         "AND NOT EXISTS (SELECT 1 FROM cloud_file cf WHERE cf.remote = so.remote AND cf.digest = v.digest "
         "AND cf.stored IS FALSE) "
+        # the file of a document (cited by a source) is not fetched by itself any more (lit-31, literature 10.5):
+        # «Открыть» brings it into the view cache. Pictures of notes (attachments) come as before
+        "AND (NOT EXISTS (SELECT 1 FROM source s WHERE s.object_id = v.object_id AND s.object_version = v.n) "
+        "OR EXISTS (SELECT 1 FROM atom_revision r WHERE r.payload->'attachments' @> jsonb_build_array("
+        "jsonb_build_object('object', 'obj:' || v.object_id::text)))) "
         # of the person's own object only versions the server holds: those cited by a revision it confirmed. A
         # private edition, never published, is not asked for: its digest does not leave (review lost-7)
         "AND (so.origin = 'pulled' OR EXISTS (SELECT 1 FROM source s JOIN sync_known k ON k.ref = s.atom_revision_id "
@@ -2100,6 +2119,7 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     for object_id, n in conn.execute("SELECT object_id, object_version FROM source WHERE atom_revision_id = ANY(%s)",
                                      (unit["revisions"],)).fetchall():
         cited.add((object_id, n))
+    by_source = {o for o, _ in cited}
     for rec in recs:
         for a in rec[3].get("attachments") or []:
             if isinstance(a, dict) and isinstance(a.get("object"), str) and isinstance(a.get("object_version"), int):
@@ -2147,7 +2167,11 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
             if optional and meta["kind"] == "file" and dg:
                 # files_optional (lit-29): the number of pages, and stored false for a file the person chose not to
                 # send (cloud_file.send, written by the publication) — its bytes stay here
-                version |= {"pages": pages, "stored": send is not False}
+                # A document (cited by a source, or of a document type) without a choice stays here: the rule «a
+                # file only with its tick» holds in the service for every road — a record written straight into the
+                # crystal by a program, the command line (read-7 files-lists-0)
+                version |= {"pages": pages, "stored": send is True or (send is None and not is_document(
+                    meta.get("name"), object_id in by_source))}
             elif send is False and dg:
                 return {}, [], ("server_too_old", "the server of this cloud crystal is older and cannot take a record "
                                                   "without its file: ask its administrator to update amemo there — "
@@ -2161,6 +2185,9 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     # wire ids only (amemo/sync_ids.py): rows of this crystal that got a local id leave with the server's id
     if witnessing and unit.get("witnesses"):
         witnesses += _own_witnesses(conn, remote, ids, unit["witnesses"])
+    # never more than the server takes in one unit: the records always go, whatever happens to the witnesses
+    # (read-7 witness-programs-4)
+    witnesses = witnesses[:limits.WITNESSES_UNIT]
     body = {"id": str(unit["id"]), "records": out_records, "links": out_links, "objects": objects_,
             **({"witnesses": witnesses} if witnesses else {})}
     unit["wire_hashes"] = hashes
@@ -2193,44 +2220,80 @@ def _held_there(conn, remote: Remote, object_id, n) -> bool:
         (object_id, remote.id, n)).fetchone() is not None
 
 
-def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None]:
-    """The bytes a unit sends (digest, data), read before it is marked sent, and the local reason (code, text) when it
-    has to wait. Only this object's own bytes, the personal file of the pair or files this server delivered: never a
-    private file that happens to have the digest (review paths-3). A file not here: the server holds it — nothing to
-    send; a server with files_optional — the version leaves with stored false (lit-29), and the record goes without
-    it; an older server — the unit waits and names the file (changed in place: cite it again)."""
-    import hashlib
+def is_document(name: str | None, cited_by_source: bool) -> bool:
+    """A file whose bytes go only with its own tick (lit-31, literature 6.9 and 10.1): cited by a source, or of a
+    document type by its name (places.DOCUMENT_TYPES). Other attachments (pictures of notes) go as before."""
+    from . import places
+    from pathlib import PurePosixPath
+    return cited_by_source or PurePosixPath(name or "").suffix.lower() in places.DOCUMENT_TYPES
 
-    from . import objects
-    if store is None:
-        return [], None
-    optional = server_has(conn, remote.crystal, "files_optional")
-    wire = {(o["id"], v["n"]): v for o in body.get("objects") or [] for v in o.get("versions") or []}
+
+def _same_file(path, digest: str) -> bool:
+    """The file at path has these bytes, read in pieces (a unit may cite many large files, reading copies-send-5)."""
+    import hashlib
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return "sha256:" + h.hexdigest() == digest
+
+
+def _not_read(conn, remote: Remote, body: dict, object_id, n: int, changed: bool, left: list) -> tuple[str, str] | None:
+    """A file of the unit that cannot be sent now: the server holds it — nothing to send; a server with
+    files_optional — the version leaves with stored false (lit-29) and its name goes to left; an older server — the
+    reason (code, text) the unit waits with (changed in place: cite it again)."""
     from .sync_ids import Ids
-    ids = Ids(conn, remote.id, remote.crystal)
-    out = []
+    if _held_there(conn, remote, object_id, n):
+        return None
+    wire = str(Ids(conn, remote.id, remote.crystal).object_wire(object_id))
+    version = next((v for o in body.get("objects") or [] if o["id"] == wire for v in o.get("versions") or []
+                    if v["n"] == n), None)
+    name = (outgoing_name(conn, object_id)) or "file"
+    if version is not None and server_has(conn, remote.crystal, "files_optional"):
+        version["stored"] = False
+        left.append(name)
+        return None
+    if changed:
+        return "file_changed", f"not sent: the file «{name}» changed after it was cited: cite it again"
+    return "file_not_here", (f"not sent: the file «{name}» is not on this computer; the record leaves by itself when "
+                             "the file is back")
+
+
+def _bytes_of(conn, remote: Remote, store, body: dict, files: list) -> tuple[list, tuple[str, str] | None, list]:
+    """The files a unit sends [(digest, path, object_id, n)], checked before it is marked sent and read one by one
+    only at their own PUT, the local reason (code, text) when it has to wait, and the names of the files chosen to be
+    sent that leave without their bytes. Only this object's own bytes, the personal file of the pair or files this
+    server delivered: never a private file that happens to have the digest (review paths-3). A file not here or
+    changed: _not_read."""
+    from . import objects
+    from .ocfl_store import StoreError
+    if store is None:
+        return [], None, []
+    out, left = [], []
     for object_id, n, digest in files:
         changed = False
         try:
-            data = objects.locate(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id)).read_bytes()
-            if "sha256:" + hashlib.sha256(data).hexdigest() == digest:
-                out.append((digest, data))
+            path = objects.locate(conn, store, object_id, n, among=_kin(conn, object_id, digest, remote.id))
+            if _same_file(path, digest):
+                out.append((digest, path, object_id, n))
                 continue
             changed = True                             # the file changed after it was cited (paths-2)
-        except Exception:                              # noqa: BLE001 — the file is not here
+        except (StoreError, objects.ObjectError, OSError):  # the file is not here; never a MemoryError
             pass
-        if _held_there(conn, remote, object_id, n):
-            continue
-        version = wire.get((str(ids.object_wire(object_id)), n))
-        if optional and version is not None:
-            version["stored"] = False
-            continue
-        name = (outgoing_name(conn, object_id)) or "file"
-        if changed:
-            return [], ("file_changed", f"not sent: the file «{name}» changed after it was cited: cite it again")
-        return [], ("file_not_here", f"not sent: the file «{name}» is not on this computer; the record leaves "
-                                     "by itself when the file is back")
-    return out, None
+        waiting = _not_read(conn, remote, body, object_id, n, changed, left)
+        if waiting is not None:
+            return [], waiting, []
+    return out, None, left
+
+
+def _read_same(path, digest: str) -> bytes | None:
+    """The bytes of one file just before its PUT, or None when it cannot be read or changed since the check."""
+    import hashlib
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    return data if "sha256:" + hashlib.sha256(data).hexdigest() == digest else None
 
 
 def outgoing_name(conn, object_id) -> str | None:
@@ -2328,7 +2391,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         # the bytes, before the unit is marked sent (lit-29; reading of lit-3): a file not here that the server does
         # not hold yet goes without bytes to a server with files_optional; an older server would refuse the unit, so
         # it stays unsent with a reason that names the file and leaves by itself when the file is back
-        uploads, waiting = _bytes_of(conn, remote, store, body, files)
+        uploads, waiting, left = _bytes_of(conn, remote, store, body, files)
         if waiting is not None:
             conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s",
                          (Jsonb(_local_report(*waiting)), unit_id))
@@ -2344,8 +2407,27 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
         if not marked:
             continue
         try:
-            for digest, data in uploads:
+            waiting = None
+            for digest, path, object_id, n in uploads:
+                # one file in memory at a time: read just before its own PUT and checked again (copies-send-5)
+                data = _read_same(path, digest)
+                if data is None:
+                    waiting = _not_read(conn, remote, body, object_id, n, True, left)
+                    if waiting is not None:
+                        break
+                    continue
                 _call(transport, "PUT", f"/api/v1/sync/objects/{digest}", data=data, headers=headers)
+                del data
+            if waiting is not None:
+                # an older server: the unit waits as it would have before it was marked sent
+                conn.execute("UPDATE sync_outbox SET state = CASE WHEN %s = 'unsent' THEN 'unsent' ELSE state END, "
+                             "reason = %s WHERE id = %s", (before, Jsonb(_local_report(*waiting)), unit_id))
+                blocked |= set(recs)
+                continue
+            # files chosen to be sent that could not be read: the record leaves without them, and the reason names
+            # them and stays after the answer (reading copies-send-4)
+            left_report = Jsonb(_local_report("file_left_here", "sent without the file " + ", ".join(
+                f"«{f}»" for f in dict.fromkeys(left)) + ": it could not be read")) if left else None
             answer = _call(transport, "POST", "/api/v1/sync/push", headers=headers, json_body={
                 "format": FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [body],
                 "features": list(CLIENT_FEATURES),
@@ -2381,8 +2463,8 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
             with conn.transaction():
                 if got.get("state") == "accepted":
                     accepted += 1
-                    conn.execute("UPDATE sync_outbox SET state = 'accepted', reason = NULL, answered_at = now() "
-                                 "WHERE id = %s", (unit_id,))
+                    conn.execute("UPDATE sync_outbox SET state = 'accepted', reason = %s, answered_at = now() "
+                                 "WHERE id = %s", (left_report, unit_id))
                     # известны серверу — только записи и ревизии, которые ответ называет: повтор старого ответа на тот
                     # же id (replayed) не делает известной ревизию, которой в единице тогда не было. Ревизия единицы,
                     # которой нет в ответе, остаётся неподтверждённой: обмен показывает её потерянной (lost), она
@@ -3607,6 +3689,16 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     return kept
 
 
+def _refuse_other_cloud(conn, name: str, start, crystal) -> None:
+    """A record of another cloud crystal is never moved out of it by publishing (net-2): its own version is
+    published instead, and both crystals keep their row."""
+    from .versions import family
+    away = family.other_cloud_of(conn, start, crystal)
+    if away:
+        raise SyncError(f"{', '.join(f'atm:{a}' for a in away[:5])} lies in another cloud crystal: publish your own "
+                        f"version of it to {name}", code="cloud_elsewhere", status=409)
+
+
 def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links: bool, agent: str,
             digest: str | None = None, transport: Transport | None = None, store=None, mark: bool = True,
             files: dict | None = None) -> dict:
@@ -3625,6 +3717,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
     cloud_file.send в этой же транзакции, и отправка читает его оттуда, даже после перезапуска службы. Не названный
     отпечаток уходит с байтами, как раньше; предпросмотр с тем же files даёт тот же digest."""
     from . import card_sync, crystals, outgoing
+    from .versions import family
 
     from .sync_ids import held
     if files is not None and (not isinstance(files, dict) or not all(
@@ -3652,6 +3745,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # one lock for the chain, the bodies, the digest and the move (review outgoing-3): an edit saved between the
         # preview and the click changes the digest and is refused here; one saved after waits for this transaction
         records._lock_many(conn, [("atom", a) for a in sorted(start, key=str)])
+        _refuse_other_cloud(conn, name, start, remote.crystal)
         there = sorted(held(conn, remote.crystal, start), key=str)
         if there:
             raise SyncError(f"the crystal {name} already has a version of "
@@ -3672,9 +3766,11 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
                     targets.add(_safe_uuid(ref[4:]))
             published = held(conn, remote.crystal, targets - chosen)
             cited_cards = cards.card_ids(conn, targets - chosen - set(published))
+            # a record of another cloud crystal never leaves it by a link (net-2): only a link the crystal holds goes
+            away = set(family.other_cloud_of(conn, targets - chosen - set(published), remote.crystal))
             for t in targets:
                 home = conn.execute("SELECT crystal, kind FROM atom WHERE id = %s", (t,)).fetchone()
-                if home is None or t in chosen or t in published:
+                if home is None or t in chosen or t in published or t in away:
                     continue                  # in the cloud crystal or its version is there: counts as published
                 if t in cited_cards:
                     documents.add(t)          # a copy leaves, the own card stays at home
@@ -3785,6 +3881,17 @@ def file_choice(conn, remote: Remote, ids, files: dict | None) -> dict | None:
             "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
             "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
         out.setdefault(digest, False)
+    # a document attached to a note (role «attachment», no source row) is off too; pictures stay on (read-7
+    # files-lists-5, literature 6.9: the rule follows the type of the file, not its role)
+    for digest, name in conn.execute(
+            "SELECT DISTINCT v.digest, o.original_name FROM atom_current c "
+            "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.payload->'attachments') = 'array' "
+            "THEN c.payload->'attachments' ELSE '[]'::jsonb END) x "
+            "JOIN object_version v ON 'obj:' || v.object_id::text = x->>'object' AND v.n::text = x->>'object_version' "
+            "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
+            "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
+        if is_document(name, False):
+            out.setdefault(digest, False)
     return out or None
 
 
@@ -4017,7 +4124,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     if not remote.sync:
         raise SyncError(f"synchronisation of {name} is off: turn it on first", code="sync_off", status=409)
     from .sync_ids import held
+    from .versions import family
     start = [records.resolve(conn, ref)[1] for ref in refs]
+    _refuse_other_cloud(conn, name, start, remote.crystal)
     there = sorted(held(conn, remote.crystal, set(start)), key=str)
     if there:
         # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
@@ -4034,10 +4143,11 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
                 out.add(_safe_uuid(ref[4:]))
         # a record of the cloud crystal or whose version is already there counts as published, as in publish
         published = held(conn, remote.crystal, out)
+        away = set(family.other_cloud_of(conn, out - set(published), remote.crystal))   # stays there, as in publish
         personal = set()
         for t in out:
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (t,)).fetchone()
-            if home is not None and t != atom_id and t not in published:
+            if home is not None and t != atom_id and t not in published and t not in away:
                 personal.add(t)
         cited[atom_id] = cards.card_ids(conn, personal)       # own cards leave as copies, not as a chain (10.8)
         return personal - cited[atom_id]
@@ -4063,7 +4173,6 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     # the mark (net-2): which records would carry marks of other cloud crystals, and their names for the box
     # «Отметка: есть и в кристалле …»; a server without the feature gets no field and shows no box
     marking = server_has(conn, remote.crystal, "same")
-    from .versions import family
     names = cloud_names(conn) if marking else {}
 
     def row(a, *, refers: bool = False) -> dict:

@@ -221,6 +221,7 @@ class CheckCode(str, Enum):
     external_source = "external_source"
     source_error = "source_error"
     source_unchecked = "source_unchecked"
+    source_not_here = "source_not_here"
     numbers_unchecked = "numbers_unchecked"
     label_long = "label_long"
     edition_filled = "edition_filled"

@@ -136,14 +136,15 @@ def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent:
     from .check.report import Report
 
     checked, revisions = 0, set()
-    for t in ("atom", "entity"):
-        kind_col = "kind" if t == "atom" else "entity_class"
-        crystal_col = "x.crystal" if t == "atom" else "NULL::uuid"         # an entity belongs to no crystal
+    for t in ("atom",):                 # entities became records in 0029: their tables and columns are gone
         rows = conn.execute(
-            f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.{kind_col}, {crystal_col} "
+            f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.kind, x.crystal "
             f"FROM source s JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} x ON x.id = r.{t}_id "
             "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
-            "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' ORDER BY 1, 2", (digest,)).fetchall()
+            "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' "
+            # a copy of a cloud crystal: source.verdict is the server's; the own check there is witness.recheck
+            + ("AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = x.crystal) " if t == "atom" else "")
+            + "ORDER BY 1, 2", (digest,)).fetchall()
         for revision_id, position, src, kind, crystal in rows:
             if not isinstance(src, dict):
                 continue
@@ -167,6 +168,15 @@ def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent:
             closed += conn.execute(
                 f"UPDATE review_item SET state = 'done', closed_at = %s WHERE {t}_revision_id = %s "
                 "AND reason = 'imported' AND state IN ('queued', 'claimed')", (_now(), revision_id)).rowcount
+    # the own check in the copies of cloud crystals: a source_witness row of the member, sent alone (lit-30b)
+    from . import witness
+    for object_id, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s ORDER BY 1, 2",
+                                     (digest,)).fetchall():
+        try:
+            with conn.transaction():
+                checked += witness.recheck(conn, store, object_id, n)
+        except Exception:                        # noqa: BLE001 — the own check never undoes the new place
+            continue
     return {"checked": checked, "closed": closed}
 
 

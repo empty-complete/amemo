@@ -121,16 +121,14 @@ export function LeaveDialog({
                       <span>{t("team.off_seen")}</span>
                       {!!p.home && <span>{t("team.off_home", { count: p.home })}</span>}
                       <span>{t("team.off_anchors")}</span>
-                      {p.unsent.slice(0, SHOWN).map((u) => (
-                        <span key={u.ref}>{u.label || u.ref}</span>
-                      ))}
                     </span>
                   </InfoTip>
                 )}
               </p>
-              {unsentLine && action === "disconnect" && (
+              {/* the names of the records stay in sight, never in the bubble: a long bubble lay over «Отмена» */}
+              {unsentLine && (
                 <div className="teamdlg__unsent">
-                  <p>{unsentLine}</p>
+                  <p className={action === "disable" ? "teamdlg__note" : undefined}>{unsentLine}</p>
                   <ul aria-label={unsentLine}>
                     {p.unsent.slice(0, SHOWN).map((u) => (
                       <li key={u.ref}>{u.label || u.ref}</li>
@@ -143,7 +141,6 @@ export function LeaveDialog({
                   </ul>
                 </div>
               )}
-              {unsentLine && action === "disable" && <p className="teamdlg__note">{unsentLine}</p>}
               {p.move_required && (
                 <div className="crymerge__target">
                   <span>{t("team.move_to")}</span>

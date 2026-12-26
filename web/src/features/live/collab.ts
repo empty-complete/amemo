@@ -23,7 +23,35 @@ const ID = /\b(?:atm|ent|obj):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 /** Ids the new text has more often than the old one: added by this change. */
 /** Fields the room never takes by room.set: a change of one is saved as a plain edit. */
 const NOT_SET = new Set(["kind", "scope", "ref", "key", "provenance", "confidence"]);
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** A value as it means, not as it is spelled: keys in order, empty values (null, "", []) as absent. The editor
+ * builds a source with its keys in another order and with selectors: [] (proposal.ts); the room keeps the jsonb. */
+function plain(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(plain);
+  if (v && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v).sort()) {
+      const x = plain((v as Record<string, unknown>)[k]);
+      if (x == null || x === "" || (Array.isArray(x) && !x.length)) continue;
+      out[k] = x;
+    }
+    return out;
+  }
+  return v === "" || (Array.isArray(v) && !v.length) ? null : v;
+}
+const canon = (v: unknown) => JSON.stringify(plain(v) ?? null);
+export const same = (a: unknown, b: unknown) => canon(a) === canon(b);
+const list = (v: unknown): unknown[] | null => (v == null ? [] : Array.isArray(v) ? v : null);
+
+/** A list changed here and in the room: the room's items, without those removed here, with those added here. */
+function mergeList(own: unknown[], start: unknown[], room: unknown[]): unknown[] {
+  const keys = (l: unknown[]) => new Set(l.map(canon));
+  const was = keys(start);
+  const now = keys(own);
+  const removed = new Set([...was].filter((k) => !now.has(k)));
+  const kept = room.filter((x) => !removed.has(canon(x)));
+  const there = keys(kept);
+  return [...kept, ...own.filter((x) => !was.has(canon(x)) && !there.has(canon(x)))];
+}
 
 /** The payload without the live text: what the room holds as its fields. */
 export function withoutSlot(payload: Record<string, unknown>, slot: string): Record<string, unknown> {
@@ -36,22 +64,32 @@ export function withoutSlot(payload: Record<string, unknown>, slot: string): Rec
 }
 
 /** What a save sends into the room before the freeze (together-send-2): the fields this person changed since the
- * room opened to them. clash: changed here and, otherwise, in the room meanwhile, or a field the room never
- * takes; such a save goes as a plain edit. */
+ * editor opened (start), compared by value. A list changed here and in the room is merged (tags, sources: both
+ * stay). clash: a single value changed here and, otherwise, in the room meanwhile; the save stops and says so.
+ * plain: a field the room never takes, changed here only; such a save goes as a plain edit. */
 export function fieldPlan(
   own: Record<string, unknown>,
   start: Record<string, unknown>,
   room: Record<string, unknown>,
-): { set: Record<string, unknown>; clash: string[] } {
+): { set: Record<string, unknown>; clash: string[]; plain: string[] } {
   const set: Record<string, unknown> = {};
   const clash: string[] = [];
+  const plainKeys: string[] = [];
   for (const key of new Set([...Object.keys(own), ...Object.keys(start)])) {
     if (same(own[key], start[key]) || same(own[key], room[key])) continue;
     if (NOT_SET.has(key) && own[key] === undefined) continue; // an edit leaves ref out: not a change
-    if (NOT_SET.has(key) || !same(room[key], start[key])) clash.push(key);
-    else set[key] = own[key] ?? null;
+    if (same(room[key], start[key])) {
+      if (NOT_SET.has(key)) plainKeys.push(key);
+      else set[key] = own[key] ?? null;
+      continue;
+    }
+    const [o, s, r] = [list(own[key]), list(start[key]), list(room[key])];
+    if (!NOT_SET.has(key) && o && s && r) {
+      const merged = mergeList(o, s, r);
+      if (!same(merged, r)) set[key] = merged;
+    } else clash.push(key);
   }
-  return { set, clash };
+  return { set, clash, plain: plainKeys };
 }
 
 export function addedIds(before: string, after: string): string[] {
@@ -95,6 +133,9 @@ export interface SharedOptions {
   post: (body: Record<string, unknown>) => Promise<RoomAnswer>;
   /** The draft to merge when the room is gone: its body and base. */
   share: () => { base: string; payload: Record<string, unknown>; slot: string };
+  /** The payload the editor opened with (the revision its text began from): the fields this person changed are
+   * counted from it. Absent: from the room's fields when it first opened. */
+  from?: () => Record<string, unknown> | null | undefined;
   onChange?: () => void;
   /** A change refused for a private mark or the length: the text stays on this screen. */
   onRefused?: (code: string) => void;
@@ -127,7 +168,7 @@ export class SharedText {
   private rebuild = false;
   /** The room opened for this editor once (room.open): only then its document holds the text. */
   opened = false;
-  /** The fields of the room (all but the live text) now, and as they were when it opened to this editor. */
+  /** The fields of the room (all but the live text) now, and those this person's editor began from (see from). */
   fields: Record<string, unknown> = {};
   start: Record<string, unknown> = {};
   /** The revision the room's text is based on: a save that cannot go together goes as a plain edit from it. */
@@ -249,7 +290,13 @@ export class SharedText {
       if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
       if (typeof data.room === "string") this.o.room = data.room;
       this.fields = (data.fields as Record<string, unknown> | undefined) ?? {};
-      this.start = structuredClone(this.fields);
+      if (!this.opened) {
+        // the editor's own start, never moved by a room.open after a break
+        const from = this.o.from?.();
+        this.start = from
+          ? withoutSlot(structuredClone(from), this.o.share().slot)
+          : structuredClone(this.fields);
+      }
       if (typeof data.base === "number") this.baseN = data.base;
       this.opened = true;
       this.state = "open";
@@ -335,13 +382,19 @@ export class SharedText {
     return this.o.post({ type: "room.freeze", room: this.o.room });
   }
 
-  /** Sends the fields this person changed into the room (held for the while). false: refused, or a field that
-   * cannot go together; the save then goes as a plain edit. */
-  async putFields(payload: Record<string, unknown>, slot: string): Promise<boolean> {
-    const plan = fieldPlan(withoutSlot(payload, slot), this.start, this.fields);
-    if (plan.clash.length) return false;
+  /** Sends the fields this person changed into the room (held for the while). together: the save goes on together;
+   * plain: a field the room never takes, or a refused set, so the save goes as a plain edit (alonePayload); moved: a
+   * value changed here and by another meanwhile, nothing written: the person is told and saves again, now over it. */
+  async putFields(payload: Record<string, unknown>, slot: string): Promise<"together" | "plain" | "moved"> {
+    const own = withoutSlot(payload, slot);
+    const plan = fieldPlan(own, this.start, this.fields);
+    if (plan.clash.length) {
+      for (const key of plan.clash) this.start[key] = structuredClone(this.fields[key]);
+      return "moved";
+    }
+    if (plan.plain.length) return "plain";
     const keys = Object.keys(plan.set);
-    if (!keys.length) return true;
+    if (!keys.length) return "together";
     const room = this.o.room;
     let ok = (await this.o.post({ type: "room.at", room, hold: keys })).ok;
     for (const key of keys) {
@@ -350,20 +403,35 @@ export class SharedText {
       if (ok) {
         if (plan.set[key] == null) delete this.fields[key];
         else this.fields[key] = plan.set[key];
+        // taken: a later change of the same field here is counted from this value, not from the opening one
+        this.start[key] = structuredClone(own[key]);
       }
     }
     await this.o.post({ type: "room.at", room, hold: [] });
-    return ok;
+    return ok ? "together" : "plain";
   }
 
   /** The payload of the room as the server freezes it: its fields with the live text in its slot. */
-  roomPayload(slot: string): Record<string, unknown> {
-    const out: Record<string, unknown> = { ...this.fields };
+  roomPayload(slot: string, fields: Record<string, unknown> = this.fields): Record<string, unknown> {
+    const out: Record<string, unknown> = { ...fields };
     const body = { ...((out.body as Record<string, unknown> | undefined) ?? {}) };
     const text = this.text.toString();
     if (text || slot in body) body[slot] = text;
     if (Object.keys(body).length) out.body = body;
+    else delete out.body;
     return out;
+  }
+
+  /** A save that cannot go together (a field the room never takes, a refused set, the text moved twice): the room's
+   * fields and text with only what this person changed laid over, so nothing another saved goes back. */
+  alonePayload(payload: Record<string, unknown>, slot: string): Record<string, unknown> {
+    const own = withoutSlot(payload, slot);
+    const plan = fieldPlan(own, this.start, this.fields);
+    const fields = { ...this.fields, ...plan.set };
+    for (const key of [...plan.plain, ...plan.clash]) fields[key] = own[key];
+    for (const key of Object.keys(fields))
+      if (fields[key] === undefined || fields[key] === null) delete fields[key];
+    return this.roomPayload(slot, fields);
   }
 
   /** The whole document, for the draft of this computer. */
