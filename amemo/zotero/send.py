@@ -16,6 +16,7 @@ import hashlib
 import mimetypes
 import re
 import secrets
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 
@@ -29,6 +30,7 @@ from .read import ReadError, _norm_title
 ALPHABET = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ"           # ключи Zotero (документация)
 MIN_VERSION = (10, 0, 6)                                   # 10.0.5 — ключи от программы, 10.0.6 — имена файлов
 MODES = ("stored", "linked", "none")
+SEND_LOCK = 0x7A6F7465726F   # pg advisory lock of «Отправить»: one sending or files at a time
 
 
 def _now() -> datetime:
@@ -168,8 +170,10 @@ def preview(conn: psycopg.Connection, store, *, records: list | None = None, lib
     create, have = _plan(conn, _cards(conn, records), index, library)
     owned = [f for f in (_own_file(conn, a) for a, _, _ in create) if f is not None]
     linkable = sum(1 for f in owned if _windows_path(conn, f[2]) is not None)
+    waiting = conn.execute("SELECT count(*) FROM zotero_sent WHERE library = %s AND sent_at IS NOT NULL AND file IN "
+                           "('asked', 'failed')", (library,)).fetchone()[0]
     return {"create": len(create), "there": have, "files": len(owned), "bytes": sum(f[3] or 0 for f in owned),
-            "linkable": linkable if library == "user" else 0, "group": library != "user"}
+            "linkable": linkable if library == "user" else 0, "group": library != "user", "waiting": waiting}
 
 
 def _windows_path(conn, digest: str) -> str | None:
@@ -232,14 +236,32 @@ def send(conn: psycopg.Connection, store, *, records: list | None = None, files:
         raise ReadError("bad_request", "a group keeps no links to files", 400)
     base = base or zfiles._base()
     state = _ready(conn, library, base)
-    index, version = _index(library, base, state.server_id)
-    keys = {k for k, _ in index}
-    create, have = _plan(conn, _cards(conn, records), index, library)
-    writer = _Writer(library, base, state.server_id, version)
-    result = {"created": 0, "there": have, "not_sent": 0, "not_linked": 0, "remember": False}
+    with _alone(conn):
+        return _send(conn, store, records, files, library, base, state)
+
+
+@contextmanager
+def _alone(conn):
+    """Одна отправка за раз (repairs-docs-0): окно разрешения ждёт до 5 минут, и вторая «Создать» с той же старой
+    картиной сделала бы каждый элемент дважды. Занято — zotero_sending."""
+    if not conn.execute("SELECT pg_try_advisory_lock(%s)", (SEND_LOCK,)).fetchone()[0]:
+        raise ReadError("zotero_sending", "a sending to Zotero runs already")
+    try:
+        yield
+    finally:
+        conn.execute("SELECT pg_advisory_unlock(%s)", (SEND_LOCK,))
+
+
+def _send(conn, store, records, files: str, library: str, base: str, state) -> dict:
+    writer = _Writer(library, base, state.server_id, None)
+    result = {"created": 0, "there": 0, "not_sent": 0, "not_linked": 0, "remember": False}
     try:
         writer.ask()
         result["remember"] = writer.remember
+        # the index and the plan after the window: the person may answer it minutes later
+        index, writer.version = _index(library, base, state.server_id)
+        keys = {k for k, _ in index}
+        create, result["there"] = _plan(conn, _cards(conn, records), index, library)
         jobs = []
         for atom, bib, row in create:
             item_key = row[0] if row else new_key()
@@ -304,6 +326,8 @@ def _create_items(conn, writer: _Writer, jobs: list, mode: str, library: str, re
             data = _attachment(job, mode, conn)
             if data is not None:
                 parts.append((data, "attachment"))
+            else:
+                job["no_link"] = True
         if len(batch) + len(parts) > MAX_WRITE:
             flush()
         for data, what in parts:
@@ -326,9 +350,10 @@ def _create_items(conn, writer: _Writer, jobs: list, mode: str, library: str, re
                 conn.execute("UPDATE zotero_sent SET file = 'linked' WHERE atom_id = %s AND library = %s",
                              (job["atom"], library))
             else:
-                # «Ссылками» was the choice: a later «Передать файлы» does not upload this file
-                conn.execute("UPDATE zotero_sent SET file = 'none' WHERE atom_id = %s AND library = %s",
-                             (job["atom"], library))
+                if job.get("no_link"):
+                    # «Ссылками» was the choice and no path is seen by Zotero: «Передать файлы» does not upload it
+                    conn.execute("UPDATE zotero_sent SET file = 'none' WHERE atom_id = %s AND library = %s",
+                                 (job["atom"], library))
                 result["not_linked"] += 1
         elif not job.get("attached"):
             result["not_sent"] += 1
@@ -366,6 +391,16 @@ def _upload_files(conn, store, writer: _Writer, jobs: list, library: str, result
             result["not_sent"] += 1
 
 
+def _exists(key: str, library: str, base: str) -> bool:
+    """Вложение с этим ключом есть в Zotero. Нет ответа, кроме «нет такого», — считается, что есть: второе создание
+    того же ключа Zotero всё равно отказал бы."""
+    try:
+        client.item(key, library=zfiles.api_library(library), base=base)
+    except ZoteroError as e:
+        return e.kind != "missing"
+    return True
+
+
 def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str = "user",
           base: str | None = None) -> dict:
     """Файлы, которые не ушли (zotero_sent: asked или failed). stored — «Передать файлы»: окно разрешения; ключ на один
@@ -373,8 +408,6 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
     уходит. Ответ: {not_sent, not_linked, remember}."""
     if mode not in MODES:
         raise ReadError("bad_request", f"mode: one of {', '.join(MODES)}", 400)
-    rows = conn.execute("SELECT atom_id, item_key, attachment_key, file FROM zotero_sent WHERE library = %s AND "
-                        "sent_at IS NOT NULL AND file IN ('asked', 'failed') ORDER BY atom_id", (library,)).fetchall()
     if mode == "none":
         conn.execute("UPDATE zotero_sent SET file = 'none' WHERE library = %s AND sent_at IS NOT NULL AND file IN "
                      "('asked', 'failed')", (library,))
@@ -383,11 +416,19 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
         raise ReadError("bad_request", "a group keeps no links to files", 400)
     base = base or zfiles._base()
     state = _ready(conn, library, base)
-    _, version = _index(library, base, state.server_id)
-    writer = _Writer(library, base, state.server_id, version)
+    with _alone(conn):
+        return _files(conn, store, mode, library, base, state)
+
+
+def _files(conn, store, mode: str, library: str, base: str, state) -> dict:
+    writer = _Writer(library, base, state.server_id, None)
     result = {"not_sent": 0, "not_linked": 0, "remember": False}
     try:
         writer.ask()
+        rows = conn.execute("SELECT atom_id, item_key, attachment_key, file FROM zotero_sent WHERE library = %s AND "
+                            "sent_at IS NOT NULL AND file IN ('asked', 'failed') ORDER BY atom_id",
+                            (library,)).fetchall()
+        _, writer.version = _index(library, base, state.server_id)
         result["remember"] = writer.remember
         if mode == "stored" and not writer.remember:
             result["not_sent"] = len(rows)                     # ключ на один раз: ничего не пишется
@@ -397,15 +438,22 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
             own = _own_file(conn, atom)
             if own is None:
                 continue
+            # Zotero is asked whether the attachment is there (repairs-docs-3): a failed upload and an interrupted
+            # sending both leave one, whatever the row says
+            exists = attachment is not None and _exists(attachment, library, base)
+            if exists and mode == "linked":
+                attachment = None                   # a link is another attachment: a key of its own
             jobs.append({"atom": atom, "bib": {}, "key": item_key, "attachment": attachment or new_key(), "own": own,
-                         "created": True, "exists": state == "failed" and attachment is not None})
+                         "created": True, "exists": exists})
         batch, owners = [], []
         for job in jobs:
             if job["exists"] and mode == "stored":
-                job["attached"] = True              # the attachment is there, its upload failed: upload again
+                job["attached"] = True              # the attachment is there, its upload did not end: upload again
                 continue
             data = _attachment(job, mode, conn)
-            if data is not None:
+            if data is None:
+                job["no_link"] = True               # no Windows path that Zotero sees
+            else:
                 batch.append(data)
                 owners.append(job)
         for start in range(0, len(batch), MAX_WRITE):
@@ -420,10 +468,12 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
                 if job.get("attached"):
                     conn.execute("UPDATE zotero_sent SET file = 'linked' WHERE atom_id = %s AND library = %s",
                                  (job["atom"], library))
-                else:
+                elif job.get("no_link"):
                     conn.execute("UPDATE zotero_sent SET file = 'none' WHERE atom_id = %s AND library = %s",
                                  (job["atom"], library))
                     result["not_linked"] += 1
+                else:
+                    result["not_linked"] += 1       # Zotero refused the link: the file is offered again
         else:
             _upload_files(conn, store, writer, [j for j in jobs if j.get("attached")], library, result)
             result["not_sent"] += sum(1 for j in jobs if not j.get("attached"))

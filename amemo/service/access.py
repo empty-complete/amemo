@@ -216,6 +216,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
     ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
+    ("POST", f"{V}/documents/fill"): OWN,
     # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
     ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,
     ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,

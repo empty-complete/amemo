@@ -27,7 +27,7 @@ PERSON = "Zotero"
 # refusals: a code of read.ReadError or a kind of client.ZoteroError → (status, code of the answer)
 REFUSALS = {
     "zotero_off": (409, "zotero_off"), "zotero_nothing_picked": (409, "zotero_nothing_picked"),
-    "zotero_busy": (409, "zotero_busy"),
+    "zotero_busy": (409, "zotero_busy"), "zotero_sending": (409, "zotero_sending"),
     "closed": (409, "zotero_closed"), "silent": (409, "zotero_silent"), "forbidden": (409, "zotero_forbidden"),
     "version": (409, "zotero_version"), "other_zotero": (409, "zotero_other"),
     "zotero_other": (409, "zotero_other"), "zotero_wait": (429, "zotero_wait"), "zotero_update": (409, "zotero_update"),

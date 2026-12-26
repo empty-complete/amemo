@@ -1,7 +1,8 @@
 // «В сети» (lit-28; spec 5.6): before the press a line per recipient says what leaves the computer, then one button
 // «Искать». Nothing goes out before it. One card: one sure match is a ready reference line with «Верно» and «Не то»,
-// otherwise up to three candidates and none is chosen. A set: a job with a count and «Стоп» (the job bar), then one
-// row with a tick per card, sure matches ticked, and one «Принять». An answer never overwrites a field of a person:
+// otherwise up to three candidates and none is chosen. A set: a job with a count and «Стоп» in this window (the job
+// bar opens it again by the job's id after a close or a restart), then one row with a tick per card, sure matches
+// ticked, and one «Принять». A press outside does not close a running set or its answers. An answer never overwrites a field of a person:
 // the service makes it a proposal of the card.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -43,16 +44,27 @@ function sure(results: Result[]): Pick[] {
   });
 }
 
-export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => void }) {
+export function Lookup({
+  cards,
+  job: started,
+  onClose,
+}: {
+  cards: string[];
+  job?: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const one = new Set(cards).size === 1;
-  const [job, setJob] = useState<string | null>(null);
+  const [job, setJob] = useState<string | null>(started ?? null);
   const [picks, setPicks] = useState<Pick[] | null>(null);
   const plan = useQuery({
     queryKey: ["lookup-plan", cards],
     queryFn: async () => data(await api.POST("/documents/lookup", { body: { cards } })) as Plan,
     enabled: job === null,
+    // the line names what leaves: always asked anew, never an old answer of a card edited since
+    staleTime: 0,
+    gcTime: 0,
   });
   const search = useMutation({
     mutationFn: async () =>
@@ -70,6 +82,14 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
     staleTime: Number.POSITIVE_INFINITY,
     refetchInterval: (q) => (q.state.data?.job.state === "running" ? 1000 : false),
   });
+  const stop = useMutation({
+    mutationFn: async () =>
+      data(await api.POST("/documents/jobs/{id}/stop", { params: { path: { id: job ?? "" } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["lookup", job] });
+      void client.invalidateQueries({ queryKey: ["doc-jobs"] });
+    },
+  });
   const accept = useMutation({
     mutationFn: async (chosen: Pick[]) =>
       data(await api.POST("/documents/lookup/apply", { body: { job: job ?? "", picks: chosen } })),
@@ -86,7 +106,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
   const toggle = (card: string, candidate: number, on: boolean) =>
     setPicks([...chosen.filter((p) => p.card !== card), ...(on ? [{ card, candidate }] : [])]);
   const lines = plan.data?.recipients ?? [];
-  const failure = search.error ?? plan.error ?? results.error ?? accept.error;
+  const failure = search.error ?? plan.error ?? results.error ?? accept.error ?? stop.error;
   const single = one && list.length === 1 ? (list[0] ?? null) : null;
   const first = single?.candidates[0];
   const sureOne = single?.state === "found" && single.candidates.length === 1 && first?.sure === true;
@@ -112,7 +132,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
           {stateText(t, null, r)}
         </p>
       ) : hit ? (
-        <Row line={hit.line} retracted={hit.retracted !== undefined} />
+        <Row line={hit.line} retracted={hit.retracted !== undefined} container={hit.as === "container"} />
       ) : (
         <ul className="lookup__list">
           {r.candidates.map((c, i) => (
@@ -122,7 +142,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
                 onChange={(on) => toggle(r.card, i, on)}
                 label={c.line}
               >
-                <Row line={c.line} retracted={c.retracted !== undefined} />
+                <Row line={c.line} retracted={c.retracted !== undefined} container={c.as === "container"} />
               </Check>
             </li>
           ))}
@@ -130,34 +150,50 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
       );
   } else {
     body = (
-      <ul className="lookup__list">
-        {list.map((r) => {
-          // candidates come best first: a sure match is the first one
-          const c = r.state === "found" ? r.candidates[0] : undefined;
-          return (
-            <li key={r.card}>
-              {c ? (
-                <Check
-                  checked={chosen.some((p) => p.card === r.card)}
-                  onChange={(on) => toggle(r.card, 0, on)}
-                  label={c.line}
-                >
-                  <Row line={c.line} retracted={c.retracted !== undefined} />
-                </Check>
-              ) : (
-                <span className="lookup__miss">
-                  {Object.values(r.label)[0] ?? ""} · {stateText(t, null, r)}
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <>
+        {running && got && (
+          <p className="lookup__line" role="status">
+            {t("docs.lookup.asked", { done: got.job.done + got.job.failed, total: got.job.total ?? 0 })}
+          </p>
+        )}
+        <ul className="lookup__list">
+          {list.map((r) => {
+            // candidates come best first: a sure match is the first one
+            const c = r.state === "found" ? r.candidates[0] : undefined;
+            return (
+              <li key={r.card}>
+                {c ? (
+                  <Check
+                    checked={chosen.some((p) => p.card === r.card)}
+                    onChange={(on) => toggle(r.card, 0, on)}
+                    label={c.line}
+                  >
+                    <Row
+                      line={c.line}
+                      retracted={c.retracted !== undefined}
+                      container={c.as === "container"}
+                    />
+                  </Check>
+                ) : (
+                  <span className="lookup__miss">
+                    {Object.values(r.label)[0] ?? ""} · {stateText(t, null, r)}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </>
     );
   }
 
   return (
-    <ModalOverlay isOpen isDismissable onOpenChange={(open) => !open && onClose()} className="modal-overlay">
+    <ModalOverlay
+      isOpen
+      isDismissable={!job || !!single}
+      onOpenChange={(open) => !open && onClose()}
+      className="modal-overlay"
+    >
       <Modal className="modal lookup">
         <Dialog className="modal__in" aria-label={t("docs.lookup.do.look")}>
           <Heading slot="title">{t("docs.lookup.do.look")}</Heading>
@@ -171,7 +207,7 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
             {!job ? (
               <Button
                 size="sm"
-                isDisabled={!lines.length}
+                isDisabled={!lines.length || plan.isFetching}
                 isPending={search.isPending}
                 onPress={() => search.mutate()}
               >
@@ -193,15 +229,26 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
                 </Button>
               </>
             ) : (
-              <Button
-                size="sm"
-                isDisabled={running || !chosen.length}
-                isPending={accept.isPending}
-                onPress={() => accept.mutate(chosen)}
-              >
-                <Icon name="check" />
-                {t("docs.lookup.do.accept")}
-              </Button>
+              <>
+                <Button size="sm" variant="ghost" onPress={onClose}>
+                  {t("window.close")}
+                </Button>
+                {running && (
+                  <Button size="sm" variant="ghost" isPending={stop.isPending} onPress={() => stop.mutate()}>
+                    <Icon name="pause" />
+                    {t("docs.jobs.do.stop")}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  isDisabled={running || !chosen.length}
+                  isPending={accept.isPending}
+                  onPress={() => accept.mutate(chosen)}
+                >
+                  <Icon name="check" />
+                  {t("docs.lookup.do.accept")}
+                </Button>
+              </>
             )}
           </div>
         </Dialog>
@@ -210,12 +257,13 @@ export function Lookup({ cards, onClose }: { cards: string[]; onClose: () => voi
   );
 }
 
-function Row({ line, retracted }: { line: string; retracted: boolean }) {
+function Row({ line, retracted, container }: { line: string; retracted: boolean; container?: boolean }) {
   const { t } = useTranslation();
   return (
     <span className="lookup__ref">
       {line}
       {retracted && <span className="lookup__retracted">{t("docs.card.retracted")}</span>}
+      {container && <span className="lookup__miss">{t("docs.lookup.container")}</span>}
     </span>
   );
 }

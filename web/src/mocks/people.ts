@@ -167,6 +167,17 @@ export const peopleHandlers = [
     for (const c of o.crystals) c.want = (o.draft.where ?? []).includes(c.remote);
     return HttpResponse.json(ownView());
   }),
+  http.post("/api/v1/people/me/deny", async ({ request }) => {
+    const body = (await request.json().catch(() => ({}))) as { opener?: { password?: string } };
+    const o = peopleMock.own as Own & { claims?: number };
+    if (o.locked && !body.opener)
+      return HttpResponse.json(
+        { type: "about:blank", title: "The key is needed", status: 409, code: "key_needed" },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
+      );
+    o.claims = 0;
+    return HttpResponse.json(ownView());
+  }),
   http.post("/api/v1/people/me/remove", () => {
     const o = peopleMock.own;
     if (o.card) o.card = { ...o.card, gone: true };

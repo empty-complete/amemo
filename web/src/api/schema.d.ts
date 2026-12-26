@@ -827,6 +827,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/fill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Каталист» on cards: {cards} — how many cards have a file whose first pages would go to the model, no model; {cards, ask: true} — the press «Спросить» (one card at once, several as a job fill); only the text of the first two pages and the last goes (409 agent_not_connected) */
+        post: operations["documentFill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/retractions/check": {
         parameters: {
             query?: never;
@@ -1534,7 +1551,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden; 429 zotero_wait */
+        /** «Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden, zotero_sending (another sending runs); 429 zotero_wait */
         post: operations["sendToZotero"];
         delete?: never;
         options?: never;
@@ -7415,6 +7432,17 @@ export interface components {
             stopped_at: string | null;
             /** Format: date-time */
             finished_at: string | null;
+        };
+        FillPlan: {
+            files: number;
+        };
+        FillDone: {
+            written: string[];
+            /** Format: uuid */
+            proposal: string | null;
+        };
+        FillJob: {
+            job: components["schemas"]["DocJob"];
         };
         LookupPlan: {
             recipients: {
@@ -13747,6 +13775,34 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentFill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    cards: string[];
+                    ask?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FillPlan"] | components["schemas"]["FillDone"] | components["schemas"]["FillJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentRetractionsCheck: {
         parameters: {
             query?: never;
@@ -15011,6 +15067,8 @@ export interface operations {
                         bytes: number;
                         linkable: number;
                         group: boolean;
+                        /** @description files of items sent before that did not go (an upload failed or was cut off): «Файлы не переданы» with «Ссылками» and «Без файлов» before a new sending */
+                        waiting?: number;
                     };
                 };
             };

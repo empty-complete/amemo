@@ -158,17 +158,23 @@ def _steps(conn: psycopg.Connection, ctx, deadline: float) -> bool:
             cursor, ok = step(conn, ctx, params or {}, cursor)
         except Exception:               # noqa: BLE001 — один файл не валит работу: шаг посчитан как неудачный
             cursor, ok = (cursor if isinstance(cursor, int) else 0) + 1, False
-        if ok == WAIT:
-            conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
-            waiting.append(job_id)
-            continue
-        worked = True
-        if ok is None:
-            conn.execute("UPDATE doc_job SET state = 'done', finished_at = %s WHERE id = %s AND state = 'running'",
-                         (_now(), job_id))
-            continue
-        conn.execute("UPDATE doc_job SET cursor = %s, done = done + %s, failed = failed + %s WHERE id = %s",
-                     (Jsonb(cursor), int(ok), int(not ok), job_id))
+        try:
+            if ok == WAIT:
+                conn.execute("UPDATE doc_job SET cursor = %s WHERE id = %s", (Jsonb(cursor), job_id))
+                waiting.append(job_id)
+                continue
+            worked = True
+            if ok is None:
+                conn.execute("UPDATE doc_job SET state = 'done', finished_at = %s WHERE id = %s AND state = 'running'",
+                             (_now(), job_id))
+                continue
+            conn.execute("UPDATE doc_job SET cursor = %s, done = done + %s, failed = failed + %s WHERE id = %s",
+                         (Jsonb(cursor), int(ok), int(not ok), job_id))
+        except psycopg.Error:
+            # a cursor the base refuses (jsonb takes no NUL) must not keep the job running: the same step would be
+            # asked again for ever and hold every later job
+            worked = True
+            conn.execute("UPDATE doc_job SET state = 'failed', finished_at = %s WHERE id = %s", (_now(), job_id))
     return worked
 
 

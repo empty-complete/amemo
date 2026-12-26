@@ -92,8 +92,9 @@ def offer(conn, atom_id: uuid.UUID, fields: dict, origin: str) -> uuid.UUID | No
     """Предложение машины: без значений, которые человек уже отклонил из того же источника; пустое — None."""
     revision, payload, _ = _card(conn, atom_id)
     bib = payload.get("bib") or {}
+    # declined: not offered again; open: the same value already waits for the person (programs-7)
     declined = conn.execute("SELECT fields FROM card_proposal WHERE atom_id = %s AND origin = %s "
-                            "AND state = 'declined'", (atom_id, origin)).fetchall()
+                            "AND state IN ('declined', 'open')", (atom_id, origin)).fetchall()
     keep = {}
     for name, value in fields.items():
         if bib.get(name) == value.get("value"):

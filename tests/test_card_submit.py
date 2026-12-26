@@ -64,3 +64,30 @@ def test_p11_4_a_checked_card_is_not_changed_by_a_program_at_all(kb, store, docs
                                                      base_revision=n)], agent=BOT)
     assert result.state == "rejected" and "card_field_owned" in [i["code"] for i in result.report["issues"]]
     assert "edition" not in _now(kb, card)[0]["bib"]
+
+
+def test_a_patch_without_bib_keeps_the_card(kb, store, docs):
+    """programs-1: an edit of a program without bib turned the card into a plain record."""
+    card = _card(kb, store, docs, agent=BOT)                    # the last revision is a program's
+    _, n = _now(kb, card)
+    result = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "label": {"ru": "x"},
+                                                              "summary_plain": {"ru": "О станциях."}}, card,
+                                                     base_revision=n)], agent=BOT)
+    assert result.state == "approved", result.report["issues"]
+    after = _now(kb, card)[0]
+    assert after["bib"] == BIB and after["summary_plain"] == {"ru": "О станциях."}
+
+
+def test_a_program_changes_nothing_outside_bib_of_a_checked_card(kb, store, docs):
+    """programs-2: sources, bib_en and texts of a checked card were taken from the program."""
+    card = _card(kb, store, docs)
+    kb.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card,))
+    before, n = _now(kb, card)
+    result = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "bib": {},
+                                                              "bib_en": {"title": "Weather stations"},
+                                                              "summary_plain": {"ru": "Другое."}}, card,
+                                                     base_revision=n)], agent=BOT)
+    assert result.state == "rejected"
+    [owned] = [i for i in result.report["issues"] if i["code"] == "card_field_owned"]
+    assert owned["details"]["fields"] == ["bib_en", "summary_plain"]
+    assert _now(kb, card) == (before, n)
