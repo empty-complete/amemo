@@ -96,3 +96,28 @@ test("a caller's onIssues still gets the refusal, and no line is added", async (
   await vi.waitFor(() => expect(issues).toHaveBeenCalledWith([], "Ваша роль не даёт это сделать."));
   expect(failures.result.current).toHaveLength(0);
 });
+
+test("an edit whose text is already the current one («same: main») is done, not a failure or a divergence", async () => {
+  const { server } = await import("../../mocks/node");
+  const { HttpResponse, http } = await import("msw");
+  server.use(
+    http.post("/api/v1/submit", () =>
+      HttpResponse.json({
+        changeset_id: "0193b000-0000-7000-8000-000000000300",
+        complete: true,
+        records: [{ label: "Три", same: "main", record_id: "0193b000-0000-7000-8000-000000000301" }],
+        queued: [],
+        report: { issues: [] },
+      }),
+    ),
+  );
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const done = vi.fn();
+  const issues = vi.fn();
+  enqueue({ ...meta, label: "Три", body: body("Три"), onDone: done, onIssues: issues });
+  vi.advanceTimersByTime(UNDO_MS);
+  vi.useRealTimers();
+  await vi.waitFor(() => expect(done).toHaveBeenCalled());
+  expect(done.mock.calls[0]?.[0].records[0].same).toBe("main");
+  expect(issues).not.toHaveBeenCalled();
+});

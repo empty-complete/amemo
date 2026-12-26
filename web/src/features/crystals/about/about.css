@@ -1,0 +1,65 @@
+/* The page «О кристалле» (net-8) */
+.about {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 48rem;
+  padding: 1rem;
+}
+.about__head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.about__role,
+.about__meta {
+  color: var(--muted);
+}
+.about__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.about__text {
+  white-space: pre-wrap;
+}
+.about__topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  list-style: none;
+  padding: 0;
+}
+.about__edit,
+.about__add,
+.about__links form {
+  display: grid;
+  gap: 0.5rem;
+}
+.about__edit textarea,
+.about__add input,
+.about__links input {
+  width: 100%;
+}
+.about__pick {
+  display: inline-flex;
+  gap: 0.25rem;
+  margin-right: 0.75rem;
+}
+.about__actions {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+.about__neighbours ul,
+.about__links ul {
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.375rem;
+}
+.about__looked,
+.about__made {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

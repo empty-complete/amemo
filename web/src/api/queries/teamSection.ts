@@ -1,6 +1,7 @@
 // The /team/* routes of the team section (TeamSection only, in the lazy chunk of the team dialogs): on the team
 // server itself, or through the member's own amemo (/crystals/{id}/team/*, forwarded with this device's token).
 import { api, data } from "../client";
+import type { components } from "../schema";
 import type { TeamRole } from "./team";
 
 const path = (id: string) => ({ params: { path: { id } } });
@@ -33,6 +34,10 @@ export function teamApi(place: TeamPlace) {
         data(await api.GET("/team/tokens", { params: { query: all ? { all } : {} } })),
       revoke: async (id: string) => data(await api.DELETE("/team/tokens/{id}", { params: { path: { id } } })),
       log: async () => data(await api.GET("/team/log", { params: { query: { limit: 200 } } })),
+      /** «Новые id» (net-6): ids that wait for the administrator. */
+      ids: async () => data(await api.GET("/team/ids")),
+      decideId: async (uid: string, id: string, accept: boolean) =>
+        data(await api.POST("/team/ids/{uid}", { params: { path: { uid } }, body: { id, accept } })),
     };
   const id = place.crystal;
   return {
@@ -73,6 +78,15 @@ export function teamApi(place: TeamPlace) {
       data(await api.DELETE("/crystals/{id}/team/tokens/{tid}", { params: { path: { id, tid } } })),
     log: async () =>
       data(await api.GET("/crystals/{id}/team/log", { params: { path: { id }, query: { limit: 200 } } })),
+    ids: async () => data(await api.GET("/crystals/{id}/team/ids", path(id))) as unknown as TeamIds,
+    decideId: async (uid: string, pid: string, accept: boolean) =>
+      data(
+        await api.POST("/crystals/{id}/team/ids/{uid}", {
+          params: { path: { id, uid } },
+          body: { id: pid, accept },
+        }),
+      ) as unknown as TeamIds,
   };
 }
 export type TeamApi = ReturnType<typeof teamApi>;
+export type TeamIds = components["schemas"]["TeamIds"];

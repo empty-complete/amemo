@@ -269,8 +269,19 @@ def search(request: Request) -> JSONResponse:
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
                             crystal=_q(request, "crystal"))
+        _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
     _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
+
+
+def _people_names(request: Request, conn, persons: list) -> None:
+    """Только человеку своего приложения: номер у тёзок и «Имя у меня» рядом с именем (net-4, people.decorate).
+    Модели, агенту, токену и серверу команды имя — как сегодня."""
+    if request.app.state.team or not getattr(request.state, "cookie_person", False) \
+            or request.headers.get("x-amemo-agent") is not None:
+        return
+    from .. import people
+    people.decorate(conn, persons)
 
 
 def _deprecated(request: Request) -> dict | None:
@@ -876,15 +887,29 @@ async def create_task(request: Request) -> JSONResponse:
 
 # --- submit ---
 
+def _typed(request: Request, proposals) -> bool:
+    """net-11, строка 1 таблицы «Чья подпись у текста»: человек своей службы набрал тексты в редакторе — запрос
+    проходит session.person_only, и в каждом предложении есть текст и нет restore_revision, room и together."""
+    try:
+        session.person_only(request, "typing")
+    except problems.Problem:
+        return False
+    return isinstance(proposals, list) and bool(proposals) and all(
+        isinstance(p, dict) and isinstance(p.get("payload"), dict) and p["payload"]
+        and not any(k in p for k in ("restore_revision", "room", "together")) for p in proposals)
+
+
 async def submit(request: Request) -> JSONResponse:
     body = await _body(request)
     if api.CREDIT_INPUT_FIELDS.intersection(body):
         raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
+    team = getattr(request.state, "team", None)
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request),
         client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))

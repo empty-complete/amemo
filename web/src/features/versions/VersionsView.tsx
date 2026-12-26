@@ -23,6 +23,7 @@ import { IconButton } from "../../ui/IconButton";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { eventText } from "../changes/event";
+import { FamilyRows } from "./FamilyRows";
 import { foldRows } from "./fold";
 import { RowPicture, Swatch } from "./Graph";
 import { layout, type Row } from "./lanes";
@@ -308,6 +309,7 @@ export function VersionsView({
         <IconButton icon="back" label={t("versions.back")} onPress={toRecord} />
         <h1 className="versions__title">{t("versions.title_of", { label })}</h1>
       </header>
+      <FamilyRows recordRef={recordRef} family={view?.versions?.family} />
       <div className="versions__legend">
         <ul className="vlegend" aria-label={t("versions.title")}>
           {L.lanes.map((lane) => {

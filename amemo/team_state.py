@@ -25,6 +25,10 @@ def remember(conn: psycopg.Connection, crystal, state: dict) -> None:
     value = {"pass_on": state.get("pass_on") is True,
              "joined": joined if isinstance(joined, int) and not isinstance(joined, bool) else None,
              "name": name[:200] if isinstance(name, str) else None}
+    ids = state.get("team_ids")                    # net-6: администратору — сколько id ждут его
+    if isinstance(ids, dict) and isinstance(ids.get("waiting"), int):
+        value["ids"] = {"waiting": ids["waiting"], "last": ids.get("last") if isinstance(ids.get("last"), str) else None,
+                        "name": ids["name"][:200] if isinstance(ids.get("name"), str) else None}
     row = conn.execute("SELECT value FROM meta WHERE key = %s", (_key(crystal),)).fetchone()
     if row is None or row[0] != value:
         conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "

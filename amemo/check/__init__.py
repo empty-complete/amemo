@@ -261,6 +261,16 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
     plan.item.payload = payload
 
 
+def _card_label_note(conn, plan: _Plan, report: Report) -> None:
+    """Полученная карточка с названием не по правилу (литература П4.7): замечание info, тело не меняется (правило 6)."""
+    payload = plan.item.payload
+    name = cards.label(payload["bib"], payload.get("bib_en"), cards.own_file(conn, payload))
+    if name and payload.get("label") != name:
+        report.add(1, "info", "card_label_differs", plan.item.label,
+                   f"the label of this document card differs from its rule ({next(iter(name.values()))!r}); the "
+                   "received body is kept as it came")
+
+
 def _check_call(conn, proposals: Sequence, links: Sequence, activity) -> None:
     """Проверки вызова — те, что records.commit иначе дал бы поздним отказом без метки записи."""
     if not conn.autocommit:
@@ -385,6 +395,8 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
     for p in plans:
         if p.card and not received and p.same is None:
             _card_body(conn, p, agent, origins)
+        elif p.card and received:
+            _card_label_note(conn, p, report)
     planned = [{"label": p.item.label, "target": p.item.target, "planned_status": p.status, "risk": list(p.risk),
                 **({"same": "main", "record_id": str(p.item.record_id), "revision_id": str(p.same)}
                    if p.same is not None else {})} for p in plans]

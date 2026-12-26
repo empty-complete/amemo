@@ -130,3 +130,20 @@ test("a text with id does not say key", () => {
   );
   expect(hits).toEqual([]);
 });
+
+/** On screen the word for an agent is «AI» (people-network-shared, section 9): no «агент» or agent in any text.
+ * Kept on purpose: placeholders ({{agent}}) and the names of programs' files (AGENTS.md). The list of old texts with
+ * the word is empty and stays empty. */
+const AGENT_WORD = /агент|\bagents?\b/iu;
+const AGENT_KEPT = /\{\{agent\}\}|AGENTS\.md/g;
+
+test("no text says «агент» or agent", () => {
+  const hits = files
+    .filter((file) => !file.endsWith("/glossary.json"))
+    .flatMap((file) =>
+      flat((bundles[file] as Bundle).default)
+        .filter(([, text]) => AGENT_WORD.test(text.replace(AGENT_KEPT, "")))
+        .map(([key, text]) => `${file} ${key}: ${text}`),
+    );
+  expect(hits).toEqual([]);
+});

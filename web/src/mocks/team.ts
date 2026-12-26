@@ -288,6 +288,8 @@ function teamRoutes(prefix: string) {
       return HttpResponse.json(tk);
     }),
     http.get(`${prefix}/log`, () => HttpResponse.json({ entries: team.log })),
+    // «Новые id» (net-6): nothing waits unless a test says so
+    http.get(`${prefix}/ids`, () => HttpResponse.json({ waiting: [], same: [] })),
   ];
 }
 
