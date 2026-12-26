@@ -1120,7 +1120,7 @@ paths:
                 window: { type: string, description: "The one-time value of POST /identity/window" }
                 opener: { $ref: "#/components/schemas/KeyOpener" }
                 own: { $ref: "#/components/schemas/KeyOpener" }
-                yes: { type: boolean }
+                "yes": { type: boolean }
                 without: { type: boolean }
                 quiet: { type: boolean }
       responses:
