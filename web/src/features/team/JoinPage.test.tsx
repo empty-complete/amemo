@@ -236,6 +236,25 @@ test("имя, которое сервер не принял, — слово об
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.bad_name);
 });
 
+test("скрытый знак в имени — одна короткая строка без кода знака", async () => {
+  server.use(
+    http.post("/api/v1/join", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "hidden", status: 400, code: "hidden_character" },
+        { status: 400, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
+  await userEvent.type(screen.getByLabelText(ru.join.name), "Ан\u200dна");
+  await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(ru.join.hidden);
+  expect(alert.textContent).not.toMatch(/U\+/);
+});
+
 test("браузер уже вошёл — сначала «Открыть», токен меняется только после «Войти заново» (rights-6)", async () => {
   act(() => auth.set("amt_kept", true));
   window.history.replaceState(null, "", `/ui/join#${CODE}`);

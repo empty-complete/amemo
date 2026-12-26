@@ -21,6 +21,7 @@ upgrade(conn) — часть db.prepare: строка person каждому аг
 from __future__ import annotations
 
 import contextlib
+import logging
 import uuid
 from collections.abc import Iterable, Iterator
 from contextvars import ContextVar
@@ -28,6 +29,8 @@ from contextvars import ContextVar
 import psycopg
 
 from .ids import uuid7
+
+log = logging.getLogger(__name__)
 
 PERSON_PREFIX = "person:"
 SERVICE_PREFIX = "model:amemo-"          # агенты самой программы: их пакеты — без человека
@@ -143,6 +146,13 @@ def rename(conn: psycopg.Connection, agent: str, name, *, everywhere: bool = Fal
     text = name.strip() if isinstance(name, str) else ""
     if not text or len(text) > NAME_MAX or not text.isprintable():
         raise IdentityError(f"the name {name!r}: 1 to {NAME_MAX} printable characters are required")
+    from . import names
+
+    try:
+        names.plain(text)                     # новое имя — по правилу «Имена»: оно уходит и на серверы
+    except names.NotPlain as e:
+        log.info("a name refused: %s", e)     # код знака — только в журнале; на экране «Уберите скрытый знак.»
+        raise IdentityError("the name has a hidden character", code="hidden_character") from None
     if not isinstance(everywhere, bool):
         raise IdentityError("everywhere: true or false")
     with conn.transaction():

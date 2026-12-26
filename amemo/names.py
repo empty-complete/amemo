@@ -91,7 +91,11 @@ def rule(a: dict, b: dict, naming: str) -> str | None:
 # невидимые по умолчанию знаки, которые категории C и Z не ловят (Default_Ignorable_Code_Point), и U+2800
 HIDDEN = frozenset([0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0, 0x180B, 0x180C, 0x180D, 0x180F, 0x2800,
                     *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)])
-MARKS_MAX = 3           # знаков-диакритик подряд после буквы
+MARKS_MAX = 3           # знаков-диакритик подряд после буквы (Mn и Me; Mc — часть слога, не считается)
+# пустые знаки с шириной: в fold они — пробел («Анна\u3164Петрова» = «Анна Петрова»), прочие невидимые выбрасываются
+WIDE_BLANKS = frozenset([0x3164, 0xFFA0, 0x2800, 0x115F, 0x1160])
+VS16, ZWJ = "\ufe0f", "\u200d"         # вид эмодзи и соединитель эмодзи: только в честных местах (plain)
+SKIN = range(0x1F3FB, 0x1F400)          # тона кожи: между эмодзи и соединителем
 
 # похожие буквы кириллицы и греческого (после casefold) — латинская; у буквы, чья строчная похожа на одно, а
 # заглавная на другое (ν и Ν), — по заглавной. Таблица своя и короткая: подсказка, не защита
@@ -118,9 +122,30 @@ def _hidden(ch: str) -> bool:
     return category[0] in "CZ" and ch != " "
 
 
+def _so(ch: str) -> bool:
+    return unicodedata.category(ch) == "So"
+
+
+def _honest(text: str, i: int) -> bool:
+    """Невидимый знак на честном месте эмодзи: один U+FE0F сразу после символа So или Sk («❤️»); U+200D — между
+    двумя символами So, перед ним допустим один U+FE0F или тон кожи («👩‍💻», «👩🏽‍💻»)."""
+    ch = text[i]
+    if ch == VS16:
+        return i > 0 and unicodedata.category(text[i - 1]) in ("So", "Sk") and text[i - 1] != VS16
+    if ch == ZWJ:
+        if i + 1 >= len(text) or not _so(text[i + 1]) or i == 0:
+            return False
+        before = text[i - 1]
+        if before == VS16 or ord(before) in SKIN:
+            return i >= 2 and _so(text[i - 2])
+        return _so(before)
+    return False
+
+
 def plain(text: str, lines: bool = False) -> str:
     """Текст без невидимого: буквы, цифры, знаки препинания, символы и обычный пробел; знак-диакритика — только
-    после буквы и не больше MARKS_MAX подряд; перевод строки «\\n» — только при lines («О себе»). Иначе NotPlain.
+    после буквы, и Mn и Me — не больше MARKS_MAX подряд (Mc — часть слога, не считается); U+FE0F и U+200D — только
+    на честных местах эмодзи (_honest); перевод строки «\\n» — только при lines («О себе»). Иначе NotPlain.
     Отдаёт текст как есть: имя, которое уже записано, этой проверки не проходит (её проходит только новое)."""
     if not isinstance(text, str):
         raise NotPlain("a text is required", 0)
@@ -129,11 +154,15 @@ def plain(text: str, lines: bool = False) -> str:
         if lines and ch == "\n":
             marks, after_letter = 0, False
             continue
+        if ch in (VS16, ZWJ) and _honest(text, i):
+            marks, after_letter = 0, False
+            continue
         if _hidden(ch):
             raise NotPlain(f"the character U+{ord(ch):04X} at {i} is not allowed here", i)
         category = unicodedata.category(ch)
         if category[0] == "M":
-            marks += 1
+            if category != "Mc":
+                marks += 1
             if not after_letter or marks > MARKS_MAX:
                 raise NotPlain(f"the mark U+{ord(ch):04X} at {i} must follow a letter, at most {MARKS_MAX} "
                                f"in a row", i)
@@ -143,9 +172,11 @@ def plain(text: str, lines: bool = False) -> str:
 
 
 def fold(text: str) -> str:
-    """Вид имени для сравнения: невидимые знаки выброшены, регистр, NFKD без диакритики, похожие буквы латиницы,
-    кириллицы и греческого — одна, всё, что не буква и не цифра, — пробел, пробелы схлопнуты."""
-    text = "".join(ch for ch in text if not _hidden(ch) or ch.isspace())
-    text = unicodedata.normalize("NFKD", text.casefold())
+    """Вид имени для сравнения: пустые знаки с шириной — пробел, прочие невидимые выброшены, регистр (NFKD, casefold,
+    снова NFKD: заглавная, что выходит из NFKD, — тоже строчная), без диакритики, похожие буквы латиницы, кириллицы
+    и греческого — одна, всё, что не буква и не цифра, — пробел, пробелы схлопнуты."""
+    text = "".join(" " if ord(ch) in WIDE_BLANKS else ch for ch in text if ord(ch) in WIDE_BLANKS
+                   or not _hidden(ch) or ch.isspace())
+    text = unicodedata.normalize("NFKD", unicodedata.normalize("NFKD", text).casefold())
     text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "M").translate(_LOOKALIKE)
     return " ".join("".join(ch if unicodedata.category(ch)[0] in "LN" else " " for ch in text).split())

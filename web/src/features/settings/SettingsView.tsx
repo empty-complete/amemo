@@ -91,9 +91,14 @@ function DisplayName() {
       setText(null);
       setError("");
     } catch (e) {
-      // the server's refusal of the name itself (400): in the words of the field, not a common error
+      // a hidden character: one short line without its code (the code stays in the service log); another refusal
+      // of the name itself (400): in the words of the field, not a common error
       setError(
-        e instanceof ApiError && e.status === 400 ? t("join.bad_name") : errorText(e, t("region.offline")),
+        e instanceof ApiError && e.code === "hidden_character"
+          ? t("join.hidden")
+          : e instanceof ApiError && e.status === 400
+            ? t("join.bad_name")
+            : errorText(e, t("region.offline")),
       );
     }
   };

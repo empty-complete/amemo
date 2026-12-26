@@ -28,6 +28,7 @@ uid, выданный здесь (из браузера). Присланный u
 from __future__ import annotations
 
 import hmac
+import logging
 import secrets
 import unicodedata
 import uuid
@@ -66,7 +67,7 @@ class TeamError(ValueError):
 
     STATUS = {"not_initialised": 409, "invitation_invalid": 403, "identity_taken": 409, "identity_mismatch": 409,
               "last_admin": 409, "not_found": 404, "bad_request": 400, "forbidden": 403, "used": 409,
-              "owner": 409, "too_many": 429}
+              "owner": 409, "too_many": 429, "hidden_character": 400}
 
     def __init__(self, message: str, *, code: str, extra: dict | None = None):
         super().__init__(message)
@@ -127,7 +128,20 @@ def _name(value) -> str:
     text = unicodedata.normalize("NFC", value).strip() if isinstance(value, str) else ""
     if not text or len(text) > identity.NAME_MAX or not text.isprintable():
         raise TeamError(f"the name: 1 to {identity.NAME_MAX} printable characters are required", code="bad_request")
+    _plain(text)
     return text
+
+
+def _plain(text: str) -> None:
+    """Новое имя по правилу names.plain. Отказ — hidden_character одной строкой без кода знака («Уберите скрытый
+    знак.»): код знака и его место — только в журнале службы."""
+    from . import names
+
+    try:
+        names.plain(text)
+    except names.NotPlain as e:
+        logging.getLogger(__name__).info("a name refused: %s", e)
+        raise TeamError("the name has a hidden character", code="hidden_character") from None
 
 
 def _device(value) -> str:
@@ -1019,14 +1033,9 @@ def authors(conn: psycopg.Connection) -> dict:
 def set_name(conn: psycopg.Connection, person: uuid.UUID, name, *, address: str | None = None) -> dict:
     """Новое имя участника на сервере (PUT /api/v1/team/me): правило names.plain, не чаще NAME_CHANGES раз в сутки,
     журнал name_change. Изменение строки person доходит до копий обычным обменом. То же имя — ничего не меняется."""
-    from . import names
-
     db.require_autocommit(conn)
     text = unicodedata.normalize("NFC", name).strip() if isinstance(name, str) else ""
-    try:
-        names.plain(text)
-    except names.NotPlain as e:
-        raise TeamError(f"the name: {e}", code="bad_request") from None
+    _plain(text)
     if not text or len(text) > identity.NAME_MAX:
         raise TeamError(f"the name: 1 to {identity.NAME_MAX} characters are required", code="bad_request")
     with conn.transaction():
