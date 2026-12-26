@@ -207,7 +207,8 @@ def _write(conn, wire, position, person, fields: dict, item: Mapping, fits: str,
         "least(coalesce(%s, now()), now())) ON CONFLICT (revision_wire, position, person) DO UPDATE SET "
         "verdict = EXCLUDED.verdict, page = EXCLUDED.page, digest = EXCLUDED.digest, quote_hash = EXCLUDED.quote_hash, "
         "checked_at = EXCLUDED.checked_at, signed = EXCLUDED.signed, sig = EXCLUDED.sig, fits = EXCLUDED.fits, "
-        "received_at = now() WHERE source_witness.checked_at < EXCLUDED.checked_at",
+        "received_at = now() WHERE source_witness.checked_at < EXCLUDED.checked_at "
+        "AND (source_witness.fits <> 'fits' OR EXCLUDED.fits = 'fits')",
         (wire, position, person, fields["verdict"], fields["page"], fields["digest"], fields["quote"], fields["at"],
          signed, sig, fits, first_seen))
 
@@ -283,11 +284,32 @@ def people(conn, revisions: Iterable) -> set[uuid.UUID]:
 
 # --- копия ---
 
+def _mine(conn) -> tuple[set, set]:
+    """This computer's uids (its own id and the member it is in each cloud crystal) and its own ids."""
+    uids, ids = set(), set()
+    for id_, person in conn.execute("SELECT id, person FROM person_key WHERE state = 'own'").fetchall():
+        uids.add(person)
+        ids.add(id_)
+    uids |= {r[0] for r in conn.execute("SELECT member FROM remote WHERE member IS NOT NULL").fetchall()}
+    return uids, ids
+
+
+def _bound(conn, person, id_) -> bool:
+    return conn.execute("SELECT 1 FROM person_key WHERE person = %s AND id = %s AND state IN ('own', 'bound', "
+                        "'accepted', 'replaced')", (person, id_)).fetchone() is not None
+
+
+def _keyed(conn, person) -> bool:
+    return conn.execute("SELECT 1 FROM person_key WHERE person = %s AND state IN ('own', 'bound', 'replaced')",
+                        (person,)).fetchone() is not None
+
+
 def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> int:
     """Копия: свидетельства документа ревизии. Подписанное проверяется здесь: `bad` не хранится, ключ ещё неизвестен —
     `unchecked`; без подписи — `unsigned`, человек — как назвал сервер. Место — по цитате и отпечатку."""
     from . import person_keys, text_signatures
     n = 0
+    mine, own_ids = _mine(conn)
     for item in items if isinstance(items, list) else []:
         claim, signed = _claim_of(item)
         if claim is None:
@@ -314,11 +336,20 @@ def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> in
             verdict = keys.check(dict(item), "witness", public) if public is not None else keys.UNCHECKED
             if verdict == keys.BAD:
                 continue
-            fits = "fits" if verdict == keys.FITS else "unchecked"
+            # a signature fits only with a key vouched by an id bound to this uid (read-7 witness-programs-6): any
+            # key pair can sign «uid = X»
+            fits = "fits" if verdict == keys.FITS and text_signatures._vouched_ever(conn, claim.get("id"),
+                                                                                  claim.get("key")) \
+                and _bound(conn, person, claim.get("id")) else "unchecked"
+            if person in mine and claim.get("id") not in own_ids:
+                continue                                # the own row is written only here (witness.recheck)
         else:
             try:
                 person = uuid.UUID(str(item.get("person")))
             except ValueError:
+                continue
+            # the server's word about whose check it is: never the reader's own, never a person with a known key
+            if person in mine or _keyed(conn, person):
                 continue
             fits = "unsigned"
         position = _place(conn, revision, fields)
