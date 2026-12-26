@@ -81,9 +81,19 @@ def _uint(data: bytes, at: int) -> tuple[int, int]:
 
 
 def clients(update: bytes) -> dict[int, int]:
-    """The Yjs client ids whose letters an update adds, with the clock it reaches: its state vector."""
+    """The state vector of an update: client ids with the clock reached. An update whose blocks of a client do not
+    start at clock 0 leaves that client out (yrs), so a guard decides on the document after it (Room._try)."""
     try:
-        state = pycrdt.get_state(update)
+        return _vector(pycrdt.get_state(update))
+    except Refused:
+        raise
+    except Exception:
+        raise Refused(400, "bad_change", "update: not a Yjs update") from None
+
+
+def _vector(state: bytes) -> dict[int, int]:
+    """A decoded state vector: client id → clock."""
+    try:
         count, at = _uint(state, 0)
         out = {}
         for _ in range(count):
@@ -232,26 +242,28 @@ class Room:
         person = self.who(conn)
         if len(update) > limits.LIVE_CHANGE:
             raise Refused(413, "too_large", f"a change of at most {limits.LIVE_CHANGE} bytes")
-        known = clients(self.doc.get_update())
-        for client, clock in clients(update).items():
-            if clock > known.get(client, 0) and client not in person.clients:
-                raise Refused(400, "bad_change", "the change adds letters under the client id of another editor")
         old = str(self.text)
-        new = self._try(update)
+        new = self._try(update, person.clients)
         self.doc.apply_update(update)
         self.marks = follow(self.marks, old, new, person.n)
         self.version += 1
         return update
 
-    def _try(self, update: bytes) -> str:
-        """The text after the update, on a copy: refused before the room keeps or sends anything."""
+    def _try(self, update: bytes, own=()) -> str:
+        """The text after the update, on a copy: refused before the room keeps or sends anything. Nobody writes
+        letters in another's name: decided by the clocks of the copy before and after, not by the update's own
+        state vector, which leaves out every change after a client's first."""
         copy = pycrdt.Doc()
         copy[TEXT] = text = pycrdt.Text()
         copy.apply_update(self.doc.get_update())
+        before = _vector(copy.get_state())
         try:
             copy.apply_update(update)
         except Exception:
             raise Refused(400, "bad_change", "update: the document cannot take it") from None
+        for client, clock in _vector(copy.get_state()).items():
+            if clock > before.get(client, 0) and client not in own:
+                raise Refused(400, "bad_change", "the change adds letters under the client id of another editor")
         if set(copy.keys()) != {TEXT}:
             raise Refused(400, "bad_change", f"update: only the text {TEXT!r} is shared")
         if len(copy.get_update()) > limits.LIVE_DOC:

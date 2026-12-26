@@ -497,3 +497,19 @@ def test_a_room_takes_only_its_text_within_bounds_and_a_hard_diff_is_quick(monke
     began = time.monotonic()
     live_room._segments("ab" * 1000, "aab" * 660 + "c")
     assert time.monotonic() - began < 1.0
+
+
+def test_nobody_writes_letters_in_another_name_also_after_his_first_change():
+    """read-2 live-6: the state vector of a second change of a client is empty, so a forged change passed and
+    Boris's next letters were lost without an error."""
+    room = _room("base text")
+    _in(room, "anna", "a", 1)
+    boris = _in(room, "boris", "b", 22)
+    room.change("b", boris.edit(0, 0, "B1 "))
+    mallory = Editor(22)                                     # Mallory, in the room as anna, makes letters as Boris
+    mallory.take(room.doc.get_update())
+    with pytest.raises(live_room.Refused) as e:
+        room.change("a", mallory.edit(0, 0, "FORGED "))
+    assert e.value.code == "bad_change"
+    room.change("b", boris.edit(0, 0, "REAL "))
+    assert str(room.text) == str(boris) == "REAL B1 base text"
