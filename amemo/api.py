@@ -2085,8 +2085,9 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
                       adopt=isinstance(member, str) and member == named)
     if keep == "brief":
-        # the flag holds the choice from the start: an unfinished connection is never copied by the background (far-5)
-        conn.execute("UPDATE remote SET sync = false WHERE name = %s", (made["name"],))
+        # the flags hold the choice from the start: an unfinished connection is never copied by the background (far-5).
+        # complete = false tells «кратко» from a connection of 0.1.0a18, whose row got sync = false from the update
+        conn.execute("UPDATE remote SET sync = false, complete = false WHERE name = %s", (made["name"],))
     if name is not None:
         if name != identity.show(conn, agent)["name"]:
             identity.rename(conn, agent, name, everywhere=everywhere)
@@ -2180,11 +2181,13 @@ def remote_finish(conn: psycopg.Connection, name, *, agent: str) -> dict:
     _person_crystals(agent, "connects a team crystal")
     name = _str(name, "name")
     remote_ = sync.get(conn, name or "")
-    keep = "full" if remote_.sync else "brief"           # chosen in the window, held by the flag (far-5)
     if remote_.base is not None and conn.execute("SELECT 1 FROM crystal WHERE id = %s",
                                                  (remote_.crystal,)).fetchone():
         return {"name": name, "crystal": {"id": str(remote_.crystal), "name": _crystal_name(conn, remote_.crystal)},
-                "keep": keep}
+                "keep": "full" if remote_.sync else "brief"}
+    # chosen in the window, held by the flags (far-5); a connection made by 0.1.0a18 never chose and is kept in full
+    chosen = conn.execute("SELECT NOT sync AND NOT complete FROM remote WHERE id = %s", (remote_.id,)).fetchone()[0]
+    keep = "brief" if chosen else "full"
     try:
         crystal = sync.attach(conn, name, brief=keep == "brief")
     except Exception as e:                                   # noqa: BLE001 — то же: остаётся видимо незавершённым
