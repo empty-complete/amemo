@@ -164,11 +164,11 @@ def test_every_reader_takes_a_file_in_place(serve, kb, store, docs, tmp_path, pg
     [(digest,)] = kb.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = 1", (oid,))
     assert (full / "objects" / "sha256" / digest.split(":", 1)[1]).read_bytes() == raw
     picked = tmp_path / "picked"
-    bundle.export(kb, store=store, folder=picked, selection=bundle.Selection(refs=(ref,)), agent=PERSON,
+    bundle.export(kb, store=store, folder=picked, selection=bundle.Selection(refs=(f"atm:{ref}",)), agent=PERSON,
                   with_files=True)
     assert len(list((picked / "objects" / "sha256").iterdir())) == 1
     notes = tmp_path / "notes.zip"
-    notes_md.export(kb, store=store, out=notes, selection=bundle.Selection(refs=(ref,)), agent=PERSON)
+    notes_md.export(kb, store=store, out=notes, selection=bundle.Selection(refs=(f"atm:{ref}",)), agent=PERSON)
     with zipfile.ZipFile(notes) as z:
         assert raw in [z.read(name) for name in z.namelist()]
     assert no_copies(store)
@@ -176,7 +176,7 @@ def test_every_reader_takes_a_file_in_place(serve, kb, store, docs, tmp_path, pg
     # подборка без файлов в базу, где тот же файл лежит на месте: файл известен, цитата сверена
     db.prepare(pg2)
     bare = tmp_path / "bare"
-    bundle.export(kb, store=store, folder=bare, selection=bundle.Selection(refs=(ref,)), agent=PERSON)
+    bundle.export(kb, store=store, folder=bare, selection=bundle.Selection(refs=(f"atm:{ref}",)), agent=PERSON)
     docs2 = make_docs(store2.docs)
     objects.ingest(pg2, store2, docs2, MD, agent=PERSON)
     bundle.import_(pg2, store2, bare, agent=PERSON)
