@@ -75,6 +75,10 @@ const ACCEPT: Record<MigrationKind, string> = {
   evernote: ".enex,.zip,application/zip",
 };
 const kindOf = (picked?: Picked): MigrationKind => picked?.kind ?? "obsidian";
+/** «Как?» next to the first line: the export steps of each program live in the guide, not on the screen. */
+const IMPORT_HELP = "https://github.com/empty-complete/amemo/blob/main/docs/import";
+const importHelp = (lang: string, app: MigrationKind) =>
+  `${IMPORT_HELP}${lang.startsWith("ru") ? ".ru" : ""}.md#${app}`;
 
 export function MigrationFlow({ onExit }: { onExit: () => void }) {
   const { t } = useTranslation();
@@ -233,7 +237,7 @@ function SourceStep({
   onFolder: (picked: Picked) => void;
   onFiles: (app: MigrationKind, files: File[]) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [path, setPath] = useState("");
   const file = useRef<HTMLInputElement>(null);
   const picker = useFolderPicker();
@@ -262,7 +266,12 @@ function SourceStep({
           </Radio>
         ))}
       </RadioGroup>
-      <p className="migr__muted">{t(k("intro"))}</p>
+      <p className="migr__muted">
+        {t(k("intro"))}{" "}
+        <a href={importHelp(i18n.language, app)} target="_blank" rel="noreferrer">
+          {t("migrate.how")}
+        </a>
+      </p>
       {local && (
         <form
           className="migr__tile"

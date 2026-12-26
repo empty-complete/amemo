@@ -127,7 +127,7 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
 test("shows source links on replies and leaves private history hidden from other users", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
   const { unmount } = await renderWithApp(<AgentChat />);
-  expect(await screen.findByText(/available to the crystal owner/)).toBeInTheDocument();
+  expect(await screen.findByText(/Only the crystal owner can see this/)).toBeInTheDocument();
   expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   unmount();
   const source = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
@@ -250,7 +250,7 @@ test("the keeper shows the proposed revisions and reports when confirmation find
   expect(submitted).toHaveLength(0);
   await user.click(screen.getByRole("button", { name: "Review group" }));
   await user.click(screen.getByRole("button", { name: "Create group" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("A proposed note changed");
+  expect(await screen.findByRole("alert")).toHaveTextContent("A note changed");
   expect(submitted).toEqual([{ profile, proposal_id: group.id, confirm: true }]);
   expect(applied).not.toHaveBeenCalled();
 });
