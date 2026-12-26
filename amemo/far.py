@@ -195,13 +195,19 @@ def forget(conn: psycopg.Connection, crystal) -> int:
 
 
 def object_answer(conn: psycopg.Connection, crystal_id, digest: str):
-    """A file of a source, from the server and not kept here: (bytes, content type). The digest is hex."""
+    """A file of a source, from the server and not kept here: (bytes, content type, inline). The digest is 64 hex or
+    sha256:<64 hex>; a body whose sha256 is another is refused. A type outside api.INLINE_TYPES is
+    application/octet-stream (to download): a file of a foreign server never runs as a page of this service."""
+    import hashlib
+
+    from .api import INLINE_TYPES
     remote = brief(conn, crystal_id)
-    if not isinstance(digest, str) or not 16 <= len(digest) <= 128 or any(c not in "0123456789abcdef" for c in digest):
-        raise FarError("digest: the hex digest of a file is required")
+    hexed = digest[7:] if isinstance(digest, str) and digest.startswith("sha256:") else digest
+    if not isinstance(hexed, str) or len(hexed) != 64 or any(c not in "0123456789abcdef" for c in hexed):
+        raise FarError("digest: sha256:<64 hex> is required")
     transport = _way(conn, remote, limits.FAR_DEADLINE)
     try:
-        answer = transport.request("GET", f"/api/v1/sync/objects/{digest}",
+        answer = transport.request("GET", f"/api/v1/sync/objects/sha256:{hexed}",
                                    headers={"Accept": "application/octet-stream"})
     except Exception as e:                       # noqa: BLE001 — any failure of the way is «Нет связи»
         raise FarError(f"no connection: {e}", code="needs_connection", status=409) from None
@@ -209,7 +215,11 @@ def object_answer(conn: psycopg.Connection, crystal_id, digest: str):
         raise FarError("the server does not give this file", code="not_found", status=404)
     if len(answer.body) > limits.FAR_ANSWER_MAX:
         raise FarError("the file is too large to open from here", code="too_large", status=413)
-    return answer.body, answer.content_type or "application/octet-stream"
+    if hashlib.sha256(answer.body).hexdigest() != hexed:
+        raise FarError("the server gave another file", code="not_found", status=404)
+    media = (answer.content_type or "").partition(";")[0].strip().lower()
+    inline = media in INLINE_TYPES
+    return answer.body, media if inline else "application/octet-stream", inline
 
 
 # --- the own version from a page ---

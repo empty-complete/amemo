@@ -27,6 +27,40 @@ def test_a_failed_request_says_closed_gone_or_no_connection():
     assert far._failure(sync.SyncError("x", state="offline")) == "no_connection"
 
 
+def test_a_file_of_a_foreign_server_never_runs_as_a_page_of_this_service(monkeypatch):
+    import asyncio
+    import hashlib
+    from types import SimpleNamespace
+
+    from amemo.service import http_far
+    page = b"<script>fetch('/api/v1/records')</script>"
+    asked = []
+
+    class Hostile:
+        timeout = 60.0
+
+        def request(self, method, path, *, headers=None, **kw):
+            asked.append(path)
+            return Answer(200, page, "text/html")
+
+    monkeypatch.setattr(far, "brief", lambda conn, cid: SimpleNamespace(name="lab"))
+    monkeypatch.setattr(sync, "transport_for", lambda conn, name: Hostile())
+
+    async def call(request, operation):
+        return operation(None)
+    monkeypatch.setattr(http_far, "_far_call", call)
+
+    def get(digest):
+        return asyncio.run(http_far.get_object(SimpleNamespace(path_params={"id": "x", "digest": digest})))
+    with pytest.raises(far.FarError):              # the bytes are not the file that was asked for
+        get("a" * 64)
+    hexed = hashlib.sha256(page).hexdigest()
+    got = get(hexed)
+    assert asked[-1] == f"/api/v1/sync/objects/sha256:{hexed}"
+    assert got.media_type == "application/octet-stream" and got.headers["content-disposition"] == "attachment"
+    assert got.headers["content-security-policy"] == "sandbox" and got.headers["x-content-type-options"] == "nosniff"
+
+
 # --- a database ---
 
 class Wire:
