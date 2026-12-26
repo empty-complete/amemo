@@ -48,9 +48,8 @@
 }
 .versions__title {
   margin: 0;
-  font-size: var(--t-section);
   font-weight: 600;
-  overflow-wrap: anywhere;
+  letter-spacing: -0.01em;
 }
 .versions__legend {
   display: flex;

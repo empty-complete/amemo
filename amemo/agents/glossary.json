@@ -5,16 +5,16 @@
     {
       "id": "atom",
       "ru": {
-        "term": "атом",
-        "forms": ["атом", "атома", "атому", "атомом", "атоме", "атомы", "атомов", "атомам", "атомами", "атомах"],
-        "what": "Атом — одна мысль, факт или решение, записанные отдельно со своим источником.",
-        "use": "Записывайте одну мысль в один атом: так её легко найти и связать."
+        "term": "запись",
+        "forms": ["запись", "записи", "записью", "записей", "записям", "записями", "записях"],
+        "what": "Запись — одна мысль, факт или решение со своим источником.",
+        "use": "Одна мысль — одна запись: так её легко найти и связать."
       },
       "en": {
-        "term": "atom",
-        "forms": ["atom", "atoms"],
-        "what": "An atom is one thought, fact or decision, stored on its own with its source.",
-        "use": "Write one thought per atom, so that you can find it and link it."
+        "term": "record",
+        "forms": ["record", "records"],
+        "what": "A record is one thought, fact or decision with its source.",
+        "use": "One thought, one record: easy to find and to link."
       }
     },
     {
@@ -37,13 +37,13 @@
       "ru": {
         "term": "кристалл",
         "forms": ["кристалл", "кристалла", "кристаллу", "кристаллом", "кристалле", "кристаллы", "кристаллов", "кристаллам", "кристаллами", "кристаллах"],
-        "what": "Кристалл — место, где лежат ваши атомы.",
+        "what": "Кристалл — место, где лежат ваши записи.",
         "use": "Выберите кристалл, чтобы работать только с его записями."
       },
       "en": {
         "term": "crystal",
         "forms": ["crystal", "crystals"],
-        "what": "A crystal is where your atoms are kept.",
+        "what": "A crystal is where your records are kept.",
         "use": "Choose a crystal to work only with its records."
       }
     },

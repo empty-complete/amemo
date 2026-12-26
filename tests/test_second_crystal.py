@@ -157,7 +157,7 @@ def test_a_link_left_at_home_by_publishing_never_leaves_later_by_itself(two):
     c = _id(b.write(doc("Запись первого кристалла"), crystal=None))
     crystals.move(b.conn, first, [f"atm:{c}"], agent=b.agent)
     y = _id(b.write(doc("Ссылается на запись первого", ref="@y"),
-                    links=[{"rel": "see_also", "src": "@y", "dst": f"atm:{c}", "note": "только мне"}], crystal=None))
+                    links=[{"rel": "see_also", "src": "@y", "dst": f"atm:{c}", "note": {"ru": "только мне"}}], crystal=None))
     preview = sync.publish_preview(b.conn, b.name, [f"atm:{y}"])
     assert [(x["ref"], x["target"], x["chain"]) for x in preview["home_links"]] == [(f"atm:{y}", f"atm:{c}", False)]
     publish(b, [y])

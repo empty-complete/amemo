@@ -327,7 +327,7 @@ function CoreToggle({ id }: { id: CorePlugin }) {
   return <Switch label={t(`settings.core.${id}`)} checked={on} onChange={(v) => setCorePlugin(id, v)} />;
 }
 
-/** Виды атомов списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
+/** Виды записей списком, как в Orca: имя, число записей, переход к выборке. Служебные виды пакетов без записей
  * скрыты (kinds/shown.ts); свои виды правятся в «Мои виды». */
 function KindRows({ onMine }: { onMine: () => void }) {
   const { t } = useTranslation();
@@ -781,7 +781,7 @@ function useStrip(current: string) {
 /** Настройки: поиск по подписям и пояснениям всех разделов; без поиска — выбранный раздел. */
 export function SettingsView({ initial = "profile", titleId }: { initial?: string; titleId?: string }) {
   const { t } = useTranslation();
-  // «Мои виды» — a page inside the «Виды атомов» section, with the way back; MY_KINDS opens straight on it
+  // «Мои виды» — a page inside the «Виды записей» section, with the way back; MY_KINDS opens straight on it
   const [mine, setMine] = useState(initial === MY_KINDS);
   const sections = useSections(() => setMine(true));
   const [current, setCurrent] = useState(() => {

@@ -84,7 +84,7 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
       parked_reasons: [{ reason: "a reference outside the crystal", count: 2 }],
       lost: 1,
     },
-    /2 документа сервера отложено: a reference outside the crystal.*1 ревизии нет на сервере/,
+    /2 документа сервера отложено: a reference outside the crystal.*1 версии нет на сервере/,
   ],
   ["offline", { state: "offline", unsent: 1 }, /Записи уйдут, когда связь будет/],
   ["revoked", { state: "revoked" }, /Доступ отозван\. Попросите новое приглашение/],
@@ -137,7 +137,7 @@ test("records not sent are counted on the row; partial offers to send lost revis
   const row = await teamRow();
   expect(row).toHaveTextContent("4 записи не отправлены");
   await user.click(within(row).getByRole("button", { name: "Отправить снова" }));
-  expect(await screen.findByText("Ревизии отправлены снова.")).toBeInTheDocument();
+  expect(await screen.findByText("Версии отправлены снова.")).toBeInTheDocument();
 });
 
 test("a stop on a changed server schema offers to take it", async () => {

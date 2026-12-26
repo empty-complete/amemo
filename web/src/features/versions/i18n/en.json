@@ -13,7 +13,7 @@
     "title": "Versions",
     "title_of": "Versions · {{label}}",
     "back": "Back to the record",
-    "list": "Versions and revisions",
+    "list": "Versions",
     "events": "Checks and links",
     "more_lines": "More branches: {{count}}",
     "fewer_lines": "Hide branches",
@@ -36,12 +36,12 @@
       "proposal": "waits for a decision",
       "retired": "retired"
     },
-    "folded_one": "{{count}} more revision",
-    "folded_few": "{{count}} more revisions",
-    "folded_many": "{{count}} more revisions",
-    "folded_other": "{{count}} more revisions",
+    "folded_one": "{{count}} more version",
+    "folded_few": "{{count}} more versions",
+    "folded_many": "{{count}} more versions",
+    "folded_other": "{{count}} more versions",
     "say": {
-      "shared": "Shared revision, they parted here.",
+      "shared": "Shared version, they parted here.",
       "merge": "Merged from {{a}} and {{b}}.",
       "merge_one": "Merge.",
       "newer": "Newer than yours.",
@@ -53,20 +53,20 @@
     "as_of": "as of {{date}}",
     "disconnected": "crystal disconnected, as of {{date}}",
     "old_server": "The server has no branches. Merge here.",
-    "shortened": "Earlier revisions not read.",
+    "shortened": "Earlier versions not read.",
     "more_nodes": "Show earlier",
     "pick": "Pick a dot.",
     "to_list": "Back to the list",
     "compare_with": "Compare with",
     "against": {
       "mine": "my current one",
-      "before": "the revision before",
+      "before": "the version before",
       "shared": "the shared one",
       "head": "{{line}} (current)"
     },
     "key": "struck out — what you compare with, underlined — here",
     "same": "Same text and properties.",
-    "is_current": "This is the current revision.",
+    "is_current": "This is the current version.",
     "no_text": "The text stayed with its author.",
     "differences": "Differences: {{count}}",
     "act": {
@@ -97,7 +97,7 @@
       "different": "Marked: different records.",
       "undone": "Undone.",
       "undone_skipped": "Undone. Changed since, left alone: {{count}}.",
-      "restore": "The revision is back."
+      "restore": "The version is back."
     },
     "strip": {
       "newer": "Newer: {{who}}, {{when}}.",
@@ -250,7 +250,7 @@
         "other": "The server did not take the version."
       }
     },
-    "not_here": "This revision is not here.",
+    "not_here": "This version is not here.",
     "whole": "The whole text",
     "with": "{{who}}, with: {{names}}",
     "with_others": "{{who}}, with: others",
