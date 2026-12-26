@@ -43,14 +43,31 @@ def run_create(ctx, args) -> int:
     if args.keep is not None:
         _person_only(ctx, "sets the rotation of copies (--keep)")
     if args.snapshot:
-        made = backup.snapshot(ctx.dsn(), ctx.settings.data, target)
+        made = backup.snapshot(ctx.dsn(), ctx.settings.data, target, docs=ctx.settings.docs)
     elif ctx.is_person:
         made = backup.create(ctx.dsn(), target, **({"keep": args.keep} if args.keep is not None else {}))
     else:
         made = backup.create(ctx.dsn(), target, keep=None)     # модель копию добавляет, но старые не удаляет
     ctx.emit(made, lambda m: f"Backup created: {m.get('path') or m.get('dump') or target}"
+             + _files_line(m.get("objects"))
              + ("\nRestore it with: amemo backup restore " + m["path"] if m.get("path") else ""))
     return 0
+
+
+def _files_line(objects: dict | None) -> str:
+    """Сколько версий файлов не вошло в снимок и сколько из них не найдено нигде — с номером и именем."""
+    if not objects:
+        return ""
+    outside = objects.get("outside")
+    missing = list(objects.get("missing") or [])
+    count = len(outside) if isinstance(outside, list) else (outside or 0)
+    line = ""
+    if count:
+        line += f"\nFile versions in the documents folder, not in the snapshot: {count}"
+    if missing:
+        names = ", ".join(f"{v.get('name') or 'obj:' + str(v['object'])} v{v['n']}" for v in missing)
+        line += f"\nFile versions found nowhere: {len(missing)} ({names})"
+    return line
 
 
 def run_list(ctx, args) -> int:
@@ -75,7 +92,8 @@ def run_restore(ctx, args) -> int:
     source = Path(args.source)
     objects = Path(args.objects) if args.objects else (ctx.settings.data if source.is_dir() else None)
     done = backup.restore(source, ctx.dsn(), objects_root=objects)
-    ctx.emit(done, lambda d: f"Restored database {d['base_id']} (migrations: {len(d['migrations'])}).")
+    ctx.emit(done, lambda d: f"Restored database {d['base_id']} (migrations: {len(d['migrations'])})."
+             + _files_line(d.get("objects")))
     team = done.get("team")
     if team is not None:                      # сервер команды: состав и роли — на момент копии
         ctx.note(f"Team server: every device token is revoked. Members and roles are as of the copy "

@@ -131,3 +131,44 @@ def test_an_unreadable_file_is_reported_without_its_full_path(kb, store, docs, m
     result = check.submit(kb, store, docs, [Proposal("atom", fact())], agent=MODEL)
     messages = " ".join(i["message"] for i in result.report["issues"])
     assert "Permission denied" in messages and "/home/ann" not in messages
+
+
+# --- lost-4, readers-2: снимок говорит правду ---
+
+def _a18_base(dsn, tmp_path, docs) -> tuple[ObjectStore, objects.Version, objects.Version]:
+    """База как после 0.1.0a18: версия 1 — копия; файл потом изменён на месте и процитирован снова (версия 2)."""
+    from amemo import db
+    store = ObjectStore(tmp_path / "objects", docs)
+    with db.connect(dsn) as conn:
+        db.prepare(conn)
+        v1 = objects.ingest(conn, store, docs, MD, agent=PERSON)
+        objects.init_store(conn, store)
+        store.add_version(v1.object_id, 1, docs / MD, "узел.md", v1.digest, user=PERSON, message="amemo 0.1.0a18")
+        (docs / MD).write_text("# Узел\n\n## Кронштейн\n\nДругая редакция.\n", encoding="utf-8")
+        v2 = objects.ingest(conn, store, docs, MD, agent=PERSON)
+    return store, v1, v2
+
+
+def test_a_snapshot_with_the_store_volume_away_is_refused_as_in_0_1_0a18(pgdb, tmp_path, docs):
+    import shutil
+
+    from amemo import backup
+    src = pgdb()
+    store, _, _ = _a18_base(src, tmp_path, docs)
+    shutil.rmtree(store.root)                                       # том хранилища не подключён
+    with pytest.raises(backup.BackupError, match="no store root"):
+        backup.snapshot(src, store.root, tmp_path / "snap", docs=docs)
+
+
+def test_a_snapshot_with_a_lost_copy_names_the_version_found_nowhere(pgdb, tmp_path, docs):
+    import shutil
+
+    from amemo import backup
+    src = pgdb()
+    store, v1, v2 = _a18_base(src, tmp_path, docs)
+    shutil.rmtree(store.object_dir(v1.object_id))                   # одна папка объекта потерялась
+    snap = backup.snapshot(src, store.root, tmp_path / "snap", docs=docs)
+    assert [(v["object"], v["n"], v["name"]) for v in snap["objects"]["missing"]] == \
+        [(str(v1.object_id), 1, "узел.md")]
+    assert [(v["object"], v["n"]) for v in snap["objects"]["outside"]] == \
+        [(str(v1.object_id), 1), (str(v2.object_id), 2)]
