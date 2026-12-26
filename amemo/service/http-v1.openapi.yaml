@@ -1539,7 +1539,7 @@ paths:
               type: object
               required: [for]
               properties:
-                for: { type: string, enum: [save, words, enter, new, revoke, mine] }
+                for: { type: string, enum: [save, words, enter, new, revoke, mine, moved] }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -5309,6 +5309,25 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /about/moved:
+    put:
+      tags: [team]
+      operationId: putAboutMoved
+      summary: "net-17: the owner's statement of a new address {signed, sig, public}: kept when the owner's id signed it, it names this crystal (or it in was), n is greater than the kept one, the address is https and the date is not after tomorrow. 409 owner_unknown, moved_old, other_crystal, clock; 403 not_owner, bad_signature. An administrator, a person"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/MovedStatement" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MovedStatement" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    get:
+      tags: [team]
+      operationId: getAboutMoved
+      summary: "net-17: the kept statement of a new address, or 404 until the owner made one. Without sign-in"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/MovedStatement" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /neighbours:
     get:
       tags: [team]
@@ -5401,6 +5420,31 @@ paths:
         content: { application/json: { schema: { type: object, required: [uid], properties: { uid: { type: string, format: uuid } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/moved:
+    post:
+      tags: [sync]
+      operationId: lookCrystalMoved
+      summary: "net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. Answer: the checked new address or null. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [url], properties: { url: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [moved], properties: { moved: { type: ["object", "null"] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /crystals/{id}/about/moved:
+    post:
+      tags: [sync]
+      operationId: signCrystalMoved
+      summary: "net-17 «Подписать»: the owner signs the new address with the private key of this amemo (window as for /identity/…, opener when the key is locked) and puts the statement on the server when it answers. Answer: the statement for «Скопировать» and whether the server took it. 403 not_owner — the remembered owner is someone else. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [url, window], properties: { url: { type: string }, window: { type: string }, opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [statement, put], properties: { statement: { type: string }, put: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/neighbours:
@@ -8530,6 +8574,14 @@ components:
               link: { type: [string, "null"], description: "The label of the crystal link it came by" }
               no_address: { type: boolean, description: "The server saw no address (a private one)" }
 
+    MovedStatement:
+      type: object
+      additionalProperties: false
+      required: [signed, sig, public]
+      properties:
+        signed: { type: string, description: "The canonical claim crystal {crystal, url, was, n, id}" }
+        sig: { type: string }
+        public: { type: string, description: "The public key of the owner's id" }
     AboutPage:
       type: object
       description: "The page of a crystal (net-8)"
@@ -8542,7 +8594,7 @@ components:
         topics: { type: array, items: { $ref: "#/components/schemas/AboutTopic" } }
         records: { type: integer }
         counted_at: { type: [string, "null"] }
-        owner: { oneOf: [{ type: "null" }, { type: object, required: [uid, name], properties: { uid: { type: string }, name: { type: [string, "null"] }, id: { type: [string, "null"] } } }] }
+        owner: { oneOf: [{ type: "null" }, { type: object, required: [uid, name], properties: { uid: { type: string }, name: { type: [string, "null"] }, id: { type: [string, "null"] }, public: { type: string } } }] }
         moved: { type: ["object", "null"] }
         hash: { type: [string, "null"] }
         neighbours: { type: array, items: { $ref: "#/components/schemas/Neighbour" } }
@@ -9551,6 +9603,16 @@ components:
       properties:
         name: { type: string }
         busy: { type: boolean, description: "An exchange with the server runs now (the first one after connecting, exchange now, the background one)" }
+        moved:
+          type: [object, "null"]
+          description: "net-17: the new address of the crystal from a statement checked by the remembered id of the owner; from — its own server or an address the person pasted. Nothing moves until «Перейти»"
+          additionalProperties: false
+          required: [url, host, n, from]
+          properties:
+            url: { type: string }
+            host: { type: string }
+            n: { type: integer }
+            from: { type: string, enum: [server, pasted] }
         member: { type: [string, "null"], format: uuid, description: "The uid of this person on the team server" }
         device: { type: [string, "null"], format: uuid, description: "The id of the token of this device on the team server (not the token)" }
         url: { type: string }

@@ -1812,6 +1812,14 @@
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
       "asks_off": "Requests are not accepted",
+      "owner_unknown": "The owner of the crystal is not known here.",
+      "not_owner": "Only the owner can sign.",
+      "bad_signature": "The signature does not match.",
+      "moved_old": "This is an older statement.",
+      "other_crystal": "The statement is about another crystal.",
+      "other_address": "The statement names another address.",
+      "clock": "Check the computer clock.",
+      "not_own": "This is not your key.",
       "export_changed": "The file was changed elsewhere."
     }
   },
@@ -2590,7 +2598,9 @@
       "last_admin": "The last administrator. Make another one first."
     },
     "unfinished": "The connection is not finished. Nothing was sent.",
-    "finish": "Finish"
+    "finish": "Finish",
+    "moved": "The crystal moved: {{host}}",
+    "go": "Go there"
   },
   "connections": {
     "title": "Connections",

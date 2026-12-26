@@ -12,7 +12,7 @@ import { desktop, openLink } from "../../ui/desktop";
 import { IconButton, Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { KindsButton } from "../team-work/KindsButton";
-import { ConnectDialog, LeaveDialog, TeamSection } from "./lazy";
+import { ConnectDialog, LeaveDialog, MovedLook, TeamSection } from "./lazy";
 import { StateIcon, TeamMark } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
@@ -45,6 +45,8 @@ export function RemoteRow({
   const [open, setOpen] = useState(false);
   const [leaving, setLeaving] = useState<"disable" | "disconnect" | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  // «Перейти» (net-17): the connect window on the address of the owner's checked statement
+  const [going, setGoing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const menu = useRef<HTMLButtonElement>(null);
@@ -199,6 +201,17 @@ export function RemoteRow({
           />
         </Suspense>
       )}
+      {remote.moved && (
+        <div className="teamrow__do" data-state="moved">
+          <p>{t("team.moved", { host: remote.moved.host })}</p>
+          {person && (
+            <Button size="sm" variant="ghost" onPress={() => setGoing(remote.moved?.url ?? null)}>
+              <Icon name="link" />
+              {t("team.go")}
+            </Button>
+          )}
+        </div>
+      )}
       {(steps.length > 0 || state !== "in_sync") && (
         <div className="teamrow__do" data-state={state}>
           <p>{[t(`team.state.${state}`), ...steps].join(" ")}</p>
@@ -230,6 +243,11 @@ export function RemoteRow({
               <Icon name="link" />
               {t("team.reconnect")}
             </Button>
+          )}
+          {person && state === "offline" && !remote.moved && (
+            <Suspense fallback={null}>
+              <MovedLook crystal={crystal.id} onFound={setGoing} />
+            </Suspense>
           )}
           {person && state === "off" && (
             <Button
@@ -266,6 +284,16 @@ export function RemoteRow({
             onDone={(text) => {
               setLeaving(null);
               onStatus(text);
+            }}
+          />
+        )}
+        {going && (
+          <ConnectDialog
+            offered={going}
+            moved
+            onClose={(text) => {
+              setGoing(null);
+              if (text) onStatus(text);
             }}
           />
         )}
