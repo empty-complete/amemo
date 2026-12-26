@@ -38,7 +38,7 @@ async function chooseKind(
   dialog: ReturnType<typeof within>,
   name: RegExp,
 ) {
-  const group = within(dialog.getByRole("group", { name: "Класс объекта" }));
+  const group = within(dialog.getByRole("group", { name: "Вид объекта" }));
   await user.click(group.getByRole("button", { name: /Вид:/ }));
   await user.click(await group.findByRole("button", { name }));
 }
@@ -152,7 +152,7 @@ test("Cancel returns focus to the subject picker and keeps the open note", async
 
 test("the field limits the kind choices to those its template accepts", async () => {
   const { user, dialog } = await openPicker("sensor_reading");
-  const group = within(dialog.getByRole("group", { name: "Класс объекта" }));
+  const group = within(dialog.getByRole("group", { name: "Вид объекта" }));
   await user.click(group.getByRole("button", { name: /Вид:/ }));
   await waitFor(() => {
     const kinds = group

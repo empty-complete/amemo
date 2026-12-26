@@ -192,7 +192,7 @@ test("ticking a language keeps the other installed ones", async () => {
 
 test.each([
   ["unavailable", "no_package", null, "Не работает: нет пакета смыслового поиска"],
-  ["unavailable", "no_model", null, "Не работает: модель не установлена (amemo embed enable)"],
+  ["unavailable", "no_model", null, "Не работает: модели нет на устройстве"],
   ["loading", null, 12, "Включается: осталось 12 записей"],
 ])("the semantic search row says what is really going on: %s %s", async (state, why, missing, text) => {
   server.use(
