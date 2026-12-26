@@ -214,6 +214,18 @@ def _fold(conn, members: set[uuid.UUID]) -> int:
         "FROM atom_family WHERE atom = ANY(%(m)s::uuid[]) OR head = ANY(%(m)s::uuid[]) "
         "OR (crystal, wire) IN (SELECT crystal, wire FROM atom_family WHERE head = ANY(%(m)s::uuid[]))",
         {"m": list(members)}).fetchall()
+    # the whole connected family: a slot or a circle is seen only with every row that shares a tail or a head
+    while rows:
+        nodes = {(r[1], r[2]) for r in rows} | {(r[4], r[5]) for r in rows}
+        cs, ws = [n[0] for n in nodes], [n[1] for n in nodes]
+        more = conn.execute(
+            "SELECT id, crystal, wire, atom, head_crystal, head_wire, head, found, folded_at, apart, created_at "
+            "FROM atom_family WHERE id <> ALL(%(ids)s::uuid[]) AND ((crystal, wire) IN (SELECT * FROM "
+            "unnest(%(c)s::uuid[], %(w)s::uuid[])) OR (head_crystal, head_wire) IN (SELECT * FROM "
+            "unnest(%(c)s::uuid[], %(w)s::uuid[])))", {"ids": [r[0] for r in rows], "c": cs, "w": ws}).fetchall()
+        if not more:
+            break
+        rows = rows + more
     if not rows:
         return 0
     keys = _keys(conn, list({x for r in rows for x in (r[3], r[6]) if x is not None}))

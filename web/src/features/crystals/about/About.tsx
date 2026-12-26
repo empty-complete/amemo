@@ -212,8 +212,12 @@ function Neighbours({
                   size="sm"
                   variant="ghost"
                   onPress={async () => {
-                    await aboutApi.removeNeighbour(crystal, n.id);
-                    onChange();
+                    try {
+                      await aboutApi.removeNeighbour(crystal, n.id);
+                      onChange();
+                    } catch (err) {
+                      setSeen((s) => ({ ...s, [n.id]: errorText(err, t("about.no_link")) }));
+                    }
                   }}
                 >
                   {t("about.remove")}
@@ -333,8 +337,13 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
                 size="sm"
                 variant="ghost"
                 onPress={async () => {
-                  await aboutApi.closeLink(crystal, l.id);
-                  await qc.invalidateQueries({ queryKey: ["crystal-about-links", crystal] });
+                  setFailure("");
+                  try {
+                    await aboutApi.closeLink(crystal, l.id);
+                    await qc.invalidateQueries({ queryKey: ["crystal-about-links", crystal] });
+                  } catch (err) {
+                    setFailure(errorText(err, t("about.no_link")));
+                  }
                 }}
               >
                 {t("about.close")}
