@@ -169,9 +169,11 @@ def bib(data: dict) -> dict:
 
 
 def tags(data: dict) -> list[str]:
+    from .. import cards
+
     seen: list[str] = []
     for tag in data.get("tags") or []:
-        name = _text(tag.get("tag")) if isinstance(tag, dict) else ""
+        name = (cards.tag(_text(tag.get("tag"))) or "") if isinstance(tag, dict) else ""  # as the record keeps it
         if name and name not in seen:
             seen.append(name)
     return seen

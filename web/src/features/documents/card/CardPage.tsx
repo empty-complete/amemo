@@ -5,7 +5,7 @@
 // An old record of kind document without bib opens with its title from label; its first save makes it a card.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
@@ -31,6 +31,18 @@ import "./card.css";
 type View = components["schemas"]["RecordView"];
 type DocumentFile = components["schemas"]["DocumentFile"];
 type Payload = { bib?: Bib; label?: unknown; [key: string]: unknown };
+
+/** The titles of an old record without bib for its first save, from both slots of its label: the Russian one as the
+ * title, the English one as bib_en, so the service names the card in both languages again (cards-zotero-6). */
+function firstTitles(label: unknown, lang: string): { title?: string; language?: string; en?: string } {
+  const slots = label && typeof label === "object" ? (label as Record<string, unknown>) : {};
+  const ru = typeof slots.ru === "string" ? slots.ru.trim() : "";
+  const en = typeof slots.en === "string" ? slots.en.trim() : "";
+  if (ru) return { title: ru, language: "ru", ...(en ? { en } : {}) };
+  if (en) return { title: en, language: "en" };
+  const any = pickText(label as never, lang);
+  return any ? { title: any } : {};
+}
 
 export const cardKey = (id: string) => ["document-card", id] as const;
 
@@ -68,7 +80,16 @@ function NoFile({ link }: { link: string | null }) {
 }
 
 /** inNote: the card drawn inside the page of a record that has a text of its own; the note has the title and «Версии». */
-export default function CardPage({ view, inNote = false }: { view: View; inNote?: boolean }) {
+export default function CardPage({
+  view,
+  inNote = false,
+  onEditing,
+}: {
+  view: View;
+  inNote?: boolean;
+  /** The form opened or closed: the record page keeps this screen while it is open. */
+  onEditing?: (on: boolean) => void;
+}) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const id = view.ref.replace(/^(atm|ent):/, "");
@@ -76,6 +97,7 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   // the service writes the origin of each field (bib_by) itself: the body does not carry it
   const { bib_by: _origins, ...rest } = payload;
   const isCard = !!payload.bib && typeof payload.bib === "object";
+  const first = isCard ? {} : firstTitles(payload.label, i18n.language);
   // a card joined into another has no card of its own any more: its page leads to the card that stays
   const joined = !!view.merge?.into;
   const asked = isCard && !joined;
@@ -92,6 +114,7 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   });
   const { remote } = useRemoteOf(view.crystal?.id);
   const [editing, setEditing] = useState(false);
+  useEffect(() => onEditing?.(editing), [editing, onEditing]);
 
   const refresh = () => {
     for (const key of [
@@ -113,7 +136,12 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
                 target: "atom",
                 record_id: id,
                 base_revision: view.revision,
-                payload: { ...rest, bib } as never,
+                // the first save of an old record keeps its title in both languages (cards-zotero-6)
+                payload: {
+                  ...rest,
+                  bib,
+                  ...(first.en && !rest.bib_en ? { bib_en: { title: first.en } } : {}),
+                } as never,
               },
             ],
           },
@@ -164,8 +192,13 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   const all = types.data ?? [];
   // the bib of the record itself: it always belongs to view.revision, the base of a save
   // an old record without bib opens with its title from label, and that title goes with its first save (design 4.7)
-  const title = isCard ? "" : pickText(payload.label as never, i18n.language);
-  const bib: Bib = isCard ? (payload.bib as Bib) : { type: "document", ...(title ? { title } : {}) };
+  const bib: Bib = isCard
+    ? (payload.bib as Bib)
+    : {
+        type: "document",
+        ...(first.title ? { title: first.title } : {}),
+        ...(first.language ? { language: first.language } : {}),
+      };
   const files: DocumentFile[] =
     card.data?.files ??
     view.sources
