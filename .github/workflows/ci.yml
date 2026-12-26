@@ -143,6 +143,7 @@ jobs:
       - run: pip install -e .
       - name: Shipped packs — content for the base changed since the latest release needs a new pack version
         run: python tools/check_pack_versions.py
+      - run: python tools/check_migrations.py   # П2.8: a number from 0061 is taken once; the orders run in upgrade_check
       - name: Bases created by every release users may have prepare with this code
         run: |
           set -euo pipefail
