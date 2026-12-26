@@ -1297,6 +1297,14 @@ def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
 
 def _check_object_version(conn, oid, version):
     from . import visibility
+    if team.initialised(conn):
+        # a file taken back or never sent: no bytes, no text of its pages and no sheet for anybody (read-7
+        # files-lists-2); one check for every version, also when the store could not drop the bytes
+        from . import sync_docs
+        row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                           (oid, version)).fetchone()
+        if row is not None and row[0] and not sync_docs.stored(conn, sync_docs.team_crystal(conn), row[0]):
+            raise objects.ObjectError("the file was taken back or never sent to the server", code="not_sent")
 
     if visibility.current() is not None and not conn.execute(
         "SELECT 1 FROM object_version v WHERE v.object_id=%s AND v.n=%s "
@@ -2806,7 +2814,8 @@ def merge_undo_record(conn: psycopg.Connection, ref, *, agent: str, store=None) 
     return merges.undo(conn, merges.live_merge_of(conn, record_id), agent=agent)
 
 
-def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: str, store=None) -> dict:
+def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: str, store=None,
+                  choices=None) -> dict:
     """«Другая редакция» (литература 5.9, lit-21): две карточки одной работы с разным текстом файлов — по записи-
     редакции на файл под старшей карточкой; младшая объединяется со старшей. Только человек, свой кристалл."""
     from . import card_pairs
@@ -2819,7 +2828,10 @@ def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: st
     older, newer = (r[0] for r in conn.execute(
         "SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY created_at, id", ([str(x), str(y)],)))
     try:
-        done = card_pairs.edition(conn, store, older, newer, agent=agent)
+        if choices is not None and (not isinstance(choices, dict) or not all(
+                isinstance(k, str) and v in ("survivor", "retired") for k, v in choices.items())):
+            raise merges.MergeError("choices: {field: survivor | retired}", code="merge_text")
+        done = card_pairs.edition(conn, store, older, newer, agent=agent, choices=choices)
     except merges.MergeError as e:
         raise Conflict(str(e), code=e.code) from None
     return {"a": f"atm:{older}", "b": f"atm:{newer}", "reason": "another edition", **done}

@@ -262,6 +262,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/import/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview of «Импорт» (literature 8.2): the bytes of a .bib, .ris or CSL-JSON file; amemo finds the format and the encoding (encoding — the person's choice of the menu «Кодировка»). Nothing is written. 413 import_too_large, 422 import_format or import_slow. Only the person of this amemo; off on a team server */
+        post: operations["inspectReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. Only the person of this amemo */
+        post: operations["runReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/import/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo an import as one: its new cards leave, the fields it filled come back, its open proposals are declined. A later edit of the person is not undone (skipped). Only the person of this amemo */
+        post: operations["undoReferenceImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/references/styles/restore": {
         parameters: {
             query?: never;
@@ -8456,6 +8507,8 @@ export interface components {
                 /** @description The number of that log row */
                 joined: number | null;
                 name: string | null;
+                /** @description Requests for access that wait for an answer (feature ask, net-14; the point «Заявки: N») */
+                asks?: number;
             };
         };
         /** @description Revision documents carry an optional server-issued credit. Client push units cannot assign credit. A document of amem.sync/1; fields by type are listed in docs/superpowers/plans/2026-12-14-amemo-crystal-sync.md, section (a) */
@@ -9442,6 +9495,8 @@ export interface components {
                 joined: number | null;
                 /** @description The name of that person */
                 name: string | null;
+                /** @description Administrator only (feature ask, net-14): requests for access that wait for an answer (the point «Заявки: N») */
+                asks?: number;
                 /** @description Administrator only (feature keys): ids that wait for the administrator (the point «Новый id») */
                 ids?: {
                     waiting?: number;
@@ -11943,6 +11998,8 @@ export interface components {
             dot: boolean;
             /** @description A cloud row: the rows of other cloud crystals that are the same record (net-2) */
             family?: components["schemas"]["FamilyMember"][];
+            /** @description The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others */
+            held?: string[];
             exposes?: components["schemas"]["VersionExposure"];
             can: {
                 update: boolean;
@@ -12206,6 +12263,44 @@ export interface components {
             name: string;
             mime: string;
             count: number;
+        };
+        ImportUnread: {
+            /** @description the line of the file where the entry starts (CSL-JSON: the number of the item) */
+            line: number;
+            /** @enum {string} */
+            reason: "broken" | "too_long" | "too_many" | "empty" | "refused";
+        };
+        ImportPreview: {
+            /** @enum {string} */
+            format: "bibtex" | "ris" | "csl";
+            /** @enum {string} */
+            encoding: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+            entries: number;
+            new: number;
+            known: number;
+            /** @description paths of files the list names; none is opened */
+            files: number;
+            unread: components["schemas"]["ImportUnread"][];
+            unread_count: number;
+            first: {
+                line: number;
+                title: string;
+                authors: string[];
+                year?: number | null;
+                type: string;
+            }[];
+        };
+        ImportDone: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            format: "bibtex" | "ris" | "csl";
+            encoding: string;
+            added: number;
+            proposals: number;
+            known: number;
+            unread: components["schemas"]["ImportUnread"][];
+            unread_count: number;
         };
         ExportFileRemembered: {
             /** Format: uuid */
@@ -13039,6 +13134,96 @@ export interface operations {
             403: components["responses"]["Problem"];
             404: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    inspectReferenceImport: {
+        parameters: {
+            query?: {
+                name?: string;
+                encoding?: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportPreview"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    runReferenceImport: {
+        parameters: {
+            query?: {
+                name?: string;
+                encoding?: "UTF-8" | "UTF-16" | "Windows-1251" | "Windows-1252";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportDone"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoReferenceImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        undone: number;
+                        skipped: number;
+                    };
+                };
+            };
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -19110,6 +19295,10 @@ export interface operations {
                      * @enum {string}
                      */
                     answer?: "edition";
+                    /** @description With answer edition: which value stays where the two cards hold different values (the conflicts of the merge preview); without it such cards answer 409 merge_choice_required and nothing is written */
+                    choices?: {
+                        [key: string]: "survivor" | "retired";
+                    };
                 };
             };
         };

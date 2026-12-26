@@ -19,7 +19,11 @@ export default ({ t, open, shot }) => ({
         }),
     );
     await open(page, "/ui/documents");
-    await page.getByRole("button", { name: t("docs.request.do.add") }).waitFor();
+    // «Добавить» of the line «Запросы файлов», not the one of the page head
+    await page
+      .getByRole("region", { name: t("docs.request.title") })
+      .getByRole("button", { name: t("docs.request.do.add") })
+      .waitFor();
     await shot(page, "lit16-request");
   },
 });

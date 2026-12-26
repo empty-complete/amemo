@@ -61,7 +61,10 @@ def test_a_card_with_its_label_only_in_cite_key_prints_that_label(kb, store, doc
     from amemo import reference_list
     note, card, _ = setup(kb, store, docs)
     kb.execute("UPDATE cite_key SET key = 'watson1953a' WHERE atom_id = %s AND main", (card[4:],))
-    kb.execute("UPDATE atom_revision SET payload = payload #- '{bib,citation-key}' WHERE atom_id = %s", (card[4:],))
+    with kb.transaction():          # a body received so: stored revisions are not changed otherwise
+        kb.execute("SET LOCAL session_replication_role = replica")
+        kb.execute("UPDATE atom_revision SET payload = payload #- '{bib,citation-key}' WHERE atom_id = %s",
+                   (card[4:],))
     got = reference_list.make(kb, style="gost-2018", refs=[note])
     assert "\\bibitem{watson1953a}" in got["latex"]
 

@@ -322,6 +322,21 @@
         "replace": "Заменить",
         "beside": "Сохранить рядом"
       }
+    },
+    "import": {
+      "do": {
+        "import": "Импорт",
+        "run": "Импортировать",
+        "undo": "Отменить"
+      },
+      "entries": "Записей: {{count}}",
+      "new": "Новых: {{count}}",
+      "known": "Уже есть: {{count}}",
+      "encoding": "Кодировка",
+      "unread": "Не прочитано: {{count}}",
+      "line": "строка {{line}}",
+      "done": "Добавлено: {{added}} · Предложений: {{proposals}}",
+      "undone": "Отменено"
     }
   },
   "docs_cloud": {

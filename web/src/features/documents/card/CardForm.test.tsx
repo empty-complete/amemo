@@ -1,5 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { renderWithApp } from "../../../test/render";
 import { choose } from "../../../test/select";
 import type { Bib, CardType } from "./bib";
@@ -144,4 +145,26 @@ test("a card of a cloud crystal offers no field that never leaves this computer"
   expect(screen.getByLabelText("ISBN")).toBeInTheDocument();
   expect(screen.queryByLabelText("Заметка")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Аннотация")).not.toBeInTheDocument();
+});
+
+/** The form open while the card gets an accepted type (a button stands in for «Принять»). */
+function Harness({ onSave }: { onSave: (bib: Bib) => void }) {
+  const [bib, setBib] = useState<Bib>({ type: "article-journal", title: "Ветер" });
+  return (
+    <>
+      <button type="button" onClick={() => setBib({ type: "standard", title: "Ветер" })}>
+        accept
+      </button>
+      <CardForm bib={bib} types={TYPES} editing onSave={onSave} />
+    </>
+  );
+}
+
+test("a type accepted while the form is open is shown and saved, not turned back", async () => {
+  const user = userEvent.setup();
+  const saved: Bib[] = [];
+  await renderWithApp(<Harness onSave={(b) => saved.push(b)} />);
+  await user.click(screen.getByRole("button", { name: "accept" }));
+  await user.click(screen.getByRole("button", { name: "Сохранить" }));
+  expect(saved).toEqual([{ type: "standard", title: "Ветер" }]);
 });

@@ -75,7 +75,7 @@ def _write(kb, store, docs, bib, crystal=None):
     result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@c", "kind": "document", "label": {"en": "x"},
                                                               "bib": bib})], agent=PERSON, crystal=crystal)
     assert result.state == "approved", result.report["issues"]
-    return uuid.UUID(result.records[0]["record_id"])
+    return uuid.UUID(str(result.records[0]["record_id"]))
 
 
 @pytest.fixture
@@ -86,7 +86,8 @@ def cloud_crystal(kb):
 
 def test_p10_15_the_same_work_from_two_computers_becomes_one_pair(kb, store, docs, cloud_crystal):
     mine = _write(kb, store, docs, BIB)
-    theirs = _write(kb, store, docs, {**BIB, "title": "Wind loads on building facades"}, crystal=cloud_crystal)
+    # a title written a little otherwise still agrees (card_pairs.TITLE_AGREE, 90): the same work by its DOI
+    theirs = _write(kb, store, docs, {**BIB, "title": "Wind loads on the facades"}, crystal=cloud_crystal)
     other = _write(kb, store, docs, {**BIB, "DOI": "10.1234/other", "title": "Snow"}, crystal=cloud_crystal)
     assert card_sync.find(kb, cloud_crystal, mine) == theirs
     assert card_sync.meet(kb, cloud_crystal, mine) == theirs
@@ -149,7 +150,7 @@ def test_p10_15_the_second_computer_sends_a_card_already_there_and_gets_one_card
     _, note_a = _card_and_note(a)
     publish(a, [note_a])
     a.exchange()
-    card_b, note_b = _card_and_note(b, "Wind loads on building facades")
+    card_b, note_b = _card_and_note(b, "Wind loads on the facades")
     b.exchange()
     preview = sync.publish_preview(b.conn, b.name, [f"atm:{note_b}"])
     assert [d["ref"] for d in preview["already_there"]] == [f"atm:{card_b}"] and preview["documents"] == []
@@ -161,7 +162,7 @@ def test_p10_15_the_second_computer_sends_a_card_already_there_and_gets_one_card
     assert there["sources"][0]["edition"] == f"atm:{cloud}"
     # the own card stays whole at home
     home = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_b,)).fetchone()[0]
-    assert home["bib"]["abstract"] == "at home" and home["bib"]["title"] == "Wind loads on building facades"
+    assert home["bib"]["abstract"] == "at home" and home["bib"]["title"] == "Wind loads on the facades"
 
 
 def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusal(two):

@@ -101,6 +101,7 @@ TAG = {"not_found": (404, "tag_not_found"), "exists": (409, "tag_exists"), "inva
 MINE = {"exists": (409, "template_exists"), "in_use": (409, "template_in_use"), "invalid": (422, "template_invalid"),
         "not_found": (404, "not_found"), "forbidden": (403, "forbidden")}
 OBJECT = {"too_large": (413, "too_large"), "not_found": (404, "not_found"), "invalid": (400, "bad_request"),
+          "not_sent": (404, "not_sent"),
           "path_taken": (409, "object_path_taken"), "docs_unavailable": (503, "docs_unavailable")}
 TASK = {"not_found": (404, "not_found"), "closed": (409, "task_closed"), "claimed": (409, "task_claimed"),
         "forbidden": (403, "forbidden"), "invalid": (400, "bad_request")}

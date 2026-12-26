@@ -138,6 +138,28 @@ def test_init_prepares_base_and_store_and_is_repeatable(run, pg, tmp_path):
     assert code == 0 and first["base_id"] in out and "Migrations applied: 0" in out
 
 
+def test_init_new_store_forgets_the_copies_that_are_gone(run, pg, tmp_path, docs):
+    """Reading copies-send-6: after the store is lost, amemo init --new-store takes away the rows of copies that are
+    gone, so a full backup leaves their files outside instead of demanding them for ever."""
+    from amemo import copies
+    from amemo.ocfl_store import ObjectStore
+    db.prepare(pg)
+    store = ObjectStore(tmp_path / "objects", docs)
+    v = objects.ingest(pg, store, docs, "Заметки/узел.md", agent="person:ann")
+    objects.init_store(pg, store)
+    store.add_version(v.object_id, 1, docs / "Заметки" / "узел.md", "узел.md", v.digest, user="person:ann",
+                      message="amemo 0.1.0a18")
+    assert copies.note_existing(pg, store) == 1
+    shutil.rmtree(store.root)
+    code, _, err = run("init", "--new-store")
+    assert code == 0, err
+    assert pg.execute("SELECT count(*) FROM object_copy").fetchone() == (0,)
+    have = ObjectStore(store.root)
+    kept, outside, _ = backup._split_versions(pg, have, backup._file_versions(pg), ObjectStore(store.root, docs))
+    kept, outside = backup._required(pg, have, kept, outside)
+    assert v.digest not in {x["digest"] for x in kept} and v.digest in {x["digest"] for x in outside}
+
+
 def test_init_with_dsn_saves_config_0600(run, dsn, tmp_path):
     code, out, _ = run("init", "--dsn", dsn, "--json", extra={"AMEMO_DSN": None})
     assert code == 0

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import uuid
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import places, reference_list, visibility
+from . import cards, places, records, reference_list, visibility
 from .cite import bibtex, csljson, ris
 from .ids import uuid7
 
@@ -190,3 +191,291 @@ def refresh(conn, file_id, how: str | None = None) -> dict:
 def forget(conn, file_id) -> None:
     """«Забыть»: amemo больше не пишет этот файл; сам файл остаётся на диске."""
     conn.execute("DELETE FROM bib_export WHERE id = %s", (file_id,))
+
+
+# --- импорт (литература 8.2, lit-27) ---
+# Файл из чужой программы — данные: предел размера и времени, ни одна команда файла не исполняется, ни один путь
+# списка не открывается и не читается без нажатия. До «Импортировать» ничего не пишется. Известная работа (правило
+# 5.8) не получает второй карточки: заполняются только её пустые поля, отличия становятся предложениями; поле человека
+# и поле проверенной карточки не меняются. Ключевые слова ждут предложением «Теги», заметки остаются в исходной
+# записи (card_raw). Импорт отменяется одним действием: все его пакеты несут причину «import:<id>».
+
+MAX_BYTES = 20 * 1024 * 1024     # файл больше — отказ import_too_large
+SECONDS = 60.0                   # чтение дольше — отказ import_slow
+PREVIEW = 3                      # первые записи как прочитаны
+BATCH = 100
+ORIGIN = "import"
+READERS = {"bibtex": bibtex.read, "ris": ris.read, "csl": csljson.read}
+_LIVE = ("draft", "needs_review", "auto_verified", "verified")
+
+
+def sniff(text: str, name: str | None = None) -> str:
+    """Формат по содержимому, при равенстве — по расширению имени."""
+    head = text.lstrip()[:4096]
+    ext = (name or "").lower().rsplit(".", 1)[-1] if name and "." in name else ""
+    if head[:1] in ("[", "{") and (ext == "json" or head[:1] == "["):
+        return "csl"
+    if re.search(r"^TY  - ", head, re.M):
+        return "ris"
+    if re.search(r"^\s*@\w+\s*[{(]", head, re.M) or ext == "bib":
+        return "bibtex"
+    if ext == "ris":
+        return "ris"
+    if ext == "json" or head[:1] == "{":
+        return "csl"
+    raise ExchangeError("import_format", "not a .bib, .ris or CSL-JSON file")
+
+
+def parse(data: bytes, name: str | None = None, encoding: str | None = None, *,
+          seconds: float = SECONDS) -> dict:
+    """Прочитать файл без базы: {format, encoding, entries, unread}. Отказы: import_too_large, import_format,
+    import_slow, bad_request (неизвестная кодировка)."""
+    import time
+
+    from .cite import encoding as enc
+    if len(data) > MAX_BYTES:
+        raise ExchangeError("import_too_large", f"the file is larger than {MAX_BYTES // (1024 * 1024)} MB",
+                            limit=MAX_BYTES)
+    if not data.strip():
+        raise ExchangeError("import_format", "the file is empty")
+    try:
+        text, used = enc.decode(data, encoding)
+    except ValueError as e:
+        raise ExchangeError("bad_request", str(e)) from None
+    fmt = sniff(text, name)
+    try:
+        got = READERS[fmt](text, deadline=time.monotonic() + seconds)
+    except TimeoutError:
+        raise ExchangeError("import_slow", "the file takes too long to read") from None
+    except RecursionError:
+        raise ExchangeError("import_format", "the file is nested too deep") from None
+    return {"format": fmt, "encoding": used, **got}
+
+
+def _raw_hash(raw: str) -> str:
+    return hashlib.md5(raw.encode("utf-8")).hexdigest()
+
+
+def _raws(conn, fmt: str) -> dict[str, uuid.UUID]:
+    """Записи файлов, уже прочитанных раньше: md5 исходной записи → живая карточка."""
+    rows = conn.execute(
+        "SELECT DISTINCT ON (md5(r.body)) md5(r.body), r.atom_id FROM card_raw r JOIN atom a ON a.id = r.atom_id "
+        "WHERE r.format = %s AND a.status = ANY(%s) ORDER BY md5(r.body), r.received_at",
+        (fmt, list(_LIVE))).fetchall()
+    return {h: records.follow(conn, atom) for h, atom in rows}
+
+
+def _known(conn, crystal, entry: dict, raws: dict) -> uuid.UUID | None:
+    """Карточка той же работы: та же исходная запись, прочитанная раньше; или по правилу 5.8 — общий доверенный
+    идентификатор работы (ISBN — только книга с книгой), типы согласны, названия согласны."""
+    from . import card_pairs
+    atom = raws.get(_raw_hash(entry["raw"]))
+    if atom is not None:
+        return atom
+    bib = entry["bib"]
+    me = {"bib": bib, "by": {k: ORIGIN for k in bib}}
+    for kind, value, _, _ in cards.keys(bib, me["by"]):
+        if kind not in card_pairs.WORK_KEYS:
+            continue
+        rows = conn.execute(
+            "SELECT k.atom_id, r.payload FROM card_key k JOIN atom a ON a.id = k.atom_id "
+            "JOIN atom_current r ON r.atom_id = a.id WHERE k.kind = %s AND k.value = %s AND k.trusted "
+            "AND a.kind = 'document' AND a.status = ANY(%s) AND a.crystal IS NOT DISTINCT FROM %s ORDER BY a.created_at",
+            (kind, value, list(_LIVE), crystal)).fetchall()
+        for atom_id, payload in rows:
+            other = {"bib": (payload or {}).get("bib") or {}, "by": (payload or {}).get("bib_by") or {}}
+            if card_pairs._work_key(kind, value, me, other) and card_pairs.types_agree(bib, other["bib"]) \
+                    and card_pairs.titles_agree(me, other):
+                return atom_id
+    return None
+
+
+def _first(entry: dict) -> dict:
+    """Запись предпросмотра: название, авторы, год, тип — как прочитаны."""
+    bib = entry["bib"]
+    people = [p.get("family") or p.get("literal") or "" for p in bib.get("author") or bib.get("editor") or []]
+    parts = (bib.get("issued") or {}).get("date-parts") or [[]]
+    return {"line": entry["line"], "title": bib.get("title") or "", "authors": [p for p in people if p][:3],
+            "year": parts[0][0] if parts and parts[0] else None, "type": bib.get("type") or "document"}
+
+
+def inspect(conn, data: bytes, name: str | None = None, encoding: str | None = None) -> dict:
+    """Предпросмотр: ничего не пишет. {format, encoding, entries, new, known, files, unread, first}."""
+    from . import crystals
+    got = parse(data, name, encoding)
+    crystal = crystals.main_id(conn)
+    raws = _raws(conn, got["format"])
+    known = sum(1 for e in got["entries"] if _known(conn, crystal, e, raws) is not None)
+    return {"format": got["format"], "encoding": got["encoding"], "entries": len(got["entries"]),
+            "new": len(got["entries"]) - known, "known": known,
+            "files": sum(len(e["files"]) for e in got["entries"]),
+            "unread": got["unread"][:100], "unread_count": len(got["unread"]),
+            "first": [_first(e) for e in got["entries"][:PREVIEW]]}
+
+
+def _offer(conn, atom_id: uuid.UUID, fields: dict, at: datetime) -> bool:
+    """Предложение импорта; то же открытое или уже решённое второй раз не ставится. created_at — время импорта:
+    по нему отмена импорта снимает его предложения."""
+    same = conn.execute("SELECT 1 FROM card_proposal WHERE atom_id = %s AND origin = %s AND fields = %s::jsonb",
+                        (atom_id, ORIGIN, json.dumps(fields, ensure_ascii=False))).fetchone()
+    if same is not None:
+        return False
+    conn.execute("INSERT INTO card_proposal (id, atom_id, revision_id, origin, fields, created_at) VALUES "
+                 "(%s, %s, (SELECT id FROM atom_current WHERE atom_id = %s), %s, %s, %s)",
+                 (uuid7(), atom_id, atom_id, ORIGIN, json.dumps(fields, ensure_ascii=False), at))
+    return True
+
+
+def _body(entry: dict, ref: str) -> dict:
+    bib = entry["bib"]
+    label = cards.label(bib, entry.get("bib_en"))
+    if not label:
+        who = next((p.get("family") or p.get("literal") for p in bib.get("author") or [] if isinstance(p, dict)), "")
+        label = {cards.language(bib): who or entry.get("key") or "—"}
+    body: dict = {"ref": ref, "kind": "document", "label": label, "bib": bib}
+    if entry.get("bib_en"):
+        body["bib_en"] = entry["bib_en"]
+    return body
+
+
+def _write_new(conn, store, docs, plans: list[dict], *, agent: str, reason: str, fmt: str, at: datetime) -> int:
+    """Новые карточки пакетами; пакет отклонён — каждая отдельно, чтобы одна запись не держала другие. Исходная
+    запись и предложение тегов — в той же транзакции, что карточка."""
+    from . import check
+
+    def keep(plan: dict, atom: uuid.UUID) -> None:
+        plan["atom"] = atom
+        conn.execute("INSERT INTO card_raw (id, atom_id, format, body, agent) VALUES (%s, %s, %s, %s, %s)",
+                     (uuid7(), atom, fmt, plan["entry"]["raw"], agent))
+        if plan["entry"]["tags"]:
+            _offer(conn, atom, {"tags": plan["entry"]["tags"]}, at)
+
+    def submit(chunk: list[dict]) -> list[uuid.UUID]:
+        result = check.submit(conn, store, docs, [check.Proposal("atom", _body(p["entry"], f"@i{i}"))
+                                                  for i, p in enumerate(chunk)],
+                              agent=agent, card_origin=ORIGIN, reason=reason, meet=False)
+        return [uuid.UUID(str(r["record_id"])) for r in result.records] if result.state == "approved" else []
+    added = 0
+    for start in range(0, len(plans), BATCH):
+        chunk = plans[start:start + BATCH]
+        with conn.transaction():
+            ids = submit(chunk)
+            for p, atom in zip(chunk, ids):
+                keep(p, atom)
+        if ids:
+            added += len(ids)
+            continue
+        for p in chunk:
+            with conn.transaction():
+                one = submit([p])
+                if one:
+                    keep(p, one[0])
+            if one:
+                added += 1
+            else:
+                p["refused"] = True
+    from . import card_pairs
+    for p in plans:
+        if p.get("atom") is not None:
+            try:
+                card_pairs.meet(conn, p["atom"], agent=agent)
+            except Exception:                         # noqa: BLE001 — встреча не валит импорт
+                pass
+    return added
+
+
+def _fill_known(conn, store, docs, atom_id: uuid.UUID, entry: dict, *, agent: str, reason: str,
+                at: datetime) -> int:
+    """Известная карточка: пустые поля заполняются, отличия — предложениями; у проверенной — всё предложением. Метка
+    файла остаётся ещё одним именем карточки. Ответ — сколько предложений поставлено."""
+    from . import check
+    from .cite import citekeys
+    row = conn.execute("SELECT r.n, r.payload, a.status FROM atom_current r JOIN atom a ON a.id = r.atom_id "
+                       "WHERE r.atom_id = %s", (atom_id,)).fetchone()
+    if row is None or not isinstance(row[1], dict) or not isinstance(row[1].get("bib"), dict):
+        return 0
+    n, payload, status = row
+    bib = dict(payload["bib"])
+    verified = status == "verified"
+    fresh = dict(entry["bib"])
+    theirs = fresh.pop("citation-key", None)
+    if citekeys.valid(theirs) and theirs != bib.get("citation-key"):
+        conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, false, 'import') "
+                     "ON CONFLICT DO NOTHING", (theirs, atom_id))
+    offers: dict = {}
+    for name, value in fresh.items():
+        if bib.get(name) == value:
+            continue
+        if bib.get(name) in (None, "", [], {}) and not verified:
+            bib[name] = value
+        else:
+            offers[name] = {"value": value, "origin": ORIGIN}
+    proposals = 0
+    if bib != payload["bib"]:
+        body = {k: v for k, v in payload.items() if k != "bib_by"}
+        body["bib"] = bib
+        check.submit(conn, store, docs, [check.Proposal("atom", body, record_id=atom_id, base_revision=n)],
+                     agent=agent, card_origin=ORIGIN, reason=reason, meet=False)
+    if offers and _offer(conn, atom_id, offers, at):
+        proposals += 1
+    if entry["tags"] and _offer(conn, atom_id, {"tags": entry["tags"]}, at):
+        proposals += 1
+    return proposals
+
+
+def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str | None = None, *,
+        agent: str) -> dict:
+    """«Импортировать»: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
+    from . import crystals
+    got = parse(data, name, encoding)
+    fmt = got["format"]
+    import_id, at = uuid7(), datetime.now(timezone.utc)
+    reason = f"import:{import_id}"
+    crystal = crystals.main_id(conn)
+    raws = _raws(conn, fmt)
+    new: list[dict] = []
+    known: list[tuple[uuid.UUID, dict]] = []
+    for entry in got["entries"]:
+        atom = _known(conn, crystal, entry, raws)
+        if atom is None:
+            new.append({"entry": entry})
+        else:
+            known.append((atom, entry))
+    seen_raw: set[str] = set()
+    plans = []                                          # the same entry twice in one file: one card
+    for p in new:
+        h = _raw_hash(p["entry"]["raw"])
+        if h in seen_raw:
+            continue
+        seen_raw.add(h)
+        plans.append(p)
+    conn.execute("INSERT INTO bib_import (id, file_name, format, encoding, entries, at) VALUES (%s, %s, %s, %s, %s, %s)",
+                 (import_id, (name or "")[:255] or "references", fmt, got["encoding"], len(got["entries"]), at))
+    added = _write_new(conn, store, docs, plans, agent=agent, reason=reason, fmt=fmt, at=at)
+    proposals = 0
+    for atom, entry in known:
+        proposals += _fill_known(conn, store, docs, atom, entry, agent=agent, reason=reason, at=at)
+    unread = list(got["unread"]) + [{"line": p["entry"]["line"], "reason": "refused"} for p in plans
+                                    if p.get("refused")]
+    return {"id": str(import_id), "format": fmt, "encoding": got["encoding"], "added": added,
+            "proposals": proposals, "known": len(known), "unread": unread[:100], "unread_count": len(unread)}
+
+
+def undo(conn, import_id, *, agent: str) -> dict:
+    """Отменить импорт целиком: каждый его пакет — отменой пакета (новые карточки выходят из оборота, заполненные поля
+    возвращаются), его открытые предложения снимаются. Позднейшая правка человека не затирается (skipped)."""
+    from . import api
+    row = conn.execute("SELECT at FROM bib_import WHERE id = %s", (import_id,)).fetchone()
+    if row is None:
+        raise ExchangeError("not_found", "no such import")
+    sets = [r[0] for r in conn.execute("SELECT id FROM changeset WHERE reason = %s AND state = 'approved' "
+                                       "ORDER BY created_at DESC", (f"import:{import_id}",))]
+    undone = skipped = 0
+    for cs in sets:
+        out = api.revert_changeset(conn, cs, agent=agent, reason="undo of an import")
+        undone += len(out.get("retired") or []) + len(out.get("restored") or [])
+        skipped += len(out.get("skipped") or [])
+    conn.execute("UPDATE card_proposal SET state = 'declined', decided_at = now(), decided_by = %s "
+                 "WHERE origin = %s AND created_at = %s AND state = 'open'", (agent, ORIGIN, row[0]))
+    conn.execute("DELETE FROM bib_import WHERE id = %s", (import_id,))
+    return {"undone": undone, "skipped": skipped}

@@ -7,10 +7,12 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../../api/errors";
+import { q } from "../../../api/queries";
 import { aboutApi, teamQ } from "../../../api/queries/team";
 import type { components } from "../../../api/schema";
 import { Check } from "../../../ui/Check";
 import { RegionState } from "../../../ui/RegionState";
+import { NeighbourAsk } from "../../team/Asks";
 import { FarRecent, FarTopic } from "../far/FarTopic";
 import { MovedSign } from "./Moved";
 import "./i18n/load";
@@ -39,7 +41,10 @@ export function About({ crystal }: { crystal: string }) {
     );
   const admin = page.role === "admin";
   const date = page.fetched_at
-    ? new Date(page.fetched_at).toLocaleDateString(i18n.language, { day: "numeric", month: "long" })
+    ? new Date(page.fetched_at).toLocaleDateString(i18n.language, {
+        day: "numeric",
+        month: "long",
+      })
     : null;
   const refresh = async () => {
     setBusy(true);
@@ -200,14 +205,21 @@ function Neighbours({
   const [paste, setPaste] = useState("");
   const [found, setFound] = useState<Public | null>(null);
   const [failure, setFailure] = useState("");
+  const crystals = useQuery({ ...q.crystals(), retry: false });
   const list = page.neighbours ?? [];
   if (list.length === 0 && !admin) return null;
+  // a neighbour connected here already: «Открыть» instead of «Попросить» (a revoked or detached one may ask again)
+  const connected = (id: string) =>
+    (crystals.data?.crystals ?? []).some(
+      (c) => c.id === id && c.remote && !STOPPED.includes(c.remote.state ?? ""),
+    );
   return (
     <div className="about__neighbours">
       <h2>{admin ? t("about.seen_by_all") : t("about.neighbours")}</h2>
       <ul>
         {list.map((n) => {
           const looked = seen[n.id];
+          const here = connected(n.crystal);
           return (
             <li key={n.id}>
               <span>
@@ -216,21 +228,27 @@ function Neighbours({
                   topics: (n.topics ?? []).join(", "),
                   count: n.records ?? 0,
                 })}
+                <span className="about__host"> · {hostOf(n.url)}</span>
               </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onPress={async () => {
-                  try {
-                    const p = await aboutApi.lookNeighbour(crystal, n.id);
-                    setSeen((s) => ({ ...s, [n.id]: p }));
-                  } catch (err) {
-                    setSeen((s) => ({ ...s, [n.id]: errorText(err, t("about.no_link")) }));
-                  }
-                }}
-              >
-                {t("about.look")}
-              </Button>
+              {!here && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onPress={async () => {
+                    try {
+                      const p = await aboutApi.lookNeighbour(crystal, n.id);
+                      setSeen((s) => ({ ...s, [n.id]: p }));
+                    } catch (err) {
+                      setSeen((s) => ({
+                        ...s,
+                        [n.id]: errorText(err, t("about.no_link")),
+                      }));
+                    }
+                  }}
+                >
+                  {t("about.look")}
+                </Button>
+              )}
               {admin && (
                 <Button
                   size="sm"
@@ -240,12 +258,27 @@ function Neighbours({
                       await aboutApi.removeNeighbour(crystal, n.id);
                       onChange();
                     } catch (err) {
-                      setSeen((s) => ({ ...s, [n.id]: errorText(err, t("about.no_link")) }));
+                      setSeen((s) => ({
+                        ...s,
+                        [n.id]: errorText(err, t("about.no_link")),
+                      }));
                     }
                   }}
                 >
                   {t("about.remove")}
                 </Button>
+              )}
+              {here ? (
+                <Link to="/crystal/$id" params={{ id: n.crystal }} className="about__open">
+                  {t("about.open")}
+                </Link>
+              ) : (
+                <NeighbourAsk
+                  crystal={n.crystal}
+                  name={n.name ?? hostOf(n.url)}
+                  link={n.link}
+                  via={crystal}
+                />
               )}
               {typeof looked === "string" && <p role="alert">{looked}</p>}
               {looked && typeof looked !== "string" && (
@@ -303,6 +336,17 @@ function Neighbours({
   );
 }
 
+/** The exchange stands and waits for the person (amemo/sync.py STOPPED): the person is not there any more. */
+const STOPPED = ["revoked", "other_server", "history_changed", "format_newer", "detached"];
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
+}
+
 function Links({ crystal, base }: { crystal: string; base: string }) {
   const { t } = useTranslation();
   const list = useQuery({
@@ -324,7 +368,9 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
             const out = await aboutApi.makeLink(crystal, whom.trim() || null);
             setMade(out.code);
             setWhom("");
-            await qc.invalidateQueries({ queryKey: ["crystal-about-links", crystal] });
+            await qc.invalidateQueries({
+              queryKey: ["crystal-about-links", crystal],
+            });
           } catch (err) {
             setFailure(errorText(err, t("about.no_link")));
           }
@@ -364,7 +410,9 @@ function Links({ crystal, base }: { crystal: string; base: string }) {
                   setFailure("");
                   try {
                     await aboutApi.closeLink(crystal, l.id);
-                    await qc.invalidateQueries({ queryKey: ["crystal-about-links", crystal] });
+                    await qc.invalidateQueries({
+                      queryKey: ["crystal-about-links", crystal],
+                    });
                   } catch (err) {
                     setFailure(errorText(err, t("about.no_link")));
                   }

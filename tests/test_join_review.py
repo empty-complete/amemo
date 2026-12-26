@@ -195,7 +195,7 @@ def test_a_device_link_for_another_id_connects_with_one_press_and_takes_that_id(
     db.prepare(pg2)
     monkeypatch.setattr(remote, "_request", _through(http))
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: None)
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: None)
     before = identity.show(pg2, "person:gleb")["uid"]
     boris = world["member"]["uid"]
     made = team.invite(kb, member=boris)
@@ -229,7 +229,7 @@ def test_amemo_remote_add_takes_another_id_only_when_told_so(server_, world, kb,
     db.prepare(pg2)
     monkeypatch.setattr(remote, "_request", _through(http))
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: None)
-    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None: None)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, transport=None, **kw: None)
     mine, boris = identity.show(pg2, "person:gleb")["uid"], world["member"]["uid"]
     made = team.invite(kb, member=boris)
     with pytest.raises(remote.RemoteError) as refused:
