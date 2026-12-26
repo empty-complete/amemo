@@ -54,6 +54,8 @@ ORDER = ("person", "changeset", "object", "folder", "record", "revision", "link"
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 REVIEW_STATES = ("none", "pending", "accepted", "declined")
 ITEM_STATES = ("queued", "claimed", "done", "obsolete")
+# where a violation of a check report names the i-th record of a push unit (@s<i>, items[<i>]: loss-26)
+_AT_RECORD = re.compile(r"^(?:@s(\d+)|items\[(\d+)\])(?::|$)")
 
 
 class SyncError(ValueError):
@@ -112,8 +114,13 @@ class Transport:
 class UrlTransport(Transport):
     """urllib без переадресаций (remote._OPENER): токен не уходит на чужой адрес и не идёт по http."""
 
-    def __init__(self, url: str, token: str, timeout: float = 60.0):
+    def __init__(self, url: str, token: str, timeout: float = 60.0, first_timeout: float = 10.0):
         self.url, self.token, self.timeout = url, token, timeout
+        # a server that takes the connection and never answers is given up on after first_timeout, not timeout
+        # (simple-23): only for a first GET /sync/state (the exchange, the send preview), which a working server
+        # answers at once; any other first request (a forwarded action, a publish preview, the join of a large
+        # bundle) may honestly take longer and keeps the full timeout
+        self.first_timeout, self.answered = first_timeout, False
 
     def request(self, method, path, *, params=None, json_body=None, data=None, headers=None) -> Answer:
         import urllib.error
@@ -130,10 +137,14 @@ class UrlTransport(Transport):
             head["Content-Type"] = "application/octet-stream"
         request = urllib.request.Request(url, data=data, method=method, headers=head)
         request.add_unredirected_header("Authorization", f"Bearer {self.token}")
+        short = not self.answered and method == "GET" and path.split("?", 1)[0].endswith("/sync/state")
+        timeout = min(self.timeout, self.first_timeout) if short else self.timeout
         try:
-            with remote._open(request, self.timeout) as response:
+            with remote._open(request, timeout) as response:
+                self.answered = True
                 return Answer(response.status, _read(response), response.headers.get("Content-Type", ""))
         except urllib.error.HTTPError as e:
+            self.answered = True
             # отказ, тело которого оборвалось или не пришло вовремя, — обрыв связи, а не отказ: единица остаётся
             # отправленной и уходит снова с тем же id (иначе push пометил бы её отклонённой без причины)
             try:
@@ -624,17 +635,22 @@ class _Apply:
     def _pair(self, wire, cloud, found: str = "id") -> None:
         """A cloud row met an own row with the same wire id: one pair per own record and cloud crystal (found = id).
         A pair whose cloud row was removed (disconnected, purged) gets the new row, also one whose own record has
-        another id (an own version, «Вести свою версию»: loss-good-b)."""
-        self.conn.execute("UPDATE version_pair SET cloud = %s WHERE crystal = %s AND wire = %s AND cloud IS NULL",
-                          (cloud, self.remote.crystal, wire))
+        another id (an own version, «Вести свою версию»: loss-good-b). Only while the own record is at home, in a
+        personal crystal: a record published to another cloud crystal meanwhile is never the own side of a cloud row
+        (exchange-r4-6); the next settle joins them when it comes home. A pair waiting for another wire id is not
+        filled with this row (exchange-r4-5): its answers belong to another record."""
+        from .versions.store import PERSONAL_CRYSTAL
+        self.conn.execute(
+            "UPDATE version_pair p SET cloud = %(cloud)s FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+            f"WHERE p.crystal = %(c)s AND p.wire = %(w)s AND p.cloud IS NULL AND a.id = p.mine AND {PERSONAL_CRYSTAL}",
+            {"cloud": cloud, "c": self.remote.crystal, "w": wire})
         for (mine,) in self.conn.execute(
-                "SELECT a.id FROM atom a JOIN crystal c ON c.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
-                "AND a.id <> %(cloud)s AND NOT EXISTS (SELECT 1 FROM remote r "
-                "WHERE r.crystal = a.crystal) ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
+                "SELECT a.id FROM atom a JOIN crystal cr ON cr.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
+                f"AND a.id <> %(cloud)s AND {PERSONAL_CRYSTAL} ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
             self.conn.execute(
                 "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
-                "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL",
-                (uuid7(), mine, self.remote.crystal, wire, cloud, found))
+                "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL "
+                "AND version_pair.wire = EXCLUDED.wire", (uuid7(), mine, self.remote.crystal, wire, cloud, found))
 
     def record(self, d: dict) -> None:
         wire = _uuid(d["id"], "record.id")
@@ -728,7 +744,7 @@ class _Apply:
         if local is not None:
             have = self.conn.execute("SELECT coalesce(origin_n, n), payload, content_hash, origin_hash, review_state "
                                      "FROM atom_revision WHERE id = %s", (local,)).fetchone()
-            if (have[0], self.ids.wire_hash(have[1], have[2], have[3])) != (d["n"], d["content_hash"]):
+            if have[0] != d["n"] or not self.ids.same_body(have[1], have[2], have[3], d["content_hash"]):
                 raise SyncError(f"the revision {wire} differs here: the batch is not applied")
             if have[4] == "pending" and d["review_state"] in ("accepted", "declined"):
                 self.conn.execute("UPDATE atom_revision SET review_state = %s, reviewed_by = %s, reviewed_at = %s "
@@ -1032,8 +1048,11 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         # пустая порция на той же отметке (повтор отложенного) не стирает отпечаток отметки
         end = batch.get("last")
         end = end if isinstance(end, int) and not isinstance(end, bool) and end >= batch["next"] else None
+        # the empty retry of what is parked names no end: the end of the read stays as the last page named it
+        # (exchange-r4-7)
         conn.execute("UPDATE remote SET cursor = %s, cursor_mark = coalesce(%s, cursor_mark), synced_at = now(), "
-                     "journal_end = %s WHERE id = %s", (batch["next"], batch.get("mark"), end, remote.id))
+                     "journal_end = coalesce(%s::bigint, CASE WHEN %s THEN journal_end END) WHERE id = %s",
+                     (batch["next"], batch.get("mark"), end, bool(retry_parked), remote.id))
         settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
@@ -1093,17 +1112,34 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
         from . import team_kinds
         if conn.execute("SELECT 1 FROM crystal WHERE id = %s", (remote.crystal,)).fetchone() is not None:
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
+    if remote.crystal is not None:
+        remember_features(conn, remote.crystal, state)
     return state
 
 
-def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500) -> dict:
+def remember_features(conn: psycopg.Connection, crystal, state: dict) -> None:
+    """What the server of the crystal can do (the features of its GET /sync/state), for the versions view
+    (view.server_ok): written by every exchange and by the send preview, which both read the state here; only when it
+    changed, so an exchange without changes writes nothing. A state without a list is an old server: an empty list."""
+    features = sorted({str(f) for f in state.get("features") or []})
+    key = f"versions_features:{crystal}"
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (key,)).fetchone()
+    if row is None or row[0] != features:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (key, Jsonb(features)))
+
+
+def pull(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, limit: int = 500,
+         state: dict | None = None) -> dict:
     """Получить изменения до конца журнала. Ответ сервера больше предела — та же отметка с вдвое меньшей порцией
-    (до одной строки журнала). Сбой — состояние связи и SyncError; копия не тронута."""
+    (до одной строки журнала). Сбой — состояние связи и SyncError; копия не тронута. state — ответ GET /sync/state,
+    который обмен уже получил (loss-30): без него pull спрашивает сам."""
     remote = get(conn, name)
     if not remote.sync:
         return {"applied": 0, "batches": 0}
     try:
-        _state(conn, remote, transport)
+        if state is None:
+            _state(conn, remote, transport)
         applied = batches = 0
         restarted = False
         if conn.execute("SELECT retry FROM remote WHERE id = %s", (remote.id,)).fetchone()[0]:
@@ -1489,9 +1525,12 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
         if refused:
             return {}, [], (refused[0], f"atm:{atom_id}: {outgoing.message(refused[0])} — nothing was sent")
         on_wire = ids.body_out(body)
-        if origin_hash is None and on_wire != payload:
+        if on_wire != payload:
+            # the hash belongs to this sending (review exchange-r4-3): a record published to one cloud crystal,
+            # brought home and published to another leaves with another body here, and the revision that crystal
+            # returns has the hash of this body, not of the first one
             wire_hash = canon.content_hash(on_wire)
-            if wire_hash != content_hash:
+            if wire_hash not in (content_hash, origin_hash):
                 hashes[rev_id] = wire_hash
         out_records.append({"id": str(ids.record_wire(atom_id)), "revision": str(ids.revision_wire(rev_id)), "n": n,
                             "payload": on_wire})
@@ -1561,14 +1600,17 @@ def _unit_body(conn, remote: Remote, unit: dict) -> tuple[dict, list[tuple[uuid.
 
 def _keep_wire_hashes(conn, remote: Remote, hashes: dict) -> None:
     """The hash of a body that left differently from the own revision (outgoing.wire, translated ids) — in
-    origin_hash (0060, set once): the revision the server returns has this hash, and _Apply.revision then sees the
-    same revision, not another one."""
+    origin_hash (0060): the revision the server returns has this hash, and _Apply.revision then sees the same
+    revision, not another one. Each sending writes its own hash over the hash of an earlier sending to another cloud
+    crystal (review exchange-r4-3); a hash the server already returned for the revision is never replaced, because
+    the revision of the crystal it is in is not sent again."""
     if not hashes:
         return
     with applying(conn, remote.crystal):
         for rev_id, wire_hash in hashes.items():
-            conn.execute("UPDATE atom_revision SET origin_hash = %s WHERE id = %s AND origin_hash IS NULL",
-                         (wire_hash, rev_id))
+            conn.execute("UPDATE atom_revision SET origin_hash = %s WHERE id = %s AND origin_hash IS DISTINCT FROM %s "
+                         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = atom_revision.id AND k.confirmed "
+                         "AND k.remote = %s)", (wire_hash, rev_id, wire_hash, remote.id))
 
 
 def _reject_unit(conn, unit_id, report: dict) -> None:
@@ -1581,12 +1623,13 @@ def _local_report(code: str, message: str) -> dict:
                                                   "message": message}]}
 
 
-def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None) -> dict:
+def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=None, state: dict | None = None) -> dict:
     """Отправить единицы unsent и sent (sent — ответа не было: тот же id) по порядку, по агенту пакета (модель —
     заголовком X-Amemo-Agent, как у POST /submit). Ответ — в одной транзакции: accepted — записи, ревизии и связи
     известны серверу; rejected — причина у единицы. Отказ сервера одной единице (4xx, слишком большое тело или файл,
     нет прав) — её отказ, а не остановка обмена. Единица, которая не ушла (нет связи до отправки), снова unsent, если
-    и до этой попытки не уходила."""
+    и до этой попытки не уходила. state — ответ GET /sync/state, который обмен уже получил (loss-30): без него push
+    спрашивает сам."""
     from .sync_ids import Ids, held
     remote = get(conn, name)
     if not remote.sync or remote.state in STOPPED:
@@ -1594,7 +1637,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     # Stage local edits even if the first request to the server fails. Sending
     # still requires the remote ontology check and the current generation.
     queue_units(conn, remote)
-    offered = _state(conn, remote, transport).get("ontology")
+    offered = (state if state is not None else _state(conn, remote, transport)).get("ontology")
     pin = {k: offered[k] for k in ("digest", "generation")} if offered else None
     rows = conn.execute("SELECT id, agent, records, revisions, links, state FROM sync_outbox WHERE remote = %s "
                         "AND state IN ('unsent', 'sent') ORDER BY created_at, id", (remote.id,)).fetchall()
@@ -1707,10 +1750,45 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     _retry_after_answer(conn, remote)
                 else:
                     rejected += 1
-                    _reject_unit(conn, unit_id, got.get("report") or _local_report("rejected", "refused"))
-                    blocked |= set(recs)
+                    report = got.get("report") or _local_report("rejected", "refused")
+                    _reject_unit(conn, unit_id, report)
+                    # the records the report names stay refused; the rest of the unit goes again by itself
+                    blocked |= _split_refused(conn, remote, unit_id, body, recs, revs, links, report)
                     _retry_after_answer(conn, remote)
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
+
+
+def _split_refused(conn, remote: Remote, unit_id, body: dict, recs, revs, links, report) -> set:
+    """A refused unit whose report puts every violation on records of it (@s<i>, items[<i>]: the i-th record the unit
+    sent) keeps only those records, their revisions and the links that touch them; the other records, revisions and
+    links go into a new unsent unit (loss-26). A violation of the unit as a whole, of a link or of every record
+    refuses it all, as before. Return the records that stay refused."""
+    issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict) and i.get("severity") == "violation"]
+    sent = body.get("records") or []
+    at: set[int] = set()
+    for issue in issues:
+        m = _AT_RECORD.match(str(issue.get("where") or ""))
+        if m is None or int(m.group(1) or m.group(2)) >= len(sent):
+            return set(recs)
+        at.add(int(m.group(1) or m.group(2)))
+    wires = [str(sent[i].get("id")) for i in at]
+    faulty = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND coalesce(origin, id)::text = "
+                                         "ANY(%s)", (list(recs), wires)).fetchall()}
+    if not at or not faulty or faulty >= set(recs):
+        return set(recs)
+    of = dict(conn.execute("SELECT id, atom_id FROM atom_revision WHERE id = ANY(%s)", (list(revs),)).fetchall())
+    ends = {i: {s, d} for i, s, d in conn.execute("SELECT id, src_atom, dst_atom FROM link WHERE id = ANY(%s)",
+                                                  (list(links),)).fetchall()}
+    keep_revs = [r for r in revs if of.get(r) in faulty]
+    keep_links = [x for x in links if ends.get(x, set()) & faulty]
+    rest = ([r for r in recs if r not in faulty], [r for r in revs if r not in keep_revs],
+            [x for x in links if x not in keep_links])
+    row = conn.execute("UPDATE sync_outbox SET records = %s, revisions = %s, links = %s WHERE id = %s "
+                       "RETURNING changeset, agent", (sorted(faulty, key=str), keep_revs, keep_links, unit_id)).fetchone()
+    conn.execute("INSERT INTO sync_outbox (id, remote, changeset, agent, records, revisions, links, state, created_at) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, 'unsent', clock_timestamp())",
+                 (uuid7(), remote.id, row[0], row[1], *rest))
+    return faulty
 
 
 def _retry_after_answer(conn, remote: Remote) -> None:
@@ -1751,7 +1829,8 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
     if remote.sync and remote.base is None:                # подключён, но копия ещё не заведена (remote.add)
         enable(conn, name, transport, store=store)
     try:
-        _state(conn, remote, transport)
+        # one GET /sync/state for the whole exchange: push and pull take this answer (loss-30)
+        state = _state(conn, remote, transport)
     except SyncError as e:
         set_state(conn, remote.id, e.state, str(e))
         raise
@@ -1761,16 +1840,16 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         # a new or renewed connection (reconnect, restore, a server at a new address) first reads the server
         # completely: what it still has is confirmed, own twins become cloud rows beside the own ones, and only
         # then anything is queued (plan decision 4)
-        pull(conn, name, transport, store=store)
+        pull(conn, name, transport, store=store, state=state)
     try:
-        pushed = push(conn, name, transport, store=store)
+        pushed = push(conn, name, transport, store=store, state=state)
     except SyncError as e:
         pushed, failed = {"sent": 0}, e
         # остановиться — только если обмен ждёт человека или связи нет совсем (запрос не ушёл); ответ 5xx, тайм-аут
         # после отправки — сервер жив: получение идёт, ошибка отправки остаётся видна
         if e.state in STOPPED or (e.state == "offline" and e.sent is False):
             raise
-    pulled = pull(conn, name, transport, store=store)
+    pulled = pull(conn, name, transport, store=store, state=state)
     refresh_news(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
@@ -2204,7 +2283,8 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
                        "WHERE id = %s", (remote.id,)).fetchone()
     # a read that stopped before the end of the server's journal its last page named (the first exchange, a long
     # one broken off): how far it is; it goes on from that page
-    reading = {"done": row[4], "of": row[5]} if row[5] and row[4] < row[5] else None
+    # only while the crystal is synchronised: one switched off reads nothing (exchange-r4-7)
+    reading = {"done": row[4], "of": row[5]} if remote.sync and row[5] and row[4] < row[5] else None
     return {"name": remote.name, "url": remote.url, "role": remote.role, "sync": remote.sync,
             "busy": remote.name in BUSY, "member": str(row[2]) if row[2] else None,
             "device": str(row[3]) if row[3] else None,
@@ -2567,7 +2647,8 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         conn.execute("DELETE FROM sync_parked WHERE remote = %s", (remote.id,))
         conn.execute("DELETE FROM sync_fetch WHERE remote = %s", (remote.id,))
         conn.execute("UPDATE remote SET sync = false, cursor = 0, cursor_mark = NULL, sync_state = NULL, "
-                     "sync_error = NULL, retry = false, complete = false WHERE id = %s", (remote.id,))
+                     "sync_error = NULL, retry = false, complete = false, journal_end = NULL WHERE id = %s",
+                     (remote.id,))
         for table in PURGE_TABLES:
             conn.execute(f"ALTER TABLE {table} ENABLE TRIGGER USER")
     return kept
@@ -2734,37 +2815,73 @@ def _sending_differs(conn, remote: Remote, items: list[dict], body: dict) -> str
 _BACKOFF: dict[str, tuple[int, float]] = {}      # имя подключения → (сбоев подряд, не раньше этого time.monotonic)
 
 
-def exchange_all(conn: psycopg.Connection, *, store=None, now=None) -> bool:
+PARALLEL = 3                    # crystals exchanged at once by the background exchange (each on its own connection):
+#                                 of the 8 connections of the service's pool, 5 stay for the person
+
+
+def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, connect=None) -> bool:
     """Фоновый обмен службы: каждый подключённый кристалл с синхронизацией, кроме ждущих человека (revoked,
     other_server, history_changed, format_newer). У каждого — своя пауза после сбоев (30 с, вдвое, до 15 минут): сбой
     одного не замедляет другие. Любая ошибка обмена одного кристалла (не только SyncError) — его состояние conflict с
-    текстом ошибки; остальные обмениваются. Вернуть True."""
+    текстом ошибки; остальные обмениваются. connect — фабрика соединений (пул службы, контекстный менеджер): тогда
+    каждый кристалл обменивается в своём потоке со своим соединением, не больше PARALLEL сразу, и сервер, который
+    не отвечает, не задерживает другие (simple-23); без неё — по очереди на conn. With connect and conn None the
+    names are read on a connection of their own that goes back to the pool before any exchange starts: no connection
+    is held while the servers are waited for. Вернуть True."""
     import time
     now = time.monotonic() if now is None else now
-    names = [r[0] for r in conn.execute("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR "
-                                        "sync_state <> ALL(%s)) ORDER BY name", (list(STOPPED),)).fetchall()]
-    for name in names:
-        failures, due = _BACKOFF.get(name, (0, 0.0))
-        if now < due or name in BUSY:             # идёт свой обмен (первый после подключения, «обменяться сейчас»)
-            continue
-        try:
-            exchange(conn, name, store=store)
-            _BACKOFF.pop(name, None)
-        except Exception as e:                       # noqa: BLE001 — обмен одного кристалла не мешает другим
-            failures += 1
-            _BACKOFF[name] = (failures, now + min(30.0 * 2 ** min(failures, 10), 900.0))
-            if not isinstance(e, SyncError):
-                log.warning("sync %s: %s: %s", name, type(e).__name__, e)
-                try:
-                    conn.rollback() if not conn.autocommit else None
-                    row = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
-                    if row:
-                        set_state(conn, row[0], "conflict", f"{type(e).__name__}: {e}")
-                except psycopg.Error:
-                    pass
+    query = ("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR sync_state <> ALL(%s)) ORDER BY name",
+             (list(STOPPED),))
+    if conn is None:
+        with connect() as reader:
+            names = [r[0] for r in reader.execute(*query).fetchall()]
+    else:
+        names = [r[0] for r in conn.execute(*query).fetchall()]
+    names = [n for n in names if now >= _BACKOFF.get(n, (0, 0.0))[1] and n not in BUSY]
+    if connect is None or len(names) < 2:
+        for name in names:
+            if connect is None:
+                _exchange_one(conn, name, store, now)
             else:
-                log.info("sync %s: %s (%s)", name, e, e.state)
+                with connect() as own:
+                    _exchange_one(own, name, store, now)
+        return True
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(name):
+        with connect() as own:
+            _exchange_one(own, name, store, now)
+    with ThreadPoolExecutor(max_workers=PARALLEL, thread_name_prefix="amemo-sync") as pool:
+        for future in [pool.submit(one, n) for n in names]:
+            try:
+                future.result()
+            except Exception as e:                   # noqa: BLE001 — no connection from the pool: the next round tries
+                log.warning("sync: %s: %s", type(e).__name__, e)
     return True
+
+
+def _exchange_one(conn: psycopg.Connection, name: str, store, now: float) -> None:
+    """One crystal of exchange_all: its exchange, and its pause after a failure."""
+    failures, _ = _BACKOFF.get(name, (0, 0.0))
+    if name in BUSY:                              # идёт свой обмен (первый после подключения, «обменяться сейчас»)
+        return
+    try:
+        exchange(conn, name, store=store)
+        _BACKOFF.pop(name, None)
+    except Exception as e:                       # noqa: BLE001 — обмен одного кристалла не мешает другим
+        failures += 1
+        _BACKOFF[name] = (failures, now + min(30.0 * 2 ** min(failures, 10), 900.0))
+        if not isinstance(e, SyncError):
+            log.warning("sync %s: %s: %s", name, type(e).__name__, e)
+            try:
+                conn.rollback() if not conn.autocommit else None
+                row = conn.execute("SELECT id FROM remote WHERE name = %s", (name,)).fetchone()
+                if row:
+                    set_state(conn, row[0], "conflict", f"{type(e).__name__}: {e}")
+            except psycopg.Error:
+                pass
+        else:
+            log.info("sync %s: %s (%s)", name, e, e.state)
 
 
 # --- для интерфейса: что будет, состояние записей, что тянет за собой публикация ---
