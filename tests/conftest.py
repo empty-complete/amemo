@@ -264,7 +264,9 @@ def _code_says(func) -> bool:
     if func not in _own_road:
         try:
             source = inspect.getsource(func)
-            helpers = _own_road_helpers(inspect.getsourcefile(func) or "")
+            path = inspect.getsourcefile(func) or ""
+            # this file's fixtures: only migrations_before takes the own road, and it is looked for by name
+            helpers = None if Path(path).name == "conftest.py" else _own_road_helpers(path)
             body = source.split("\n", 1)[-1] if source.lstrip().startswith(("def ", "async def ")) else source
             _own_road[func] = bool(OWN_ROAD.search(source) or (helpers and helpers.search(body)))
         except (OSError, TypeError):                     # no source to read: the safe road
