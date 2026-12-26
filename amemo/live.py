@@ -541,6 +541,9 @@ class Hub:
             log.warning("live: revision %s stays outside the room: %s: %s", current.get("n"), type(e).__name__, e)
             return
         room.base = current
+        # a version frozen before holds a text without this revision: its save answers 409 room_moved, never writes
+        # over it (read-6 live-moved-5)
+        room.snapshots.clear()
         self._to_room(room, "room.revision", {"room": room.id, "update": live_room.b64(update), "left": left,
                                               "revision": current.get("n"), "version": room.version,
                                               "fields": room.fields})
