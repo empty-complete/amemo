@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../../api/errors";
 import { aboutApi, teamQ } from "../../../api/queries/team";
 import type { components } from "../../../api/schema";
+import { Check } from "../../../ui/Check";
 import { RegionState } from "../../../ui/RegionState";
 import "./i18n/load";
 import "./about.css";
@@ -130,17 +131,15 @@ function Edit({ crystal, page, onDone }: { crystal: string; page: Page; onDone: 
       <fieldset>
         <legend>{t("about.topics")}</legend>
         {names.map((name) => (
-          <label key={name} className="about__pick">
-            <input
-              type="checkbox"
-              checked={chosen.includes(name)}
-              disabled={!chosen.includes(name) && chosen.length >= 20}
-              onChange={(e) =>
-                setChosen((c) => (e.target.checked ? [...c, name] : c.filter((x) => x !== name)))
-              }
-            />
+          <Check
+            key={name}
+            className="about__pick"
+            checked={chosen.includes(name)}
+            disabled={!chosen.includes(name) && chosen.length >= 20}
+            onChange={(on) => setChosen((c) => (on ? [...c, name] : c.filter((x) => x !== name)))}
+          >
             {name}
-          </label>
+          </Check>
         ))}
       </fieldset>
       <div className="about__by-link">
