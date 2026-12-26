@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { tick } from "../check";
+import { addByPath, chooseRow, filesFolder } from "./documents";
 
 const PDF =
   "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
@@ -17,16 +19,11 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
 }) => {
   await page.goto("./documents");
   const tag = randomUUID().slice(0, 6);
-  const file = join(mkdtempSync(join(tmpdir(), "amemo-export-")), `export-${tag}.pdf`);
+  const file = join(filesFolder("export"), `export-${tag}.pdf`);
   writeFileSync(file, `${PDF}%${tag}\n`);
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addByPath(page, file);
   // the app's Check and Radios keep the input under the drawn box: the label is pressed, as a person does
-  await page
-    .getByRole("checkbox", { name: `export-${tag}` })
-    .locator("xpath=ancestor::label[1]")
-    .click();
+  await chooseRow(page, `export-${tag}`);
   await page.locator(".docs-select").getByRole("button", { name: "Экспорт" }).click();
   const dialog = page.getByRole("dialog", { name: "Экспорт" });
   await expect(dialog.getByRole("radio", { name: "LaTeX · .bib" })).toBeChecked();
@@ -44,14 +41,13 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
     .locator("xpath=ancestor::label[1]")
     .click();
   await expect(dialog.getByRole("radio", { name: "EndNote, Mendeley · .ris" })).toBeChecked();
-  await dialog.getByRole("checkbox", { name: "С путями" }).locator("xpath=ancestor::label[1]").click();
-  await expect(dialog.getByRole("checkbox", { name: "С путями" })).toBeChecked();
+  await tick(dialog.getByRole("checkbox", { name: "С путями" }));
   saved = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
   got = await saved;
   expect(got.suggestedFilename()).toBe("references.ris");
   expect(readFileSync((await got.path()) as string, "utf8")).toContain(`L1  - ${file}`);
-  await dialog.getByRole("checkbox", { name: "С путями" }).uncheck();
+  await tick(dialog.getByRole("checkbox", { name: "С путями" }), false);
 
   // a remembered file in a folder: amemo names it; «Обновить» writes it, a hand edit is kept
   const folder = mkdtempSync(join(tmpdir(), "amemo-export-to-"));

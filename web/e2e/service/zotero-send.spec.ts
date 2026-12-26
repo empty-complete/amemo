@@ -3,10 +3,10 @@
 // wait in «Файлы не переданы» with «Ссылками» and «Без файлов»; with a remembered one a file that did not go has
 // «Передать файлы». One press of «Ссылками» or «Без файлов» ends the count, so each run presses one of them. Each run adds its own document, so the second run has a card to create.
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { addByPath, chooseRow, filesFolder } from "./documents";
 
 const python = process.env.AMEMO_PYTHON ?? "python";
 
@@ -42,12 +42,10 @@ function fakeZotero(args: string[]) {
 }
 
 async function addDocument(page: Page, name: string) {
-  const file = join(mkdtempSync(join(tmpdir(), "amemo-send-")), `${name}.pdf`);
+  const file = join(filesFolder("send"), `${name}.pdf`);
   writeFileSync(file, pdf(`Report ${name}`));
   await page.goto("./documents");
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addByPath(page, file);
 }
 
 /** The Zotero section switched on, the whole library read; then the window «Отправить в Zotero». */
@@ -121,8 +119,8 @@ test.describe("the chosen rows and the card", () => {
     // the switch on and the library read: the button shows only then
     await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
     await page.goto("./documents");
-    // the row box is the app's Check: its input lies under the drawn box, the person presses the label
-    await page.getByRole("checkbox", { name }).locator("xpath=ancestor::label[1]").click();
+    // the row is named by its card, the largest text of page 1 (lit-20)
+    await chooseRow(page, `Report ${name}`);
     await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
     const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
     // exactly the chosen card: one to create

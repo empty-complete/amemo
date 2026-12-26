@@ -1,9 +1,9 @@
 // lit-19, П7.1: a passage selected on a page of a PDF gives «В запись»; the draft of a new record opens with the card,
 // the page of the file and the quote. The file has no page labels, so the place reads «стр. файла 1» (П7.2).
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { addByPath, filesFolder, openDocument } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -15,15 +15,13 @@ const pdf = (text: string) =>
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/;
 
 test("a selection in the PDF opens a draft with the card, the page and the quote", async ({ page }) => {
-  const folder = mkdtempSync(join(tmpdir(), "amemo-quote-"));
+  const folder = filesFolder("quote");
   const file = join(folder, "wind-facade.pdf");
   writeFileSync(file, pdf("Wind loads on facades are taken from the code"));
   await page.goto("./documents");
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addByPath(page, file);
   // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
-  await page.getByRole("link", { name: "Wind loads on facades are taken from the code", exact: true }).click();
+  await openDocument(page, "Wind loads on facades are taken from the code");
   const card = decodeURIComponent(page.url()).match(UUID)?.[1] ?? "";
   const got = await page.request.get(`./api/v1/documents/${card}`);
   const object = (await got.json()).files[0].object as string;
@@ -46,20 +44,20 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
 
   await expect(page).toHaveURL(/\/new\?.*draft=/);
   const sources = page.getByRole("region", { name: "Источники" });
-  await expect(sources.getByText("Wind loads on facades are taken from the code", { exact: true })).toBeVisible();
+  await expect(
+    sources.getByText("Wind loads on facades are taken from the code", { exact: true }),
+  ).toBeVisible();
   await expect(sources.getByText(/стр\. файла 1/)).toBeVisible();
   await expect(sources.locator("q")).toHaveText(/Wind loads on facades/);
 });
 
 test("«Текст страницы» in the source panel shows the words of the cited page", async ({ page }) => {
-  const file = join(mkdtempSync(join(tmpdir(), "amemo-quote-")), "snow-roof.pdf");
+  const file = join(filesFolder("quote"), "snow-roof.pdf");
   writeFileSync(file, pdf("Snow loads on roofs follow the map of regions"));
   await page.goto("./documents");
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addByPath(page, file);
   // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
-  await page.getByRole("link", { name: "Snow loads on roofs follow the map of regions", exact: true }).click();
+  await openDocument(page, "Snow loads on roofs follow the map of regions");
   const card = decodeURIComponent(page.url()).match(UUID)?.[1] ?? "";
   const doc = await (await page.request.get(`./api/v1/documents/${card}`)).json();
   const res = await page.request.post("/api/v1/submit", {

@@ -1,0 +1,37 @@
+// Files and rows of «Документы» as the browser tests meet them; one place for what every documents test does.
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { expect, type Page } from "@playwright/test";
+import { tick } from "../check";
+
+/** A new folder for the files a test adds by their path. Never under the temporary folder: amemo holds the bytes of a
+ * file that lies in a temporary folder or in the trash (held.settle, spec 6.3), and its row then reads «Без места»,
+ * never «На месте» or «Не найден», and «Хранить копию» or the link of the work behave as for held bytes. */
+export function filesFolder(prefix: string): string {
+  const root = join(homedir(), "amemo-e2e-files");
+  mkdirSync(root, { recursive: true });
+  return mkdtempSync(join(root, `${prefix}-`));
+}
+
+/** The row whose link has exactly this name: the title of its card (the largest text of the first page of a PDF,
+ * lit-20, else the file name without its extension), or the file name of a file without a card. */
+export const docRow = (page: Page, name: string) =>
+  page.locator(".docs-row").filter({ has: page.getByRole("link", { name, exact: true }) });
+
+/** Opens the document of the row named name. */
+export async function openDocument(page: Page, name: string) {
+  await docRow(page, name).getByRole("link", { name, exact: true }).click();
+}
+
+/** Puts the row named name into the choice of the bar (on) or takes it out, by its box as a person presses it. */
+export async function chooseRow(page: Page, name: string, on = true) {
+  await tick(docRow(page, name).getByRole("checkbox", { name, exact: true }), on);
+}
+
+/** «Путь» and «Добавить» on «Документы» (the page is open), for one file. */
+export async function addByPath(page: Page, file: string) {
+  await page.getByLabel("Путь").fill(file);
+  await page.getByRole("button", { name: "Добавить" }).click();
+  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+}
