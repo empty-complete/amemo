@@ -195,6 +195,38 @@ pub async fn pick_folder_over(
     rx.await.ok().flatten().map(|p| p.to_string_lossy().into_owned())
 }
 
+/// «Добавить» on the documents page: the native dialog of several files ("files"), one folder ("folder") or one file
+/// ("file"); the chosen paths, empty when the person cancelled.
+pub async fn pick_documents_over(app: AppHandle, parent: Option<tauri::WebviewWindow>, kind: &str) -> Vec<String> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Vec<std::path::PathBuf>>();
+    let mut dialog = app.dialog().file();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        if let Some(window) = parent.as_ref() {
+            dialog = dialog.set_parent(window);
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = &parent;
+    }
+    let one = |picked: Option<tauri_plugin_dialog::FilePath>| -> Vec<std::path::PathBuf> { picked.and_then(|p| p.into_path().ok()).into_iter().collect() };
+    match kind {
+        "folder" => dialog.pick_folder(move |picked| {
+            let _ = tx.send(one(picked));
+        }),
+        "file" => dialog.pick_file(move |picked| {
+            let _ = tx.send(one(picked));
+        }),
+        _ => dialog.pick_files(move |picked| {
+            let _ = tx.send(picked.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect());
+        }),
+    }
+    rx.await.unwrap_or_default().into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
+}
+
 /// Откуда качать файлы релиза: `AMEMO_RELEASE_BASE` (проверки CI — свой сервер) или страница релиза этой версии.
 pub fn release_base(version: &str) -> String {
     match env::var("AMEMO_RELEASE_BASE").ok().filter(|v| !v.is_empty()) {

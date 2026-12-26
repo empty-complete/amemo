@@ -202,7 +202,8 @@
     "library": "Library",
     "collapse": "Collapse the column",
     "expand": "Expand the column",
-    "news": "New"
+    "news": "New",
+    "documents": "Documents"
   },
   "folders": {
     "expand_folder": "Expand {{name}}",
@@ -580,7 +581,10 @@
       "copy": "Copy",
       "not_found": "Not found",
       "not_here": "File is not here",
-      "only_in_file": "Only in file"
+      "only_in_file": "Only in file",
+      "changing": "Changing",
+      "no_access": "No access",
+      "not_downloaded": "Not downloaded"
     },
     "check": {
       "unchecked": "Not checked"
@@ -1665,6 +1669,7 @@
       "access_revoked": "Access to the server is closed.",
       "already_connected": "This crystal is already connected.",
       "already_queued": "The record is already waiting to be sent.",
+      "batch_mixed": "Part of this batch is in a cloud crystal. Undo its records one by one.",
       "binding_exists": "The folder is bound to another crystal.",
       "binding_invalid": "The folder's binding file cannot be read.",
       "busy": "Another action is running. Wait a moment.",
@@ -1734,7 +1739,14 @@
       "role_forbidden": "Your role does not allow this.",
       "insufficient_scope": "This chat only reads.",
       "off_in_team": "Off on a team server.",
-      "model_taken": "Another member uses this model name."
+      "model_taken": "Another member uses this model name.",
+      "ticket_unavailable": "The choice expired. Choose again.",
+      "ticket_required": "Only through the file dialog.",
+      "path_invalid": "A full path is needed.",
+      "path_not_found": "No such file.",
+      "path_not_document": "Not a document.",
+      "path_in_amemo": "This is an amemo folder.",
+      "not_readable": "The file cannot be read."
     }
   },
   "roles": {
