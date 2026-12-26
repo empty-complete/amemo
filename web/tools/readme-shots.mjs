@@ -44,22 +44,33 @@ const item = items.find((x) => (x.label ?? "").startsWith(sample.review)) ?? ite
 const reviewTab = item.reason === "semantic" ? "?who=model" : "";
 
 // «О кристалле» облачного кристалла: в образце нет сервера, поэтому ответ GET /crystals/{id}/about подставлен
-const ABOUT_WORDS = {
-  en: {
-    name: "Weather network",
-    about: "Field notes and readings of the weather stations of the network.",
-    owner: "Station keeper",
-    topics: [["stations", 42], ["sensors", 31], ["calibration", 12], ["manuals", 7]],
-    neighbour: ["Coastal stations", "Readings of the coastal stations.", ["wind", "tides"], 120],
-  },
-  ru: {
-    name: "Сеть метеостанций",
-    about: "Заметки и показания метеостанций сети.",
-    owner: "Смотритель станции",
-    topics: [["станции", 42], ["датчики", 31], ["поверка", 12], ["руководства", 7]],
-    neighbour: ["Прибрежные станции", "Показания прибрежных станций.", ["ветер", "приливы"], 120],
-  },
-}[lang] ?? null;
+const ABOUT_WORDS =
+  {
+    en: {
+      name: "Weather network",
+      about: "Field notes and readings of the weather stations of the network.",
+      owner: "Station keeper",
+      topics: [
+        ["stations", 42],
+        ["sensors", 31],
+        ["calibration", 12],
+        ["manuals", 7],
+      ],
+      neighbour: ["Coastal stations", "Readings of the coastal stations.", ["wind", "tides"], 120],
+    },
+    ru: {
+      name: "Сеть метеостанций",
+      about: "Заметки и показания метеостанций сети.",
+      owner: "Смотритель станции",
+      topics: [
+        ["станции", 42],
+        ["датчики", 31],
+        ["поверка", 12],
+        ["руководства", 7],
+      ],
+      neighbour: ["Прибрежные станции", "Показания прибрежных станций.", ["ветер", "приливы"], 120],
+    },
+  }[lang] ?? null;
 const ABOUT = ABOUT_WORDS && {
   crystal: { id: "0190f2a4-7c1e-7b3a-9d10-5e2b8c4a6f01", name: ABOUT_WORDS.name },
   about: ABOUT_WORDS.about,
