@@ -71,7 +71,7 @@ export function SaveKey({
   const error = failure || hint;
   return (
     <KeyDialog
-      title={t("identity.save")}
+      title={t("identity.save_key")}
       busy={busy}
       onClose={onClose}
       actions={

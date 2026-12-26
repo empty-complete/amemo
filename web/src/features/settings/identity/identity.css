@@ -1,6 +1,8 @@
 /* «Мой id», «Личный ключ» and their windows (net-5) */
-.settings__key {
+/* state, buttons and «…» in one line: the row selector, or .settings__row > span (a grid) wins */
+.settings__row > .settings__key {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
@@ -18,10 +20,16 @@
   gap: 10px;
   margin: 12px 0;
 }
+/* the fields of a form apart, so a label does not read as the caption of the field above it */
+.keydlg__body form {
+  display: grid;
+  gap: 10px;
+}
 .keydlg__body label {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  font-size: var(--t-label);
 }
 .keydlg__actions {
   display: flex;
@@ -48,6 +56,9 @@
 .keydlg__tabs {
   display: flex;
   gap: 8px;
+}
+.keydlg__pick {
+  align-self: flex-start;
 }
 @media (max-width: 480px) {
   .keydlg__words {

@@ -250,7 +250,6 @@ export function EnterKey({
           onPress={() => {
             setMode("file");
             setFound(null);
-            picker.current?.click();
           }}
         >
           {t("identity.file")}
@@ -275,6 +274,12 @@ export function EnterKey({
           onChange={(e) => void pick(e.target.files?.[0])}
         />
       </div>
+      {/* the tab only switches the mode: the picker opens from its own button */}
+      {mode === "file" && !file && (
+        <Button size="sm" variant="outline" className="keydlg__pick" onPress={() => picker.current?.click()}>
+          {t("identity.choose_file")}
+        </Button>
+      )}
       {mode === "file" && file && (
         <>
           <p className="keydlg__id">{shownId(file.id)}</p>
