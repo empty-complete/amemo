@@ -1,0 +1,54 @@
+name: keys
+# Ворота подписи (net-5, раздел 3.1 плана): образец RFC 10073, приложение E, id-MLDSA44-Ed25519-SHA512
+# (amemo/keys-sample.json) проверяется и подписывается на пяти платформах. Ставятся только cryptography и rfc8785 —
+# готовыми колёсами (--only-binary :all:), версии и хэши из constraints/amemo-release.txt (tools/pinned.py); на Mac с
+# Intel — cryptography 48.0.1 по условию в pyproject.toml. Базы нет: python -m amemo.keys --check берёт только
+# стандартную библиотеку и эти два пакета.
+on:
+  push:
+    branches: [main]
+    paths: ["amemo/keys.py", "amemo/keys-sample.json", "pyproject.toml", "constraints/**", "tools/pinned.py",
+            "tests/test_keys.py", ".github/workflows/keys.yml"]
+  pull_request:
+    paths: ["amemo/keys.py", "amemo/keys-sample.json", "pyproject.toml", "constraints/**", "tools/pinned.py",
+            "tests/test_keys.py", ".github/workflows/keys.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: keys-${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  keys:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, windows-11-arm, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: cryptography and rfc8785 — wheels only, pinned versions and hashes
+        run: |
+          python -I tools/pinned.py install constraints/amemo-release.txt \
+            --pip-option=--only-binary=:all: --pip-option=--disable-pip-version-check cryptography rfc8785
+          python -m pip list --format=freeze
+      - name: RFC 10073 sample and an own signature — python -m amemo.keys --check
+        run: |
+          python -I -c "import platform, struct; print(platform.platform(), platform.machine(), 8 * struct.calcsize('P'), 'bit')"
+          python -m amemo.keys --check --time | tee keys.json
+          python - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          r = json.load(open("keys.json", encoding="utf-8"))
+          print(f"**{r['platform']}**, Python {r['python']}: {r['sample']} — {r['result']}; cryptography "
+                f"{r['cryptography']}, rfc8785 {r.get('rfc8785')}; one signature {r['sign_ms']} ms, one check "
+                f"{r['verify_ms']} ms (median of {r['timing_runs']}); own id {r.get('own_id')}")
+          EOF

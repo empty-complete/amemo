@@ -234,6 +234,11 @@ def cmd_assemble(work: Path, wheels: Path, out: Path, vcredist: Path | None = No
                                 "print(amemo.__file__)"],
                                check=True, capture_output=True, text=True).stdout.strip()
     log(f"amemo из колеса ветки: {installed}")
+    # подпись RFC 10073 в этой сборке (amemo/keys.py, образец из колеса через importlib.resources): не вышла — сборки нет
+    signing = subprocess.run([str(exe), "-I", "-m", "amemo.keys", "--check"], capture_output=True, text=True)
+    if signing.returncode:
+        raise SystemExit(f"подпись в комплекте не работает: {signing.stderr.strip() or signing.stdout.strip()}")
+    log(f"подпись: {signing.stdout.strip()}")
     packages = _packages(exe)
     runtime_dlls = _vcredist(vcredist, [pgsql / "bin", python])
     notices = _notices(work, packages, runtime_dlls)

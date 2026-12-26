@@ -25,6 +25,9 @@ dependencies = [
   "psycopg[binary]>=3.2,<4",
   "pgvector>=0.5.1,<1",
   "rfc8785==0.1.4",
+  # подпись amemo/keys.py: ML-DSA-44 в колёсах с 48.0.0; с 49.0.0 колёс для Mac с Intel нет — там ровно 48.0.1
+  "cryptography>=50.0.0; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+  "cryptography==48.0.1; sys_platform == 'darwin' and platform_machine == 'x86_64'",
   "ucumvert==0.3.2",
   "pint>=0.25,<0.26",
   "openpyxl>=3.1",
@@ -76,7 +79,8 @@ include = ["amemo*"]
 amemo = ["schema/*.yaml", "schema/*.json", "sql/*.sql", "packs/core/pack.yaml", "packs/core/vocab/*.yaml", "packs/core/templates/*.yaml",
         "packs/team/pack.yaml", "packs/team/vocab/*.yaml", "packs/team/templates/*.yaml",
         "service/*.yaml", "service/*.html", "service/gate.sha256.json", "agents/glossary.json", "packs/core/skills/*/SKILL.md", "agents/plugin/commands/*.md", "agents/plugin/agents/*.md",
-        "agents/models-fallback.json", "catalyst/roles/*.md", "catalyst/team/factory.json"]
+        "agents/models-fallback.json", "catalyst/roles/*.md", "catalyst/team/factory.json",
+        "keys-sample.json"]
 
 [tool.ruff]
 line-length = 120

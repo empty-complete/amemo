@@ -1,6 +1,7 @@
 """Versions of one record on the real path (plan part 3 with parts 2 and 4): cloud rows that an exchange with the
 server of tests/sync_support.py brings, the summary of a crystal, «Обновить мою», sending a version as a proposal
 and its outcome. Scenario 1 of the check: own records imported on the server as a bundle, then connected."""
+import json
 import uuid
 
 import pytest
@@ -177,3 +178,38 @@ def test_a_private_record_never_leaves(uploaded):
                                           "head": str(head(b.conn, p)[0])}, agent=b.agent)
     assert e.value.code == "send_refused"
     assert not [s for s in b.transport.sent if s["path"].endswith("/sync/push") and "propose" in str(s["json"])]
+
+
+# --- every exchange remembers what the server can do (the stand, mixed 2: an old server before any preview) ---
+
+def _send_offs(value) -> list:
+    if isinstance(value, dict):
+        return ([value["send_off"]] if "send_off" in value else []) + [x for v in value.values() for x in _send_offs(v)]
+    if isinstance(value, list):
+        return [x for v in value for x in _send_offs(v)]
+    return []
+
+
+def test_an_exchange_remembers_that_the_server_takes_no_proposals(uploaded):
+    b, p = uploaded["b"], uploaded["ps"][2]
+    _, n, payload = head(b.conn, p)
+    b.write(records=[(p, n, {**payload, "label": {"ru": "Своя правка"}})], crystal=None)
+
+    def older(method, path, answer):
+        if path.endswith("/sync/state") and answer.status == 200:
+            got = answer.json()
+            got.pop("features", None)                       # a server of before the versions: no list at all
+            return sync.Answer(answer.status, json.dumps(got).encode(), answer.content_type)
+        return answer
+    b.transport.rewrite = older
+    sync.pull(b.conn, "team", b.transport)                  # no send preview was opened
+    assert view.server_ok(b.conn, uuid.UUID(str(b.crystal))) is False
+    assert "old_server" in _send_offs(view.record_versions(b.conn, p, agent=b.agent))
+    marks = b.conn.execute("SELECT xmin::text FROM meta WHERE key = %s", (f"versions_features:{b.crystal}",)).fetchone()
+    sync.pull(b.conn, "team", b.transport)                  # nothing changed: nothing is written
+    assert b.conn.execute("SELECT xmin::text FROM meta WHERE key = %s",
+                          (f"versions_features:{b.crystal}",)).fetchone() == marks
+    b.transport.rewrite = None                              # the server was updated
+    b.exchange()
+    assert view.server_ok(b.conn, uuid.UUID(str(b.crystal))) is True
+    assert "old_server" not in _send_offs(view.record_versions(b.conn, p, agent=b.agent))
