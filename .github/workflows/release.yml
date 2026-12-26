@@ -95,6 +95,17 @@ jobs:
           "$RUNNER_TEMP/clean/bin/amemo" --version | grep -Fx "amemo $VERSION"
           "$RUNNER_TEMP/clean/bin/python" -c "import amemo_web; assert (amemo_web.static_dir() / 'index.html').is_file()"
           for f in dist/*.whl; do unzip -l "$f" | tail -1; done
+      - name: The release image from these wheels, in the base image of the Dockerfile, before anything is published
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # AMEMO_WHEELS=1: the wheels go in as files, their dependencies by the hashes of constraints/amemo-release.txt
+          # on Linux; the image is built here only and never pushed
+          cp dist/*.whl deploy/wheels/
+          docker build --target release --build-arg AMEMO_WHEELS=1 -t amemo-release-check .
+          docker run --rm --entrypoint cat amemo-release-check /usr/share/amemo/version | grep -Fx "$VERSION wheels"
+          docker run --rm --entrypoint amemo amemo-release-check --version | grep -Fx "amemo $VERSION"
+          rm -f deploy/wheels/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: dist
@@ -211,6 +222,36 @@ jobs:
           amemo --version | grep -Fx "amemo $VERSION"
           pipx runpip amemo show amemo-web | grep -Fx "Version: $VERSION"
 
+  # The release target an operator builds after the tag (docker-compose.team.yml): amemo[web] of this version from
+  # PyPI, up to a healthy service over HTTPS, before the GitHub release tells the services about the version
+  release-image:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CLOUD_DOMAIN: team.amemo.test
+      CLOUD_TARGET: release
+      CLOUD_AMEMO_VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: The test domain points at this machine; 80 and 443 are free
+        run: |
+          echo "127.0.0.1 $CLOUD_DOMAIN" | sudo tee -a /etc/hosts
+          for unit in nginx apache2 caddy; do sudo systemctl stop "$unit" 2>/dev/null || true; done
+          echo "CLOUD_WORK=$RUNNER_TEMP/cloud" >> "$GITHUB_ENV"
+          echo "CLOUD_CADDYFILE=$RUNNER_TEMP/cloud/Caddyfile" >> "$GITHUB_ENV"
+      - name: The release target of this version from PyPI, up to a healthy service over HTTPS
+        run: |
+          python3 tests/cloud/run.py prepare
+          docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team build
+          python3 tests/cloud/run.py release
+      - if: always()
+        run: docker compose -f docker-compose.team.yml -f "$CLOUD_WORK/compose.ci.yml" --env-file .env.team down -v
+
   # приложение для Windows этой версии: установщик (ключ подписи обновлений владельца), комплект, модель; тихая
   # установка, мастер без окна, фон, удаление — как на pull request (desktop.yml, release: true)
   desktop:
@@ -224,7 +265,7 @@ jobs:
   # релиз на GitHub — по нему службы узнают о новой версии (спецификация обновлений, U1). Создаётся последним:
   # к этому моменту версия на PyPI уже есть и ставится, так что служба не увидит релиз, который нечем поставить.
   github-release:
-    needs: [build, verify, desktop]
+    needs: [build, verify, release-image, desktop]
     runs-on: ubuntu-latest
     permissions:
       contents: write

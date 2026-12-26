@@ -5,7 +5,12 @@ team init, up, then the scenarios s*.py in order and the version scenarios v*.py
 before it failed); versions — p*.py (5000 records), m*.py (an older client), r*.py (the server rebuilt, last);
 walk — w*.py, the random walk of three computers for the seeds of CLOUD_WALK_SEEDS; older-server — o*.py, this
 client with a server built from CLOUD_OLD_REPO; upgrade — the same from a checkout of 0.1.0a18, then u*.py;
-release — the release target (built before with CLOUD_TARGET=release) only up to a healthy service.
+release — the release target (built before with CLOUD_TARGET=release) only up to a healthy service;
+small FIRST-LAST — the release target built from the wheels of the branch (AMEMO_WHEELS=1, the job cloud-small) at
+1 GB: the image names «wheels», every migration of the checkout is applied, then the scenarios of the range (s01-s09
+in order, the first failure stops them; s10-s29 and l* each on its own people, all run and the end names those that
+failed); the greatest anon of the server together over 800 MiB fails the job;
+load NAME — small for one load scenario (l01_exchange), the same checks.
 """
 import json
 import os
@@ -22,6 +27,45 @@ def scenarios(prefix: str) -> list[str]:
     only = os.environ.get("CLOUD_ONLY")                       # a comma list of scenario names, for a quick rerun
     names = sorted(p.stem for p in HERE.glob(f"{prefix}[0-9][0-9]_*.py"))
     return [n for n in names if not only or n in only.split(",")]
+
+
+ANON_LIMIT = 800 << 20                                         # of 1 GB the system of a real server takes its part
+ORDERED = ("s0",)                                             # s01-s09 depend on one another: the first failure stops
+
+
+def pick(first: str, last: str | None = None) -> list[str]:
+    """Scenario names from first to last by their number (s10-s29: «s10» and «s29»; one name: only it)."""
+    last = last or first
+    prefix = first[0]
+    names = scenarios(prefix)
+    low, high = int(first[1:3]), int(last[1:3])
+    return [n for n in names if low <= int(n[1:3]) <= high]
+
+
+def wheels_server(venvs: dict) -> live.World:
+    """The release target from the wheels of the branch, as an operator builds it before a tag (docs/team-server.md,
+    «Before a release»): the image says «wheels», and the base has every migration of this checkout."""
+    server = live.Server()
+    world = started(server, venvs)
+    with live.step("the image holds the wheels of this branch and the base every migration of the checkout"):
+        written = server.run("exec", "-T", "amemo", "cat", "/usr/share/amemo/version").stdout.strip()
+        live.check(written.endswith(" wheels"), "the image does not say it holds the wheels of the branch", written)
+        applied = set(server.sql("SELECT name FROM schema_migrations").split())
+        files = {p.name for p in (live.ROOT / "amemo" / "sql").glob("[0-9][0-9][0-9][0-9]_*.sql")}
+        live.check(applied == files, "the base of the server does not have exactly the migrations of the checkout",
+                   {"missing": sorted(files - applied), "extra": sorted(applied - files)})
+        world.report.append(f"- image: {written}; {len(applied)} migrations applied, as many as the checkout has")
+    return world
+
+
+def small_finished(world: live.World) -> int:
+    """The greatest memory of every container for the summary; over 800 MiB of anon together fails the job."""
+    world.server.peak()
+    rows, ok = world.server.peak_report(ANON_LIMIT)
+    world.report += rows
+    if not ok:
+        live.log(f"::error title=memory::{rows[-1].lstrip('- ')}")
+    return finished(world) + (0 if ok else 1)
 
 
 def started(server: live.Server, venvs: dict) -> live.World:
@@ -91,6 +135,14 @@ def main(argv: list[str]) -> int:
                 server.build()
             return started(server, venvs)
         return live.main(scenarios("u"), setup=setup)
+    if what in ("small", "load"):                             # the release image from the wheels, 1 GB
+        venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
+        live.check(len(argv) == 2, "small FIRST-LAST or load NAME")
+        chosen = pick(*argv[1].split("-"))
+        if not chosen:                                       # a range with no scenario yet: the image and memory
+            live.log(f"no scenario in {argv[1]} yet: only the image, the migrations and the memory are checked")
+        go_on = not argv[1].startswith(ORDERED)
+        return live.main(chosen, setup=lambda: wheels_server(venvs), teardown=small_finished, go_on=go_on)
     if what == "release":
         return live.main([], setup=released, teardown=stats)
     raise SystemExit(f"unknown: {what}")

@@ -104,6 +104,8 @@ class Server:
         self.repo = Path(repo)
         self.override = WORK / "compose.ci.yml"
         self.ca = WORK / "ca.pem"
+        self.peaks: dict[str, dict[str, int]] = {}  # the greatest memory of each container (peak())
+        self._watching: threading.Event | None = None
 
     @property
     def compose(self) -> list[str]:
@@ -128,8 +130,63 @@ class Server:
 
     def run(self, *args, input: str | None = None, check_: bool = True, quiet: bool = False):
         if args and args[0] in RECREATES:            # Docker forgets a kill once it starts the container anew
+            self.peak()                              # and a new container starts its memory.peak from zero
             self.check_memory(f"before docker compose {args[0]}")
         return sh(*self.compose, *args, input=input, check_=check_, cwd=self.repo, quiet=quiet)
+
+    def peak(self) -> dict[str, dict[str, int]]:
+        """The greatest memory each container of the server has used so far: memory.peak (it counts files the system
+        gives back by itself), and anon and shmem of memory.stat (shmem — the shared memory of PostgreSQL), the
+        greatest of every reading. Read every few seconds while watch() runs, before every step that recreates a
+        container and at the end; peak_report() writes them for the job summary."""
+        ids = sh(*self.compose, "ps", "-q", cwd=self.repo, quiet=True, check_=False).stdout.split()
+        if not ids:
+            return self.peaks
+        names = sh("docker", "inspect", "--format", "{{.Name}}", *ids, quiet=True, check_=False).stdout.split()
+        for name in (n.lstrip("/") for n in names):
+            read = sh("docker", "exec", name, "cat", "/sys/fs/cgroup/memory.peak", "/sys/fs/cgroup/memory.stat",
+                      quiet=True, check_=False)
+            if read.returncode != 0:
+                continue
+            lines = read.stdout.splitlines()
+            stat = dict(row.split() for row in lines[1:] if len(row.split()) == 2)
+            now = {"peak": int(lines[0]) if lines and lines[0].isdigit() else 0,
+                   "anon": int(stat.get("anon", 0)), "shmem": int(stat.get("shmem", 0))}
+            was = self.peaks.setdefault(name, {"peak": 0, "anon": 0, "shmem": 0})
+            for k, v in now.items():
+                was[k] = max(was[k], v)
+        return self.peaks
+
+    def watch(self, every: float = 5.0) -> None:
+        """Read peak() every few seconds in the background until unwatch()."""
+        if self._watching:
+            return
+        stop = self._watching = threading.Event()
+
+        def loop():
+            while not stop.wait(every):
+                try:
+                    self.peak()
+                except Exception as e:                       # noqa: BLE001 — a missed reading, the next one comes
+                    log(f"(memory not read: {e})")
+        threading.Thread(target=loop, daemon=True, name="memory-peak").start()
+
+    def unwatch(self) -> None:
+        if self._watching:
+            self._watching.set()
+            self._watching = None
+
+    def peak_report(self, anon_limit: int | None = None) -> tuple[list[str], bool]:
+        """Lines of the greatest memory for the job summary, and whether the sum of the greatest anon of the server
+        stays within anon_limit (800 MiB in cloud-small: on a real server of 1 GB the system takes its part)."""
+        rows = ["\n| container | memory.peak | anon | shmem |\n|---|---|---|---|"]
+        for name, p in sorted(self.peaks.items()):
+            rows.append(f"| {name} | {p['peak'] >> 20} MiB | {p['anon'] >> 20} MiB | {p['shmem'] >> 20} MiB |")
+        anon = sum(p["anon"] for p in self.peaks.values())
+        ok = anon_limit is None or anon <= anon_limit
+        rows.append(f"- the greatest anon of the server together: {anon >> 20} MiB"
+                    + (f" (allowed {anon_limit >> 20} MiB)" if anon_limit else ""))
+        return rows, ok
 
     def check_memory(self, when: str) -> None:
         """No container of the server was killed for memory: State.OOMKilled false, RestartCount 0 (restart:
@@ -281,6 +338,7 @@ class Member:
         self.personal: str | None = None         # the id of the main (personal) crystal
         self.calls: list[dict] = []              # every request of the app's page to this amemo (request())
         self.wire: Wire | None = None            # the member's own traffic with the server (World.member(wire=True))
+        self.delay = None                        # a slow network in front of it (World.member(delay=ms), delay.py)
 
     @property
     def env(self) -> dict:
@@ -288,9 +346,19 @@ class Member:
         return {"HOME": str(h / "home"), "AMEMO_DSN": self.dsn, "AMEMO_STATE": str(h / "state"),
                 "AMEMO_DATA": str(h / "objects"), "AMEMO_DOCS": str(h / "docs"), "AMEMO_BACKUPS": str(h / "backups"),
                 "AMEMO_PORT": str(self.port), "AMEMO_HOST": "127.0.0.1", "AMEMO_AGENT": f"person:{self.key}",
-                "AMEMO_BACKEND": "none", "AMEMO_AUTO_UPDATE": "false", "SSL_CERT_FILE": os.environ.get(
+                "AMEMO_BACKEND": "none", "AMEMO_AUTO_UPDATE": "false", "AMEMO_TEST": "1",
+                **({"AMEMO_LIVE_TIMES": os.environ["AMEMO_LIVE_TIMES"]} if os.environ.get("AMEMO_LIVE_TIMES") else {}),
+                "SSL_CERT_FILE": os.environ.get(
                     "SSL_CERT_FILE", ""), "PATH": f"{self.venv / 'bin'}:{os.environ['PATH']}",
-                **(self.wire.env() if self.wire else {})}
+                **(self.wire.env() if self.wire else {}), **self._delay_env()}
+
+    def _delay_env(self) -> dict:
+        """The slow network sits in front of the Wire (or of the server): the member's proxy is the delay."""
+        if not self.delay:
+            return {}
+        proxy = f"http://127.0.0.1:{self.delay.port}"
+        return {"https_proxy": proxy, "HTTPS_PROXY": proxy, "no_proxy": "127.0.0.1,localhost",
+                "NO_PROXY": "127.0.0.1,localhost"}
 
     def cli(self, *args, input: str | None = None, check_: bool = True) -> subprocess.CompletedProcess:
         return sh(self.venv / "bin" / "amemo", *args, input=input, check_=check_, env=self.env)
@@ -731,6 +799,65 @@ def unique(text: str) -> str:
 
 # --- the world of one run ---
 
+class Light:
+    """A light client for loads (l*.py): no installation of its own, only a Python thread, http.client and the token
+    of one invitation. join() spends the code of a link (POST /api/v1/join) and keeps the token; call() sends one
+    request to the server with it, through the delay proxy when one is given (CONNECT, as a member's)."""
+
+    def __init__(self, name: str, *, server: str = DOMAIN, ca: Path | None = None,
+                 proxy: tuple[str, int] | None = None):
+        import http.client
+        self._http = http.client
+        self.name, self.server, self.proxy = name, server, proxy
+        self.context = ssl.create_default_context(cafile=str(ca) if ca else os.environ.get("SSL_CERT_FILE") or None)
+        self.token: str | None = None
+        self.times: list[float] = []             # seconds each call() took
+        self._conn = None
+
+    def _connection(self):
+        if self._conn is None:
+            if self.proxy:
+                self._conn = self._http.HTTPSConnection(*self.proxy, context=self.context, timeout=60)
+                self._conn.set_tunnel(self.server, 443)
+            else:
+                self._conn = self._http.HTTPSConnection(self.server, 443, context=self.context, timeout=60)
+        return self._conn
+
+    def call(self, method: str, path: str, body: dict | None = None, *, ok: tuple[int, ...] = (200, 201, 202)):
+        """One request; JSON in and out. An answer outside ok fails with its status and text."""
+        data = json.dumps(body).encode() if body is not None else None
+        headers = {"Content-Type": "application/json"} if data is not None else {}
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        started = time.monotonic()
+        for attempt in (1, 2):                   # a kept connection the server closed: one new one
+            try:
+                conn = self._connection()
+                conn.request(method, path, body=data, headers=headers)
+                answer = conn.getresponse()
+                raw = answer.read()
+                break
+            except (ConnectionError, self._http.RemoteDisconnected, self._http.CannotSendRequest):
+                self.close()
+                if attempt == 2:
+                    raise
+        self.times.append(time.monotonic() - started)
+        check(answer.status in ok, f"{self.name}: {method} {path} answered {answer.status}", raw[:500])
+        return json.loads(raw) if raw else None
+
+    def join(self, link: str) -> dict:
+        found = LINK.search(link)
+        check(found, f"{self.name}: not an invitation link", link)
+        made = self.call("POST", "/api/v1/join", {"code": found.group(2), "name": self.name, "device": "light"})
+        self.token = made["token"]
+        return made
+
+    def close(self) -> None:
+        if self._conn is not None:
+            self._conn.close()
+            self._conn = None
+
+
 class World:
     def __init__(self, server: Server, venvs: dict[str, Path]):
         self.server, self.venvs = server, venvs
@@ -738,49 +865,97 @@ class World:
         self.notes: dict = {}                    # what a scenario hands to the next one (refs, links)
         self.report: list[str] = []              # lines for the job summary
 
-    def member(self, key: str, name: str | None = None, *, venv: str = "branch", wire: bool = False) -> Member:
-        """A member started on first use; wire — its traffic with the server is recorded (Member.wire)."""
+    def member(self, key: str, name: str | None = None, *, venv: str = "branch", wire: bool = False,
+               delay: float | None = None) -> Member:
+        """A member started on first use; wire — its traffic with the server is recorded (Member.wire); delay —
+        milliseconds there and back on its way to the server (tests/cloud/delay.py, in front of the Wire)."""
         if key not in self.members:
             m = Member(key, name or key.capitalize(), self.venvs[venv])
             if wire:
                 m.wire = Wire(key, self.server.ca)
+            if delay:
+                from delay import Delay
+                m.delay = Delay(delay, allowed={DOMAIN}, upstream=("127.0.0.1", m.wire.port) if m.wire else None)
             m.create_database()
             m.start()
             self.members[key] = m
         return self.members[key]
+
+    def team(self, *names: str, readers: tuple[str, ...] = (), wire: bool = False,
+             delay: float | None = None) -> "Team":
+        """A ready team of its own for one scenario: an administrator and members (and readers) with new keys and the
+        names given, each connected to the server with an invitation of its role. Scenarios that take their people
+        here do not depend on one another (s10–s29, l*)."""
+        self._teams = getattr(self, "_teams", 0) + 1
+        tag = f"t{self._teams}"
+
+        def person(i: int, name: str, role: str) -> Member:
+            m = self.member(f"{tag}p{i}", name, wire=wire, delay=delay)
+            m.connect(self.server.invite(role=role))
+            return m
+        admin = person(0, f"Администратор {tag}", "admin")
+        people = [person(i + 1, n, "member") for i, n in enumerate(names)]
+        reading = [person(len(names) + i + 1, n, "reader") for i, n in enumerate(readers)]
+        return Team(admin, people, reading)
 
     def close(self) -> None:
         for m in self.members.values():
             m.stop()
             if m.wire:
                 m.wire.close()
+            if m.delay:
+                m.delay.close()
 
 
-def main(scenarios: list[str], *, setup, teardown=None) -> int:
-    """Run scenario modules in order; the first failure stops the run (later ones depend on its state)."""
+class Team:
+    """World.team(): the administrator, the members and the readers of one scenario."""
+
+    def __init__(self, admin: Member, members: list[Member], readers: list[Member]):
+        self.admin, self.members, self.readers = admin, members, readers
+
+    def __iter__(self):
+        return iter([self.admin, *self.members, *self.readers])
+
+
+def main(scenarios: list[str], *, setup, teardown=None, go_on: bool = False) -> int:
+    """Run scenario modules in order. By default the first failure stops the run (later ones depend on its state,
+    s01–s09). go_on — independent scenarios (s10–s29, l*, each with its own World.team()): a failure is reported, the
+    members the scenario started are stopped, the next one runs, and the end names every scenario that failed."""
     sys.path.insert(0, str(Path(__file__).parent))
     world = setup()
-    failed = None
+    if hasattr(world.server, "watch"):
+        world.server.watch()
+    failed: list[str] = []
     try:
         for name in scenarios:
             module = __import__(name)
             log(f"=== {name}: {(module.__doc__ or '').strip().splitlines()[0]}")
+            before = set(world.members)
             try:
                 module.run(world)
-            except Exception as e:                                  # noqa: BLE001 — reported, the run stops
-                failed = name
+            except Exception as e:                                  # noqa: BLE001 — reported
+                failed.append(name)
                 log(f"::error title={name}::{type(e).__name__}: {str(e).splitlines()[0] if str(e) else ''}")
                 log(str(e))
                 for m in world.members.values():
-                    log(f"--- the service log of {m.name}\n{m.tail()}")
+                    if m.process:
+                        log(f"--- the service log of {m.name}\n{m.tail()}")
                 world.server.logs()
-                break
-        if failed is None and hasattr(world.server, "check_memory"):
+                if not go_on:
+                    break
+            if go_on:
+                for key in set(world.members) - before:                 # its people are its own: stopped
+                    world.members[key].stop()
+        if go_on and failed:
+            log(f"::error title=scenarios::{len(failed)} of {len(scenarios)} failed: {', '.join(failed)}")
+            world.report.append(f"- failed: {', '.join(failed)}")
+        if (go_on or not failed) and hasattr(world.server, "check_memory"):
             try:
                 with step("no container of the server was killed for memory or restarted by Docker"):
+                    world.server.peak()
                     world.server.check_memory("at the end of the run")
             except Exception as e:                                  # noqa: BLE001 — reported, the run fails
-                failed = "memory"
+                failed.append("memory")
                 log(f"::error title=memory::{str(e).splitlines()[0] if str(e) else type(e).__name__}")
     finally:
         extra = 0
@@ -796,5 +971,7 @@ def main(scenarios: list[str], *, setup, teardown=None) -> int:
         if summary and world.report:
             with open(summary, "a") as f:
                 f.write("\n".join(world.report) + "\n")
+        if hasattr(world.server, "unwatch"):
+            world.server.unwatch()
         world.close()
     return 1 if failed or extra else 0
