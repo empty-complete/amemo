@@ -152,6 +152,7 @@ ROUTES = [
     Route(f"{R}/send/preview", _action("send_preview"), methods=["POST"]),
     Route(f"{R}/send", _action("send"), methods=["POST"]),
     Route(f"{R}/different", _action("different"), methods=["POST"]),
+    Route(f"{R}/one", _action("one"), methods=["POST"]),
     Route(f"{R}/proposals/{{id}}/preview", proposal_preview, methods=["POST"]),
     Route(f"{R}/proposals/{{id}}", proposal_answer, methods=["POST"]),
     Route(f"{API}/versions/undo", undo, methods=["POST"]),

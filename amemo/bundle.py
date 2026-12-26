@@ -67,8 +67,11 @@ from .ocfl_store import StoreError
 from .records import PREFIX, RecordError, Target
 
 FORMAT = "amem.bundle/3"
+# a bundle with a document card (literature 10.5): an a18 reader stops on it with its one clear line; signatures and
+# keys.jsonl alone keep FORMAT, and so does any bundle without a new field of the literature work
+FORMAT_CARDS = "amem.bundle/4"
 # импорт /1 — бессрочно (спецификация objects-as-atoms, разд. 4.6); /2 — до людей (person identity): человек — null
-READABLE = ("amem.bundle/1", "amem.bundle/2", "amem.bundle/3")
+READABLE = ("amem.bundle/1", "amem.bundle/2", "amem.bundle/3", "amem.bundle/4")
 STATUSES = ("draft", "needs_review", "auto_verified", "verified", "rejected", "deprecated", "superseded")
 DEFAULT_STATUSES = tuple(s for s in STATUSES if s != "rejected")
 PARTS = ("atoms.jsonl", "links.jsonl", "objects.jsonl", "sources.jsonl", "concepts.jsonl")
@@ -631,8 +634,7 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     try:
         from .ontology import portable
         if crystal is None:
-            # временно, до lit-14b: карточка в подборку выбранных записей не идёт — ушло бы всё её тело
-            atoms = {k: v for k, v in gather(conn, selection).items() if "bib" not in (v.get("payload") or {})}
+            atoms = gather(conn, selection)            # карточка — в виде для отправки (cards.wire, ниже)
         else:
             from . import visibility
             crystal = crystals.as_id(crystal)
@@ -652,6 +654,17 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                 atoms[atom_id] = {**row, "key": key, "status": status, "folder": folder_, "code": code}
         atoms, left_out, wire = _one_version(conn, atoms, crystal)
         atom_rows = _rows_to_wire(_record_rows(conn, "atom", atoms, with_history), wire)
+        from . import cards
+        if crystal is None:
+            # a bundle of chosen records carries a card in its wire form (literature 10.3); the owner's full export of
+            # a crystal keeps the whole body
+            for row in atom_rows:
+                for revision in [row["revision"], *row.get("history", [])]:
+                    if isinstance(revision.get("payload"), dict):
+                        revision["payload"] = cards.wire(revision["payload"])
+        with_cards = any(isinstance(rev.get("payload"), dict) and cards.is_card(rev["payload"].get("kind"),
+                                                                                 rev["payload"])
+                         for row in atom_rows for rev in [row["revision"], *row.get("history", [])])
         if crystal is not None:
             inside = {uuid.UUID(wire.get(str(a), str(a))) for a in atoms}
             if any(_body_refs(r["payload"]) - inside for a in atom_rows for r in [a["revision"], *a["history"]]):
@@ -675,8 +688,10 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
                     source_rows.append({"revision_id": row["revision"]["id"], "target": target, **s})
                     object_ids.add(_ref_uuid(s["object"]))
         source_rows = _to_wire(source_rows, wire)
-        object_rows = [{**lookup.get_object(conn, o), "status": lookup.object_status(conn, o)}
-                       for o in sorted(object_ids)]
+        # logical_paths (names of folders under the documents folder, such as names of clients) no longer leave in a
+        # bundle (literature 10.2); an older bundle with them is still read, and lookup.get_object still gives them here
+        object_rows = [{**{k: v for k, v in lookup.get_object(conn, o).items() if k != "logical_paths"},
+                        "status": lookup.object_status(conn, o)} for o in sorted(object_ids)]
         pack_rows, concept_rows = _packs_used(conn, set() if crystal is not None else _codes(atom_rows, link_rows))
         base_id = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
         if base_id is None:
@@ -689,7 +704,8 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         missing = _copy_files(conn, store, object_rows, work / "objects" / "sha256") if with_files else []
         if with_packs:
             _copy_packs(conn, pack_rows, work / "packs")
-        manifest = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(), "base_id": base_id[0],
+        manifest = {"format": FORMAT_CARDS if with_cards else FORMAT, "created_at": datetime.now(timezone.utc).isoformat(),
+                    "base_id": base_id[0],
                     "agent": agent, "amem_version": __version__, "selection": selection.as_json(),
                     "packs": pack_rows,
                     "counts": {"atoms": len(atom_rows), "links": len(link_rows),

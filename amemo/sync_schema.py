@@ -28,6 +28,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "key_public": (SYNCED, "person.keys"), "person_key": (SYNCED, "person.keys"),
     "computer_key": (SYNCED, "person.keys"), "revision_signature": (SYNCED, "revision.signatures"),
     "person_was": (LOCAL, None), "written_here": (LOCAL, None),
+    # people (0064, net-4): cards travel by their own addresses (/api/v1/people/cards), not in the exchange documents;
+    # what this person decided about others never leaves the computer, and what each server holds stays here too
+    "people_card": (LOCAL, None), "people_note": (LOCAL, None), "people_there": (LOCAL, None),
     # выводятся локально
     "atom_about": (DERIVED, None), "atom_derived": (DERIVED, None), "atom_property": (DERIVED, None),
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
@@ -68,6 +71,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # versions of one record (0059): pairs of an own record and its cloud version, and the person's answers — this
     # computer only, part of the backup, never sent
     "version_pair": (LOCAL, None), "version_answer": (LOCAL, None), "mirror_object": (LOCAL, None),
+    # one record in several crystals (0063): which cloud rows are one record — this computer only, part of the backup;
+    # far_page holds the opened records of a crystal kept in brief — the text of others, never in a backup
+    "atom_family": (LOCAL, None), "far_page": (LOCAL, None),
     # files in place (literature, 0070): places of files, copies, facts read from the bytes, held files, equal texts,
     # the box «Для AI», requests for a file, works with a count — this computer only, rows of the backup, never sent;
     # object_text is no longer a cache that is built again: it is kept here and guarded (amemo_text_guard)
@@ -97,6 +103,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
+    # страница кристалла, ссылки на неё и соседи (0063) — только сервер
+    "crystal_about": (SERVER, None), "about_link": (SERVER, None), "neighbour": (SERVER, None),
 }
 
 COLUMNS: dict[str, dict[str, str]] = {
@@ -106,7 +114,9 @@ COLUMNS: dict[str, dict[str, str]] = {
     "atom": {"library_kind": DERIVED, "kind_definition": DERIVED, "kind_reference": DERIVED, "id": SYNCED, "kind": DERIVED, "status": SYNCED, "created_at": SYNCED, "status_changed_at": SYNCED,
              "folder": SYNCED, "crystal": SYNCED, "key": DERIVED, "kind_scheme": DERIVED,
              # the server's id when it is taken here (0059): local, the exchange speaks wire ids (amemo/sync_ids.py)
-             "origin": LOCAL},
+             "origin": LOCAL,
+             # marks of the records this one is made of (0063): the field same of a record document
+             "same": SYNCED},
     "atom_revision": {c: SYNCED for c in ("id", "atom_id", "n", "schema_version", "payload", "content_hash",
                                           "changeset_id", "valid_from", "valid_to", "recorded_at", "review_state",
                                           "reviewed_by", "reviewed_at")}

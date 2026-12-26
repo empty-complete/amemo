@@ -28,6 +28,8 @@ ENUM_COLUMNS = [
 ]
 # Служебные перечни базы без соответствующего перечисления в LinkML.
 NOT_ENUM = {
+    # how two cloud rows became one record (0063, net-2): read by amemo/versions/family.py
+    ("atom_family", "found"),
     ("catalyst_policy", "mode"), ("catalyst_policy", "priority"),
     ("catalyst_report", "mode"), ("catalyst_revision_unit", "outcome"),
     ("catalyst_research_offer", "status"), ("document_attachment", "receipt_action"),

@@ -21,6 +21,7 @@ import { passRequest, useMaintenance, usePassRequested } from "../maintenance/ap
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
 import { linkState } from "../team/state";
 import { useUpdates } from "../updates/updates";
+import { MinePoint, NewId, SaveKeyPoint } from "./NewId";
 import { NewMember } from "./NewMember";
 import { usePoint } from "./points";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
@@ -432,10 +433,17 @@ function PointItem() {
   const point = usePoint();
   if (!point) return null;
   return (
-    <Item label={point.label} onPress={point.onPress} attention tone="accent">
-      <span className="sbar__point" aria-hidden="true" />
-      <span className="sbar__text">{point.label}</span>
-    </Item>
+    <>
+      <Item label={point.label} onPress={point.onPress} attention tone="accent">
+        <span className="sbar__point" aria-hidden="true" />
+        <span className="sbar__text">{point.label}</span>
+      </Item>
+      {point.aside && (
+        <Item label={point.aside.label} onPress={point.aside.onPress}>
+          <span className="sbar__text">{point.aside.label}</span>
+        </Item>
+      )}
+    </>
   );
 }
 
@@ -452,6 +460,9 @@ export function StatusBar({ onChat }: { onChat: () => void }) {
       {owner && (
         <div className="sbar__right">
           <NewMember />
+          <NewId />
+          <SaveKeyPoint />
+          <MinePoint />
           <PointItem />
           <Background />
           <Cloud />

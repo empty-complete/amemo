@@ -20,8 +20,6 @@ RETIRED = ("rejected", "deprecated", "superseded")
 BIB_FIELDS = ("bib", "bib_en", "bib_by")
 SERVICE = ("zotero", "import", "service")       # доверенные машины: Zotero, файл ссылок, ответ сети после «Верно»
 RANKS = {**{o: 1 for o in SERVICE}, "agent": 2, "pattern": 3, "file": 4}
-# Временно, до lit-14b: карточка держателем не ставится — иначе запись с ней не ушла бы в облачный кристалл
-CARD_HOLDS = False
 
 
 @lru_cache(maxsize=1)
@@ -197,6 +195,17 @@ def keys(bib: dict, by: dict | None = None) -> list[tuple[str, str, str | None, 
     return unique
 
 
+def query_keys(query: str) -> list[tuple[str, str]]:
+    """Ключи card_key, которым может быть равен запрос поиска: DOI, ISBN, arXiv, обозначение, патент (без названия)."""
+    text = _text(query)
+    if not text or len(text) > 200:
+        return []
+    out = [("doi", doi(text)), ("isbn", isbn13(text)), ("arxiv", arxiv(text))]
+    if any(ch.isdigit() for ch in text):
+        out += [("number", _fold(text)), ("patent", re.sub(r"\s+", "", _fold(text)))]
+    return list(dict.fromkeys((k, v) for k, v in out if v))
+
+
 def refresh_keys(conn, atom_id: uuid.UUID, kind: str | None, payload: dict | None) -> None:
     """card_key записи заново из её текущей ревизии (выведено, строится в любой момент, 4.6)."""
     conn.execute("DELETE FROM card_key WHERE atom_id = %s", (atom_id,))
@@ -205,6 +214,132 @@ def refresh_keys(conn, atom_id: uuid.UUID, kind: str | None, payload: dict | Non
     for k, value, origin, trust in keys(payload["bib"], payload.get("bib_by") or {}):
         conn.execute("INSERT INTO card_key (atom_id, kind, value, origin, trusted) VALUES (%s, %s, %s, %s, %s) "
                      "ON CONFLICT DO NOTHING", (atom_id, k, value, origin, trust))
+
+
+# --- вид для отправки (10.3) ---
+
+# поля bib, которые уходят в облачный кристалл и в подборку выбранных записей; остальные (abstract, note, keyword,
+# accessed, citation-key, поля архива и шифра, другие адреса) остаются дома
+WIRE_FIELDS = ("type", "title", "title-short", "author", "editor", "translator", "container-title",
+               "collection-title", "volume", "issue", "page", "number-of-pages", "number-of-volumes", "edition",
+               "issued", "publisher", "publisher-place", "number", "authority", "genre", "status", "event-title",
+               "event-place", "DOI", "ISBN", "ISSN", "language")
+# имена узлов, которые не открыты всем: этот компьютер, его сеть, домены внутренних сетей
+_PRIVATE_SUFFIXES = (".local", ".localhost", ".lan", ".home", ".internal", ".intranet", ".corp", ".private", ".arpa")
+
+
+def open_url(value) -> str | None:
+    """URL, который может уйти: http или https, открытое имя узла, без имени пользователя, запроса и якоря."""
+    import ipaddress
+    from urllib.parse import urlsplit
+    if not isinstance(value, str) or not value.strip() or any(ch.isspace() for ch in value.strip()):
+        return None
+    try:
+        parts = urlsplit(value.strip())
+        host = (parts.hostname or "").rstrip(".").lower()
+        parts.port                                          # noqa: B018 — неверный порт — ValueError
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in ("http", "https") or not host or parts.username is not None \
+            or parts.password is not None or parts.query or parts.fragment or "@" in parts.netloc:
+        return None
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        if "." not in host or host == "localhost" or host.endswith(_PRIVATE_SUFFIXES):
+            return None
+    else:
+        if not address.is_global:
+            return None
+    return value.strip()
+
+
+def _wire_block(block) -> dict | None:
+    if not isinstance(block, dict):
+        return None
+    out = {k: block[k] for k in WIRE_FIELDS if k in block}
+    url = open_url(block.get("URL"))
+    if url:
+        out["URL"] = url
+    return out
+
+
+def wire(payload: dict) -> dict:
+    """Тело карточки в виде для отправки (10.3): bib и bib_en — по постоянному списку полей, URL — только открытый;
+    из bib_by — только записи person:<uid> о полях, которые уходят. Тело не карточки — как есть. Одна функция для
+    обмена, подборки, предпросмотра и ключа версии: уходит ровно то, что показано и подписано."""
+    if not is_card(payload.get("kind"), payload):
+        return payload
+    out = dict(payload)
+    out["bib"] = _wire_block(payload["bib"])
+    sent = set(out["bib"])
+    if "bib_en" in payload:
+        en = _wire_block(payload.get("bib_en"))
+        if en:
+            out["bib_en"] = en
+            sent |= set(en)
+        else:
+            out.pop("bib_en")
+    if "bib_by" in payload:
+        by = {k: v for k, v in (payload.get("bib_by") or {}).items()
+              if k in sent and isinstance(v, str) and v.startswith("person:")} \
+            if isinstance(payload.get("bib_by"), dict) else {}
+        if by:
+            out["bib_by"] = by
+        else:
+            out.pop("bib_by")
+    return out
+
+
+# --- роль ревизии (10.4, пункт 7) ---
+
+MACHINE = ("file", "pattern", "import", "service", "zotero")      # роль sender: ни одно поле не писал человек
+
+
+def origin(conn, revision_id: uuid.UUID) -> str | None:
+    """Роль ревизии карточки по происхождению полей, которые она меняет относительно прежней ревизии: author —
+    хотя бы одно поле от person:<uid> или человек правил поле вне bib; agent — ни одного от человека, хотя бы одно
+    от агента или Каталиста; sender — только file, pattern, import, service, zotero. Роль из тела не берётся.
+    Не карточка — None."""
+    row = conn.execute("SELECT r.atom_id, r.n, r.payload, a.kind, cs.agent FROM atom_revision r "
+                       "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
+                       "WHERE r.id = %s", (revision_id,)).fetchone()
+    if row is None or not is_card(row[3], row[2]):
+        return None
+    atom_id, n, payload, _kind, agent = row
+    before = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n < %s ORDER BY n DESC LIMIT 1",
+                          (atom_id, n)).fetchone()
+    old = before[0] if before and isinstance(before[0], dict) else {}
+    by = payload.get("bib_by") if isinstance(payload.get("bib_by"), dict) else {}
+    origins = []
+    for block in ("bib", "bib_en"):
+        new_b = payload.get(block) if isinstance(payload.get(block), dict) else {}
+        old_b = old.get(block) if isinstance(old.get(block), dict) else {}
+        origins += [by.get(k) for k in set(new_b) | set(old_b) if new_b.get(k) != old_b.get(k)]
+    outside = {k for k in set(payload) | set(old)
+               if k not in ("bib", "bib_en", "bib_by", "label") and payload.get(k) != old.get(k)}
+    if any(isinstance(o, str) and o.startswith("person:") for o in origins) \
+            or (outside and isinstance(agent, str) and agent.startswith("person:")):
+        return "author"
+    if any(o not in MACHINE for o in origins) or outside:
+        return "agent"
+    return "sender"
+
+
+# --- тишина (5.7) ---
+
+# Карточки, которых не цитирует ни одна текущая запись: у них нет вектора (5.7, «Векторы»). Цитирует — текущая
+# ревизия другой записи держит карточку держателем (source.edition_id) или цитирует (с цитатой) файл, который
+# карточка называет своим источником. Запрос без связи с внешней строкой: база считает его один раз за запрос.
+QUIET_SQL = (
+    "SELECT qa.id FROM atom qa JOIN atom_current qr ON qr.atom_id = qa.id "
+    "WHERE qa.kind = 'document' AND qr.payload ? 'bib' "
+    "AND qa.id NOT IN (SELECT qs.edition_id FROM source qs JOIN atom_current qc ON qc.id = qs.atom_revision_id "
+    "WHERE qs.edition_id IS NOT NULL AND qc.atom_id <> qs.edition_id) "
+    "AND NOT EXISTS (SELECT 1 FROM source qo JOIN source qs ON qs.object_id = qo.object_id AND qs.quote IS NOT NULL "
+    "JOIN atom_revision qc ON qc.id = qs.atom_revision_id AND qc.atom_id <> qa.id "
+    "WHERE qo.atom_revision_id = qr.id AND qo.quote IS NULL "
+    "AND qc.id = (SELECT cc.id FROM atom_current cc WHERE cc.atom_id = qc.atom_id))")
 
 
 # --- держатель файла ---
@@ -220,8 +355,7 @@ def _pages(value) -> tuple[int, int] | None:
 def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) -> str | None:
     """Держатель файла для цитаты (5.9), первое подходящее: карточка с диапазоном part, в который попадает страница;
     текущая запись вида edition (или со строкой edition), которая цитирует объект, — сначала ту же версию, потом
-    любую; единственная текущая карточка объекта. Два кандидата на одном шаге — None. До lit-14b карточка
-    держателем не ставится (CARD_HOLDS)."""
+    любую; единственная текущая карточка объекта. Два кандидата на одном шаге — None."""
     retired = list(RETIRED)
     cards = conn.execute(
         "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
@@ -238,7 +372,7 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
         if len(set(inside)) > 1:
             return None
         if inside:
-            return f"atm:{inside[0]}" if CARD_HOLDS else None
+            return f"atm:{inside[0]}"
     for same in (True, False):
         rows = conn.execute(
             "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
@@ -251,7 +385,7 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
         if rows:
             return f"atm:{rows[0][0]}"
     if len(cards) == 1:
-        return f"atm:{cards[0][0]}" if CARD_HOLDS else None
+        return f"atm:{cards[0][0]}"
     return None
 
 
@@ -266,3 +400,51 @@ def own_file(conn, payload: dict) -> str | None:
             if row:
                 return row[0]
     return None
+
+
+# --- публикация копией (10.8) ---
+
+# поля, которые остаются дома, в порядке строки «Остаются дома: …» (docs_cloud.stay); URL — только закрытый адрес
+STAY = ("abstract", "note", "keyword", "accessed", "citation-key", "URL", "call-number")
+
+
+def card_ids(conn, ids) -> set[uuid.UUID]:
+    """Те из ids, что сейчас карточки (вид document с bib)."""
+    ids = sorted({uuid.UUID(str(i)) for i in ids}, key=str)
+    if not ids:
+        return set()
+    return {r[0] for r in conn.execute(
+        "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id WHERE a.id = ANY(%s) "
+        "AND a.kind = 'document' AND c.payload ? 'bib'", (ids,)).fetchall()}
+
+
+def stays(payload: dict) -> list[str]:
+    """Поля карточки, которые есть у неё и не уходят в облачный кристалл (по STAY)."""
+    if not is_card(payload):
+        return []
+    sent = (wire(payload).get("bib") or {})
+    own = payload.get("bib") or {}
+    return [f for f in STAY if own.get(f) not in (None, "", [], {}) and f not in sent]
+
+
+def publish_copy(conn, crystal, card, *, agent: str) -> uuid.UUID:
+    """Копия своей карточки в облачном кристалле crystal (10.8): новая строка со своим id, тело — wire, первая
+    ревизия, пара version_pair с found = 'publish'. Своя карточка не меняется. Кристалл уже держит версию карточки —
+    ничего нового, ответ — та строка. Вернуть id строки кристалла."""
+    from . import records
+    from .sync_ids import held
+    from .versions import store
+
+    crystal, card = uuid.UUID(str(crystal)), uuid.UUID(str(card))
+    there = held(conn, crystal, [card])
+    if card in there:
+        row = conn.execute("SELECT cloud FROM version_pair WHERE mine = %s AND crystal = %s AND different IS NULL",
+                           (card, crystal)).fetchone()
+        return row[0] if row and row[0] else there[card]
+    status, payload = conn.execute("SELECT a.status, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
+                                   "WHERE a.id = %s", (card,)).fetchone()
+    copy = records.commit(conn, [records.Item("atom", wire(payload),
+                                              status="verified" if status == "verified" else "auto_verified")],
+                          agent=agent, crystal=crystal).revisions[0].record_id
+    store.make_pair(conn, card, crystal, copy, copy, "publish")
+    return copy

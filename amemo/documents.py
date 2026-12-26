@@ -28,8 +28,10 @@ def _uses(oid):
 
 
 def _orphans(oid):
+    """A file of this computer that no record cites yet: in the documents folder, or added where it lies (lit-6)."""
     return (
-        f"(EXISTS (SELECT 1 FROM object_path p WHERE p.object_id={oid}) AND NOT EXISTS "
+        f"((EXISTS (SELECT 1 FROM object_path p WHERE p.object_id={oid}) OR EXISTS "
+        f"(SELECT 1 FROM object_place p WHERE p.object_id={oid} AND p.gone_at IS NULL)) AND NOT EXISTS "
         f"(SELECT 1 FROM sync_object so WHERE so.object_id={oid}) AND NOT EXISTS "
         f"(SELECT 1 FROM atom_revision r WHERE {_uses(oid)}))"
     )
@@ -85,14 +87,14 @@ def catalog(conn, owner, *, offset=0, only=None, limit=30, store=None):
     for oid, kind, name, url, remote, preferred, archived, orphan in rows[:limit]:
         manage = main in service if orphan else _manage(conn, oid, service)
         edition = conn.execute(
-            "SELECT n,size FROM object_version v WHERE object_id=%s AND (%s OR "
+            "SELECT n,size,digest FROM object_version v WHERE object_id=%s AND (%s OR "
             + visibility.object_sql("v.object_id", "v.n")
             + ") ORDER BY n DESC LIMIT 1",
             (oid, manage or orphan),
         ).fetchone()
         if edition is None:
             continue
-        n, size = edition
+        n, size, digest = edition
         count = conn.execute(
             "SELECT count(*) FROM atom_current r JOIN atom a ON a.id=r.atom_id WHERE "
             + _uses("%s::uuid")
@@ -112,7 +114,8 @@ def catalog(conn, owner, *, offset=0, only=None, limit=30, store=None):
                 manage=manage,
                 archived=bool(archived),
                 # where the file of the latest version lies (lit-6): copy, in_place, not_found; None — no file
-                **({"state": objects.file_state(conn, store, oid, n) if kind == "file" else None}
+                **({"state": objects.file_state(conn, store, oid, n) if kind == "file" else None,
+                    "digest": digest}
                    if store is not None else {}),
             )
         )

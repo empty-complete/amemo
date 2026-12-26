@@ -1,0 +1,310 @@
+// Документы и их карточки (литература, lit-15): строки страницы «Документы», карточка, типы, предложения, «Верно»,
+// «Создать», «Убрать». Документ любого рода (книга, стандарт, отчёт, каталог, письмо) — строка и карточка, также
+// когда о нём известно мало; файл старой базы без карточки — строка по имени. GET /documents с offset — прежний
+// список файлов боковой панели (до lit-17b).
+import { HttpResponse, http } from "msw";
+import type { components } from "../api/schema";
+
+type S = components["schemas"];
+type Row = S["DocumentRow"];
+type Proposal = S["CardProposal"];
+
+const id = (n: number) => `0190f0a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const obj = (n: number) => `0190f0b0-0000-7000-8000-${String(n).padStart(12, "0")}`;
+
+function row(n: number, over: Partial<Row>): Row {
+  return {
+    id: id(n),
+    card: id(n),
+    object: obj(n),
+    version: 1,
+    label: "",
+    name: null,
+    type: "document",
+    author: null,
+    year: null,
+    status: "draft",
+    state: "in_place",
+    kind: "file",
+    size: 1_200_000,
+    pages: 12,
+    records: 0,
+    proposals: 0,
+    digest: null,
+    ...over,
+  };
+}
+
+const START: Row[] = [
+  row(1, {
+    label: "Ветровая нагрузка на фасад",
+    name: "wind-2019.pdf",
+    type: "article-journal",
+    author: "Иванов",
+    year: "2019",
+    status: "checked",
+    records: 14,
+  }),
+  row(2, {
+    label: "СП 20.13330.2016 Нагрузки и воздействия",
+    name: "sp20.pdf",
+    type: "standard",
+    year: "2016",
+    records: 3,
+    proposals: 1,
+    pages: 96,
+  }),
+  row(3, {
+    label: "Метеостанции",
+    name: "meteo.pdf",
+    type: "book",
+    author: "Петров",
+    year: "1985",
+    state: "copy",
+  }),
+  row(4, {
+    label: "Отчёт об испытаниях кронштейнов",
+    name: "report.pdf",
+    type: "report",
+    state: "not_found",
+  }),
+  row(5, { label: "Каталог анкеров 2024", name: "anchors.pdf", type: "pamphlet", state: "no_place" }),
+  row(6, { label: "Письмо о сроках поставки", name: "letter.pdf", type: "personal_communication", pages: 1 }),
+  // известно только имя файла
+  row(7, { label: "scan_0042", name: "scan_0042.pdf", type: "document", pages: 3 }),
+  // карточка без файла: добавлена по DOI
+  row(8, {
+    label: "10.1234/wind.2020.1",
+    object: null,
+    version: null,
+    type: "document",
+    state: "no_file",
+    kind: null,
+    size: null,
+    pages: null,
+  }),
+  // файл старой базы без карточки
+  row(9, { id: obj(9), card: null, label: "old-notes.pdf", name: "old-notes.pdf", type: null, status: null }),
+];
+
+let rows: Row[] = START.map((r) => ({ ...r }));
+let proposals: Proposal[] = [];
+const resetProposals = () => {
+  proposals = [
+    {
+      id: "0190f0c0-0000-7000-8000-000000000001",
+      card: id(2),
+      origin: "zotero",
+      created: "2026-12-26T10:00:00Z",
+      fields: [{ name: "publisher", value: "Минстрой России", current: null }],
+    },
+  ];
+};
+resetProposals();
+
+/** Моки к исходному виду (тесты). */
+export function resetDocuments() {
+  rows = START.map((r) => ({ ...r }));
+  resetProposals();
+}
+
+const FILTERS: Record<string, (r: Row) => boolean> = {
+  all: () => true,
+  drafts: (r) => r.card !== null && r.status !== "checked",
+  not_found: (r) => r.state === "not_found",
+  copy: (r) => r.state === "copy",
+  proposals: (r) => r.proposals > 0,
+  no_place: (r) => r.state === "no_place",
+};
+
+function list(url: URL): S["DocumentRows"] {
+  const filter = FILTERS[url.searchParams.get("filter") ?? "all"] ?? (() => true);
+  const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
+  const limit = Number(url.searchParams.get("limit") ?? 50);
+  const cursor = url.searchParams.get("cursor");
+  const found = rows
+    .filter(filter)
+    .filter((r) => !q || [r.label, r.name, r.author].some((v) => v?.toLowerCase().includes(q)));
+  const start = cursor ? found.findIndex((r) => r.id === cursor) + 1 : 0;
+  const items = found.slice(start, start + limit);
+  const more = start + limit < found.length;
+  return {
+    items,
+    cursor: more ? (items.at(-1)?.id ?? null) : null,
+    no_card: cursor ? null : rows.filter((r) => r.card === null).length,
+  };
+}
+
+function card(r: Row): S["DocumentCard"] {
+  return {
+    id: r.id,
+    card: r.card ?? r.id,
+    revision: r.id.replace("0190f0a0", "0190f0d0"),
+    label: r.label,
+    type: r.type,
+    status: r.status === "checked" ? "checked" : "draft",
+    bib: { type: r.type ?? "document", ...(r.status ? { title: r.label } : {}) },
+    bib_en: null,
+    bib_by: r.status ? { title: "file" } : {},
+    records: r.records,
+    proposals: r.proposals,
+    files:
+      r.object && r.kind
+        ? [
+            {
+              object: r.object,
+              version: r.version ?? 1,
+              name: r.name ?? r.label,
+              kind: r.kind,
+              size: r.size,
+              pages: r.pages,
+              digest: null,
+              state: r.state,
+            },
+          ]
+        : [],
+  };
+}
+
+const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+  HttpResponse.json(
+    { type: "about:blank", title: code, status, code, ...extra },
+    { status, headers: { "content-type": "application/problem+json" } },
+  );
+
+const TYPES: S["DocumentTypes"] = {
+  items: [
+    {
+      code: "article",
+      csl: "article-journal",
+      genre: null,
+      name: { ru: "Статья", en: "Article" },
+      fields: ["author", "title", "container-title", "issued", "volume", "issue", "page", "DOI"],
+    },
+    {
+      code: "book",
+      csl: "book",
+      genre: null,
+      name: { ru: "Книга", en: "Book" },
+      fields: [
+        "author",
+        "editor",
+        "title",
+        "edition",
+        "publisher-place",
+        "publisher",
+        "issued",
+        "number-of-pages",
+        "ISBN",
+      ],
+    },
+    {
+      code: "standard",
+      csl: "standard",
+      genre: null,
+      name: { ru: "Стандарт", en: "Standard" },
+      fields: [
+        "number",
+        "title",
+        "genre",
+        "status",
+        "publisher-place",
+        "publisher",
+        "issued",
+        "number-of-pages",
+      ],
+    },
+    {
+      code: "report",
+      csl: "report",
+      genre: null,
+      name: { ru: "Отчёт", en: "Report" },
+      fields: ["title", "publisher", "author", "publisher-place", "issued", "number-of-pages"],
+    },
+    {
+      code: "catalogue",
+      csl: "pamphlet",
+      genre: null,
+      name: { ru: "Каталог", en: "Catalogue" },
+      fields: ["title", "publisher", "issued", "number", "number-of-pages"],
+    },
+    {
+      code: "letter",
+      csl: "personal_communication",
+      genre: null,
+      name: { ru: "Письмо", en: "Letter" },
+      fields: ["title", "author", "issued", "number", "number-of-pages"],
+    },
+    {
+      code: "document",
+      csl: "document",
+      genre: null,
+      name: { ru: "Документ", en: "Document" },
+      fields: ["title", "publisher", "issued", "number", "number-of-pages"],
+    },
+  ],
+};
+
+export const handlersDocuments = [
+  http.get("*/api/v1/documents", ({ request }) => {
+    const url = new URL(request.url);
+    if (url.searchParams.has("offset")) return HttpResponse.json({ items: [], next: null });
+    return HttpResponse.json(list(url));
+  }),
+  http.get("*/api/v1/documents/types", () => HttpResponse.json(TYPES)),
+  http.get("*/api/v1/documents/:id/proposals", ({ params }) =>
+    HttpResponse.json({ items: proposals.filter((p) => p.card === params.id) }),
+  ),
+  http.post("*/api/v1/documents/proposals/accept", async ({ request }) => {
+    const body = (await request.json()) as S["ProposalAccept"];
+    const ids = new Set(body.items.map((i) => i.id));
+    const done = proposals.filter((p) => ids.has(p.id));
+    proposals = proposals.filter((p) => !ids.has(p.id));
+    const cards = [...new Set(done.map((p) => p.card))];
+    for (const r of rows)
+      if (r.card && cards.includes(r.card)) r.proposals = proposals.filter((p) => p.card === r.card).length;
+    return HttpResponse.json({ accepted: done.length, stale: 0, cards });
+  }),
+  http.post("*/api/v1/documents/proposals/decline", async ({ request }) => {
+    const { ids } = (await request.json()) as { ids: string[] };
+    const before = proposals.length;
+    proposals = proposals.filter((p) => !ids.includes(p.id));
+    for (const r of rows) if (r.card) r.proposals = proposals.filter((p) => p.card === r.card).length;
+    return HttpResponse.json({ declined: before - proposals.length });
+  }),
+  http.post("*/api/v1/documents/status", async ({ request }) => {
+    const { cards } = (await request.json()) as { cards: string[] };
+    let checked = 0;
+    for (const r of rows)
+      if (r.card && cards.includes(r.card) && r.status !== "checked") {
+        r.status = "checked";
+        checked++;
+      }
+    return HttpResponse.json({ checked });
+  }),
+  http.post("*/api/v1/documents/cards", () => {
+    let created = 0;
+    rows = rows.map((r) => {
+      if (r.card !== null) return r;
+      created++;
+      const n = 100 + created;
+      return { ...r, id: id(n), card: id(n), type: "document", status: "draft" };
+    });
+    return HttpResponse.json({ created, left: 0 });
+  }),
+  http.post("*/api/v1/documents/remove", async ({ request }) => {
+    const { ids } = (await request.json()) as { ids: string[] };
+    const chosen = rows.filter((r) => ids.includes(r.id));
+    const records = chosen.reduce((sum, r) => sum + r.records, 0);
+    if (records > 0) return problem(409, "document_cited", { records });
+    rows = rows.filter((r) => !ids.includes(r.id));
+    return HttpResponse.json({ removed: chosen.length });
+  }),
+  http.get("*/api/v1/documents/:id", ({ params }) => {
+    // only a card id: other paths of /documents (jobs and later ones) go to their own mocks
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-/.test(String(params.id))) return undefined;
+    const r = rows.find((x) => x.id === params.id || x.card === params.id);
+    if (!r?.card) return problem(404, "not_found");
+    return HttpResponse.json(card(r));
+  }),
+];

@@ -33,6 +33,7 @@
     "disconnected": "Кристалл «{{name}}» отключён.",
     "sync_off_done": "Синхронизация «{{name}}» выключена.",
     "publish": {
+      "mark": "Отметка: есть и в кристалле «{{crystal}}»",
       "title": "Опубликовать в облачный кристалл",
       "crystal": "Кристалл",
       "loading": "Спрашиваю, на что ссылается запись…",
@@ -85,6 +86,7 @@
       }
     },
     "section": {
+      "people": "Люди",
       "members": "Участники",
       "joined": "с {{date}}",
       "as_author_one": "автор {{count}} перенесённой записи",
@@ -153,8 +155,19 @@
         "join_key": "вход по ключу",
         "admit": "участники впущены",
         "name_change": "новое имя",
+        "about_change": "страница изменена",
+        "link_create": "ссылка создана",
+        "link_close": "ссылка закрыта",
+        "neighbour_add": "сосед добавлен",
+        "neighbour_remove": "сосед убран",
+        "owner_change": "новый владелец",
         "pass_on_change": "кто приглашает",
-        "token_agent": "токен для AI"
+        "token_agent": "токен для AI",
+        "key_accept": "id принят",
+        "key_replace": "id заменён",
+        "key_refuse": "id отклонён",
+        "key_cancel": "компьютер отозван",
+        "key_add": "компьютер добавлен"
       },
       "confirm": "Подтвердить",
       "failed": "Не получилось. {{error}}",
@@ -183,7 +196,8 @@
       "owner_first": "Сначала назначьте другого владельца.",
       "invite_too_many": "Удалите лишнее приглашение.",
       "ai_too_many": "Отзовите лишний токен.",
-      "together": "Вместе с ним:"
+      "together": "Вместе с ним:",
+      "computers_there": "Компьютеры — в Профиле"
     },
     "error": {
       "bad_address": "Адрес не подходит. Пример: https://team.example.org",
@@ -226,6 +240,32 @@
     "already": "Уже подключён",
     "open": "Открыть",
     "yes": "Да",
-    "no": "Нет"
+    "no": "Нет",
+    "docs_cloud": {
+      "count": "Документы: {{count}}",
+      "stay": "Остаются дома: {{fields}}.",
+      "need": "Участникам нужен amemo 0.1.0a19.",
+      "update": "Обновите сервер.",
+      "field": {
+        "abstract": "аннотация",
+        "note": "заметка",
+        "keyword": "ключевые слова",
+        "accessed": "дата доступа",
+        "citation-key": "метка",
+        "URL": "адрес",
+        "call-number": "шифр"
+      }
+    },
+    "ids": {
+      "title": "Новые id",
+      "first_one": "{{name}} · {{id}} · само через {{count}} день",
+      "first_few": "{{name}} · {{id}} · само через {{count}} дня",
+      "first_many": "{{name}} · {{id}} · само через {{count}} дней",
+      "first_other": "{{name}} · {{id}} · само через {{count}} дней",
+      "accept": "Принять",
+      "decline": "Отклонить",
+      "stolen": "прежний украден",
+      "decline_line": "Доступ компьютера «{{name}}» закроется."
+    }
   }
 }

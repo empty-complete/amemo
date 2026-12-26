@@ -8,9 +8,11 @@ import { type FormEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
+import { FileButton } from "../../ui/FileButton";
 import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
 import { keep, recalled } from "../../ui/remember";
+import { addBytes } from "./addBytes";
 import "./i18n/load";
 
 type Body = { ticket: string } | { paths: string[] };
@@ -51,6 +53,15 @@ export function AddDocument() {
     const typed = path.trim();
     if (typed) add.mutate({ paths: [typed] });
   };
+  // «Выбрать» in a browser: the system's file chooser gives bytes, not a path (lit-8)
+  const chosen = useMutation({
+    mutationFn: async (files: File[]) => {
+      let count = 0;
+      for (const file of files) count += (await addBytes(file, "picker")).added.length;
+      return count;
+    },
+    onSettled: () => void client.invalidateQueries({ queryKey: ["documents"] }),
+  });
   const result = add.data;
   return (
     <div className="docs-add">
@@ -88,18 +99,24 @@ export function AddDocument() {
             <Icon name="plus" />
             {t("docs.do.add")}
           </Button>
+          <FileButton multiple onFiles={(files) => chosen.mutate(files)} disabled={chosen.isPending}>
+            {t("docs.do.choose")}
+          </FileButton>
         </form>
       )}
       <p role="status" aria-live="polite" className="docs-add__status">
         {oldApp && t("docs.old_app")}
         {result && result.added.length > 0 && t("docs.added", { count: result.added.length })}
+        {chosen.data ? t("docs.added", { count: chosen.data }) : null}
       </p>
       {result?.refused.map((r) => (
         <p key={r.name + r.code} role="alert" className="docs-add__refused">
           {r.name}: {t(`error.code.${r.code}`, { defaultValue: r.code })}
         </p>
       ))}
-      {add.error && <p role="alert">{errorText(add.error, t("chat.offline"))}</p>}
+      {(add.error ?? chosen.error) && (
+        <p role="alert">{errorText(add.error ?? chosen.error, t("chat.offline"))}</p>
+      )}
     </div>
   );
 }

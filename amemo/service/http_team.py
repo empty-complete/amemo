@@ -264,6 +264,36 @@ def get_log(request: Request) -> JSONResponse:
             raise _problem(e) from None
 
 
+def _keys_problem(e) -> problems.Problem:
+    return problems.Problem(e.status, e.code, str(e))
+
+
+async def list_ids(request: Request) -> JSONResponse:
+    """GET /api/v1/team/ids: «Новые id» — администратор (net-6)."""
+    _principal(request)
+    from .. import person_keys, sync_docs
+    return JSONResponse(await _team_call(request, lambda conn: person_keys.waiting(conn, sync_docs.team_crystal(conn))),
+                        headers={"Cache-Control": "no-store"})
+
+
+async def decide_id(request: Request) -> JSONResponse:
+    """POST /api/v1/team/ids/{uid} {id, accept}: «Принять» или «Отклонить»."""
+    principal = _principal(request)
+    body = await _body(request)
+    if set(body) != {"id", "accept"}:
+        raise problems.Problem(400, "bad_request", "body: id and accept are required")
+    from .. import person_keys, sync_docs
+    uid = team._uid(request.path_params["uid"])
+
+    def run(conn):
+        try:
+            return person_keys.decide(conn, sync_docs.team_crystal(conn), uid, body["id"], body["accept"],
+                                      actor=principal.person)
+        except person_keys.KeysRefused as e:
+            raise _keys_problem(e) from None
+    return JSONResponse(await _team_call(request, run), headers={"Cache-Control": "no-store"})
+
+
 ROUTES = [
     Route("/join", join_page, methods=["GET"]),
     Route(f"{API}/join", join, methods=["POST"]),
@@ -283,4 +313,6 @@ ROUTES = [
     Route(f"{API}/team/log", get_log, methods=["GET"]),
     Route(f"{API}/team/authors", list_authors, methods=["GET"]),
     Route(f"{API}/team/me", change_me, methods=["PUT"]),
+    Route(f"{API}/team/ids", list_ids, methods=["GET"]),
+    Route(f"{API}/team/ids/{{uid}}", decide_id, methods=["POST"]),
 ]

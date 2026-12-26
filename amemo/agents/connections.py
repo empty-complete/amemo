@@ -670,6 +670,25 @@ def connect_lock(env: Mapping[str, str], state_dir: Path | None, wait: float | N
         time.sleep(0.2)
 
 
+OFF = "claude-code.off"                 # «Отключить» у Claude Code: метка выбора человека в папке состояния
+
+
+def turned_off(env: Mapping[str, str], state_dir: Path | None) -> bool:
+    """Человек отключил Claude Code кнопкой и не подключал снова: запуск приложения для Windows
+    (`amemo install claude-code --unless-synced`) тогда ничего не ставит."""
+    folder = Path(state_dir) if state_dir is not None else home_(env) / ".cache" / "amemo"
+    return (folder / OFF).exists()
+
+
+def keep_off(env: Mapping[str, str], state_dir: Path | None, off: bool) -> None:
+    folder = Path(state_dir) if state_dir is not None else home_(env) / ".cache" / "amemo"
+    if off:
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / OFF).write_text("", encoding="utf-8")
+    else:
+        (folder / OFF).unlink(missing_ok=True)
+
+
 @contextmanager
 def _held(lock):
     """Отпустить уже взятый замок по выходе из блока."""
@@ -698,7 +717,10 @@ def connect(program: str, env: Mapping[str, str], *, dry_run: bool = False, repl
                 if current != shown:
                     return Result(program, False, error="the settings changed after you looked at them: nothing was "
                                                         "replaced; look at both texts again")
-            return _connect(program, env, dry_run=dry_run, replace=replace)
+            result = _connect(program, env, dry_run=dry_run, replace=replace)
+            if program == "claude-code" and result.ok and not dry_run:
+                keep_off(env, state_dir, False)
+            return result
         finally:
             forget_plugins()
 
@@ -736,7 +758,13 @@ def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = No
         return Result(program, False, error=f"cannot take the connect lock: {e}")
     with _held(lock):
         try:
-            return _disconnect(program, env)
+            result = _disconnect(program, env)
+            if program == "claude-code" and result.ok:
+                try:
+                    keep_off(env, state_dir, True)
+                except OSError as e:
+                    return Result(program, False, error=f"cannot keep the choice to disconnect: {e}")
+            return result
         finally:
             forget_plugins()
 
@@ -791,7 +819,10 @@ def connect_all(env: Mapping[str, str], state_dir: Path | None = None, *, dry_ru
         return [Result("all", False, error=f"cannot take the connect lock: {e}")]
     with _held(lock):
         try:
-            return _connect_all(env, state_dir, dry_run=dry_run)
+            results = _connect_all(env, state_dir, dry_run=dry_run)
+            if not dry_run and any(r.program == "claude-code" and r.ok for r in results):
+                keep_off(env, state_dir, False)
+            return results
         finally:
             forget_plugins()
 

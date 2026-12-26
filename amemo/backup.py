@@ -84,7 +84,12 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  # keys of people and computers and the signatures of revisions (net-5); the secret itself lives in
                  # <state>/keys, never in the base, and no copy carries it (KEYS_NOTE)
                  "0061_keys.sql": ("key_public", "person_key", "computer_key", "revision_signature", "person_was",
-                                   "written_here")}
+                                   "written_here"),
+                 # people (net-4): cards and the person's own decisions go into a copy — the old cards are needed for
+                 # «Проверить», and a removed card must not come back after a restore; people_there does not (NO_DATA)
+                 "0064_people.sql": ("people_card", "people_note"),
+                 # one record in several crystals (net-2): which cloud rows are one record (far_page is not copied)
+                 "0063_same.sql": ("atom_family",)}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
@@ -104,7 +109,7 @@ NO_DATA = ("catalyst_research_offer", "catalyst_research_grant", "document_attac
            "catalyst_revision_topic", "catalyst_report", "catalyst_snapshot_item", "catalyst_report_dependency", "catalyst_revision_unit",
            "catalyst_finding", "ontology_preview", "catalyst_turn_job", "catalyst_text_proposal", "catalyst_app_lease", "catalyst_job", "catalyst_request", "catalyst_step", "catalyst_decision", "catalyst_usage",
            "run_credential", "keeper_account", "remote", "asked", "sync_known", "sync_outbox", "sync_object", "sync_parked",
-           "sync_fetch", "oauth_token", "oauth_request")      # токены и коды облачных чатов в копию не идут
+           "sync_fetch", "oauth_token", "oauth_request", "people_there", "far_page")      # токены и коды облачных чатов в копию не идут
 # One line for amemo backup create: the person's secret (<state>/keys) is not in a copy of the base.
 KEYS_NOTE = "The private key is not in the copy: keep the key file or the 12 words."
 RESTORED_REASON = "restored from a backup"
@@ -656,11 +661,16 @@ def snapshots(snapshot_dir: Path) -> list[dict]:
 
 
 def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None,
-             docs: Path | None = None) -> dict:
+             docs: Path | None = None, held: Path | None = None) -> dict:
     """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога.
     docs — папка документов: версии без копии ищутся в ней; не найденные нигде идут в список missing манифеста.
-    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4)."""
+    Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4).
+    held — папка состояния службы: придержанные байты файлов без пути (held/, lit-8) едут в снимке, у них другого
+    дома нет; манифест перечисляет их в held с sha256 каждого."""
     name, created_at = _stamp(now)
+    if held is not None:
+        from . import held as held_
+        held_.configure(held)                 # locate видит придержанные байты: такие версии не «missing»
     snapshot_dir, objects_root = Path(snapshot_dir), Path(objects_root)
     target, tmp = snapshot_dir / name, snapshot_dir / f"{name}.tmp"
     if target.exists() or tmp.exists():
@@ -709,11 +719,14 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                     lock.execute("SELECT pg_advisory_unlock(%s)", (OBJECTS_LOCK,))
         if state["versions"]:
             _check_store(tmp / "objects", state["versions"], "snapshot")
+        kept = _copy_held(held, tmp / "held") if held is not None else []
         data = {"format": FORMAT, "kind": "amemo.snapshot", "created_at": created_at, "base_id": dump["base_id"],
                 "dump": {"manifest": f"pg/{Path(dump['manifest']).name}",
                          "sha256": _sha256(Path(dump["manifest"]))},
                 "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"],
                             "outside": state["outside"], "missing": state["missing"]}}
+        if kept:
+            data["held"] = kept
         _write_json(tmp / "manifest.json", data)
         os.replace(tmp, target)
         _fsync(snapshot_dir)
@@ -721,6 +734,35 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
         shutil.rmtree(tmp, ignore_errors=True)
         raise
     return {**data, "path": str(target)}
+
+
+def _copy_held(state: Path, target: Path) -> list[dict]:
+    """Придержанные байты (state/held/*) → target; [{file, sha256}] по порядку имён."""
+    source = Path(state) / "held"
+    target.mkdir()
+    out = []
+    if not source.is_dir():
+        return out
+    for file in sorted(source.iterdir()):
+        if not file.is_file() or file.is_symlink():
+            continue
+        shutil.copy2(file, target / file.name)
+        out.append({"file": file.name, "sha256": _sha256(target / file.name)})
+    return out
+
+
+def _restore_held(source: Path, listed: list[dict], state: Path) -> int:
+    """Придержанные байты снимка → state/held новой папки состояния; каждый файл сверен по sha256 до записи."""
+    target = Path(state) / "held"
+    for item in listed:
+        name = Path(item["file"]).name
+        if name != item["file"] or _sha256(source / "held" / name) != item["sha256"]:
+            raise BackupError(f"{source}: the held file {item['file']} does not match the manifest")
+    target.mkdir(parents=True, exist_ok=True, mode=0o700)
+    for item in listed:
+        if not (target / item["file"]).exists():
+            shutil.copy2(source / "held" / item["file"], target / item["file"])
+    return len(listed)
 
 
 def _read_snapshot(root: Path) -> tuple[dict, Path]:
@@ -881,8 +923,9 @@ def _require_empty_dir(path: Path) -> None:
         raise BackupError(f"{path}: the objects folder is not empty — a restore goes only into an empty or new one")
 
 
-def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict:
-    """Дамп (манифест .json) или полный снимок (каталог) → пустая база и, для снимка, пустая папка объектов."""
+def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: Path | None = None) -> dict:
+    """Дамп (манифест .json) или полный снимок (каталог) → пустая база и, для снимка, пустая папка объектов. held —
+    папка состояния: придержанные байты снимка (lit-8) ложатся в её held/."""
     source = Path(source)
     if source.is_dir():
         snap, manifest = _read_snapshot(source)
@@ -955,6 +998,8 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None) -> dict
                 if objects_root.exists():
                     objects_root.rmdir()
                 os.replace(tmp, objects_root)
+            if snap.get("held") and held is not None:
+                report["held"] = _restore_held(source, snap["held"], held)
             report["objects"] = {"root": str(objects_root), "file_versions": len(snap["objects"]["file_versions"]),
                                  "outside": len(snap["objects"]["outside"]),
                                  "missing": list(snap["objects"].get("missing") or [])}

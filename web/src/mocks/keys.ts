@@ -42,6 +42,11 @@ export const keyMock = {
   crystals: [] as string[],
   /** the name in the key file; null — a file saved by a person without a name */
   name: "Анна" as string | null,
+  /** «Компьютеры» (net-6): rows of GET /identity; the bodies of POST …/revoke and …/mine */
+  computers: [] as Record<string, unknown>[],
+  sent: [] as { path: string; body: Record<string, unknown> }[],
+  /** the answer of POST …/revoke: after — simple_password or key_was_open */
+  after: "simple_password",
   reset() {
     keyMock.windows.clear();
     keyMock.opened = 0;
@@ -49,6 +54,9 @@ export const keyMock = {
     keyMock.isYou = false;
     keyMock.crystals = [];
     keyMock.name = "Анна";
+    keyMock.computers = [];
+    keyMock.sent = [];
+    keyMock.after = "simple_password";
   },
 };
 
@@ -67,7 +75,7 @@ export function identityView() {
     key: { state, saved },
     was: was.map((w) => ({ id: w, shown: shownId(w) })),
     waiting: [],
-    computers: [],
+    computers: keyMock.computers,
     asks: [],
     personal: db.records.length,
   };
@@ -254,6 +262,29 @@ export const keyHandlers = [
     spend();
     return HttpResponse.json({ ...found, done: true, identity: identityView() });
   }),
+  http.post("/api/v1/identity/computers/:key/revoke", async ({ request, params }) => {
+    const data = await body(request);
+    keyMock.sent.push({ path: `revoke/${params.key}`, body: data });
+    keyMock.computers = keyMock.computers.map((c) =>
+      c.key === params.key
+        ? { ...c, state: data.opener ? "revoked" : "closed", revoked: "2026-12-26T10:00:00Z" }
+        : c,
+    );
+    return HttpResponse.json({
+      crystals: [
+        { crystal: "c1", name: "Лаборатория", state: "closed" },
+        { crystal: "c2", name: "Кухня", state: "waiting" },
+      ],
+      signed: !!data.opener,
+      after: keyMock.after,
+    });
+  }),
+  http.post("/api/v1/identity/computers/:key/mine", async ({ request, params }) => {
+    const data = await body(request);
+    keyMock.sent.push({ path: `mine/${params.key}`, body: data });
+    keyMock.computers = keyMock.computers.map((c) => (c.key === params.key ? { ...c, state: "other" } : c));
+    return HttpResponse.json({ vouched: data.yes === true });
+  }),
   http.post("/api/v1/identity/new", async ({ request }) => {
     const data = await body(request);
     const stop = gate("new", data);
@@ -262,6 +293,7 @@ export const keyHandlers = [
     Object.assign(db.key, { state: "open", id: SAMPLE_IDS.renewed, saved: null });
     db.save();
     keyMock.windows.delete(data.window as string);
+    keyMock.sent.push({ path: "new", body: data });
     return HttpResponse.json(identityView());
   }),
 ];

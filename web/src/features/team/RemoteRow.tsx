@@ -18,6 +18,7 @@ import { RawDetails } from "./RawDetails";
 import { type Crystal, linkState, STOPPED } from "./state";
 import { nextStep, roleName, teamError } from "./words";
 import "./team.css";
+import { settingsWindow } from "../settings/store";
 import { CrystalSummary } from "../versions/lazy";
 
 /** The team server's own interface: the service serves it under /ui/ next to the API. */
@@ -189,7 +190,11 @@ export function RemoteRow({
       {/* the versions of this crystal against my records: one line, «Открыть» shows the rows */}
       {person && remote.state && (
         <Suspense fallback={null}>
-          <CrystalSummary crystal={{ id: crystal.id, name: crystal.name }} place="row" />
+          <CrystalSummary
+            crystal={{ id: crystal.id, name: crystal.name }}
+            place="row"
+            onLeave={() => settingsWindow.close()}
+          />
         </Suspense>
       )}
       {(steps.length > 0 || state !== "in_sync") && (
