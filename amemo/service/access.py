@@ -238,6 +238,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/projects/unbind"): DEV,
     # выключено: человек своей службы — его имя и uid (на сервере команды их ведут приглашения)
     ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
+    # личный ключ (net-5, amemo/service/http_identity.py): секрет есть только в своём amemo — на сервере этих путей нет
+    **{("POST", f"{V}/identity/{end}"): LOC
+       for end in ("window", "make", "save", "saved", "words", "words/check", "enter", "new")},
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы

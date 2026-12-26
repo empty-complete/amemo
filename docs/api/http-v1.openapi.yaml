@@ -941,6 +941,191 @@ paths:
         "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /identity/window:
+    post:
+      tags: [session]
+      operationId: openKeyWindow
+      summary: "A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [for]
+              properties:
+                for: { type: string, enum: [save, words, enter, new] }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/make:
+    post:
+      tags: [session]
+      operationId: makeKey
+      summary: "«Make»: a private key of the person, not saved yet (open). Only when there is none: a key in the base without its file here — 409 key_exists (enter it or make a new one); signatures do not work here — 503 no_work. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/save:
+    post:
+      tags: [session]
+      operationId: saveKey
+      summary: "The key file amem.secret/1 under the password (Argon2id and AES-256-GCM), as an attachment; nothing changes on disk. A saved key gives the same file again without a password. A simple password — 400 short (with count) or simple. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                password: { type: string }
+      responses:
+        "200": { description: "The key file", content: { application/json: { schema: { $ref: "#/components/schemas/KeyFile" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/saved:
+    post:
+      tags: [session]
+      operationId: keySaved
+      summary: "After the file is written: the password from «Again» opens the file of this window, the id is compared, and only then the key is locked here. Another password — 400 wrong_password, the key stays not saved. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window, password]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                password: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/words:
+    post:
+      tags: [session]
+      operationId: keyWords
+      summary: "The 12 words of a saved key, its id and the numbers of three words to check; nothing changes. Not saved — 409 not_saved; a wrong password — 400 wrong_password, five in a row pause a minute (429 paused). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window, opener]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, shown, words, check], properties: { id: { type: string }, shown: { type: string }, words: { type: array, items: { type: string }, minItems: 12, maxItems: 12 }, check: { type: array, items: { type: integer, minimum: 1, maximum: 12 } } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/words/check:
+    post:
+      tags: [session]
+      operationId: checkKeyWords
+      summary: "Three words written back, by number: ok, or the number of the wrong one. Nothing is written. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window, words]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                words: { type: object, additionalProperties: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean }, n: { type: integer } } } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/enter:
+    post:
+      tags: [session]
+      operationId: enterKey
+      summary: "«Enter key»: a key file with its password or the 12 words. Without yes — what was found, nothing is written; with yes — written (and the window spent). own opens your own accepted key when the entered one becomes «before»; without puts the id of a file whose password did not fit into «before»; quiet — a check while the person still types, not counted as wrong. Refusals: wrong_password, word_wrong (n), words_wrong, not_file, update, same_key, own_needed. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window, opener]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+                own: { $ref: "#/components/schemas/KeyOpener" }
+                yes: { type: boolean }
+                without: { type: boolean }
+                quiet: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/KeyFound" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /identity/new:
+    post:
+      tags: [session]
+      operationId: newKey
+      summary: "«New key»: a new private key, not saved; new records get the new id, old records do not change. An open previous key signs the replace with the new one (why lost) and is erased. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [window]
+              properties:
+                window: { type: string, description: "The one-time value of POST /identity/window" }
+                stolen: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "503": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /search:
     get:
       tags: [read]
@@ -6625,6 +6810,59 @@ components:
         uid: { type: string, format: uuid }
         name: { type: string }
         agent: { type: string }
+        id: { type: [string, "null"], description: "The id of the private key of the person (43 characters); null — no key yet. Only GET and the key addresses" }
+        shown: { type: [string, "null"], description: "The id as shown: 20 characters in groups of four" }
+        key:
+          type: object
+          required: [state, saved]
+          properties:
+            state: { type: string, enum: [none, open, locked, absent, missing, no_work], description: "none — no key; open — not saved; locked — saved under a password; absent — not on this computer; missing — the key of the base is not here; no_work — signatures do not work on this computer" }
+            saved: { type: [string, "null"], format: date-time }
+        was:
+          type: array
+          description: "Former ids of this person here"
+          items: { type: object, required: [id, shown], properties: { id: { type: string }, shown: { type: string } } }
+        waiting: { type: array, items: { type: object }, description: "Crystals where the id waits (net-6)" }
+        computers: { type: array, items: { type: object }, description: "Computers of the person (net-6)" }
+        asks: { type: array, items: { type: object }, description: "Questions about ids (net-6)" }
+
+    KeyOpener:
+      type: object
+      description: "What opens a key: the password of the saved key, the 12 words, or a key file with its password"
+      properties:
+        password: { type: string, maxLength: 1024 }
+        words: { type: string }
+        file: { description: "The key file: its text or its JSON object" }
+
+    KeyFile:
+      type: object
+      description: "The key file amem.secret/1: open set, id, time and parameters; the secret, uid, name and crystals are in box"
+      required: [format, set, id, at, kdf, nonce, box]
+      properties:
+        format: { type: string, const: amem.secret/1 }
+        set: { type: string }
+        id: { type: string }
+        at: { type: string }
+        kdf: { type: object, required: [name, memory, passes, lanes, salt], properties: { name: { type: string }, memory: { type: integer }, passes: { type: integer }, lanes: { type: integer }, salt: { type: string } } }
+        nonce: { type: string }
+        box: { type: string }
+
+    KeyFound:
+      type: object
+      description: "What «Enter key» found (case: connect, yours, is_you, before, place) or, with done, what was written"
+      required: [id, shown, case]
+      properties:
+        id: { type: string }
+        shown: { type: string }
+        case: { type: string, enum: [connect, yours, is_you, before, place] }
+        personal: { type: integer, description: "Personal records here: a server cannot know this number" }
+        name: { type: [string, "null"] }
+        count: { type: [integer, "null"] }
+        crystals: { type: array, items: { type: string } }
+        own: { type: object, properties: { id: { type: string }, shown: { type: string }, state: { type: string }, needed: { type: boolean } } }
+        done: { type: boolean }
+        before: { type: string }
+        identity: { $ref: "#/components/schemas/Identity" }
 
     Crystal:
       type: object
