@@ -516,3 +516,33 @@ it("a refused «Продолжить» brings back the ordinary editor and the d
   expect(other.result.current.shared).toBeNull();
   await waitFor(() => expect(other.result.current.unsaved).not.toBeNull());
 });
+
+it("an old refusal of «Вместе» goes once a shared text opens (read-10 live-asks-keys-1)", async () => {
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) =>
+    body.type === "ask"
+      ? { ok: false, status: 409, json: null, code: "nobody" }
+      : { ok: true, status: 200, json: { room: "R", key: "K" } },
+  );
+  const { result } = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "b", n: 1 },
+      slot: "ru",
+      enabled: true,
+      draft: () => ({ body: { ru: "текст" } }),
+    }),
+  );
+  act(() => result.current.ask?.());
+  await waitFor(() => expect(result.current.failed).toBe("failed"));
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  act(() => result.current.answer(true));
+  await waitFor(() => expect(result.current.shared?.o.room).toBe("R"));
+  expect(result.current.failed).toBeNull();
+});

@@ -172,6 +172,7 @@ export function useTogether(i: TogetherInput): Together {
     (room: string, roomKey: string) =>
       void make(room, roomKey).then(async (inst) => {
         setShared(inst);
+        setFailed(null); // an old refusal never comes back after this text is closed
         await inst.enter("resume");
         setAgreed(null);
         // refused at the door (another tab, no place, any other refusal but the end of access, which has its own
@@ -346,6 +347,7 @@ export function useTogether(i: TogetherInput): Together {
     // the first yes makes the room from this draft: the server opens it to this stream (room.open)
     void make("", "").then(async (inst) => {
       setShared(inst);
+      setFailed(null);
       const a = await liveStream.room(crystal, {
         type: "answer",
         record,
@@ -592,10 +594,16 @@ export function TogetherBar({ together }: { together: Together }) {
         <span>{t("live.agreed", { name: agreed })}</span>
       </div>
     );
+  // the reason stays, and «Вместе» can be pressed again: ask() clears it (read-10 live-asks-keys-1)
   if (failed)
     return (
       <div className="recsync together" aria-live="polite">
         <span>{t(FAILED[failed] ?? "live.not_together")}</span>
+        {ask && (
+          <Button size="sm" variant="ghost" onPress={ask}>
+            {t("live.together")}
+          </Button>
+        )}
       </div>
     );
   if (apart)

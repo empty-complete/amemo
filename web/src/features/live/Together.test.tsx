@@ -134,6 +134,15 @@ describe("TogetherBar", () => {
     third.unmount();
     await renderWithApp(<TogetherBar together={together({ failed: "full" })} />);
     expect(await screen.findByText("Мест нет")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Вместе" })).toBeNull();
+  });
+
+  it("a refused «Вместе» keeps its button: asked again at once (read-10 live-asks-keys-1)", async () => {
+    const ask = vi.fn();
+    await renderWithApp(<TogetherBar together={together({ failed: "offline", ask })} />);
+    expect(await screen.findByText("Нет связи, текст у вас")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Вместе" }));
+    expect(ask).toHaveBeenCalled();
   });
 
   it("shows who saved and the places where both variants stand", async () => {
