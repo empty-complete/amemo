@@ -433,6 +433,21 @@ def stays(payload: dict) -> list[str]:
     return [f for f in STAY if own.get(f) not in (None, "", [], {}) and f not in sent]
 
 
+def cut(payload: dict, before: dict | None) -> list[str]:
+    """Поля bib и bib_en правки облачной карточки, которые wire срезал бы (поле дома, URL с запросом), а в нынешнем
+    теле их такими нет: человек их ввёл, и без отказа они пропали бы молча (cards-page-2)."""
+    if not is_card(payload.get("kind"), payload):
+        return []
+    sent, before = wire(payload), before or {}
+    out: list[str] = []
+    for block in ("bib", "bib_en"):
+        new, went, old = payload.get(block), sent.get(block) or {}, before.get(block) or {}
+        for name, value in (new.items() if isinstance(new, dict) else ()):
+            if went.get(name) != value and old.get(name) != value and name not in out:
+                out.append(name)
+    return out
+
+
 def publish_copy(conn, crystal, card, *, agent: str) -> uuid.UUID:
     """Копия своей карточки в облачном кристалле crystal (10.8): новая строка со своим id, тело — wire, первая
     ревизия, пара version_pair с found = 'publish'. Своя карточка не меняется. Кристалл уже держит версию карточки —

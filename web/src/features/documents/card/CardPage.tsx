@@ -195,6 +195,7 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
         types={all}
         editing={editing}
         busy={save.isPending}
+        cloud={info.cloud}
         onSave={(next) => save.mutate(next)}
         onCancel={() => setEditing(false)}
       />
@@ -210,7 +211,12 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
         <Slot key={i} card={info} />
       ))}
       {!inNote && (
-        <Link className="widget__row" to="/atom/$ref" params={{ ref: view.ref }} search={{ view: "versions" } as never}>
+        <Link
+          className="widget__row"
+          to="/atom/$ref"
+          params={{ ref: view.ref }}
+          search={{ view: "versions" } as never}
+        >
           <Icon name="history" />
           <span>{t("version.open")}</span>
           <span className="count">{view.revision}</span>
