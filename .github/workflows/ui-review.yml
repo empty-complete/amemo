@@ -19,6 +19,7 @@ concurrency:
 jobs:
   shots:
     runs-on: ubuntu-latest
+    timeout-minutes: 45       # a hang stops here; the job takes about 16 minutes with the scenes one after another
     strategy:
       fail-fast: false
       matrix:
@@ -107,16 +108,34 @@ jobs:
               put("Лебедев К.Н.", "Отвечает за метеомачту.")
               put("Лебедев К.Н.", "Принимал датчики влажности.")
           PY
-      - name: Start the service
+      # the scenes run in four parts at the same time (tools/ui-review-parts.mjs), each on its own copy of the seeded
+      # base: part 1 on the base itself (8770, which the steps after the screens ask), parts 2–4 on copies made
+      # before any service opens the base (a template database must have no connections)
+      - name: Copies of the base and its folders for parts 2 to 4
         run: |
-          nohup /tmp/amemo/bin/python -m amemo.service > /tmp/service.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf http://127.0.0.1:8770/api/v1/base >/dev/null && exit 0; sleep 1; done
-          cat /tmp/service.log; exit 1
+          for k in 2 3 4; do
+            psql postgresql://test:test@127.0.0.1:5432/postgres -v ON_ERROR_STOP=1 -qc "CREATE DATABASE review_$k TEMPLATE test"
+            cp -a /tmp/sample "/tmp/sample-$k"
+          done
+      - name: Start the services
+        run: |
+          for k in 1 2 3 4; do
+            if [ "$k" = 1 ]; then dsn="$AMEMO_DSN" dir=/tmp/sample log=/tmp/service.log
+            else dsn="postgresql://test:test@127.0.0.1:5432/review_$k" dir="/tmp/sample-$k" log="/tmp/service-$k.log"; fi
+            AMEMO_DSN="$dsn" AMEMO_DATA="$dir/objects" AMEMO_DOCS="$dir/docs" AMEMO_STATE="$dir/state" AMEMO_PORT=$((8769 + k)) \
+              nohup /tmp/amemo/bin/python -m amemo.service > "$log" 2>&1 &
+          done
+          for port in 8770 8771 8772 8773; do
+            for i in $(seq 1 60); do curl -sf "http://127.0.0.1:$port/api/v1/base" >/dev/null && continue 2; sleep 1; done
+            cat /tmp/service*.log; exit 1
+          done
       - run: npx playwright install --with-deps chromium
         working-directory: web
       - name: Screens
         working-directory: web
-        run: node tools/ui-review.mjs http://127.0.0.1:8770 "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
+        run: >-
+          node tools/ui-review-parts.mjs "$REVIEW_THEME" "$REVIEW_VIEWPORT" "$REVIEW_OUT"
+          http://127.0.0.1:8770 http://127.0.0.1:8771 http://127.0.0.1:8772 http://127.0.0.1:8773
       # every GET the pages asked for (requests.json) and the main pages' list, three times each: request-times.json
       - name: Request times
         if: ${{ !cancelled() }}
@@ -134,7 +153,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - if: failure()
-        run: cat /tmp/service.log || true
+        run: tail -n +1 /tmp/service*.log || true
 
   artifact:
     needs: shots
