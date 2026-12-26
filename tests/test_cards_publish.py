@@ -36,7 +36,7 @@ def test_p10_37_the_preview_names_the_card_and_exactly_the_fields_that_stay_at_h
     preview = sync.publish_preview(a.conn, a.name, [f"atm:{note}"])
     [doc] = preview["documents"]
     assert doc["ref"] == f"atm:{card}" and doc["chain"] is False
-    assert doc["stays"] == ["keyword", "accessed", "URL"]
+    assert doc["stays"] == ["keyword", "accessed", "citation-key", "URL"]     # метку ставит служба, она тоже дома
     assert preview["missing"] == []                                  # карточка — не личная запись цепочки
 
 

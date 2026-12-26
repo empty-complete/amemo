@@ -46,6 +46,12 @@ describe("PublishDocuments", () => {
     expect(screen.getByText("sp20.pdf")).toBeInTheDocument();
   });
 
+  it("says how many cards are already in the cloud crystal and do not leave (lit-32)", async () => {
+    await renderWithApp(<PublishDocuments documents={[]} already={1} server={true} />);
+    expect(screen.getByText("Уже есть в облаке: 1")).toBeInTheDocument();
+    expect(screen.queryByText(/Документы:/)).toBeNull();
+  });
+
   it("shows nothing without cards", async () => {
     await renderWithApp(<PublishDocuments documents={[]} />);
     expect(screen.queryByTestId("publish-documents")).toBeNull();

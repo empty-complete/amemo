@@ -392,7 +392,7 @@ class Guard:
         # канала (Hub.principal, не старше 5 с), иначе из базы
         hub = getattr(app.state, "live", None) if key[1].startswith(f"{API_PREFIX}live") else None
         if hub is not None and rule is not None and rule.person and Headers(scope=scope).get(AGENT_HEADER) is not None:
-            return problems.response(403, "person_required", f"{what} is done by the person, not by a model (X-Amemo-Agent)")
+            return problems.response(403, "forbidden", f"{what} is done by the person, not by a model (X-Amemo-Agent)")
         # сначала токен: верный токен не блокируется никогда, сколько бы отказов ни набрал его адрес (общий NAT)
         principal = None
         if secret.startswith(team_.TOKEN_PREFIX) and len(secret) <= 128:

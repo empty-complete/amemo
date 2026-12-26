@@ -355,6 +355,13 @@ def confirm(conn, registry, owner, login, job, body, store, docs):
             if not active or target not in visibility.current() or conn.execute(
                     "SELECT 1 FROM remote WHERE crystal=%s", (target,)).fetchone():
                 raise Refused("destination_unavailable", 403)
+            from .research import card_for
+            for source in record["payload"].get("sources") or []:
+                if source.get("identifier") and not source.get("edition"):
+                    # a DOI or an address of the research is a document card, and the source points to it (П11.6)
+                    card = card_for(conn, store, docs, source["identifier"], agent=principal, crystal=target)
+                    if card:
+                        source["edition"] = card
             try:
                 result = api.submit(conn, store, docs, agent=principal, proposals=[record], crystal=target,
                                     reason="Confirmed Catalyst dialogue proposal", routed=True)

@@ -1,5 +1,6 @@
 """«В сети»: адаптеры против записанных ответов (литература, lit-28): П5.23, П5.24, П5.25 и темп (измерение 8).
 Сети нет: get — словарь записанных ответов (tests/fixtures/lookup, README называет записанные и сделанные руками)."""
+import json
 import urllib.request
 from pathlib import Path
 
@@ -70,12 +71,51 @@ def test_p5_23_the_request_names_amemo_and_its_version_and_carries_no_mail(monke
     def urlopen(request, timeout):
         seen.append(request)
         raise TimeoutError("timed out")
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(lookup.OPENER, "open", urlopen)
     with pytest.raises(Offline):
         lookup.http_get(lookup.doi.url("10.1038/nature14539"), {"Accept": lookup.doi.ACCEPT})
     [request] = seen
     assert request.get_header("User-agent") == f"amemo/{__version__}"
     assert "@" not in request.full_url and not any("@" in v for _, v in request.header_items())
+
+
+def test_a_trickling_answer_ends_at_one_deadline_and_a_redirect_is_https_only_with_its_body_unread(monkeypatch):
+    # text-lookup-6: timeout limited one socket read, so a server sending a byte every 10 s held the only runner of
+    # jobs for days; the redirect handler read an endless body into memory and followed http and ftp
+    class Trickle:
+        status, headers = 200, {}
+
+        def read1(self, amount):
+            return b"x"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(lookup.OPENER, "open", lambda request, timeout: Trickle())
+    monkeypatch.setattr(lookup.time, "monotonic", lambda: next(clock))
+    with pytest.raises(Offline):
+        lookup.http_get("https://doi.org/10.1/x", {})
+    monkeypatch.undo()
+
+    class Endless:
+        def read(self, *args):
+            raise AssertionError("the body of a redirect is read")
+
+        def close(self):
+            pass
+
+    handler = lookup._Redirect()
+    handler.parent = type("Parent", (), {"open": lambda self, request, timeout=None: request.full_url})()
+    request = urllib.request.Request("https://doi.org/10.1/x")
+    request.timeout = 1
+    assert handler.http_error_302(request, Endless(), 302, "Found", {"location": "https://a.example/w"}) \
+        == "https://a.example/w"
+    with pytest.raises(Offline):
+        handler.http_error_302(request, Endless(), 302, "Found", {"location": "http://a.example/w"})
 
 
 def test_p5_23_a_doi_without_an_answer_does_not_become_a_title_search():
@@ -117,6 +157,32 @@ def test_a_book_answer_for_a_short_file_is_the_container_of_a_chapter():
     one = {**one, "csl": {**one["csl"], "type": "book"}, "as": "container"}
     patch, _ = changes({"type": "document", "title": "Chapter one"}, one, 12)
     assert patch["container-title"] == "Deep learning" and patch["type"] == "chapter" and "DOI" not in patch
+
+
+def test_an_answer_with_nul_or_a_lone_surrogate_is_stored_without_them():
+    # jsonb refuses both: kept, they failed the job's cursor and the same request went out again every second
+    raw = {"type": "journal-article", "title": ["Deep\x00 learning\ud800"], "DOI": "10.1038/nature\x0014539",
+           "author": [{"family": "LeCun\x00", "given": "Yann\udfff"}], "publisher": "\x00"}
+    got = lookup.clean(raw)
+    assert got == {"type": "article-journal", "title": "Deep learning", "DOI": "10.1038/nature14539",
+                   "author": [{"family": "LeCun", "given": "Yann"}]}
+    assert lookup.line(got).encode("utf-8")
+
+
+def test_a_short_book_answering_with_its_own_title_is_the_card_itself_and_a_container_is_never_sure():
+    # text-lookup-0: a 48-page book with a DOI became a chapter inside itself, its author named as its editor
+    book = json.dumps({"type": "book", "title": "Glass facades", "author": [{"family": "Ivanov", "given": "I."}],
+                       "publisher": "ACME", "issued": {"date-parts": [[2020]]}, "DOI": "10.1/glass"}).encode()
+    net = lambda url, headers: (200, book)  # noqa: E731
+    page = "Glass facades\nI. Ivanov\nACME 2020"
+    card = {"type": "document", "title": "Glass facades", "DOI": "10.1/glass"}
+    [own] = look(card, first_page=page, pages=48, get=net, pacer=Still())["candidates"]
+    assert "as" not in own and own["sure"]
+    patch, _ = changes(card, own, 48)
+    assert patch["title"] == "Glass facades" and "container-title" not in patch and "editor" not in patch
+    chapter = {"type": "document", "title": "Sealing of joints", "DOI": "10.1/glass"}
+    [box] = look(chapter, first_page=page, pages=12, get=net, pacer=Still())["candidates"]
+    assert box["as"] == "container" and not box["sure"]
 
 
 def test_route_and_plan_name_one_recipient_per_card_and_skip_empty_recipients():
