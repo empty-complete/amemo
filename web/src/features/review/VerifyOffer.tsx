@@ -1,6 +1,5 @@
 // Предложение включить проверку записей Каталистом (спецификация 2026-12-15, раздел 1; по умолчанию выключено): там,
-// где человек встречает очередь, — сколько черновиков Каталист может сверить с источником, одна фраза, что это даёт,
-// и кнопка «Включить». Видит только владелец; пока не включено, ни один статус в базе не меняется.
+// где человек встречает очередь, — сколько черновиков Каталист сверит с источником, и кнопка «Включить». Видит только владелец; пока не включено, ни один статус в базе не меняется.
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { q } from "../../api/queries";
@@ -19,7 +18,7 @@ export function VerifyOffer({ className }: { className?: string }) {
     <div className={className ? `verifyoffer ${className}` : "verifyoffer"} role="note">
       <Icon name="crystal" size={14} />
       <p>
-        <strong>{t("review.offer", { n })}</strong> {t("review.offer_info")}
+        <strong>{t("review.offer", { n })}</strong>
       </p>
       <button
         type="button"

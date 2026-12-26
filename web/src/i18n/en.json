@@ -462,7 +462,7 @@
       "assumed": "assumption"
     },
     "basis_line": "Basis: {{what}}",
-    "no_body": "No body: records of this kind only have properties.",
+    "no_body": "No text.",
     "sources": "Sources",
     "attachments": "Attachments",
     "links": "Links",
@@ -1067,7 +1067,7 @@
     "intro": "What only a person decides.",
     "model_last_one": "The model last ran {{when}}; {{count}} item decided in 7 days.",
     "model_last_other": "The model last ran {{when}}; {{count}} items decided in 7 days.",
-    "model_never": "The reviewing model has not run yet.",
+    "model_never": "The model has not checked yet.",
     "empty_you": "Nothing to review.",
     "empty_model": "No semantic checks in the queue.",
     "after_confirm": "Confirm: the record becomes verified.",
@@ -1253,8 +1253,7 @@
       "quote_too_short": "Catalyst's verdict was not applied: the quote is shorter than four words.",
       "number_missing": "Verdict not applied: the record's number is not in the quote."
     },
-    "offer": "Catalyst can check drafts against their sources: {{n}}.",
-    "offer_info": "Catalyst's verdicts can be undone. You decide the rest.",
+    "offer": "Catalyst will check drafts against sources: {{n}}",
     "offer_on": "Turn on",
     "rec_quote": "Source place",
     "part": {
@@ -2261,8 +2260,6 @@
     "others_many": "Other crystals: {{count}}",
     "others_other": "Other crystals: {{count}}",
     "target": "The note goes to the crystal {{name}}",
-    "intro": "Separate collections of records. Pick one in the switcher.",
-    "only_main": "One crystal so far. A second one suits a topic, project or import.",
     "list": "Crystals",
     "purpose_inbox": "your notes",
     "purpose_agent_inbox": "from AI",

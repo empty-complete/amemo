@@ -165,7 +165,6 @@ function CrystalList() {
   const creating = edit?.id === NEW;
   return (
     <div className="crystals-set">
-      <p className="crystals-set__intro">{t("crystals.intro")}</p>
       <ul className="crylist" aria-label={t("crystals.list")}>
         {crystals.map((c) =>
           edit?.id === c.id ? (
@@ -263,7 +262,6 @@ function CrystalList() {
         ))}
         {creating && editRow(NEW)}
       </ul>
-      {crystals.length === 1 && !creating && <p className="crystals-set__intro">{t("crystals.only_main")}</p>}
       {status && (
         <p className="crystals-set__status" role="status">
           <Icon name="check" />

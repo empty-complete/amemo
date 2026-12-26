@@ -23,6 +23,15 @@ body {
   -webkit-font-smoothing: antialiased;
   caret-color: var(--focus);
 }
+/* Tailwind resets a heading to the text size: the name of a page is never smaller than its title size */
+@layer base {
+  h1 {
+    font-size: var(--t-title);
+    line-height: 1.25;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+  }
+}
 ::selection {
   background: var(--select);
   color: var(--foreground);

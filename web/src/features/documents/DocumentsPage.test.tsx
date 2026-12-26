@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { DocumentsPage } from "./DocumentsPage";
@@ -148,4 +149,12 @@ test("выбор строк: «Верно» у черновика, «Снять�
   await user.click(screen.getByRole("checkbox", { name: "Метеостанции" }));
   await user.click(screen.getByRole("button", { name: "Снять" }));
   expect(screen.queryByText(/^Выбран/)).toBeNull();
+});
+
+test("на облачном сервере страницы документов нет: адрес ведёт к записям", async () => {
+  mock([]);
+  server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
+  const { router } = await renderWithApp(<DocumentsPage />);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
+  expect(screen.queryByRole("heading", { name: "Документы" })).not.toBeInTheDocument();
 });

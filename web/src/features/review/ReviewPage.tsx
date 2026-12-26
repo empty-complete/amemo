@@ -505,8 +505,8 @@ export function ReviewPage({
                   >
                     {t("review.confirm")}
                   </Button>
-                  {/* что будет после каждой кнопки — словами, под кнопками */}
-                  <ul className="decide__after muted">
+                  {/* what each button does, for a screen reader: the buttons themselves say it on the screen */}
+                  <ul className="sr-only">
                     <li id="after-confirm">
                       {aboutEdit(current.reason) ? t("review.after_confirm_edit") : t("review.after_confirm")}
                     </li>

@@ -4,6 +4,7 @@
 // a time by a cursor.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Navigate } from "@tanstack/react-router";
 import { type ComponentType, type DragEvent, lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -97,6 +98,8 @@ export function DocumentsPage() {
     if (lists[0]) setList(lists[0]);
     if (rest.length) dropped.mutate(rest);
   };
+  // the documents belong to the own service: on a cloud server the page has nothing and the menu does not name it
+  if (session.data && !owner) return <Navigate to="/records" replace />;
   return (
     <section
       className="docs-page"

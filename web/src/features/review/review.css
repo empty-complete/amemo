@@ -374,15 +374,6 @@
   font-size: var(--t-meta);
   text-wrap: pretty;
 }
-.decide__after {
-  flex-basis: 100%;
-  display: grid;
-  gap: var(--s-3xs);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: var(--t-meta);
-}
 .review__item .decide {
   flex-wrap: wrap;
 }

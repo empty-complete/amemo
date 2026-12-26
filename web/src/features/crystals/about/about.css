@@ -10,6 +10,11 @@
   align-items: baseline;
   gap: 0.5rem;
 }
+.about__head h1 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
 .about__role,
 .about__meta {
   color: var(--muted);

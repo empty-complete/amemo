@@ -23,7 +23,6 @@ test("only the main crystal: its count, the mark, a hint and a merge that is off
   expect(main).toHaveTextContent(/\d+ атом/);
   expect(within(main as HTMLElement).getByRole("button", { name: /нельзя влить/ })).toBeDisabled();
   expect(within(main as HTMLElement).getByRole("button", { name: "Переименовать" })).toBeEnabled();
-  expect(screen.getByText(/Пока один кристалл/)).toBeInTheDocument();
 });
 
 test("create in the row: a taken name is said under it and Save is off; Enter saves, Esc cancels", async () => {
@@ -174,15 +173,14 @@ test("projects: without the local service there is nothing to bind", async () =>
   expect(screen.queryByRole("button", { name: "Привязать папку" })).not.toBeInTheDocument();
 });
 
-test("projects: an empty list says what binding gives; the form takes focus, Esc closes it and gives focus back", async () => {
+test("projects: an empty list has only the button; the form takes focus, Esc closes it and gives focus back", async () => {
   const { http, HttpResponse } = await import("msw");
   const { server } = await import("../../mocks/node");
   const session = (await import("../../mocks/fixtures/session.json")).default;
   server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, local: true })));
   const user = userEvent.setup();
   await renderWithApp(<CrystalsSection />);
-  expect(await screen.findByText(/AI из папки проекта будет писать/)).toBeInTheDocument();
-  const open = screen.getByRole("button", { name: "Привязать папку" });
+  const open = await screen.findByRole("button", { name: "Привязать папку" });
   await user.click(open);
   const form = screen.getByRole("form", { name: "Привязать папку" });
   expect(within(form).getByRole("textbox", { name: "Папка проекта" })).toHaveFocus();
