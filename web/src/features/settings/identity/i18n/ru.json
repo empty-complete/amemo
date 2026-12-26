@@ -100,6 +100,11 @@
     "add_title": "Ссылка для второго компьютера",
     "link_line": "Ссылка — как пароль, действует сутки.",
     "no_link": "{{crystal}}: нет связи",
-    "link_copied": "Ссылка скопирована"
+    "link_copied": "Ссылка скопирована",
+    "join_done": "{{crystal}}: подключён",
+    "join_admin": "{{crystal}}: ждёт администратора",
+    "join_no_link": "{{crystal}}: нет связи",
+    "join_closed": "{{crystal}}: доступ закрыт",
+    "join_again": "{{crystal}}: откройте файл ещё раз"
   }
 }

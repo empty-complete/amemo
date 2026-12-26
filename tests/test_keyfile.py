@@ -402,6 +402,26 @@ def test_a_key_file_entered_on_a_new_computer_vouches_this_computer_for_the_logi
     assert [(c["id"], c["key"]) for c in vouches] == [(document["id"], this)]
 
 
+def test_the_crystals_of_an_entered_key_file_get_rows_with_their_own_addresses(kb, state, me):
+    """net-10: after «Подключить» the crystals of the file come back as rows; their addresses are good for
+    POST /remotes/key for 10 minutes, another address is not; before the press nothing was offered."""
+    from amemo import key_join, remote
+
+    lab = str(uuid.uuid4())
+    secret = bytes([3]) * 16
+    document = keyfile._seal(secret, keyfile.password_bytes(PASSWORD), {
+        "uid": str(me), "name": "Анна", "crystals": [{"id": lab, "name": "Лаборатория", "url": "https://lab.example"}]})
+    found = keyfile.enter(kb, state, PERSON, me, {"file": document, "password": PASSWORD})
+    assert found["crystals"] == ["Лаборатория"] and "join" not in found
+    assert key_join.offered("https://lab.example", lab) is None
+    done = keyfile.enter(kb, state, PERSON, me, {"file": document, "password": PASSWORD}, yes=True)
+    assert done["join"] == [{"id": lab, "name": "Лаборатория", "url": "https://lab.example", "connected": False}]
+    assert key_join.checked_address(kb, "https://lab.example", lab) == "https://lab.example"
+    with pytest.raises(remote.RemoteError) as e:
+        key_join.checked_address(kb, "https://evil.example", lab)
+    assert e.value.code == "address_unknown"
+
+
 def test_enter_words_with_nothing_to_compare_asks_yours(kb, state, me):
     secret = bytes(range(16))
     found = keyfile.enter(kb, state, PERSON, me, {"words": " ".join(keyfile.to_words(secret))})

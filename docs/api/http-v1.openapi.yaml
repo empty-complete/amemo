@@ -9735,6 +9735,17 @@ components:
         done: { type: boolean }
         before: { type: string }
         identity: { $ref: "#/components/schemas/Identity" }
+        join:
+          type: array
+          description: "With done, from a key file (net-10): its crystals, a row each with «Подключить» (POST /remotes/key with this url and id, good for 10 minutes); connected — this computer is connected already"
+          items:
+            type: object
+            required: [id, name, url, connected]
+            properties:
+              id: { type: string, format: uuid }
+              name: { type: string }
+              url: { type: string }
+              connected: { type: boolean }
 
     Crystal:
       type: object

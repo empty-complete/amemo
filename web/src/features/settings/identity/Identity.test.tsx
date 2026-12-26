@@ -280,11 +280,56 @@ test("the main path «ключ из файла»: the file, the password, Enter,
   await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
   const line = `Id ${shownId(SAMPLE_IDS.file)} · Анна · 412 записей`;
   expect(await within(dialog).findByRole("status")).toHaveTextContent(line);
-  expect(within(dialog).queryByText("Лаборатория")).not.toBeInTheDocument(); // crystals come with net-10
+  expect(within(dialog).queryByText("Лаборатория")).not.toBeInTheDocument(); // rows come after the key is written
   expect(db.key.state).toBe("none");
   await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
   expect(await within(region).findByText(shownId(SAMPLE_IDS.file))).toBeInTheDocument();
   expect(db.key).toMatchObject({ state: "locked", id: SAMPLE_IDS.file });
+});
+
+test("the crystals of the key file: «Подключить» each at the address of the file, a short line for each", async () => {
+  keyMock.join = [
+    { id: "11111111-1111-4111-8111-111111111111", name: "Лаборатория", url: "https://lab.example", connected: false },
+    { id: "22222222-2222-4222-8222-222222222222", name: "Кухня", url: "https://kitchen.example", connected: false },
+    { id: "33333333-3333-4333-8333-333333333333", name: "Сад", url: "https://garden.example", connected: true },
+  ];
+  const asked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/remotes/key", async ({ request }) => {
+      const sent = (await request.json()) as { url: string; crystal: string };
+      asked.push(sent);
+      if (sent.url === "https://kitchen.example")
+        return HttpResponse.json(
+          { type: "about:blank", title: "restored", status: 409, code: "restored" },
+          { status: 409, headers: { "content-type": "application/problem+json" } },
+        );
+      return HttpResponse.json(
+        { name: "lab", crystal: { id: sent.crystal, name: "Лаборатория" }, role: "member" },
+        { status: 201 },
+      );
+    }),
+  );
+  const user = userEvent.setup();
+  const region = await profile();
+  const dialog = await enterWindow(user, region);
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+  await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
+  await within(dialog).findByRole("status");
+  await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
+  expect(await within(dialog).findByText("Сад: подключён")).toBeInTheDocument();
+  expect(asked).toEqual([]); // nothing goes out before the press of a row
+  const rows = within(dialog).getAllByRole("button", { name: "Подключить" });
+  expect(rows).toHaveLength(2);
+  await user.click(rows[0] as HTMLElement);
+  expect(await within(dialog).findByText("Лаборатория: подключён")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
+  expect(await within(dialog).findByText("Кухня: ждёт администратора")).toBeInTheDocument();
+  expect(asked).toEqual([
+    { url: "https://lab.example", crystal: "11111111-1111-4111-8111-111111111111" },
+    { url: "https://kitchen.example", crystal: "22222222-2222-4222-8222-222222222222" },
+  ]);
+  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  expect(await within(region).findByText(shownId(SAMPLE_IDS.file))).toBeInTheDocument();
 });
 
 test("a key file without a name: the line leaves the name out", async () => {

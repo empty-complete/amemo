@@ -9308,6 +9308,14 @@ export interface components {
             done?: boolean;
             before?: string;
             identity?: components["schemas"]["Identity"];
+            /** @description With done, from a key file (net-10): its crystals, a row each with «Подключить» (POST /remotes/key with this url and id, good for 10 minutes); connected — this computer is connected already */
+            join?: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                url: string;
+                connected: boolean;
+            }[];
         };
         /** @description A local crystal of this base (amemo.crystals); the main crystal has the id of the base */
         Crystal: {

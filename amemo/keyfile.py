@@ -864,7 +864,8 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
                 return {**base, "case": "place", "name": entered["name"] or _name(conn, uid),
                         "count": _records(conn, uid)}
             _place(conn, state, uid, entered)
-            return {**base, "case": "place", "done": True, "identity": view(conn, state, uid)}
+            return {**base, "case": "place", "done": True, "identity": view(conn, state, uid),
+                    "join": _offer(conn, uid, entered["crystals"])}
         raise KeyfileError("same_key", "this key is already here")
     if own_id is not None and (_accepted(conn, own_id) or _former_here(conn, uid, id_)):
         return _before(conn, state, uid, entered, own_id, own, yes, base)
@@ -893,7 +894,32 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
             _public(conn, entered["secret"])
             _bind(conn, uid, id_, by="import")
             _vouch(conn, doc, uid, entered["secret"])
-    return {**base, "case": case, "done": True, "identity": view(conn, state, uid)}
+    return {**base, "case": case, "done": True, "identity": view(conn, state, uid),
+            "join": _offer(conn, uid, entered["crystals"])}
+
+
+def _offer(conn, uid: uuid.UUID, crystals: list[dict]) -> list[dict]:
+    """The crystals of the entered key file: their pairs (address, crystal) are good for the login by key for 10 minutes
+    (key_join.offer, in memory only), so POST /remotes/key takes the address of the file and never one of a page. One
+    row per crystal; connected — this computer is connected to it already. Nothing goes out before «Подключить»."""
+    from . import key_join, remote, sync
+
+    rows, pairs = [], []
+    for c in crystals:
+        try:
+            url = remote.base_url(c.get("url") if isinstance(c.get("url"), str) else "")
+            crystal = str(uuid.UUID(str(c.get("id"))))
+        except (remote.RemoteError, ValueError):
+            continue
+        if any(r["id"] == crystal for r in rows):
+            continue
+        pairs.append((url, crystal))
+        here = conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> '' "
+                            "AND coalesce(sync_state, '') <> ALL(%s)", (crystal, list(sync.STOPPED))).fetchone()
+        rows.append({"id": crystal, "name": c.get("name") if isinstance(c.get("name"), str) else "", "url": url,
+                     "connected": here is not None})
+    key_join.offer(pairs, uid=str(uid))
+    return rows
 
 
 def _place(conn, state, uid: uuid.UUID, entered: dict) -> None:

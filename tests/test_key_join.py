@@ -191,3 +191,24 @@ def test_the_proof_carries_no_secret_and_a_new_nonce_each_time(monkeypatch):
     assert keys.check(one["join"], "join", computer.public()) == keys.FITS
     claims = [keys.parse_signed(p["join"]["signed"]) for p in (one, two)]
     assert claims[0]["nonce"] != claims[1]["nonce"] and claims[0]["server"] == SERVER
+
+
+def test_the_crystals_of_an_entered_key_file_offer_only_their_own_addresses(monkeypatch):
+    """Ввести ключ (net-10): кристаллы файла получают строки «Подключить»; адрес для POST /remotes/key — только из
+    файла, и до нажатия ни одного запроса наружу."""
+    from amemo import keyfile
+
+    def nothing(*a, **kw):
+        raise AssertionError("no request may leave before «Подключить»")
+    monkeypatch.setattr(remote, "_request", nothing)
+    lab, kitchen = str(uuid.uuid4()), str(uuid.uuid4())
+    rows = keyfile._offer(_NoRows(), uuid.uuid4(), [
+        {"id": lab, "name": "Лаборатория", "url": "https://lab.example/"},
+        {"id": kitchen, "name": "Кухня", "url": "ftp://kitchen.example"},      # не адрес сервера: строки нет
+        {"id": "not a uuid", "name": "?", "url": "https://x.example"},
+    ])
+    assert rows == [{"id": lab, "name": "Лаборатория", "url": "https://lab.example", "connected": False}]
+    assert key_join.checked_address(_NoRows(), "https://lab.example", lab) == "https://lab.example"
+    with pytest.raises(remote.RemoteError) as e:                         # адрес страницы, а не файла
+        key_join.checked_address(_NoRows(), "https://evil.example", lab)
+    assert e.value.code == "address_unknown"
