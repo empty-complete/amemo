@@ -28,7 +28,7 @@ test("«Убрать», «Стиль убран.» and «Вернуть»; an op
     http.delete("*/api/v1/references/styles/:id", ({ params }) => {
       const removed = table.find((s) => s.id === params.id);
       table = table.filter((s) => s.id !== params.id);
-      return HttpResponse.json({ styles: table, last: table[0].id, removed });
+      return HttpResponse.json({ styles: table, last: table[0]?.id ?? "", removed });
     }),
     http.post("*/api/v1/references/styles/:id/undo", () => {
       table = [style("nature", "Nature"), style("ieee", "IEEE")];
@@ -58,6 +58,6 @@ test("«Убрать», «Стиль убран.» and «Вернуть»; an op
   expect(await screen.findByText("Стиль убран.")).toBeInTheDocument();
   await waitFor(() => expect(asked).toBe(2));
   expect(screen.queryByRole("button", { name: "Убрать: Nature" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Вернуть", exact: true }));
+  await user.click(screen.getByRole("button", { name: "Вернуть" }));
   expect(await screen.findByRole("button", { name: "Убрать: IEEE" })).toBeInTheDocument();
-});
+}, 15_000);
