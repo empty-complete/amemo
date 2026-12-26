@@ -140,7 +140,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
-    ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
+    ("POST", f"{V}/crystals"): A, ("POST", f"{V}/crystals/defaults"): OWN, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
     # разрешённые и личные виды кристалла (участники получают список с синхронизацией, GET /sync/state)
     ("GET", f"{V}/crystals/{{id}}/kinds"): A, ("PUT", f"{V}/crystals/{{id}}/kinds"): A,
