@@ -267,6 +267,29 @@
     },
     "parts": {
       "pages": "Страницы"
+    },
+    "copies": {
+      "count_one": "Копии: {{count}} файл, {{size}}",
+      "count_few": "Копии: {{count}} файла, {{size}}",
+      "count_many": "Копии: {{count}} файлов, {{size}}",
+      "count_other": "Копии: {{count}} файла, {{size}}",
+      "do": {
+        "remove": "Убрать копии",
+        "confirm": "Убрать"
+      },
+      "will": "Уберём {{count}}.",
+      "nowhere": "{{count}} больше нигде нет.",
+      "drives": "Останутся на дисках: {{drives}}."
+    },
+    "backup": {
+      "do": {
+        "with_files": "С файлами",
+        "make": "Сделать бэкап",
+        "ok": "Понятно"
+      },
+      "outside": "Файлов вне бэкапа: {{count}}",
+      "text": "В бэкапе есть текст документов.",
+      "notice": "Бэкап без файлов: {{count}}."
     }
   }
 }

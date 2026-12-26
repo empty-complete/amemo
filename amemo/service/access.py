@@ -211,6 +211,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     # копии по нажатию (lit-10a): «Хранить копию», «Убрать копию», «Убрать копии»
     ("POST", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN, ("DELETE", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN,
     ("POST", f"{V}/documents/copies/remove"): OWN,
+    # копии в настройках и бэкап с файлами (lit-10b): счёт, «Убрать копии», «Сделать бэкап» с экрана
+    ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
+    ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
     # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
     ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,

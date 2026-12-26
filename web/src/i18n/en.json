@@ -1809,7 +1809,8 @@
       "file_not_here": "The file is not here.",
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
-      "asks_off": "Requests are not accepted"
+      "asks_off": "Requests are not accepted",
+      "backup_failed": "The backup is not made."
     }
   },
   "roles": {

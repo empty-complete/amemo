@@ -17,6 +17,8 @@ def register(sub, shared) -> None:
     _, inner = group(sub, shared, "backup", "Create, list, restore or verify database backups.")
     p = add(inner, shared, "create", "Create a database dump and manifest, or a full snapshot.", run_create)
     p.add_argument("--snapshot", action="store_true", help="include a copy of the object store in the snapshot")
+    p.add_argument("--with-files", action="store_true",
+                   help="with --snapshot: carry the files without a copy from their places; restored, they are copies")
     p.add_argument("--keep", type=int, help="number of recent dumps to keep (default 14 for a person)")
     add(inner, shared, "list", "List available database dumps.", run_list)
     p = add(inner, shared, "restore", "Restore into the empty database specified by AMEMO_DSN.", run_restore)
@@ -42,9 +44,11 @@ def run_create(ctx, args) -> int:
     target = Path(ctx.settings.backups)
     if args.keep is not None:
         _person_only(ctx, "sets the rotation of copies (--keep)")
+    if getattr(args, "with_files", False) and not args.snapshot:
+        raise SystemExit("--with-files goes with --snapshot")
     if args.snapshot:
         made = backup.snapshot(ctx.dsn(), ctx.settings.data, target, docs=ctx.settings.docs,
-                               held=ctx.settings.state)
+                               held=ctx.settings.state, with_files=getattr(args, "with_files", False))
     elif ctx.is_person:
         made = backup.create(ctx.dsn(), target, **({"keep": args.keep} if args.keep is not None else {}))
     else:
@@ -66,6 +70,11 @@ def _files_line(objects: dict | None) -> str:
     line = ""
     if count:
         line += f"\nFile versions in the documents folder, not in the snapshot: {count}"
+    if objects.get("outside_files"):
+        line += f"\nFiles outside the backup: {objects['outside_files']}"
+    if objects.get("carried"):
+        carried = objects["carried"]
+        line += f"\nFiles carried from their places: {len(carried) if isinstance(carried, list) else carried}"
     if missing:
         names = ", ".join(f"{v.get('name') or 'obj:' + str(v['object'])} v{v['n']}" for v in missing)
         line += f"\nFile versions found nowhere: {len(missing)} ({names})"

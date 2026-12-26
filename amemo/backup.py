@@ -626,6 +626,86 @@ def _split_versions(conn: psycopg.Connection, store: ObjectStore | None, version
     return kept, outside, missing
 
 
+def _required(conn: psycopg.Connection, store: ObjectStore | None, kept: list[dict],
+              outside: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Strict since lit-10a: a copy written down in object_copy must be in the snapshot. Its version moves from
+    outside to the checked list, so a lost copy fails _check_store instead of passing as a file in place. One version
+    per row: the holder of an object-layout copy, any version with the digest of a digest-layout copy."""
+    if conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is None:
+        return kept, outside
+    rows = conn.execute("SELECT digest, layout, object_id, n FROM object_copy").fetchall()
+    need: set[tuple[str, int]] = set()
+    by_digest: dict[str, list[dict]] = {}
+    for v in outside:
+        by_digest.setdefault(v["digest"], []).append(v)
+    have = {v["digest"] for v in kept}
+    for digest, layout, object_id, n in rows:
+        if layout == "object":
+            need.add((str(object_id), n))
+        elif digest not in have and by_digest.get(digest):
+            need.add((by_digest[digest][0]["object"], by_digest[digest][0]["n"]))
+    moved = [v for v in outside if (v["object"], v["n"]) in need]
+    if not moved:
+        return kept, outside
+    return kept + moved, [v for v in outside if (v["object"], v["n"]) not in need]
+
+
+def _carry(conn: psycopg.Connection, finder: ObjectStore, outside: list[dict], target: Path) -> list[dict]:
+    """«С файлами» (lit-10b): the files of the versions outside the store, taken from their places, one per digest,
+    into target/<hex>; each copy is checked against its digest. [{digest, file, size, name}]; a file not found or
+    changed while copied stays outside."""
+    from .objects import _find
+
+    target.mkdir()
+    carried: list[dict] = []
+    done: set[str] = set()
+    for v in outside:
+        digest = v["digest"]
+        if digest in done:
+            continue
+        try:
+            found, _ = _find(conn, finder, uuid.UUID(v["object"]), v["n"], ask_zotero=True)
+        except (StoreError, OSError, ValueError):
+            found = None
+        if found is None:
+            continue
+        hexdigest = digest.removeprefix("sha256:")
+        dst = target / hexdigest
+        h = hashlib.sha256()
+        try:
+            with open(found, "rb") as fin, open(dst, "wb") as fout:
+                for chunk in iter(lambda: fin.read(CHUNK), b""):
+                    h.update(chunk)
+                    fout.write(chunk)
+                fout.flush()
+                os.fsync(fout.fileno())
+        except OSError:
+            dst.unlink(missing_ok=True)
+            continue
+        if h.hexdigest() != hexdigest:
+            dst.unlink(missing_ok=True)
+            continue
+        row = conn.execute("SELECT original_name FROM object WHERE id = %s", (v["object"],)).fetchone()
+        carried.append({"digest": digest, "file": hexdigest, "size": dst.stat().st_size,
+                        "name": (row[0] if row else None) or "file"})
+        done.add(digest)
+    _fsync(target)
+    return carried
+
+
+def outside_files(conn: psycopg.Connection, store: ObjectStore) -> int:
+    """How many files a snapshot without «С файлами» leaves outside: versions without their copy, by digest; only
+    the store and the tables are read, no file (the notice «Бэкап без файлов: 4 812.»)."""
+    have = store if (store.root / "0=ocfl_1.1").is_file() else None
+    _, outside, _ = _split_versions(conn, have, _file_versions(conn))
+    return len({v["digest"] for v in outside})
+
+
+def _outside_files(outside: list[dict], carried: list[dict]) -> int:
+    """«Файлов вне бэкапа»: distinct files of the versions outside the store that the snapshot does not carry."""
+    return len({v["digest"] for v in outside} - {c["digest"] for c in carried})
+
+
 def _names(versions: list[dict], limit: int = 5) -> str:
     """Версии для сообщения: «имя v2, имя v1 …»."""
     shown = [f"{v.get('name') or 'obj:' + str(v['object'])} v{v['n']}" for v in versions[:limit]]
@@ -665,12 +745,14 @@ def snapshots(snapshot_dir: Path) -> list[dict]:
 
 
 def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime | None = None,
-             docs: Path | None = None, held: Path | None = None) -> dict:
+             docs: Path | None = None, held: Path | None = None, with_files: bool = False) -> dict:
     """Полный снимок: pg/<имя>.dump и .json, objects/ (корень OCFL), manifest.json. Сбой не оставляет готового каталога.
     docs — папка документов: версии без копии ищутся в ней; не найденные нигде идут в список missing манифеста.
     Корня хранилища нет, а такие есть — отказ, как в 0.1.0a18: это неподключённый том (рецензия lost-4).
     held — папка состояния службы: придержанные байты файлов без пути (held/, lit-8) едут в снимке, у них другого
-    дома нет; манифест перечисляет их в held с sha256 каждого."""
+    дома нет; манифест перечисляет их в held с sha256 каждого.
+    with_files — «С файлами» (lit-10b): файлы версий без копии берутся с их мест в files/ снимка (carried);
+    восстановление делает их копиями. Без неё отчёт называет их число: objects.outside_files."""
     name, created_at = _stamp(now)
     if held is not None:
         from . import held as held_
@@ -699,6 +781,8 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                     store = ObjectStore(objects_root) if objects_root.exists() else None
                     finder = ObjectStore(objects_root, docs)
                     versions, outside, missing = _split_versions(conn, store, _file_versions(conn), finder)
+                    versions, outside = _required(conn, store, versions, outside)
+                    carried = _carry(conn, finder, outside, tmp / "files") if with_files else []
                     rooted = (objects_root / "0=ocfl_1.1").is_file()
                     if not rooted and missing:
                         raise BackupError(
@@ -715,7 +799,8 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                         (tmp / "objects").mkdir()
                         files = []
                     lock.execute("SELECT pg_advisory_unlock(%s)", (OBJECTS_LOCK,))   # pg_dump читает тот же снимок
-                    state.update(locked=False, versions=versions, outside=outside, missing=missing, files=files)
+                    state.update(locked=False, versions=versions, outside=outside, missing=missing, files=files,
+                                 carried=carried)
 
                 dump = _dump(dsn, tmp / "pg", name, created_at, during=copy_objects)
             finally:
@@ -728,7 +813,9 @@ def snapshot(dsn: str, objects_root: Path, snapshot_dir: Path, *, now: datetime 
                 "dump": {"manifest": f"pg/{Path(dump['manifest']).name}",
                          "sha256": _sha256(Path(dump["manifest"]))},
                 "objects": {"root": "objects", "files": state["files"], "file_versions": state["versions"],
-                            "outside": state["outside"], "missing": state["missing"]}}
+                            "outside": state["outside"], "missing": state["missing"],
+                            "carried": state["carried"],
+                            "outside_files": _outside_files(state["outside"], state["carried"])}}
         if kept:
             data["held"] = kept
         _write_json(tmp / "manifest.json", data)
@@ -769,6 +856,22 @@ def _restore_held(source: Path, listed: list[dict], state: Path) -> int:
     return len(listed)
 
 
+def _restore_carried(source: Path, carried: list[dict], objects_root: Path, dsn: str) -> int:
+    """Files a snapshot carried from their places («С файлами») → copies in the restored store, one store object per
+    digest, and rows object_copy with origin backup: after the restore they read «Копия» (П10.17)."""
+    from . import copies
+
+    store = ObjectStore(objects_root)
+    store.init(create=True)
+    with psycopg.connect(dsn, autocommit=True) as conn:
+        for item in carried:
+            store.keep_digest(source / "files" / item["file"], item.get("name") or "file", item["digest"],
+                              user="amemo", message="amemo restore: a file carried by the snapshot")
+            copies._note(conn, item["digest"], "digest", None, None, "backup", None, replace=True)
+        conn.execute("INSERT INTO meta (key, value) VALUES ('store_made', 'true'::jsonb) ON CONFLICT (key) DO NOTHING")
+    return len(carried)
+
+
 def _read_snapshot(root: Path) -> tuple[dict, Path]:
     """Корневой манифест снимка и манифест его дампа; всё проверено до какой-либо записи."""
     data = _read_json(root / "manifest.json")
@@ -796,6 +899,16 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
         raise BackupError(f"{root}: the list of file versions outside the snapshot is not readable")
     if {(v["object"], v["n"]) for v in versions} & {(v["object"], v["n"]) for v in outside}:
         raise BackupError(f"{root}: a file version is both in the snapshot and outside it")
+    carried = objects.setdefault("carried", [])        # снимок до lit-10b файлов с мест не несёт
+    if not isinstance(carried, list):
+        raise BackupError(f"{root}: the list of carried files is not readable")
+    for item in carried:
+        digest = item.get("digest") if isinstance(item, dict) else None
+        if not isinstance(digest, str) or item.get("file") != digest.removeprefix("sha256:"):
+            raise BackupError(f"{root}: a carried file of the snapshot is not readable")
+        path = _inside(root, f"files/{item['file']}", f"{root}: files")
+        if not path.is_file() or "sha256:" + _sha256(path) != digest:
+            raise BackupError(f"{root}: the carried file {item['file']} does not match its digest")
     listed = set()
     files = objects.get("files")
     if not isinstance(files, list) or not all(isinstance(item, dict) for item in files):
@@ -1004,8 +1117,11 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: P
                 os.replace(tmp, objects_root)
             if snap.get("held") and held is not None:
                 report["held"] = _restore_held(source, snap["held"], held)
+            if snap["objects"].get("carried"):
+                report["carried"] = _restore_carried(source, snap["objects"]["carried"], objects_root, dsn)
             report["objects"] = {"root": str(objects_root), "file_versions": len(snap["objects"]["file_versions"]),
                                  "outside": len(snap["objects"]["outside"]),
+                                 "carried": len(snap["objects"].get("carried") or []),
                                  "missing": list(snap["objects"].get("missing") or [])}
     except BaseException:
         if tmp is not None:
