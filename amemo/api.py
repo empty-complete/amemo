@@ -2075,6 +2075,7 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
         # копия не повышает статус: непроверенная запись облака сразу пишется записью на проверке, с пунктом
         # очереди в той же транзакции (C8, M18); проверенная остаётся проверенной. Автор оригинала виден по
         # «выведено из». Цитаты сверил сервер: здесь несовпадение — только предупреждение (M19)
+        _files_arrived(conn, store, source, payload)
         rejected = None
         try:
             done = submit(conn, store, docs, agent=agent, proposals=[{"target": "atom", "payload": payload}],
@@ -2095,6 +2096,26 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
     return {"ref": made, "origin": source, "crystal": str(target), "created": True,
             "kind": payload["kind"], "kind_changed": fallback is not None,
             "status": "verified" if verified else "needs_review"}
+
+
+def _files_arrived(conn, store: ObjectStore, source: str, payload: dict) -> None:
+    """Файл, который обмен ещё должен принести (объект пришёл с сервера), без копии и без прочитанного текста —
+    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно."""
+    for src in payload.get("sources") or []:
+        ref, n = src.get("object"), src.get("object_version")
+        if not isinstance(ref, str) or not ref.startswith("obj:") or not isinstance(n, int):
+            continue
+        oid = objects.object_uuid(ref)
+        row = conn.execute("SELECT v.digest FROM object_version v WHERE v.object_id = %s AND v.n = %s AND EXISTS ("
+                           "SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled')",
+                           (oid, n)).fetchone()
+        if row is None or row[0] is None:
+            continue
+        if conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (row[0],)).fetchone() is not None:
+            continue
+        if objects.file_state(conn, store, oid, n) == "not_found":
+            raise Conflict(f"the file cited by {source} is not on this device yet: wait for the exchange with the "
+                           "server and copy again", code="copy_file_missing")
 
 
 def crystal_kinds(conn: psycopg.Connection, crystal_id, *, counts=False) -> dict:

@@ -101,3 +101,26 @@ def test_a_received_file_gets_its_own_copy_also_from_a_kins_copy(two, tmp_path):
     sync.fetch_files(b.conn, r, b.transport, b.store)
     assert objects._copy_file(b.store, pb, 1, digest_of(data)) is not None
     assert objects.locate(b.conn, b.store, pb, 1, among=[]).read_bytes() == data   # без родни — своя копия
+
+
+# --- lost-12, readers-13: личная копия ждёт файла, который обмен ещё не принёс ---
+
+def test_a_personal_copy_waits_for_a_file_that_the_exchange_has_not_brought(two):
+    from amemo import api
+    b = two["b"]
+    r = sync.get(b.conn, "team")
+    data = b"# Cloud\n\nNot here yet.\n"
+    cloud = uuid7()
+    b.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'облако.md', now())",
+                   (cloud,))
+    b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                   "VALUES (%s, 'file', 1, %s, %s, now())", (cloud, digest_of(data), len(data)))
+    b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled')", (cloud, r.id))
+    payload = {"kind": "note", "sources": [{"object": f"obj:{cloud}", "object_version": 1, "digest": digest_of(data)}]}
+    with pytest.raises(api.Conflict) as e:
+        api._files_arrived(b.conn, b.store, "atm:x", payload)
+    assert e.value.code == "copy_file_missing"
+    (b.docs / "облако.md").write_bytes(data)                                    # обмен принёс файл
+    objects.init_store(b.conn, b.store)
+    b.store.add_version(cloud, 1, b.docs / "облако.md", "облако.md", digest_of(data), user=b.agent, message="fetched")
+    api._files_arrived(b.conn, b.store, "atm:x", payload)

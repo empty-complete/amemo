@@ -358,6 +358,16 @@ def had_copies(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = T
     return False
 
 
+def not_here(conn: psycopg.Connection, store: ObjectStore) -> int:
+    """Сколько версий файлов locate не находит ни копией, ни на месте (для сообщений init и doctor)."""
+    count = 0
+    for object_id, n in conn.execute("SELECT object_id, n FROM object_version WHERE digest IS NOT NULL "
+                                     "ORDER BY object_id, n").fetchall():
+        found, _ = _find(conn, store, object_id, n)
+        count += found is None
+    return count
+
+
 def init_store(conn: psycopg.Connection, store: ObjectStore, *, pulled: bool = True) -> None:
     """Корень хранилища перед копией (под OBJECTS_LOCK): есть — проверить; нет — создать, если копий не было
     (had_copies). Дорогой обход had_copies идёт, только когда корня нет."""
