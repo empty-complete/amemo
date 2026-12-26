@@ -245,3 +245,42 @@ def test_state_names_the_mark_and_the_waiting_for_an_administrator(kb, world):
     assert "keys" in st["features"] and st["key_sets"] == [keys.SET]
     assert st["keys_mark"] == person_keys.mine(kb, uuid.UUID(anna["uid"]), sync_docs.team_crystal(kb))["keys_mark"]
     assert st["team_ids"]["waiting"] == 0
+
+
+class _Conn:
+    """Соединение без базы: каждая выборка находит строку, транзакция — пустой контекст."""
+
+    def __init__(self):
+        self.sql: list[str] = []
+
+    def execute(self, sql, params=()):
+        self.sql.append(sql)
+        return self
+
+    def fetchone(self):
+        return ("some-id",)
+
+    def transaction(self):
+        import contextlib
+        return contextlib.nullcontext()
+
+
+def test_revoke_closes_access_on_a_computer_without_its_own_key(monkeypatch):
+    """keys-3: второй компьютер, подключённый до обновления, своего ключа не имеет — «Отозвать» без пароля всё равно
+    закрывает токены украденного на каждом сервере."""
+    from types import SimpleNamespace
+
+    from amemo import keyfile
+
+    lost = keys.derive(b"\x05" * 32, "computer").id()
+    remote = SimpleNamespace(name="lab", crystal=uuid.uuid4())
+    closed = []
+    monkeypatch.setattr(keyfile, "_own", lambda conn: None)
+    monkeypatch.setattr(keyfile, "read", lambda state: None)
+    monkeypatch.setattr(person_keys, "_remotes", lambda conn, crystals: [remote])
+    monkeypatch.setattr(person_keys, "_close_there", lambda conn, r, key, t=None: closed.append(key) or True)
+    got = person_keys.revoke(_Conn(), None, uuid.uuid4(), lost)
+    assert closed == [lost]
+    assert got["crystals"] == [{"crystal": str(remote.crystal), "name": "lab", "state": "closed"}]
+    with pytest.raises(person_keys.KeysRefused):   # подписать cancel без ключа по-прежнему нечем
+        person_keys.revoke(_Conn(), None, uuid.uuid4(), lost, secret=b"\x01" * 32)

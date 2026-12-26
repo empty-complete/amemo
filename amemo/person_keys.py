@@ -974,9 +974,11 @@ def revoke(conn, state, uid: uuid.UUID, key: Any, *, crystals: Any = None, secre
     if not keys.valid_id(key) or key == this_key(state):
         raise KeysRefused("key: the id of another computer is required")
     own = keyfile._own(conn)
-    if own is None:
+    # без своего ключа (второй компьютер, подключённый до обновления) доступ закрывается всё равно: ключ нужен
+    # только подписи cancel
+    if own is None and secret is not None:
         raise KeysRefused("there is no key here", code="no_key", status=409)
-    own_id = own[0]
+    own_id = own[0] if own is not None else None
     row = conn.execute("SELECT id FROM computer_key WHERE key = %s AND (person = %s OR id = %s) LIMIT 1",
                        (key, uid, own_id)).fetchone()
     if row is None:
