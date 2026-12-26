@@ -5076,7 +5076,7 @@ paths:
       tags: [team]
       operationId: joinTeam
       security: [{}]
-      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once"
+      summary: "team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent; asked: true — the refusal waits for the administrator as a request, net-14), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once"
       requestBody:
         required: true
         content:
@@ -5284,8 +5284,8 @@ paths:
     delete:
       tags: [team]
       operationId: closeAboutLink
-      summary: "«Закрыть»: the link shows nothing from now on. An administrator, a person"
-      parameters: [{ name: lid, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: "«Закрыть»: the link shows nothing from now on; its waiting requests close too unless keep=1. An administrator, a person"
+      parameters: [{ name: lid, in: path, required: true, schema: { type: string, format: uuid } }, { name: keep, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "«Оставить»: the waiting requests by the link stay (net-14)" }]
       responses:
         "204": { description: Closed }
         default: { $ref: "#/components/responses/Problem" }
@@ -5379,11 +5379,11 @@ paths:
     post:
       tags: [team]
       operationId: answerAsk
-      summary: "«Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}. An administrator, a person"
+      summary: "«Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" } } } } }
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5408,7 +5408,7 @@ paths:
         - { name: aid, in: path, required: true, schema: { type: string, format: uuid } }
       requestBody:
         required: true
-        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" } } } } }
+        content: { application/json: { schema: { type: object, required: [accept], properties: { accept: { type: boolean }, role: { $ref: "#/components/schemas/TeamRole" }, as: { type: string, enum: [author, readmit], description: "A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [id, state], properties: { id: { type: string }, state: { type: string }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5532,8 +5532,8 @@ paths:
     delete:
       tags: [sync]
       operationId: closeCrystalAboutLink
-      summary: "DELETE /about/links/{lid} of the server. Only a person"
-      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: lid, in: path, required: true, schema: { type: string, format: uuid } }]
+      summary: "DELETE /about/links/{lid} of the server (keep=1 goes with it). Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: lid, in: path, required: true, schema: { type: string, format: uuid } }, { name: keep, in: query, required: false, schema: { type: string, enum: ["1"] }, description: "«Оставить»: the waiting requests by the link stay (net-14)" }]
       responses:
         "204": { description: Closed }
         default: { $ref: "#/components/responses/Problem" }
@@ -8788,6 +8788,12 @@ components:
               created_at: { type: string, format: date-time }
               link: { type: [string, "null"], description: "The label of the crystal link it came by" }
               no_address: { type: boolean, description: "The server saw no address (a private one)" }
+              invited_at: { type: [string, "null"], format: date-time, description: "A refused join waits as a request: when its invitation was made" }
+              uid: { type: string, format: uuid, description: "A known uid the request names (a refused join)" }
+              known: { type: string, enum: [author, removed], description: "What the server knows of that uid" }
+              records: { type: integer, minimum: 0, description: "Records of that uid" }
+              removed_at: { type: [string, "null"], format: date-time }
+              proven: { type: boolean, description: "The request is signed by the accepted id of that uid; false — the uid is only named" }
 
     MovedStatement:
       type: object
@@ -8843,6 +8849,7 @@ components:
         label: { type: [string, "null"] }
         created_at: { type: string }
         closed_at: { type: [string, "null"] }
+        asks: { type: integer, minimum: 0, description: "Requests by this link that wait (feature ask, net-14): closing it asks «Оставить» or «Закрыть»" }
 
     Neighbour:
       type: object

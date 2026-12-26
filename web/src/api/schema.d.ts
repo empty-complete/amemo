@@ -4804,7 +4804,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once */
+        /** team.join: accept an invitation without signing in (rate-limited per client address, 429 with Retry-After). An invalid, unknown, expired or used code — the same 403 invitation_invalid; a uid already known in this crystal — 409 identity_taken (only with a valid code; the code is not spent; asked: true — the refusal waits for the administrator as a request, net-14), except a uid known only as the author of imported or exchanged records (never a member, no token, no invitation): the person becomes a member under it, the records keep their author and the access log entry carries detail.as_author; a device invitation for another person — 409 identity_mismatch. The same code again from the same uid and device within 15 minutes, while the token of the first join was never used (the answer did not arrive), revokes that token and answers with a new one. The token is in the answer once */
         post: operations["joinTeam"];
         delete?: never;
         options?: never;
@@ -4984,7 +4984,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** «Закрыть»: the link shows nothing from now on. An administrator, a person */
+        /** «Закрыть»: the link shows nothing from now on; its waiting requests close too unless keep=1. An administrator, a person */
         delete: operations["closeAboutLink"];
         options?: never;
         head?: never;
@@ -5103,7 +5103,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}. An administrator, a person */
+        /** «Принять» {accept: true, role} (reader by default: an invitation with the hash of the request for 30 days) or «Отклонить» {accept: false}; a request of a known uid (a refused join) is accepted only with as: author («Это автор») or readmit («Вернуть»), and its invitation lets in that uid alone. An administrator, a person */
         post: operations["answerAsk"];
         delete?: never;
         options?: never;
@@ -5278,7 +5278,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** DELETE /about/links/{lid} of the server. Only a person */
+        /** DELETE /about/links/{lid} of the server (keep=1 goes with it). Only a person */
         delete: operations["closeCrystalAboutLink"];
         options?: never;
         head?: never;
@@ -8330,6 +8330,27 @@ export interface components {
                 link: string | null;
                 /** @description The server saw no address (a private one) */
                 no_address: boolean;
+                /**
+                 * Format: date-time
+                 * @description A refused join waits as a request: when its invitation was made
+                 */
+                invited_at?: string | null;
+                /**
+                 * Format: uuid
+                 * @description A known uid the request names (a refused join)
+                 */
+                uid?: string;
+                /**
+                 * @description What the server knows of that uid
+                 * @enum {string}
+                 */
+                known?: "author" | "removed";
+                /** @description Records of that uid */
+                records?: number;
+                /** Format: date-time */
+                removed_at?: string | null;
+                /** @description The request is signed by the accepted id of that uid; false — the uid is only named */
+                proven?: boolean;
             }[];
         };
         MovedStatement: {
@@ -8392,6 +8413,8 @@ export interface components {
             label: string | null;
             created_at: string;
             closed_at: string | null;
+            /** @description Requests by this link that wait (feature ask, net-14): closing it asks «Оставить» or «Закрыть» */
+            asks?: number;
         };
         Neighbour: {
             /** Format: uuid */
@@ -22205,7 +22228,10 @@ export interface operations {
     };
     closeAboutLink: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description «Оставить»: the waiting requests by the link stay (net-14) */
+                keep?: "1";
+            };
             header?: never;
             path: {
                 lid: string;
@@ -22426,6 +22452,11 @@ export interface operations {
                 "application/json": {
                     accept: boolean;
                     role?: components["schemas"]["TeamRole"];
+                    /**
+                     * @description A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone
+                     * @enum {string}
+                     */
+                    as?: "author" | "readmit";
                 };
             };
         };
@@ -22484,6 +22515,11 @@ export interface operations {
                 "application/json": {
                     accept: boolean;
                     role?: components["schemas"]["TeamRole"];
+                    /**
+                     * @description A request of a known uid: «Это автор» or «Вернуть»; the invitation lets in that uid alone
+                     * @enum {string}
+                     */
+                    as?: "author" | "readmit";
                 };
             };
         };
@@ -22795,7 +22831,10 @@ export interface operations {
     };
     closeCrystalAboutLink: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description «Оставить»: the waiting requests by the link stay (net-14) */
+                keep?: "1";
+            };
             header?: never;
             path: {
                 id: string;
