@@ -269,8 +269,14 @@ async def list_drafts(request: Request) -> JSONResponse:
 async def get_draft(request: Request) -> JSONResponse:
     from .. import live_drafts
     state = _drafts_state(request)
+    ref = request.path_params["ref"]
+
+    def run():
+        with request.app.state.pool.connection() as conn:
+            return live_drafts.kept(conn, state, ref)
     try:
-        draft = live_drafts.load(state, request.path_params["ref"])
+        live_drafts.path(state, ref)                 # a bad ref is refused before the database is asked
+        draft = await anyio.to_thread.run_sync(run) if live_drafts.held(state, ref) else None
     except live_drafts.DraftError as e:
         raise _draft_refused(e) from None
     if draft is None:

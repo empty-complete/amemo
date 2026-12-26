@@ -339,6 +339,22 @@ def test_a_revision_from_outside_is_merged_and_says_what_was_left():
     assert hub.bases() == {RECORD: outside["id"]}
 
 
+def test_a_version_frozen_before_a_revision_from_outside_cannot_be_saved():
+    """read-6 live-moved-5: freeze, a revision written from outside, then the save: 409 room_moved."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    room = _room("строка\n")
+    hub.rooms[RECORD] = room
+    room.join("anna", "Anna", a.id, 1)
+    frozen = hub.message(a.id, pa, {"type": "room.freeze", "room": room.id})
+    outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 4,
+               "payload": {**BASE["payload"], "body": {"ru": "строка Веры\nстрока\n"}}}
+    hub.revision(RECORD, outside, by="vera")
+    with pytest.raises(live.Refused) as e:
+        hub.for_save(RECORD, room.id, frozen["version"])
+    assert e.value.code == "room_moved"
+
+
 def test_room_messages_have_their_own_rate():
     hub, clock = _hub()
     a, pa = _stream(hub, "anna", "t1")
