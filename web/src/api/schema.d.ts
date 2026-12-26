@@ -298,6 +298,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Open requests of programs for a file (lit-16): a program named a file by an absolute path outside the documents folder (check code add_in_amemo). name is the file name, path the full path, client the name of the program (null: unknown). Nothing is read before «Добавить» */
+        get: operations["documentRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/requests/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Добавить»: the file is added as by «Добавить» of the person and its document gets «Для AI». A file that cannot be added keeps the request open; the refusal names why (path_not_found, path_not_document, …) */
+        post: operations["documentRequestAccept"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/requests/{id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Нет»: the request is closed; nothing is read */
+        post: operations["documentRequestDecline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/remove": {
         parameters: {
             query?: never;
@@ -6252,6 +6303,18 @@ export interface components {
             proposals: number;
             files: components["schemas"]["DocumentFile"][];
         };
+        FileRequests: {
+            items: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+                path: string;
+                /** @description The program that asked (MCP client name), null when unknown */
+                client: string | null;
+                /** Format: date-time */
+                asked: string;
+            }[];
+        };
         DocumentTypes: {
             items: {
                 code: string;
@@ -11440,6 +11503,78 @@ export interface operations {
                     "application/json": {
                         created: number;
                         left: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileRequests"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRequestAccept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        added: Record<string, never>[];
+                        refused: Record<string, never>[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentRequestDecline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        declined: number;
                     };
                 };
             };

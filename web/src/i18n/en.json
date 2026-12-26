@@ -1526,6 +1526,8 @@
       "personal_file": "The file is not in this crystal.",
       "server_too_old": "Update the server.",
       "card_label_differs": "The card title does not follow the rule.",
+      "card_field_owned": "A person entered this field: the value went to them as a proposal.",
+      "add_in_amemo": "Add the file in Documents.",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
       "digest_mismatch": "The file has changed: the checksum does not match the version",

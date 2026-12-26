@@ -33,7 +33,7 @@ from pathlib import Path
 
 import psycopg
 
-from .. import attachments, cards, objects, sources
+from .. import attachments, cards, file_requests, objects, records, sources
 from ..cite import citekeys
 from ..ocfl_store import ObjectStore, StoreError
 from . import numbers
@@ -232,6 +232,8 @@ class _Level2:
             path = source.get("path")
             if not path:
                 return None
+            if file_requests.absolute(path) and not self.agent.startswith("person:"):
+                return self.agent_path(source, path, where)
             if self.docs is None:            # служба без AMEMO_DOCS: путь не разобрать — ни файл, ни сайт, ни письмо
                 self.add("violation", "source_unresolved", where, "The source is not resolved: the documents folder "
                          "is not set (AMEMO_DOCS), so the source path cannot be resolved", path=path)
@@ -265,6 +267,36 @@ class _Level2:
                      f"{source['object']}", digest=source.get("digest"), expected=row[0])
             return None
         return dict(source)
+
+    def may_read(self, src: dict) -> bool:
+        """Текст документа в ответе сверки: человеку; программе — у файла под папкой документов или с галочкой
+        «Для AI» (раздел 11.2)."""
+        if (self.agent or "").startswith("person:"):
+            return True
+        try:
+            object_id = objects.object_uuid(src.get("object") or "")
+        except records.RecordError:
+            return False
+        if self.conn.execute("SELECT 1 FROM object_path WHERE object_id = %s", (object_id,)).fetchone():
+            return True
+        return objects.agents_allowed(self.conn, object_id)
+
+    def agent_path(self, source: dict, path: str, where: str) -> dict | None:
+        """Абсолютный путь от программы (раздел 6.12): место, которое добавил человек, у документа с галочкой «Для AI»;
+        иначе отказ add_in_amemo и строка запроса человеку (только местная сессия, только документный тип). Файл до
+        ответа человека не открывается."""
+        found = file_requests.place_for_agent(self.conn, path)
+        if found is not None:
+            return {**{k: v for k, v in source.items() if k != "digest"}, "object": found.ref,
+                    "object_version": found.n, **({"digest": found.digest} if found.digest else {})}
+        local = not self.agent.startswith("model:cloud-")
+        asked = file_requests.ask(self.conn, path, self.agent) \
+            if local and file_requests.document_name(path) else None
+        self.add("violation", "add_in_amemo", where,
+                 "The file is not in amemo: the person is asked to add it in Documents — repeat after their answer"
+                 if asked else "The file is not in amemo: a path from the root of the documents folder or obj: is "
+                 "required; the person adds other files in Documents", path=path)
+        return None
 
     def card_file(self, card) -> dict | None:
         """Собственный файл карточки (источник без цитаты): object, object_version, digest; нет файла — None."""
@@ -385,10 +417,17 @@ class _Level2:
                                    origin="file")
             return SourceCheck(i, v.verdict, v.page, v.anchor or None, [doc.pages[n - 1] for n in found])
         if v.verdict == "fuzzy":
-            self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
-                     f"The quote is found only approximately (similarity {v.score:.0f}%); "
-                     f"the document has: «{v.anchor}»",
-                     anchor=v.anchor, page=v.page, score=round(v.score, 1))
+            if self.may_read(src):
+                self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
+                         f"The quote is found only approximately (similarity {v.score:.0f}%); "
+                         f"the document has: «{v.anchor}»",
+                         anchor=v.anchor, page=v.page, score=round(v.score, 1))
+            else:
+                # the check does not retell the document (literature 11.2, П11.10): a program reading a document
+                # without «Для AI» gets the verdict and the page, no text of it
+                self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
+                         f"The quote is found only approximately (similarity {v.score:.0f}%) on page {v.page}",
+                         page=v.page, score=round(v.score, 1))
             return SourceCheck(i, "fuzzy", v.page, v.anchor)
         if v.verdict == "not_found":
             if p.page in doc.image:

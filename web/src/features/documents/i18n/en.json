@@ -149,6 +149,15 @@
       "keyword": "Keywords",
       "family": "Family name",
       "given": "Given name"
+    },
+    "request": {
+      "title": "File requests",
+      "named": "{{client}} asks for: {{name}}",
+      "unnamed": "AI asks for: {{name}}",
+      "do": {
+        "add": "Add",
+        "no": "No"
+      }
     }
   }
 }

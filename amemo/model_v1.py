@@ -239,6 +239,8 @@ class CheckCode(str, Enum):
     bundle_pack_conflict = "bundle_pack_conflict"
     same_thing = "same_thing"
     card_label_differs = "card_label_differs"
+    card_field_owned = "card_field_owned"
+    add_in_amemo = "add_in_amemo"
 
 
 class ReviewReason(str, Enum):
