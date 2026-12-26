@@ -46,6 +46,17 @@ def test_p9_1_one_line_for_each_answer_of_zotero(zotero):
     assert read.connect(base=zotero.base)["state"] == "closed"
 
 
+def test_an_item_in_a_third_language_gets_a_label_slot_of_ru_or_en():
+    """zotero-4: the label slot was the item's language («de»), which the schema refuses, so German, French and
+    Chinese items never became cards."""
+    from amemo import cards
+    german = zmap.bib({"itemType": "book", "title": "Glasbau", "language": "de-DE"})
+    assert german["language"] == "de"                                   # the citation keeps the language
+    assert read._body(german, "Glasbau", None, "@z0")["label"] == {"en": "Glasbau"}
+    assert cards.language({"language": "uk", "title": "Скло"}) == "ru"
+    assert cards.language({"language": "en"}) == "en" and cards.language({}) == "ru"
+
+
 def test_fields_of_an_item_become_the_card_by_amemo_s_own_table():
     items = {i["key"]: i["data"] for i in fake_zotero._load("library.json")["items"]}
     article = zmap.bib(items["A2B3C4D5"])

@@ -226,8 +226,7 @@ def _card_of(conn, library: str, item_key: str) -> uuid.UUID | None:
 
 
 def _body(bib: dict, label: str, own: tuple | None, ref: str) -> dict:
-    lang = bib.get("language") if isinstance(bib.get("language"), str) else "ru"
-    body: dict = {"ref": ref, "kind": "document", "label": {lang: label or "Zotero"}, "bib": bib}
+    body: dict = {"ref": ref, "kind": "document", "label": {cards.language(bib): label or "Zotero"}, "bib": bib}
     if own is not None:
         body["sources"] = [{"object": f"obj:{own[0]}", "object_version": own[1], "digest": own[2]}]
     return body
@@ -385,9 +384,11 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             plans.append({"item": {"key": parent_key, "version": None, "data": {}}, "atom": atom, "lone": False,
                           "files": [(c, _known_file(conn, c["data"].get("md5"))) for c in children], "seen": True})
     new = [p for p in plans if p["atom"] is None]
+    failed = False
     for plan, atom in zip(new, _write_cards(conn, store, docs, new, agent=agent)):
         plan["atom"] = atom
         if atom is None:
+            failed = True
             totals["failed"] += 1
         else:
             totals["new"] += 1
@@ -399,8 +400,9 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             if plan["atom"] is None:
                 continue
             _remember(conn, library, plan, at=at, totals=totals)
+        # an item that gave no card is asked again: after a failure the next reading takes all that is picked
         conn.execute("UPDATE zotero_link SET server_id = %s, version = %s, read_at = %s WHERE library = %s",
-                     (state.server_id, version, at, library))
+                     (state.server_id, None if failed else version, at, library))
         conn.execute("UPDATE doc_job SET done = done + %s WHERE id = %s", (len(plans), job))
     if before is not None:
         totals["refresh"] = True

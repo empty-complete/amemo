@@ -31,6 +31,8 @@ function result(r: Result, t: TFunction): string {
     parts.push(t("zotero.changed", { count: r.changed ?? 0 }));
     if (r.gone_known !== false) parts.push(t("zotero.gone", { count: r.gone ?? 0 }));
   }
+  // items that gave no card are said, so none is missing in silence
+  if (r.failed) parts.push(t("zotero.failed", { count: r.failed }));
   return parts.join(" · ");
 }
 
