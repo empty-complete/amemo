@@ -565,7 +565,9 @@ def _outside_candidates(conn: psycopg.Connection) -> set[tuple[str, int]]:
     from . import team
 
     # на сервере команды — только версии, записанные до режима команды (их файл мог остаться на месте, lost-3)
-    before = ("AND v.recorded_at < (SELECT (value ->> 'since')::timestamptz FROM meta WHERE key = 'team')"
+    # since is written to the second: a version of that last second counts as before
+    before = ("AND date_trunc('second', v.recorded_at) <= (SELECT (value ->> 'since')::timestamptz FROM meta "
+              "WHERE key = 'team')"
               if team.initialised(conn) else "")
     return {(str(object_id), n) for object_id, n in conn.execute(
         "SELECT v.object_id, v.n FROM object_version v WHERE v.digest IS NOT NULL AND EXISTS (SELECT 1 FROM "

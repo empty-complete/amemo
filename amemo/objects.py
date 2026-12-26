@@ -828,7 +828,8 @@ def _team_server(conn) -> bool:
 
 def _before_team(conn, object_id: uuid.UUID, n: int) -> bool:
     """Версия записана до того, как база стала сервером команды (meta.team.since)."""
-    row = conn.execute("SELECT v.recorded_at < (SELECT (value ->> 'since')::timestamptz FROM meta WHERE key = 'team') "
+    row = conn.execute("SELECT date_trunc('second', v.recorded_at) <= (SELECT (value ->> 'since')::timestamptz FROM meta "
+                       "WHERE key = 'team') "
                        "FROM object_version v WHERE v.object_id = %s AND v.n = %s", (object_id, n)).fetchone()
     return bool(row and row[0])
 
