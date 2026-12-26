@@ -52,7 +52,7 @@ def server_codes():
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "attr", None) or getattr(node.func, "id", None)
-            if name == "Refused" and node.args and path.name not in APP_TEXTS and "cite" not in path.parts:
+            if name == "Refused" and node.args and path.name not in APP_TEXTS:
                 codes |= set(_strings(node.args[0], names))
             if scoped:
                 for keyword in node.keywords:

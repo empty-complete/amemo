@@ -2010,7 +2010,7 @@ def remote_preview(conn: psycopg.Connection, *, agent: str, url, code, moved=Fal
 
 
 def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=None, moved=False,
-                   rebuilt=None, name=None, everywhere=False, keep="full") -> dict:
+                   rebuilt=None, name=None, everywhere=False, member=None, keep="full") -> dict:
     """«Подключить кристалл», шаг 2: принять приглашение (remote.add) под именем label здесь и завести кристалл в
     своей базе (sync.attach). Записи приносит первый обмен — служба начинает его сразу (busy в GET /crystals).
     Кристалл уже подключён — already_connected (409), код при этом не тратится: проверка идёт предпросмотром.
@@ -2045,9 +2045,11 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     label = crystals.check_name(_str(label, "label").strip()) if label not in (None, "") else seen["label"]
     if not seen["detached"]:
         crystals._free(conn, label)
-    # the window showed «Вы там: …» for a device invitation of another id: pressing «Подключить» is the yes
+    # the window showed «Вы там: …» for a device invitation of another id: pressing «Подключить» is the yes — for that
+    # uid only (member); a fresh check that names another one is refused before the code is spent
+    named = seen["member"].get("uid") if isinstance(seen.get("member"), dict) else None
     made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
-                      adopt=True)
+                      adopt=isinstance(member, str) and member == named)
     if name is not None:
         if name != identity.show(conn, agent)["name"]:
             identity.rename(conn, agent, name, everywhere=everywhere)
@@ -2653,6 +2655,25 @@ def merge_undo_record(conn: psycopg.Connection, ref, *, agent: str, store=None) 
         return result
     _, record_id = records.resolve(conn, retired)
     return merges.undo(conn, merges.live_merge_of(conn, record_id), agent=agent)
+
+
+def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: str, store=None) -> dict:
+    """«Другая редакция» (литература 5.9, lit-21): две карточки одной работы с разным текстом файлов — по записи-
+    редакции на файл под старшей карточкой; младшая объединяется со старшей. Только человек, свой кристалл."""
+    from . import card_pairs
+    _merge_person(agent, "makes editions of one work")
+    x = records.resolve(conn, _atm(_str(a, "a")))[1]
+    y = records.resolve(conn, _atm(_str(b, "b")))[1]
+    _one_crystal(conn, f"atm:{x}", f"atm:{y}")
+    if _team_copy_remote(conn, f"atm:{x}") is not None:
+        raise Conflict("a connected team crystal decides its pairs on the team server", code="team_remote")
+    older, newer = (r[0] for r in conn.execute(
+        "SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY created_at, id", ([str(x), str(y)],)))
+    try:
+        done = card_pairs.edition(conn, store, older, newer, agent=agent)
+    except merges.MergeError as e:
+        raise Conflict(str(e), code=e.code) from None
+    return {"a": f"atm:{older}", "b": f"atm:{newer}", "reason": "another edition", **done}
 
 
 def mark_distinct(conn: psycopg.Connection, *, a, b, reason=None, review_item=None, agent: str, store=None) -> dict:
