@@ -27,11 +27,24 @@ def atom(pg, title, text):
 
 
 def test_forged_evidence_is_removed_without_relocating_duplicate_quotes():
-    source = {"atom": "a", "revision": "r", "field": "body", "language": "en", "start": 7, "end": 11, "quote": "same"}
-    raw = json.dumps({"findings": [finding("Candidate", [source, {**source, "start": 0}, {**source, "atom": "b"}])]})
+    source = {"atom": "a", "revision": "r", "field": "body", "language": "en", "start": 2, "end": 11,
+              "quote": "same same"}
+    exact = {**source, "start": 7, "end": 11, "quote": "same"}
+    repeated = {**exact, "start": 0, "end": 4}            # «same» twice in the excerpt: the place is not guessed
+    raw = json.dumps({"findings": [finding("Candidate", [exact, repeated, {**exact, "atom": "b"}])]})
     result, = evidence.checked(raw, [source])["findings"]
-    assert result["evidence"] == [source]
+    assert result["evidence"] == [{**source, "quote": "same", "start": 7, "end": 11}]
     assert result["unverified"] and result["status"] == "insufficient_evidence"
+
+
+def test_an_exact_quote_with_a_miscounted_place_is_found_by_its_text():
+    """Plan 03 T3: a verbatim quote that occurs once in the issued excerpt keeps its finding, at its real place."""
+    source = {"atom": "a", "revision": "r", "field": "body", "language": "en", "start": 10, "end": 31,
+              "quote": "Copper conducts heat."}
+    raw = json.dumps({"findings": [finding("Copper", [{**source, "quote": "conducts", "start": 3, "end": 11}])]})
+    result, = evidence.checked(raw, [source])["findings"]
+    assert result["evidence"] == [{**source, "quote": "conducts", "start": 17, "end": 25}]
+    assert not result["unverified"]
     with pytest.raises(Refused, match="invalid_result"):
         evidence.checked('{"findings": ["unstructured"]}', [source])
 
@@ -509,3 +522,177 @@ def test_a_new_link_reads_the_graph_again_and_keeps_the_question(dialogue_run, p
     assert item["job"]["state"] in ("completed", "partial")
     assert pg.execute("SELECT context->'edges' FROM catalyst_job WHERE id=%s", (job["id"],)).fetchone()[0] != []
     assert seen
+
+
+def _tick_all(state):
+    for _ in range(8):
+        if not recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True):
+            break
+
+
+def _evidence(choice, attempt, role):
+    return ModelEvidence(choice.client, choice.model, choice.model, "observed", role, str(attempt), (choice.model,))
+
+
+@pytest.fixture
+def one_source(serve, pg):
+    client = serve()
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
+    record = atom(pg, "Wind", "Wind load of region II.")
+    (src,) = client.post(URL + "/context", json={"atoms": [str(record.record_id)], "language": "en"}).json()["sources"]
+    accounts.add(pg, "openai", "Saved key", "fake-test-key")
+    client.put("/api/v1/catalyst/settings", json={"cost": 1000, "tokens": 100000, "calls": 4}).raise_for_status()
+    context = {"scope": {"atoms": [str(record.record_id)], "crystals": [str(crystals.main_id(pg))]},
+               "message": "What does it say?", "sources": [src]}
+    return client, client.app.state, record, src, context
+
+
+def test_one_source_is_answered_by_one_model_that_reads_the_attached_file(one_source, pg, store, docs, monkeypatch):
+    """Audit «chat»: a file added with «Спросить Каталиста» is read by the model (pages, not an id); a quote of it is
+    checked like a quote of a record; a file read in part says how many pages; one source takes one model."""
+    from check_support import PDF
+
+    from amemo import objects
+    from amemo.catalyst import orchestrator
+
+    client, state, record, src, context = one_source
+    doc = objects.ingest(pg, store, docs, PDF, agent="person:ann")
+    quote = "Ветровой район II: w0 = 0,30 кПа"
+    cited = {"object": doc.ref, "digest": doc.digest, "object_version": 1, "role": "primary", "quote": quote}
+    payload = {"kind": "note", "label": {"en": "Wind"}, "summary_plain": {"en": "Wind load of region II."},
+               "body": {"en": "Wind load of region II."}, "sources": [cited]}
+    records.commit(pg, [records.Item("atom", payload, record_id=record.record_id)], agent="person:ann")
+    (src,) = client.post(URL + "/context", json={"atoms": [str(record.record_id)], "language": "en"}).json()["sources"]
+    pages = objects.text(pg, store, doc.object_id, 1)
+    assert len(pages) == 3
+    # two of the three pages fit: the answer says «Прочитано страниц: 2 из 3»
+    monkeypatch.setattr(orchestrator, "DOCUMENT_TEXT", sum(len(p[:orchestrator.PAGE_TEXT]) for p in pages[:2]))
+    seen = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        seen.append(inputs)
+        index = next(i for i, page in enumerate(inputs["documents"]) if quote in page["text"])
+        value = {**finding("Region II", [src]), "citations": [{"index": index, "quote": quote}]}
+        return json.dumps({"findings": [value]}), _evidence(choice, attempt, "answer"), 60
+
+    state.catalyst_registry.complete = transport
+    context = {**context, "sources": [src], "documents": [{"object": str(doc.object_id), "version": 1}]}
+    reply = client.post(URL, json={"thread": None, "client_key": "file-question", "intent": "chat",
+                                   "context": context})
+    assert reply.status_code == 200, reply.text
+    _tick_all(state)
+    assert len(seen) == 1                                   # one source: one model, no comparison
+    assert [p["page"] for p in seen[0]["documents"]] == [1, 2]
+    assert [(r["pages"], r["total"]) for r in seen[0]["read"]] == [(2, 3)]
+    (item,) = client.post(URL + "/threads/" + reply.json()["thread"], json={}).json()["items"]
+    step = item["job"]["steps"][-1]
+    assert step["step"] == "answer" and step["state"] == "completed"
+    assert [(r["pages"], r["total"]) for r in step["result"]["read"]] == [(2, 3)]
+    (answer,) = step["result"]["findings"]
+    assert not answer["unverified"]
+    assert [(c["page"], c["quote"]) for c in answer["citations"]] == [(2, quote)]
+    assert answer["citations"][0]["title"].endswith(".pdf")
+
+
+def test_a_quote_that_is_not_in_the_file_leaves_the_answer_unverified(one_source, pg, store, docs):
+    from check_support import MD
+
+    from amemo import objects
+
+    client, state, record, _, context = one_source
+    doc = objects.ingest(pg, store, docs, MD, agent="person:ann")
+    payload = {"kind": "note", "label": {"en": "Wind"}, "summary_plain": {"en": "Wind load of region II."},
+               "body": {"en": "Wind load of region II."},
+               "sources": [{"object": doc.ref, "digest": doc.digest, "object_version": 1, "role": "primary"}]}
+    records.commit(pg, [records.Item("atom", payload, record_id=record.record_id)], agent="person:ann")
+    (src,) = client.post(URL + "/context", json={"atoms": [str(record.record_id)], "language": "en"}).json()["sources"]
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        assert inputs["documents"] and all(p["text"] for p in inputs["documents"])
+        value = {**finding("Invented", []), "citations": [{"index": 0, "quote": "words that the file never had"}]}
+        return json.dumps({"findings": [value]}), _evidence(choice, attempt, "answer"), 60
+
+    state.catalyst_registry.complete = transport
+    context = {**context, "sources": [src], "documents": [{"object": str(doc.object_id), "version": 1}]}
+    reply = client.post(URL, json={"thread": None, "client_key": "invented-quote", "intent": "chat",
+                                   "context": context})
+    assert reply.status_code == 200, reply.text
+    _tick_all(state)
+    (item,) = client.post(URL + "/threads/" + reply.json()["thread"], json={}).json()["items"]
+    (answer,) = item["job"]["steps"][-1]["result"]["findings"]
+    assert answer["unverified"] and answer["status"] == "insufficient_evidence"
+
+
+def test_every_builtin_role_offered_by_dollar_answers(one_source, pg):
+    """Audit «chat»: a built-in role chosen with «$» answers through the specialist with its factory instructions;
+    the inner steps of research and of the ontology wizard are not offered."""
+    client, state, record, src, context = one_source
+    offered = client.get(URL + "/mentions", params={"kind": "role"}).json()["items"]
+    ids = {item["id"] for item in offered}
+    assert {"analyst", "archivist", "librarian", "linker", "verifier", "profiler"} <= ids
+    assert not ids & {"researcher", "ontologist"}
+    instructions = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        instructions.append(instruction)
+        return json.dumps({"findings": [finding("Answer", [src])]}), _evidence(choice, attempt, "specialist"), 60
+
+    state.catalyst_registry.complete = transport
+    for n, role in enumerate(("analyst", "verifier")):
+        body = {"thread": None, "client_key": f"role-{role}", "intent": role,
+                "context": {**context, "mentions": [{"kind": "role", "id": role}]}}
+        reply = client.post(URL, json=body)
+        assert reply.status_code == 200, reply.text
+        _tick_all(state)
+        (item,) = client.post(URL + "/threads/" + reply.json()["thread"], json={}).json()["items"]
+        step = item["job"]["steps"][-1]
+        assert (step["step"], step["state"]) == ("specialist", "completed")
+        assert len(instructions) == n + 1
+    assert "unsupported inferences" in instructions[0] and "provenance" in instructions[1]
+    inner = client.post(URL, json={"thread": None, "client_key": "role-researcher", "intent": "researcher",
+                                   "context": {**context, "mentions": [{"kind": "role", "id": "researcher"}]}})
+    assert inner.status_code == 400
+
+
+def test_the_offer_names_the_crystal_and_the_person_chooses_the_links(dialogue_run, pg):
+    """Plan 07 T1: the line of the offer names the target crystal; the linked records come by title with check
+    boxes, and one left out is not linked."""
+    client, state, body, _, _ = dialogue_run
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": "create", "finding": 0}).json()
+    name, = pg.execute("SELECT name FROM crystal WHERE id=%s", (offer["destination"],)).fetchone()
+    assert offer["destination_name"] == name
+    assert {link["title"] for link in offer["links"]} == {"Morning", "Evening"}
+    assert all(link["kept"] for link in offer["links"])
+    morning = next(link["ref"] for link in offer["links"] if link["title"] == "Morning")
+    narrowed = client.post(job + "/proposal", json={"mode": "create", "finding": 0, "links": [morning]}).json()
+    assert narrowed["dependencies"] == [morning]
+    assert [link["kept"] for link in narrowed["links"] if link["ref"] != morning] == [False]
+    assert client.post(job + "/proposal", json={"mode": "create", "finding": 0,
+                                                "links": ["atm:" + "0" * 32]}).status_code == 400
+    created = client.post(job + "/confirm", json={**{k: narrowed[k] for k in ("id", "fingerprint")}, "confirm": True})
+    assert created.status_code == 200, created.text
+    derived, = pg.execute("SELECT payload->'derived_from' FROM atom_current WHERE id=%s",
+                          (created.json()["revision"],)).fetchone()
+    assert derived == [morning]
+
+
+def test_a_new_record_of_the_chat_may_be_a_question(dialogue_run, pg):
+    """catalyst-design ch. 5: a new record from the chat is a note, or a question when the target crystal has that
+    kind; an edit keeps its kind, and no other kind is offered."""
+    client, state, body, _, _ = dialogue_run
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": "create", "finding": 0}).json()
+    assert (offer["kinds"], offer["record_kind"]) == (["note", "question"], "note")
+    question = client.post(job + "/proposal", json={"mode": "create", "finding": 0, "kind": "question"}).json()
+    assert question["record_kind"] == "question" and question["fingerprint"] != offer["fingerprint"]
+    for wrong in ({"mode": "edit", "kind": "question"}, {"mode": "create", "kind": "decision"}):
+        assert client.post(job + "/proposal", json={"finding": 0, **wrong}).status_code == 400
+    created = client.post(job + "/confirm", json={**{k: question[k] for k in ("id", "fingerprint")}, "confirm": True})
+    assert created.status_code == 200, created.text
+    kind, = pg.execute("SELECT payload->>'kind' FROM atom_current WHERE id=%s", (created.json()["revision"],)).fetchone()
+    assert kind == "question"

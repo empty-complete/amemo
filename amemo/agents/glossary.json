@@ -18,17 +18,32 @@
       }
     },
     {
+      "id": "cloud_crystal",
+      "ru": {
+        "term": "облачный кристалл",
+        "forms": ["облачный кристалл", "облачного кристалла", "облачному кристаллу", "облачным кристаллом", "облачном кристалле", "облачные кристаллы", "облачных кристаллов", "облачным кристаллам", "облачными кристаллами", "облачных кристаллах"],
+        "what": "Облачный кристалл — кристалл на сервере; в него пишут и другие люди.",
+        "use": "Выберите его, когда запись нужна не только вам."
+      },
+      "en": {
+        "term": "cloud crystal",
+        "forms": ["cloud crystal", "cloud crystals"],
+        "what": "A cloud crystal is a crystal on a server; other people write into it too.",
+        "use": "Choose it when a record is meant for others too."
+      }
+    },
+    {
       "id": "crystal",
       "ru": {
         "term": "кристалл",
         "forms": ["кристалл", "кристалла", "кристаллу", "кристаллом", "кристалле", "кристаллы", "кристаллов", "кристаллам", "кристаллами", "кристаллах"],
-        "what": "Кристалл — отдельное хранилище ваших атомов.",
+        "what": "Кристалл — место, где лежат ваши атомы.",
         "use": "Выберите кристалл, чтобы работать только с его записями."
       },
       "en": {
         "term": "crystal",
         "forms": ["crystal", "crystals"],
-        "what": "A crystal is a separate store of your atoms.",
+        "what": "A crystal is where your atoms are kept.",
         "use": "Choose a crystal to work only with its records."
       }
     },
@@ -48,18 +63,48 @@
       }
     },
     {
+      "id": "provider",
+      "ru": {
+        "term": "провайдер",
+        "forms": ["провайдер", "провайдера", "провайдеру", "провайдером", "провайдере", "провайдеры", "провайдеров", "провайдерам", "провайдерами", "провайдерах"],
+        "what": "Провайдер — компания, чья модель отвечает в чате, например Anthropic или OpenAI.",
+        "use": "Вопрос и найденные отрывки уходят к провайдеру выбранной модели."
+      },
+      "en": {
+        "term": "provider",
+        "forms": ["provider", "providers"],
+        "what": "A provider is the company whose model answers in the chat, such as Anthropic or OpenAI.",
+        "use": "The question and the excerpts go to the provider of the chosen model."
+      }
+    },
+    {
+      "id": "account",
+      "ru": {
+        "term": "аккаунт",
+        "forms": ["аккаунт", "аккаунта", "аккаунту", "аккаунтом", "аккаунте", "аккаунты", "аккаунтов", "аккаунтам", "аккаунтами", "аккаунтах"],
+        "what": "Аккаунт — ваш вход в другую службу, например в подписку на модель.",
+        "use": "Подключите аккаунт в настройках Каталиста, чтобы он мог отвечать."
+      },
+      "en": {
+        "term": "account",
+        "forms": ["account", "accounts"],
+        "what": "An account is your sign-in at another service, such as a model subscription.",
+        "use": "Connect an account in Catalyst's settings so that it can answer."
+      }
+    },
+    {
       "id": "pass",
       "ru": {
         "term": "обход",
         "forms": ["обход", "обхода", "обходу", "обходом", "обходе", "обходы", "обходов"],
         "what": "Обход — фоновый запуск, в котором Каталист ищет связи между записями и проверяет их.",
-        "use": "Запустите обход после того, как добавили много записей; найденные связи придут вам на проверку."
+        "use": "Запустите обход после того, как добавили много записей; найденные связи он проверит второй раз и добавит сам."
       },
       "en": {
         "term": "pass",
         "forms": ["pass", "passes"],
         "what": "A pass is a background run in which Catalyst finds links between records and checks them.",
-        "use": "Start a pass after you add many records; the links it finds come to you for review."
+        "use": "Start a pass after you add many records; it checks the links it finds a second time and adds them itself."
       }
     },
     {
@@ -211,6 +256,21 @@
         "what": "A source is the document or file that a record comes from.",
         "use": "Open the source to check a record."
       }
+    },
+    {
+      "id": "exchange",
+      "ru": {
+        "term": "обмен",
+        "forms": ["обмен", "обмена", "обмену", "обменом", "обмене", "обмены", "обменов"],
+        "what": "Обмен — передача записей между этим устройством и облачным кристаллом на сервере.",
+        "use": "Новые записи уходят на сервер при следующем обмене."
+      },
+      "en": {
+        "term": "exchange",
+        "forms": ["exchange", "exchanges"],
+        "what": "An exchange sends records between this device and a cloud crystal on a server.",
+        "use": "New records go to the server at the next exchange."
+      }
     }
   ],
   "questions": [
@@ -218,11 +278,11 @@
       "id": "can",
       "ru": {
         "q": "Что умеет Каталист?",
-        "a": "Каталист ищет ваши записи, объясняет числа кристалла и предлагает связи и группы. Без вашего согласия он ничего не меняет."
+        "a": "Каталист ищет ваши записи, объясняет числа кристалла и предлагает группы. Связи он добавляет сам после второй проверки; любую можно убрать."
       },
       "en": {
         "q": "What can Catalyst do?",
-        "a": "Catalyst finds your records, explains the numbers of your crystal and suggests links and groups. It changes nothing without your consent."
+        "a": "Catalyst finds your records, explains the numbers of your crystal and suggests groups. It adds links itself after a second check; you can remove any of them."
       }
     },
     {
@@ -240,22 +300,22 @@
       "id": "changes",
       "ru": {
         "q": "Меняет ли Каталист мои записи?",
-        "a": "Нет: связи и группы он только предлагает, а решаете вы. Свои выводы он сохраняет отдельными записями, если вы это разрешили в настройках."
+        "a": "Тексты — нет, пока вы не включите правку опечаток. Связи добавляет после второй проверки; любую можно убрать. Явные дубликаты объединяет, только если вы это включили."
       },
       "en": {
         "q": "Does Catalyst change my records?",
-        "a": "No: it only suggests links and groups, and you decide. It saves its own conclusions as separate records if you allow this in Settings."
+        "a": "Texts: no, unless you turn on typo fixes. It adds links after a second check; you can remove any of them. It merges clear duplicates only if you turned this on."
       }
     },
     {
       "id": "where",
       "ru": {
         "q": "Куда уходят мои вопросы?",
-        "a": "Вопрос и найденные отрывки уходят к провайдеру выбранной модели. Чаты хранятся только на этом устройстве и не уходят на сервер команды."
+        "a": "Вопрос и найденные отрывки уходят к провайдеру выбранной модели. Чаты хранятся только на этом устройстве и не уходят на сервер."
       },
       "en": {
         "q": "Where do my questions go?",
-        "a": "The question and the excerpts go to the provider of the chosen model. Chats stay on this device and never go to a team server."
+        "a": "The question and the excerpts go to the provider of the chosen model. Chats stay on this device and never go to a server."
       }
     },
     {

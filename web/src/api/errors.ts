@@ -89,7 +89,12 @@ export function problemText(err: ApiError): string {
 }
 
 /** Текст ошибки для человека: что случилось; для обрыва связи — подсказка, что делать. */
+/** A mistake found on the page itself (a wrong line, a wrong command): its text is shown as it is, not as «no
+ *  connection». */
+export class LocalError extends Error {}
+
 export function errorText(err: unknown, offline: string): string {
   if (err instanceof ApiError) return err.status === 0 ? offline : problemText(err);
+  if (err instanceof LocalError) return err.message;
   return offline;
 }
