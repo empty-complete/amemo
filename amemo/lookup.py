@@ -525,7 +525,7 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
     when = ("l.created_at <= %(at)s AND (l.retired_at IS NULL OR l.retired_at > %(at)s)" if at
             else "l.retired_at IS NULL")
     # the links of its versions in cloud crystals are its links too (amemo/versions): drawn from this record, as on
-    # the map; a link that both versions have is listed once
+    # the map; a link that both versions have is listed once, the own one first
     from .versions import view as versions_view
     record_id = as_uuid(node)
     family = {record_id} | {r[0] for r in conn.execute(versions_view.same_record_sql("%(id)s::uuid")[1:-1],
@@ -537,11 +537,13 @@ def links(conn: psycopg.Connection, node: uuid.UUID | str, *, at: datetime | Non
            "OR l.dst_atom = ANY(%(own)s::uuid[])) DESC, l.id")
     with conn.cursor(row_factory=dict_row) as cur:
         rows = cur.execute(sql, {"ids": list(family), "own": [record_id], "at": at}).fetchall()
+    # the far end goes through its own fold too: B' of a link A' -> B' is B when B stands for it (view-r4-links-twice)
+    far = versions_view.shown_as(conn, {e for r in rows for e in (r["src"], r["dst"])} - family)
     seen: set = set()
     kept = []
     for r in rows:
-        src = record_id if r["src"] in family else r["src"]
-        dst = record_id if r["dst"] in family else r["dst"]
+        src = record_id if r["src"] in family else far.get(r["src"], r["src"])
+        dst = record_id if r["dst"] in family else far.get(r["dst"], r["dst"])
         if src == dst or (src, dst, r["rel"]) in seen:
             continue
         seen.add((src, dst, r["rel"]))
