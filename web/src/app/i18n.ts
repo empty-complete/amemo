@@ -7,6 +7,20 @@ import { MOD } from "../ui/platform";
 export type Locale = "ru" | "en";
 const KEY = "amemo.locale";
 
+/** The language was chosen (Settings, or the setup of the desktop app), not the fallback English of a fresh
+ * browser: only then do the default crystal names follow it (read-6 live-moved-7). */
+export function localeChosen(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const v = window.localStorage.getItem(KEY) ?? window.sessionStorage.getItem(KEY);
+    if (v === "ru" || v === "en") return true;
+  } catch {
+    // no storage: nothing was chosen here
+  }
+  const setup = new URLSearchParams(window.location.hash.slice(1)).get("setup-lang");
+  return setup === "ru" || setup === "en";
+}
+
 export function readLocale(): Locale {
   if (typeof window === "undefined") return "en";
   try {

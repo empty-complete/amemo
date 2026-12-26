@@ -105,6 +105,9 @@ def default_names(conn: psycopg.Connection, lang, owner: str | None = None) -> l
                                (cid,)).fetchone()
             if row is None:
                 continue
+            if conn.execute("SELECT 1 FROM crystal_log WHERE crystal = %s AND action = 'rename' LIMIT 1",
+                            (cid,)).fetchone():
+                continue                    # the person named it, even with a default word (read-6 live-moved-7)
             found = re.fullmatch(re.escape(DEFAULT_NAMES[purpose][other]) + r"( \(\d{1,4}\))?", row[0])
             if found is None:
                 continue
