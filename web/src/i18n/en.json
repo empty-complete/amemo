@@ -1756,6 +1756,8 @@
       "zotero_forbidden": "Allow access in Zotero.",
       "zotero_version": "This Zotero version is not supported.",
       "zotero_other": "This is a different Zotero.",
+      "zotero_wait": "Zotero asks to wait.",
+      "zotero_update": "Update Zotero.",
       "ticket_unavailable": "The choice expired. Choose again.",
       "ticket_required": "Only through the file dialog.",
       "path_invalid": "A full path is needed.",

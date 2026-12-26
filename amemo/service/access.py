@@ -301,7 +301,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # Zotero по желанию (литература 9, lit-34a): Zotero этого компьютера, на сервере команды выключено
     ("GET", f"{V}/zotero"): OWN, ("PUT", f"{V}/zotero"): OWN, ("GET", f"{V}/zotero/collections"): OWN,
     ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
-    ("POST", f"{V}/zotero/read-files"): OWN,
+    ("POST", f"{V}/zotero/read-files"): OWN, ("POST", f"{V}/zotero/send/preview"): OWN,
+    ("POST", f"{V}/zotero/send"): OWN, ("POST", f"{V}/zotero/send/files"): OWN,
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы

@@ -7,6 +7,7 @@
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
@@ -14,6 +15,7 @@ import type { components } from "../../api/schema";
 import { RegionState } from "../../ui/RegionState";
 import { Row, Switch } from "../settings/Row";
 import { Collections } from "./Collections";
+import { SendDialog } from "./SendDialog";
 import { lineOfCode, ZoteroState } from "./ZoteroState";
 import "./i18n/load";
 import "./zotero.css";
@@ -35,6 +37,7 @@ function result(r: Result, t: TFunction): string {
 
 export function ZoteroSection() {
   const { t } = useTranslation();
+  const [sending, setSending] = useState(false);
   const qc = useQueryClient();
   const view = useQuery({
     queryKey: KEY,
@@ -118,6 +121,16 @@ export function ZoteroSection() {
                 {t("zotero.do.read_files")}
               </Button>
             )}
+            {v.read_at && (
+              <Button
+                size="sm"
+                variant="ghost"
+                isDisabled={running || v.zotero?.state !== "ready"}
+                onPress={() => setSending(true)}
+              >
+                {t("zotero.do.send")}
+              </Button>
+            )}
             {job?.state === "done" && job.result && (
               <span className="zotero__result" role="status">
                 {result(job.result, t)}
@@ -128,6 +141,7 @@ export function ZoteroSection() {
             <p className="zotero__state">{errorText(read.error, t("region.offline"))}</p>
           )}
           {files.error && <p className="zotero__state">{errorText(files.error, t("region.offline"))}</p>}
+          {sending && <SendDialog onClose={() => setSending(false)} />}
         </>
       )}
     </div>

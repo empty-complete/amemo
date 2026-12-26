@@ -3,8 +3,10 @@
 const PREFIX = "amemo.remember.";
 
 export type Remembered = "docs-notice";
-/** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app). */
-export type RememberedValue = "docs-folder";
+/** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app), the
+ * choice «Файлы» of each Zotero library. */
+export type RememberedValue = "docs-folder" | `zotero-files:${string}`;
+// «Файлы» of «Отправить в Zotero» (lit-37): its own answer for the own library and for each group
 
 export function remembered(key: Remembered): boolean {
   try {
