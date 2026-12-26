@@ -12,6 +12,7 @@ import type { components } from "../../../api/schema";
 import { Check } from "../../../ui/Check";
 import { RegionState } from "../../../ui/RegionState";
 import { FarRecent, FarTopic } from "../far/FarTopic";
+import { MovedSign } from "./Moved";
 import "./i18n/load";
 import "./about.css";
 
@@ -111,6 +112,7 @@ export function About({ crystal }: { crystal: string }) {
       {admin && <Edit crystal={crystal} page={page} onDone={setFresh} />}
       <Neighbours crystal={crystal} page={page} admin={admin} onChange={() => void refresh()} />
       {admin && page.url && <Links crystal={crystal} base={page.url} />}
+      {admin && <MovedSign crystal={crystal} owner={page.owner?.id} />}
     </section>
   );
 }

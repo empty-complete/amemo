@@ -22,7 +22,7 @@ from .http_v1 import _body
 from .server import loopback
 
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
-PURPOSES = ("save", "words", "enter", "new", "revoke", "mine")
+PURPOSES = ("save", "words", "enter", "new", "revoke", "mine", "moved")   # moved — «Подписать» новый адрес (net-17)
 
 
 def _windows(request: Request) -> keyfile.Windows:

@@ -1857,6 +1857,9 @@ def crystal_list(conn: psycopg.Connection) -> dict:
             from . import sync
             c["remote"] = sync.summary(conn, c["id"])
             if c["remote"] is not None:
+                from . import about as about_
+                # «Кристалл переехал» (net-17): only a statement checked by the remembered id of the owner
+                c["remote"]["moved"] = about_.moved(conn, c["id"])
                 cached = conn.execute("SELECT news FROM remote WHERE crystal = %s AND sync_state IS DISTINCT FROM "
                                       "'revoked' AND sync_state IS DISTINCT FROM 'detached'", (c["id"],)).fetchone()
                 unread = (cached[0] or {}).get("unread") if cached else None
@@ -2214,7 +2217,7 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
 
 
 ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links"), ("DELETE", "about/links/"),
-               ("PUT", "about/owner"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
+               ("PUT", "about/owner"), ("PUT", "about/moved"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
 
 
 def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
