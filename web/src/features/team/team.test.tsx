@@ -462,8 +462,9 @@ test("publish: the chain, by hand with what is still missing, then a confirmatio
   await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
   const dialog = await screen.findByRole("dialog", { name: "Опубликовать в облачный кристалл" });
   expect(await within(dialog).findByText(/ссылается на 1 личную запись/)).toBeInTheDocument();
-  // the record cannot go alone: the whole chain is chosen from the start
-  expect(within(dialog).getByRole("radio", { name: /Всю цепочку/ })).toBeChecked();
+  // nothing personal is chosen without a press
+  expect(within(dialog).getByRole("radio", { name: /Всю цепочку/ })).not.toBeChecked();
+  expect(within(dialog).getByRole("radio", { name: "Выбрать вручную" })).not.toBeChecked();
   await user.click(within(dialog).getByRole("radio", { name: "Выбрать вручную" }));
   await user.click(within(dialog).getByRole("checkbox", { name: "Метеостанция МС-1" }));
   expect(await within(dialog).findByText(/Ссылки ведут ещё на 1 личную запись/)).toBeInTheDocument();

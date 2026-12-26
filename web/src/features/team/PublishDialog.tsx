@@ -89,9 +89,8 @@ function Publish({
   const going = refs.filter((r) => !there.some((x) => x.ref === r));
   const chain = p?.chain ?? [];
   const person = chain.some((r) => r.person);
-  // a record that refers to personal ones cannot go alone: the whole chain is chosen from the start, unless a person
-  // record blocks it
-  const effective: Mode | null = mode ?? (p ? (p.missing.length ? (person ? null : "chain") : "only") : null);
+  // nothing personal is chosen without a press: with personal references neither choice is taken at first
+  const effective: Mode | null = mode ?? (p ? (p.missing.length ? null : "only") : null);
   const missing = mode === "hand" ? (hand.size ? (check.data?.missing ?? []) : (p?.missing ?? [])) : [];
   const count =
     effective === "only" ? going.length : effective === "chain" ? going.length + chain.length : chosen.length;
@@ -281,7 +280,7 @@ function Publish({
               <RadioGroup
                 aria-label={t("team.publish.title")}
                 className="crymove__list"
-                value={effective ?? ""}
+                value={mode ?? ""}
                 onChange={(v) => setMode(v as Mode)}
               >
                 <Radio value="chain" className="crymove__opt" isDisabled={person}>

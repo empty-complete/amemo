@@ -248,8 +248,6 @@ function Members({
         {peopleOn && (
           <IconButton
             icon="team"
-            size="sm"
-            variant="ghost"
             label={t("team.section.people")}
             onPress={() => settingsWindow.open("people")}
           />
@@ -509,8 +507,6 @@ function OwnDevices({
         {own && (
           <IconButton
             icon="external"
-            size="sm"
-            variant="ghost"
             label={t("team.section.computers_there")}
             onPress={() => settingsWindow.open("profile")}
           />
