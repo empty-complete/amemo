@@ -171,3 +171,15 @@ def test_a_dropped_file_goes_only_to_the_person_until_for_ai(serve, pg, tmp_path
     assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
     got = model.get(urls[1])
     assert got.status_code == 403 and got.json()["code"] == "person_required"
+
+
+def test_after_delete_the_row_says_not_found_and_never_copy(serve, pg, tmp_path, monkeypatch):
+    """no-path-5: «Удалить» erases the only bytes; the list says «Не найден», as the page of the object does."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    oid = _drop(client, "черновик.pdf", _pdf("draft"))["id"]
+    digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]["digest"]
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[oid]
+    assert row["state"] == "not_found"
