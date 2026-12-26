@@ -87,3 +87,45 @@
   text-decoration-style: dotted;
   cursor: pointer;
 }
+.people__cardrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.people__card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.people__cardname {
+  margin: 0;
+  font-weight: 600;
+}
+.people__count {
+  align-self: flex-end;
+  font-size: 0.85em;
+  color: var(--muted, color-mix(in srgb, currentColor 60%, transparent));
+}
+.people__count--over {
+  color: var(--danger, #c0392b);
+}
+.people__where {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.people__check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.people__line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}

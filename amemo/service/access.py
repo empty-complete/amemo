@@ -256,6 +256,9 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("DELETE", f"{V}/people/{{who}}"): LOC, ("POST", f"{V}/people/{{who}}/return"): LOC,
     ("POST", f"{V}/people/{{who}}/one"): LOC, ("DELETE", f"{V}/people/{{who}}/one"): LOC,
     ("POST", f"{V}/people/{{who}}/apart"): LOC,
+    # своя визитка (net-12): черновик, «Показать», «Убрать»
+    ("GET", f"{V}/people/me"): LOC, ("PUT", f"{V}/people/me"): LOC, ("POST", f"{V}/people/me/show"): LOC,
+    ("POST", f"{V}/people/me/remove"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,

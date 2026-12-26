@@ -380,6 +380,7 @@
     "s_core": "Core plugins",
     "s_about": "About the service",
     "s_people": "People",
+    "card": "Business card",
     "sections": "Settings sections",
     "search": "Search settings",
     "nothing": "No such setting",
@@ -1575,6 +1576,8 @@
       "507": "No space left"
     },
     "code": {
+      "key_needed": "The private key is needed.",
+      "no_crystal": "No cloud crystal.",
       "bad_answer": "There is no amemo server at this address.",
       "bad_request": "Bad request",
       "bad_agent": "Bad program name",

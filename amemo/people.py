@@ -22,6 +22,7 @@ import uuid
 from datetime import date, datetime, timedelta
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from . import names
 from .ids import uuid7
@@ -519,3 +520,110 @@ def sign_own(pair, kid: str, *, name: str | None = None, about: str = "", was=()
                   **({"was": list(was)} if was else {}), **({"not": True} if denies else {})}
     card_fields({"v": keys.VERSION, "set": keys.SET, **claim})
     return keys.sign_claim(pair, claim)
+
+
+# --- своя визитка в своём amemo: черновик, «Показать», «Убрать» (net-12; «Что видит человек», «Убрать») ---
+
+def _own_id(conn) -> str | None:
+    if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] is None:
+        return None
+    row = conn.execute("SELECT id FROM person_key WHERE state = 'own'").fetchone()
+    return row[0] if row else None
+
+
+def _clouds(conn) -> list[dict]:
+    """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]."""
+    kid = _own_id(conn)
+    rows = conn.execute(
+        "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), t.result FROM remote r "
+        "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %s ORDER BY 2", (kid or "",)).fetchall()
+    return [{"remote": str(rid), "crystal": name, "want": want, "result": result} for rid, name, want, result in rows]
+
+
+def mine(conn: psycopg.Connection, uid: str, name: str | None) -> dict:
+    """GET /people/me: черновик, своя визитка, кристаллы с состояниями; «Имя изменилось», если имя в Профиле и в
+    визитке разное."""
+    draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0]
+    kid = _own_id(conn)
+    row = conn.execute("SELECT name, about, at, gone FROM people_card WHERE id = %s AND signed IS NOT NULL",
+                       (kid,)).fetchone() if kid else None
+    card = {"name": row[0], "about": row[1], "at": row[2].isoformat() if row[2] else None, "gone": row[3]} \
+        if row else None
+    return {"id": kid, "draft": draft or {}, "card": card, "crystals": _clouds(conn),
+            "name_changed": bool(card and not card["gone"] and name and card["name"] != name.strip())}
+
+
+def save_draft(conn: psycopg.Connection, uid: str, body: dict) -> dict:
+    """PUT /people/me: черновик {about, where, was}; не подписывает и не шлёт."""
+    about = body.get("about", "")
+    where = body.get("where", [])
+    was = body.get("was", [])
+    if not isinstance(about, str) or len(about) > 4 * ABOUT_MAX:
+        raise PeopleError("about: a text")
+    if not isinstance(where, list) or not all(isinstance(w, str) and UID.match(w) for w in where):
+        raise PeopleError("where: the ids of connected crystals")
+    if not isinstance(was, list) or len(was) > WAS_MAX or not all(isinstance(w, str) and ID.match(w) for w in was):
+        raise PeopleError(f"was: up to {WAS_MAX} ids")
+    with conn.transaction():
+        conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
+        conn.execute("UPDATE people_note SET draft = %s WHERE who = %s",
+                     (Jsonb({"about": about, "where": where, "was": was}), uid))
+    return {"about": about, "where": where, "was": was}
+
+
+def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=None, *,
+         today: date | None = None) -> dict:
+    """«Показать» и «Готово»: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой черновика,
+    новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает обмен."""
+    from . import keyfile, keys
+
+    today = today or date.today()
+    draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0] or {}
+    where = [w for w in draft.get("where", []) if w in {c["remote"] for c in _clouds(conn)}]
+    if not where:
+        raise PeopleError("where: choose a cloud crystal", code="no_crystal", status=409)
+    if (keyfile.read(state) or {}).get("person") is None:
+        keyfile.make(conn, state, uuid.UUID(uid))
+    secret = keyfile.opened(state, opener)
+    pair = keys.derive(secret, "identity")
+    kid = pair.id()
+    before = conn.execute("SELECT n FROM people_card WHERE id = %s", (kid,)).fetchone()
+    envelope = sign_own(pair, kid, name=name, about=draft.get("about", ""), was=draft.get("was", []),
+                        n=next_n(today, before[0] if before else None), today=today)
+    verdict, fields = judge_card(envelope, pair.public(), today=today)
+    if verdict != "fits":
+        raise CardError("the card did not pass its own check")
+    with conn.transaction():
+        keep_card(conn, envelope, pair.public(), fields)
+        conn.execute("UPDATE people_there SET want = false WHERE id = %s AND NOT (remote::text = ANY(%s))",
+                     (kid, where))
+        for remote in where:
+            conn.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true) ON CONFLICT (remote, id) "
+                         "DO UPDATE SET want = true, result = NULL, n = NULL", (remote, kid))
+    return mine(conn, uid, name)
+
+
+def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, today: date | None = None) -> dict:
+    """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека, если секрет открыт
+    (иначе здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me); галочки сняты."""
+    from . import keyfile, keys
+
+    today = today or date.today()
+    kid = _own_id(conn)
+    row = conn.execute("SELECT n, about FROM people_card WHERE id = %s", (kid,)).fetchone() if kid else None
+    if row is None:
+        return mine(conn, uid, name)
+    with conn.transaction():
+        draft = (conn.execute("SELECT draft FROM people_note WHERE who = %s", (uid,)).fetchone() or (None,))[0] or {}
+        conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
+        conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(
+            {**draft, "about": row[1] or draft.get("about", ""), "where": []}), uid))
+        person = (keyfile.read(state) or {}).get("person") or {}
+        if person.get("state") == "open":
+            pair = keys.derive(keyfile.opened(state, None), "identity")
+            envelope = sign_own(pair, kid, n=next_n(today, row[0]), today=today, gone=True)
+            keep_card(conn, envelope, pair.public(), judge_card(envelope, pair.public(), today=today)[1])
+        else:
+            threshold(conn, kid, today=today)
+        conn.execute("UPDATE people_there SET want = false, result = 'remove' WHERE id = %s AND want", (kid,))
+    return mine(conn, uid, name)

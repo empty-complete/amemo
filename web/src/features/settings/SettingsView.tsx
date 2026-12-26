@@ -32,6 +32,7 @@ import { ConnectionsSection } from "../connections/ConnectionsSection";
 import { useCanConnect } from "../connections/connections";
 import { useMigrationOpen } from "../crystals/migrationView";
 import { personKinds, sentence } from "../kinds/shown";
+import Card from "../people/Card";
 import People from "../people/People";
 import { SpeechSection } from "../speech/SpeechSection";
 import { usagePolling, useUsagePolling } from "../statusbar/usage";
@@ -517,6 +518,13 @@ function useSections(onMine: () => void): Section[] {
                 hint: t("identity.my_id"),
                 wide: true,
                 render: () => <Identity />,
+              },
+              // «Визитка» (net-12): under «Мой id» and «Личный ключ»
+              {
+                id: "person-card",
+                label: t("settings.card"),
+                wide: true,
+                render: () => <Card name={session.data?.person?.name ?? ""} />,
               },
             ]
           : session.data?.role

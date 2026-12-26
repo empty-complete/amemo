@@ -4,19 +4,15 @@ from datetime import date
 
 import pytest
 
-from amemo import db, keys, people
+from amemo import keys, people
+
+pytest_plugins = ["test_service_write"]
 
 TODAY = date(2026, 12, 24)
 N = people.next_n(TODAY, None)
 PAIR = keys.derive(bytes(range(16)), "identity")
 OTHER = keys.derive(bytes(range(1, 17)), "identity")
 ID = keys.key_id(PAIR.public())
-
-
-@pytest.fixture
-def kb(pg):
-    db.prepare(pg)
-    return pg
 
 
 def card(**kw):
@@ -78,3 +74,31 @@ def test_the_larger_n_wins_and_a_threshold_holds_older_versions(kb):
         == "older"
     assert kb.execute("SELECT signed, until FROM people_card WHERE id = %s", (ID,)).fetchone() == \
         (None, date(2027, 12, 24))
+
+
+def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(start, kb):
+    """«Показать» делает ключ из `none`, подписывает черновик и отмечает кристалл; «Убрать» — отзыв без пароля, текст
+    уходит обратно в черновик. Модели — 403 на каждом адресе своей визитки."""
+    from amemo import ids
+    from test_service_write import V1
+
+    remote = str(ids.uuid7())
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote,))
+    person = start(person=True)
+    assert person.post(f"{V1}/people/me/show").status_code == 409             # no crystal chosen yet
+    assert person.put(f"{V1}/people/me", json={"about": "lab.example.org", "where": [remote]}).status_code == 200
+    shown = person.post(f"{V1}/people/me/show")
+    assert shown.status_code == 200, shown.text
+    body = shown.json()
+    assert body["card"]["about"] == "lab.example.org" and body["card"]["gone"] is False
+    assert body["crystals"] == [{"remote": remote, "crystal": "Лаборатория", "want": True, "result": None}]
+    signed = kb.execute("SELECT signed FROM people_card WHERE id = %s", (body["id"],)).fetchone()[0]
+    assert '"what":"card"' in signed and "uid" not in signed and remote not in signed
+    gone = person.post(f"{V1}/people/me/remove").json()
+    assert gone["card"]["gone"] is True and gone["draft"]["about"] == "lab.example.org"
+    assert not any(c["want"] for c in gone["crystals"])
+    model = start()
+    for method, path in (("GET", "/people/me"), ("PUT", "/people/me"), ("POST", "/people/me/show"),
+                         ("POST", "/people/me/remove")):
+        assert model.request(method, f"{V1}{path}", json={}).status_code == 403, path

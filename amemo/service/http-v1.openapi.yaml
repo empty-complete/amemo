@@ -1178,6 +1178,65 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /people/me:
+    get:
+      tags: [session]
+      operationId: getOwnCard
+      summary: "The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [session]
+      operationId: keepCardDraft
+      summary: "The draft of the own card {about, where, was}: nothing is signed or sent. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                about: { type: string }
+                where: { type: array, items: { type: string, format: uuid } }
+                was: { type: array, items: { type: string }, maxItems: 3 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardDraft" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/show:
+    post:
+      tags: [session]
+      operationId: showOwnCard
+      summary: "«Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. no-store. Only the person of the app; off on a team server"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/remove:
+    post:
+      tags: [session]
+      operationId: removeOwnCard
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open (else a threshold stays here and the servers drop it by the token). Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /people/{who}:
     parameters:
       - { name: who, in: path, required: true, schema: { type: string }, description: "A person id of 43 characters or a uid" }
@@ -7280,6 +7339,41 @@ components:
         name: { type: [string, "null"] }
         num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1 («Анна (2)»)" }
         label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" }
+
+    CardDraft:
+      type: object
+      properties:
+        about: { type: string }
+        where: { type: array, items: { type: string } }
+        was: { type: array, items: { type: string } }
+
+    OwnCard:
+      type: object
+      required: [id, draft, card, crystals, name_changed]
+      properties:
+        id: { type: [string, "null"] }
+        draft: { $ref: "#/components/schemas/CardDraft" }
+        card:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [name, about, at, gone]
+              properties:
+                name: { type: [string, "null"] }
+                about: { type: [string, "null"] }
+                at: { type: [string, "null"], format: date }
+                gone: { type: boolean }
+        crystals:
+          type: array
+          items:
+            type: object
+            required: [remote, crystal, want, result]
+            properties:
+              remote: { type: string, format: uuid }
+              crystal: { type: string }
+              want: { type: boolean }
+              result: { type: [string, "null"] }
+        name_changed: { type: boolean }
 
     PersonMet:
       type: object
