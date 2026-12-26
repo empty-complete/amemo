@@ -51,6 +51,12 @@ def _hash(text: str) -> str:
     return hashlib.sha256(norm(text).encode()).hexdigest()[:16]
 
 
+def _mark(h: dict) -> str:
+    """Отпечаток выделения PDF для его id: текст и комментарий — два выделения тех же слов на одной странице с
+    разными комментариями — два выделения (read-5 pages-3)."""
+    return _hash(f"{h['text']}\n{h.get('comment') or ''}")
+
+
 def _hex(color) -> str | None:
     if not color or len(color) != 3:
         return None
@@ -223,7 +229,7 @@ def _pdf_rows(conn, store: ObjectStore, files: list[uuid.UUID]) -> list[dict]:
         if path is None or not _is_pdf(path):
             continue
         for i, h in enumerate(of_pdf(path)):
-            out.append({**h, "id": f"p.{object_id}.{latest[0]}.{h['page']}.{_hash(h['text'])}", "order": i,
+            out.append({**h, "id": f"p.{object_id}.{latest[0]}.{h['page']}.{_mark(h)}", "order": i,
                         "object": object_id, "author": None, "record_atom": None})
     return out
 
@@ -236,18 +242,41 @@ def _is_pdf(path: Path) -> bool:
         return False
 
 
-def _used(conn, files: list[uuid.UUID]) -> dict[tuple, uuid.UUID]:
-    """Записи, которые уже цитируют эти файлы: (файл, страница, текст для сравнения) → запись."""
+RETIRED = ("rejected", "deprecated", "superseded")
+
+
+def _live(conn, atom) -> bool:
+    """Запись есть и не снята: снятая (отклонена, устарела, слита) не держит выделение (read-5 pages-5)."""
+    return atom is not None and conn.execute(
+        "SELECT 1 FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = %s AND a.status <> ALL(%s)",
+        (atom, list(RETIRED))).fetchone() is not None
+
+
+def _used(conn, files: list[uuid.UUID]) -> dict[tuple, list[tuple[uuid.UUID, str]]]:
+    """Живые записи, которые уже цитируют эти файлы: (файл, страница, текст для сравнения) → [(запись, её текст для
+    сравнения)] — по тексту записи различаются выделения тех же слов с разными комментариями."""
     if not files:
         return {}
-    out: dict[tuple, uuid.UUID] = {}
-    for object_id, selectors, quote, atom_id in conn.execute(
-            "SELECT s.object_id, s.selectors, s.quote, c.atom_id FROM source s JOIN atom_current c ON c.id = "
-            "s.atom_revision_id WHERE s.object_id = ANY(%s) AND s.quote IS NOT NULL", (files,)):
+    out: dict[tuple, list[tuple[uuid.UUID, str]]] = {}
+    for object_id, selectors, quote, atom_id, body in conn.execute(
+            "SELECT s.object_id, s.selectors, s.quote, c.atom_id, c.payload->'body' FROM source s JOIN atom_current c "
+            "ON c.id = s.atom_revision_id JOIN atom a ON a.id = c.atom_id WHERE s.object_id = ANY(%s) "
+            "AND s.quote IS NOT NULL AND a.status <> ALL(%s) ORDER BY c.atom_id", (files, list(RETIRED))):
         page = next((str(s.get("value")) for s in selectors or [] if isinstance(s, dict) and s.get("type") == "page"),
                     None)
-        out.setdefault((object_id, page, norm(quote)), atom_id)
+        text = " ".join(str(v) for v in body.values()) if isinstance(body, dict) else ""
+        out.setdefault((object_id, page, norm(quote)), []).append((atom_id, norm(text)))
     return out
+
+
+def _pick(found: list[tuple[uuid.UUID, str]] | None, text: str, comment: str | None, alone: bool) -> uuid.UUID | None:
+    """Запись этого выделения: та, чей текст — его комментарий (или цитата без комментария); одно выделение этих
+    слов на странице — любая первая."""
+    if not found:
+        return None
+    want = norm(comment or text)
+    exact = next((a for a, body in found if body == want), None)
+    return exact if exact is not None or not alone else found[0][0]
 
 
 def _last_failed(conn) -> bool:
@@ -267,13 +296,16 @@ def _rows(conn, store: ObjectStore, oid: uuid.UUID) -> tuple[list[dict], bool, b
     files = list(dict.fromkeys([*files, *(z["object"] for z in zotero if z["object"] is not None)]))
     rows = join(_pdf_rows(conn, store, files), zotero)
     used = _used(conn, files)
+    place = lambda r: (r.get("object"), str(r["page"]) if r.get("page") else None, norm(r["text"]))  # noqa: E731
+    twins: dict[tuple, int] = {}
+    for r in rows:
+        twins[place(r)] = twins.get(place(r), 0) + 1
     for r in rows:
         atom = r.pop("record_atom", None)
-        if atom is not None and conn.execute("SELECT 1 FROM atom_current WHERE atom_id = %s",
-                                             (atom,)).fetchone() is None:
+        if not _live(conn, atom):
             atom = None
         if atom is None and r.get("object") is not None:
-            atom = used.get((r["object"], str(r["page"]) if r.get("page") else None, norm(r["text"])))
+            atom = _pick(used.get(place(r)), r["text"], r.get("comment"), twins[place(r)] == 1)
         r["record"] = f"atm:{atom}" if atom else None
     return rows, bool(attachments), any(_enabled(conn, lib) for lib, _ in attachments)
 
@@ -309,6 +341,15 @@ def _parse(hid: str) -> tuple:
     raise HighlightError("not_found", "no highlight with this id")
 
 
+def _page_marks(conn, store: ObjectStore, object_id, n: int, page: int) -> list[dict]:
+    """Выделения PDF этой страницы (для того, есть ли у слов близнец); файла нет — пусто."""
+    try:
+        path = objects.locate(conn, store, object_id, n)
+    except (objects.ObjectError, objects.NotHere):
+        return []
+    return [h for h in of_pdf(path) if h["page"] == page] if _is_pdf(path) else []
+
+
 def _title(text: str) -> str:
     text = " ".join(text.split())
     if len(text) <= TITLE:
@@ -329,8 +370,7 @@ def to_record(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, h
         if row is None or not row[3] or not _enabled(conn, library):
             raise HighlightError("not_found", "no highlight with this id")
         attachment, index, label, text, comment, made = row
-        if made is not None and conn.execute("SELECT 1 FROM atom_current WHERE atom_id = %s",
-                                             (made,)).fetchone():
+        if _live(conn, made):
             return {"record": f"atm:{made}", "created": False}
         obj = conn.execute("SELECT object_id, n FROM zotero_item WHERE library = %s AND attachment_key = %s AND "
                            "object_id IS NOT NULL ORDER BY seen_at DESC LIMIT 1", (library, attachment)).fetchone()
@@ -342,6 +382,17 @@ def to_record(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, h
             raise HighlightError("highlight_no_file", "amemo has no file of this highlight yet", 409)
         n, digest = latest
         page = index + 1
+        if not comment or not label:
+            # the comment shown beside the row may come from the same highlight in the PDF (join; read-5 pages-4)
+            try:
+                path = objects.locate(conn, store, object_id, n)
+            except (objects.ObjectError, objects.NotHere):
+                path = None
+            twin = next((h for h in of_pdf(path) if h["page"] == page and norm(h["text"]) == norm(text)),
+                        None) if path is not None and _is_pdf(path) else None
+            if twin is not None:
+                comment = comment or twin.get("comment")
+                label = label or twin.get("page_label")
     else:
         _, object_id, n, page, digest16 = parsed
         version = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
@@ -353,12 +404,18 @@ def to_record(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, h
             path = objects.locate(conn, store, object_id, n)
         except (objects.ObjectError, objects.NotHere):
             raise HighlightError("not_found", "the file of this highlight is not here") from None
-        found = next((h for h in of_pdf(path) if h["page"] == page and _hash(h["text"]) == digest16), None)
+        found = next((h for h in of_pdf(path) if h["page"] == page and _mark(h) == digest16), None)
         if found is None:
             raise HighlightError("not_found", "no highlight with this id")
         text, comment, label = found["text"], found["comment"], found["page_label"]
         library = key = None
-    used = _used(conn, [object_id]).get((object_id, str(page), norm(text)))
+    twins = sum(1 for h in _page_marks(conn, store, object_id, n, page) if norm(h["text"]) == norm(text))
+    if library is not None:
+        twins = max(twins, sum(1 for (t,) in conn.execute(
+            "SELECT text FROM zotero_annotation WHERE library = %s AND attachment_key = %s AND page_index = %s "
+            "AND gone_at IS NULL AND kind = ANY(%s)", (library, attachment, index, list(KINDS)))
+            if norm(t) == norm(text)))
+    used = _pick(_used(conn, [object_id]).get((object_id, str(page), norm(text))), text, comment, twins <= 1)
     if used is not None:
         if library is not None:
             conn.execute("UPDATE zotero_annotation SET atom_id = %s WHERE library = %s AND annotation_key = %s",
