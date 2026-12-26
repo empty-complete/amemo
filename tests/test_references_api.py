@@ -64,3 +64,16 @@ def test_a_card_with_its_label_only_in_cite_key_prints_that_label(kb, store, doc
     kb.execute("UPDATE atom_revision SET payload = payload #- '{bib,citation-key}' WHERE atom_id = %s", (card[4:],))
     got = reference_list.make(kb, style="gost-2018", refs=[note])
     assert "\\bibitem{watson1953a}" in got["latex"]
+
+
+def test_a_card_of_a_file_without_a_title_is_printed_under_the_file_name(kb, store, docs):
+    # lists-4: {type: document} of a scan prints the file name, not «[Без названия]»
+    from amemo import reference_list
+    version = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    own = {"object": version.ref, "object_version": version.n, "digest": version.digest}
+    card = written(kb, store, docs, {"ref": "@c", "kind": "document", "label": {"ru": "x"},
+                                     "bib": {"type": "document"}, "sources": [own]}, agent=PERSON)
+    ref = f"atm:{card.records[0]['record_id']}"
+    name = kb.execute("SELECT original_name FROM object WHERE id = %s", (version.ref[4:],)).fetchone()[0]
+    line = reference_list.make(kb, style="gost-2018", refs=[ref])["lines"][0]["text"]
+    assert name.rsplit(".", 1)[0] in line and "Без названия" not in line

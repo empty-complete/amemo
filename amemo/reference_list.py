@@ -130,6 +130,11 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
         row = _card_row(conn, card)
         if row:
             bib = row[1]["bib"]
+            if not bib.get("title") and not bib.get("number"):
+                # a card made from a file without a title: shown and printed under the file name, as on the screen
+                from . import cards
+                stem = cards._stem(cards.own_file(conn, row[1]))
+                bib = {**bib, "title": stem} if stem else bib
             # the label \bibitem prints: the name the article used, else the card's own one; a received body carries
             # none, its label lives only in cite_key (with a tail when the name was taken)
             names = asked.get(card) or [citekeys.main(conn, card) or bib.get("citation-key")]
