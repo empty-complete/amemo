@@ -228,3 +228,35 @@ def test_p9_28_refusals_of_zotero(kb, store, docs, zotero, monkeypatch):
     zotero.requests.clear()
     assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
     assert posts(zotero, "local/authorize") == 2
+
+
+def test_a_retired_card_is_not_sent(kb, store, docs, zotero):
+    """together-send-6: «Отправить» read every card, also those the person had removed (deprecated)."""
+    ready(kb, store, docs, zotero)
+    gone = card(kb, store, docs, {"type": "report", "title": "A card the person removed"})
+    kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (gone,))
+    assert all(str(atom) != str(gone) for atom, _ in send._cards(kb, None))
+
+
+def test_a_file_chosen_as_a_link_is_not_uploaded_by_send_files_later(kb, store, docs, zotero):
+    """together-send-6: a file whose link could not be made stayed «asked», and a later «Передать файлы» uploaded it
+    although «Ссылками» was chosen."""
+    ready(kb, store, docs, zotero)
+    atom = card(kb, store, docs, {"type": "report", "title": "A file meant as a link"},
+                file=pdf(docs, "link.pdf", "A file meant as a link."))
+    zotero.window = "always"
+    result = send.send(kb, store, files="linked", base=zotero.base)
+    assert result["not_linked"] == 1                                      # no Windows path here
+    assert kb.execute("SELECT file FROM zotero_sent WHERE atom_id = %s", (atom,)).fetchone()[0] == "none"
+
+
+def test_send_files_uploads_again_into_the_attachment_that_is_there(kb, store, docs, zotero):
+    """together-send-6: after a failed upload «Передать файлы» created the same attachment key again, Zotero
+    refused it, and the file could never go."""
+    ready(kb, store, docs, zotero)
+    card(kb, store, docs, {"type": "report", "title": "A file whose upload failed"},
+         file=pdf(docs, "failed.pdf", "A file whose upload failed."))
+    zotero.window, zotero.wrong_md5 = "always", True
+    assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 1
+    zotero.wrong_md5 = False
+    assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0

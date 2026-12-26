@@ -21,7 +21,7 @@ from pathlib import PurePosixPath
 
 import psycopg
 
-from .. import objects, places
+from .. import cards, objects, places
 from . import client, files as zfiles, map as zmap
 from .client import MAX_WRITE, Grant, WriteError, ZoteroError
 from .read import ReadError, _norm_title
@@ -62,8 +62,10 @@ def _ready(conn, library: str, base: str) -> client.State:
 
 def _cards(conn, records: list | None) -> list[tuple]:
     """(atom_id, bib) карточек документов: выбранных или всех."""
-    sql = ("SELECT r.atom_id, r.payload FROM atom_current r WHERE r.payload ->> 'kind' = 'document' "
-           "AND jsonb_typeof(r.payload -> 'bib') = 'object'")
+    # a retired card (Убрать: deprecated, and rejected, superseded) is not sent: amemo cannot take it back from Zotero
+    sql = ("SELECT r.atom_id, r.payload FROM atom_current r JOIN atom a ON a.id = r.atom_id "
+           "WHERE r.payload ->> 'kind' = 'document' AND jsonb_typeof(r.payload -> 'bib') = 'object' "
+           f"AND a.status NOT IN ({', '.join(repr(x) for x in cards.RETIRED)})")
     if records is not None:
         return [(a, p["bib"]) for a, p in conn.execute(sql + " AND r.atom_id = ANY(%s) ORDER BY r.atom_id",
                                                         (list(records),))]
@@ -324,6 +326,9 @@ def _create_items(conn, writer: _Writer, jobs: list, mode: str, library: str, re
                 conn.execute("UPDATE zotero_sent SET file = 'linked' WHERE atom_id = %s AND library = %s",
                              (job["atom"], library))
             else:
+                # «Ссылками» was the choice: a later «Передать файлы» does not upload this file
+                conn.execute("UPDATE zotero_sent SET file = 'none' WHERE atom_id = %s AND library = %s",
+                             (job["atom"], library))
                 result["not_linked"] += 1
         elif not job.get("attached"):
             result["not_sent"] += 1
@@ -368,8 +373,8 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
     уходит. Ответ: {not_sent, not_linked, remember}."""
     if mode not in MODES:
         raise ReadError("bad_request", f"mode: one of {', '.join(MODES)}", 400)
-    rows = conn.execute("SELECT atom_id, item_key, attachment_key FROM zotero_sent WHERE library = %s AND sent_at IS "
-                        "NOT NULL AND file IN ('asked', 'failed') ORDER BY atom_id", (library,)).fetchall()
+    rows = conn.execute("SELECT atom_id, item_key, attachment_key, file FROM zotero_sent WHERE library = %s AND "
+                        "sent_at IS NOT NULL AND file IN ('asked', 'failed') ORDER BY atom_id", (library,)).fetchall()
     if mode == "none":
         conn.execute("UPDATE zotero_sent SET file = 'none' WHERE library = %s AND sent_at IS NOT NULL AND file IN "
                      "('asked', 'failed')", (library,))
@@ -388,14 +393,17 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
             result["not_sent"] = len(rows)                     # ключ на один раз: ничего не пишется
             return result
         jobs = []
-        for atom, item_key, attachment in rows:
+        for atom, item_key, attachment, state in rows:
             own = _own_file(conn, atom)
             if own is None:
                 continue
             jobs.append({"atom": atom, "bib": {}, "key": item_key, "attachment": attachment or new_key(), "own": own,
-                         "created": True})
+                         "created": True, "exists": state == "failed" and attachment is not None})
         batch, owners = [], []
         for job in jobs:
+            if job["exists"] and mode == "stored":
+                job["attached"] = True              # the attachment is there, its upload failed: upload again
+                continue
             data = _attachment(job, mode, conn)
             if data is not None:
                 batch.append(data)
@@ -413,6 +421,8 @@ def files(conn: psycopg.Connection, store, *, mode: str = "stored", library: str
                     conn.execute("UPDATE zotero_sent SET file = 'linked' WHERE atom_id = %s AND library = %s",
                                  (job["atom"], library))
                 else:
+                    conn.execute("UPDATE zotero_sent SET file = 'none' WHERE atom_id = %s AND library = %s",
+                                 (job["atom"], library))
                     result["not_linked"] += 1
         else:
             _upload_files(conn, store, writer, [j for j in jobs if j.get("attached")], library, result)
