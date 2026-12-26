@@ -4,8 +4,10 @@ const PREFIX = "amemo.remember.";
 
 export type Remembered = "docs-notice";
 /** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app), the
- * choice «Файлы» of each Zotero library. */
-export type RememberedValue = "docs-folder" | `zotero-files:${string}`;
+ * choice «Файлы» of each Zotero library, the order and the language of the list window. */
+export type RememberedValue = "docs-folder" | `zotero-files:${string}` | RefsChoice;
+/** The order and the language of the list window (literature 8.4). */
+export type RefsChoice = "refs-order" | "refs-language";
 // «Файлы» of «Отправить в Zotero» (lit-37): its own answer for the own library and for each group
 
 export function remembered(key: Remembered): boolean {
@@ -38,4 +40,10 @@ export function keep(key: RememberedValue, value: string): void {
   } catch {
     // storage closed: nothing to keep
   }
+}
+
+/** One of a few values, or fallback when nothing (or something else) is kept. */
+export function recall<T extends string>(key: RememberedValue, allowed: readonly T[], fallback: T): T {
+  const value = recalled(key);
+  return (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
 }
