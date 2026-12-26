@@ -5,6 +5,7 @@ import {
   startCompletion,
 } from "@codemirror/autocomplete";
 import { EditorView } from "@codemirror/view";
+import { QueryClient } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -16,6 +17,8 @@ import { rememberCrystal } from "../crystals/choice";
 import { RecordPage } from "../record/RecordPage";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
+import { SharedText } from "../live/collab";
+import type { Together } from "../live/Together";
 import { RecordEditor } from "./RecordEditor";
 import { resetQueue, UNDO_MS } from "./submitQueue";
 
@@ -611,4 +614,48 @@ test("«Уже есть» ищет в кристалле переключате�
   } finally {
     rememberCrystal(null);
   }
+});
+
+test("a shared text once written reads the record again (read-6 live-moved-4)", async () => {
+  const stale = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+  const onQueued = vi.fn();
+  const together = {
+    shared: new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "R",
+      key: "K",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      post: async () => ({ ok: true, status: 200, json: null }),
+    }),
+    tick: 0,
+    question: null,
+    waiting: false,
+    apart: null,
+    ask: null,
+    answer: vi.fn(),
+    save: vi.fn().mockResolvedValue("saved"),
+    leave: vi.fn(),
+    refused: null,
+    unsaved: null,
+    goOn: vi.fn(),
+    drop: vi.fn(),
+  } as unknown as Together;
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "общий" }}
+      draftKey="shared-fixture"
+      recordId={N1}
+      together={together}
+      onQueued={onQueued}
+      onCancel={vi.fn()}
+    />,
+  );
+  stale.mockClear();
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(onQueued).toHaveBeenCalled());
+  expect(together.save).toHaveBeenCalled();
+  expect(stale).toHaveBeenCalledWith({ queryKey: ["record"] });
+  stale.mockRestore();
 });

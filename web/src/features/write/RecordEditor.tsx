@@ -33,7 +33,7 @@ import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
 import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
-import { useSubmit } from "./useSubmit";
+import { useSubmit, WRITTEN } from "./useSubmit";
 import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
@@ -456,6 +456,8 @@ export function RecordEditor(p: RecordEditorProps) {
       const done = await p.together.save(proposal.payload as Record<string, unknown>, sent);
       setBusy(false);
       if (done === "saved" || done === "same") {
+        // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
+        for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
         dropDraft(p.draftKey);
         dirty.current = false;
         p.onQueued();

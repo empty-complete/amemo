@@ -8,6 +8,26 @@ import type { Family } from "../map/model";
 import type { LinkProposal, Proposal } from "./proposal";
 import { enqueue, type Pending } from "./submitQueue";
 
+/** What a written record makes stale: read again after a plain save and after a shared one (read-6 live-moved-4). */
+export const WRITTEN = [
+  "records",
+  "templates",
+  "records-about",
+  "record",
+  "graph",
+  "card",
+  "folders",
+  "changes",
+  "history",
+  "base",
+  "search",
+  "crystals",
+  "thought-suggestions",
+  "tags",
+  "replacement-chain",
+  "crystal-kinds",
+] as const;
+
 /** Записать пакет с окном отмены; по успеху — перечитать всё, что могло измениться, и заменить временный атом. */
 export function useSubmit() {
   const qc = useQueryClient();
@@ -55,25 +75,7 @@ export function useSubmit() {
               .map((x) => x.ref as string);
             if (folder && made.length)
               await api.POST("/records/move", { body: { refs: made, folder } }).catch(() => undefined);
-            for (const k of [
-              "records",
-              "templates",
-              "records-about",
-              "record",
-              "graph",
-              "card",
-              "folders",
-              "changes",
-              "history",
-              "base",
-              "search",
-              "crystals",
-              "thought-suggestions",
-              "tags",
-              "replacement-chain",
-              "crystal-kinds",
-            ])
-              qc.invalidateQueries({ queryKey: [k] });
+            for (const k of WRITTEN) qc.invalidateQueries({ queryKey: [k] });
             meta.onDone?.(r);
           },
           onIssues: meta.onIssues,
