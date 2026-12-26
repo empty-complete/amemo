@@ -330,12 +330,23 @@ def mine_refused(conn: psycopg.Connection, *, url: str, crystal, name, code: str
                  (uuid7(), url, uuid.UUID(str(crystal)) if crystal else None, name, code))
 
 
-def _check(conn, aid, url, code, created, now) -> str:
+def _post(url: str, link, path: str, body: dict) -> dict:
+    """POST /asks/<path> of an own request. A row born from a refused join (link NULL) goes by the road of that join
+    (remote._request, without a token): the person reached this address with an invitation, and a server in a home or
+    office network or on loopback must hear the answer too (asks-second-2). A row made by a crystal link keeps
+    remote.outside: that address was never joined."""
+    from . import remote
+    if link is None:
+        return remote._request("POST", f"{remote.base_url(url)}/api/v1/asks/{path}", body=body)
+    return remote.outside("POST", f"{url}/api/v1/asks/{path}", body)
+
+
+def _check(conn, aid, url, code, created, now, link=None) -> str:
     """One question to the server: POST /asks/look; 404 — closed; no answer — still waiting."""
     from . import remote
     state, role = "waiting", None
     try:
-        got = remote.outside("POST", f"{url}/api/v1/asks/look", {"code_hash": team.digest(code)})
+        got = _post(url, link, "look", {"code_hash": team.digest(code)})
         state, role = (got.get("state"), got.get("role")) if isinstance(got, dict) else ("waiting", None)
     except remote.RemoteError as e:
         if e.status == 404:
@@ -352,10 +363,10 @@ def mine(conn: psycopg.Connection, *, check: bool = True) -> list[dict]:
     """The own requests; the waiting ones whose time came are asked once (POST /asks/look)."""
     if check:
         now = datetime.now(timezone.utc)
-        for aid, url, code, created in conn.execute(
-                "SELECT id, url, code, created_at FROM asked WHERE state = 'waiting' AND next_at <= now() "
+        for aid, url, code, created, link in conn.execute(
+                "SELECT id, url, code, created_at, link FROM asked WHERE state = 'waiting' AND next_at <= now() "
                 "ORDER BY next_at LIMIT 20").fetchall():
-            _check(conn, aid, url, code, created, now)
+            _check(conn, aid, url, code, created, now, link)
     return [_view(r) for r in conn.execute(f"SELECT {COLUMNS} FROM asked ORDER BY created_at DESC, id")]
 
 
@@ -364,7 +375,7 @@ def _mine_row(conn, ask_id) -> tuple:
         aid = uuid.UUID(str(ask_id))
     except ValueError:
         raise _gone() from None
-    row = conn.execute("SELECT url, code, state FROM asked WHERE id = %s", (aid,)).fetchone()
+    row = conn.execute("SELECT url, code, state, link FROM asked WHERE id = %s", (aid,)).fetchone()
     if row is None:
         raise _gone()
     return aid, *row
@@ -373,10 +384,10 @@ def _mine_row(conn, ask_id) -> tuple:
 def mine_drop(conn: psycopg.Connection, ask_id) -> None:
     """«Отозвать» a waiting request (the server closes it, when it answers) or «Убрать» an answered one."""
     from . import remote
-    aid, url, code, state = _mine_row(conn, ask_id)
+    aid, url, code, state, link = _mine_row(conn, ask_id)
     if state in ("waiting", "yes"):
         try:
-            remote.outside("POST", f"{url}/api/v1/asks/withdraw", {"code_hash": team.digest(code)})
+            _post(url, link, "withdraw", {"code_hash": team.digest(code)})
         except remote.RemoteError:
             pass                                     # no connection: the request runs out by itself in 30 days
     conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
@@ -384,10 +395,10 @@ def mine_drop(conn: psycopg.Connection, ask_id) -> None:
 
 def mine_connect(conn: psycopg.Connection, ask_id, *, agent: str, connect) -> dict:
     """«Подключить» after «вас приняли»: the ordinary join with the code kept here; the row goes."""
-    aid, url, code, state = _mine_row(conn, ask_id)
+    aid, url, code, state, link = _mine_row(conn, ask_id)
     if state == "waiting":                           # a click may ask at once, without waiting for the next look
         created = conn.execute("SELECT created_at FROM asked WHERE id = %s", (aid,)).fetchone()[0]
-        state = _check(conn, aid, url, code, created, datetime.now(timezone.utc))
+        state = _check(conn, aid, url, code, created, datetime.now(timezone.utc), link)
     if state != "yes":
         raise AskError("the request is not accepted", code="not_accepted", status=409)
     made = connect(url, code)
