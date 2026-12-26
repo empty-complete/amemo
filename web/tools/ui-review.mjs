@@ -5499,7 +5499,8 @@ const STORAGE = {
 };
 
 // tools/ui-review-parts.mjs runs the scenes in parts: REVIEW_LIST=<file> writes the names of the scenes there and
-// stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes the names it ran to ran.json
+// stops; REVIEW_SCENES=a,b runs only these (in their order here) and writes to ran.json the names it ran and the
+// names of all the scenes as the loop found them (a block that adds scenes after the list is then seen)
 if (process.env.REVIEW_LIST) {
   writeFileSync(process.env.REVIEW_LIST, JSON.stringify(Object.keys(scenes)));
   await browser.close();
@@ -5507,6 +5508,7 @@ if (process.env.REVIEW_LIST) {
 }
 const only = process.env.REVIEW_SCENES ? new Set(process.env.REVIEW_SCENES.split(",")) : null;
 const ran = [];
+const known = Object.keys(scenes);
 for (const [name, scene] of Object.entries(scenes)) {
   if (only && !only.has(name)) continue;
   ran.push(name);
@@ -5541,7 +5543,7 @@ write("layout-shift.json", {
   failures: layoutFailures,
 });
 if (textareaHeights) write("textarea-heights.json", { theme, viewport: viewportName, ...textareaHeights });
-if (only) write("ran.json", ran);
+if (only) write("ran.json", { ran, known });
 if (report.failed.length) {
   console.error(`не вышли сцены: ${report.failed.map((f) => f.scene).join(", ")}`);
   process.exitCode = 1;
