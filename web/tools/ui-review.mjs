@@ -36,7 +36,17 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review", "documents", "versions"]) {
+for (const feature of [
+  "team",
+  "keeper",
+  "chat",
+  "crystals",
+  "settings",
+  "review",
+  "documents",
+  "versions",
+  "live",
+]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
@@ -756,6 +766,93 @@ async function tagMocks(page, tags) {
       return json(route, { ...(await real.json()), local: true });
     },
   );
+}
+
+/** A cloud record in the editor with a shared text open (scenes 113-115): the stream brings Борис's question,
+ * «Вместе» answers it, and the next connection of the stream opens the room with his name; left: fields of a
+ * revision that could not join; revoked: the next letter is refused with 401. */
+async function sharedRoom(page, { left = [], revoked = false } = {}) {
+  const Y = await import("yjs");
+  const ref = await find("Проверить крепление мачты");
+  await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [ref] });
+  const record = ref.replace(/^atm:/, "");
+  const doc = new Y.Doc();
+  doc
+    .getText("body")
+    .insert(0, "Крепление мачты проверить после ветра 18 м/с.\nСверить болты нижнего пояса.");
+  const update = Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64");
+  const people = [
+    { uid: "u-me", name: "Я", n: 1, color: 0 },
+    { uid: "u-boris", name: "Борис Петров", n: 2, color: 3 },
+  ];
+  let answered = false;
+  let opened = false;
+  await page.route(
+    (url) => url.pathname.endsWith("/api/v1/live"),
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== "GET") {
+        const body = request.postDataJSON() ?? {};
+        if (body.type === "answer") {
+          answered = true;
+          return route.fulfill({ status: 200, json: { room: "room-1", key: "key-1" } });
+        }
+        if (body.type === "room.change" && revoked)
+          return route.fulfill({ status: 401, json: { title: "revoked", status: 401, code: "revoked" } });
+        return route.fulfill({ status: 204 });
+      }
+      if (opened) return route.abort(); // the room is open: the stream waits, the client tries again later
+      const crystals = new URL(request.url()).searchParams.getAll("crystal");
+      const events = [["tab", { tab: "t1" }]];
+      for (const crystal of crystals) {
+        events.push([
+          "hello",
+          {
+            crystal,
+            live: true,
+            open: true,
+            features: ["together"],
+            you: { uid: "u-me", name: "Я" },
+            editing: [],
+          },
+        ]);
+        if (!answered)
+          events.push([
+            "ask",
+            { crystal, record, conn: "c-boris", from: { uid: "u-boris", name: "Борис Петров" } },
+          ]);
+        else {
+          opened = true;
+          events.push([
+            "room.open",
+            {
+              crystal,
+              record,
+              room: "room-1",
+              update,
+              version: 1,
+              base: 1,
+              people,
+              you: 1,
+              held: {},
+              left,
+              fields: {},
+            },
+          ]);
+        }
+      }
+      const text = events.map(([e, d]) => `event: ${e}\ndata: ${JSON.stringify(d)}\n\n`).join("");
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: text });
+    },
+  );
+  await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+  await page.locator("h1").first().waitFor();
+  await page.keyboard.press("ControlOrMeta+e");
+  const strip = page.locator(".recsync.together").first();
+  await strip.getByRole("button", { name: t("live.together") }).click();
+  await strip.getByText("Борис Петров").waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(300);
+  return { strip };
 }
 
 async function fakeTeam(
@@ -3586,6 +3683,28 @@ const scenes = {
     await strip.waitFor();
     await page.waitForTimeout(300);
     await shot(page, "112-live-strip", { strip: await box(strip) });
+  },
+  // 113. the shared text (net-16): Борис asks, «Вместе», the room opens with his name in the line above the editor
+  async "113-together"(page) {
+    const { strip } = await sharedRoom(page);
+    await shot(page, "113-together", { strip: await box(strip) });
+  },
+  // 114. «Не вошло: 1» · «Показать»: a field of a revision saved outside the room that could not join it
+  async "114-left-out"(page) {
+    const { strip } = await sharedRoom(page, { left: [{ field: "label", revision: 7, by: "Вера" }] });
+    await strip.getByRole("button", { name: t("live.show") }).click();
+    await page.waitForTimeout(200);
+    await shot(page, "114-left-out", { strip: await box(strip) });
+  },
+  // 115. «Доступ закрыт, текст здесь» · «Скопировать» · «Скачать»: the next letter is refused (the token revoked),
+  // the text stays on the screen
+  async "115-access-ended"(page) {
+    const { strip } = await sharedRoom(page, { revoked: true });
+    await page.locator(".cm-content").first().click();
+    await page.keyboard.type(" и ещё");
+    await strip.getByText(t("live.closed")).waitFor();
+    await page.waitForTimeout(200);
+    await shot(page, "115-access-ended", { strip: await box(strip) });
   },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
   // before the first exchange, and a refused move that says why instead of vanishing
