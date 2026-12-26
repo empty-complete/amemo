@@ -16,6 +16,7 @@ import "./kinds.css";
 import { Check } from "../../ui/Check";
 import { Select } from "../../ui/Select";
 import { useKindVocab } from "../crystals/kindVocab";
+import { ONTOLOGY_LIBRARY, settingsWindow } from "../settings/store";
 
 type Draft = components["schemas"]["TemplateDraft"];
 const TYPES: FormField["type"][] = [
@@ -345,7 +346,12 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     <>
       {!d ? (
         <div className="drawer__body">
-          <p className="muted">{t("kinds.intro")}</p>
+          <p className="muted">
+            {t("kinds.intro")}{" "}
+            <Button size="sm" variant="ghost" onPress={() => settingsWindow.open(ONTOLOGY_LIBRARY)}>
+              {t("kinds.to_crystal")}
+            </Button>
+          </p>
           <ul className="kinds">
             {mine.map((x) => (
               <li key={x.code}>

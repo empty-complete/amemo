@@ -992,6 +992,7 @@
   "kinds": {
     "title": "My kinds",
     "intro": "Changes are turned on in “Crystal ontology”.",
+    "to_crystal": "Add to a crystal",
     "new": "Kind",
     "records_one": "{{count}} record",
     "records_few": "{{count}} records",

@@ -153,3 +153,13 @@ test("a deviation departs from a file: «Было» is the document", async ({ p
   expect(body.links).toContainEqual(expect.objectContaining({ rel: "supersedes", dst: `obj:${id}` }));
   expect(body.proposals[0].payload.about).toEqual([about]);
 });
+
+test("own kinds go into a crystal: «Добавить в кристалл» opens the wizard on the library", async ({
+  page,
+}) => {
+  await page.goto("./kinds");
+  await page.getByRole("link", { name: "Настроить шаблоны" }).click();
+  await page.getByRole("button", { name: "Добавить в кристалл" }).click();
+  const settings = page.getByRole("dialog", { name: "Настройки" });
+  await expect(settings.getByRole("button", { name: /Установленная библиотека заготовок$/ })).toBeVisible();
+});

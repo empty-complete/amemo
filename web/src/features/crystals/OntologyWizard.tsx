@@ -14,11 +14,20 @@ import "../keeper/catalyst-ui.css";
 
 type Choice = "core" | "research" | "project" | "library" | "import" | "git" | "rollback";
 
-export function OntologyWizard({ id, close }: { id: string; close: () => void }) {
+export function OntologyWizard({
+  id,
+  close,
+  start = "research",
+}: {
+  id: string;
+  close: () => void;
+  /** The way chosen first: «Мои виды» when the kinds page sends the person here. */
+  start?: Choice;
+}) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const state = useQuery({ queryKey: ["ontology", id], queryFn: () => ontology.state(id) });
-  const [choice, setChoice] = useState<Choice>("research");
+  const [choice, setChoice] = useState<Choice>(start);
   const [lock, setLock] = useState<File>();
   const [artifact, setArtifact] = useState<File>();
   const [git, setGit] = useState({ url: "", ref: "main", path: "ontology.json" });
