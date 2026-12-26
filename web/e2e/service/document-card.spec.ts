@@ -3,34 +3,35 @@
 // proposals («Принять», «Нет», «Принять все»), marks it right («Верно»). With the file gone the card offers the DOI as a
 // link, and nothing goes to doi.org before the press (П6.32). The PDF has no text: a text on its page would give the
 // card a title by pattern (lit-20), and the card would know more than the file name. A document keeps its authors
-// and the DOI under «Ещё поля».
+// and the DOI under «Ещё поля». The file lies outside the temporary folder: there amemo would hold its bytes, and a
+// file whose bytes amemo holds is here, so the card would never offer the link (e2e/service/documents.ts).
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
+import { addByPath, filesFolder, openDocument } from "./documents";
 
+// bytes of their own on each run: the same bytes added again join the card of the run before
 const pdf = () =>
   Buffer.from(
     "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
-      "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+      `3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n%${randomUUID()}\n`,
   );
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/;
 
 test("a card is read, corrected, takes proposals and is marked right; its DOI opens only on a press", async ({
   page,
 }) => {
-  const folder = mkdtempSync(join(tmpdir(), "amemo-card-"));
-  const file = join(folder, "wind-facade.pdf");
+  const name = `wind-facade-${randomUUID().slice(0, 6)}`;
+  const file = join(filesFolder("card"), `${name}.pdf`);
   writeFileSync(file, pdf());
   await page.goto("./documents");
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  await page.getByRole("link", { name: "wind-facade", exact: true }).click();
+  await addByPath(page, file);
+  await openDocument(page, name);
 
   // little is known: the file name is the title, «Черновик», «Известно только имя файла.»
-  await expect(page.getByRole("heading", { name: "wind-facade", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
   await expect(page.getByText("Черновик", { exact: true })).toBeVisible();
   await expect(page.getByText("Известно только имя файла.")).toBeVisible();
   await expect(page.getByRole("region", { name: "Файл" })).toBeVisible();
@@ -41,7 +42,7 @@ test("a card is read, corrected, takes proposals and is marked right; its DOI op
   await page.getByRole("button", { name: "Править" }).click();
   await page.getByLabel("Название").fill("Something else");
   await page.getByRole("button", { name: "Отмена" }).click();
-  await expect(page.getByRole("heading", { name: "wind-facade", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
 
   // the title; an author and the DOI under «Ещё поля»; an empty second author is removed by «Убрать»
   await page.getByRole("button", { name: "Править" }).click();
@@ -89,7 +90,7 @@ test("a card is read, corrected, takes proposals and is marked right; its DOI op
   await expect(page.getByText("Проверено", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Верно" })).toHaveCount(0);
 
-  // П6.32: the file is gone; the DOI is a link, and doi.org hears nothing until the press
+  // П6.32: the file is gone («Не найден»); the DOI is a link, and doi.org hears nothing until the press
   rmSync(file);
   const asked: string[] = [];
   page.context().on("request", (request) => {
@@ -97,6 +98,9 @@ test("a card is read, corrected, takes proposals and is marked right; its DOI op
   });
   await page.context().route("https://doi.org/**", (route) => route.fulfill({ body: "work" }));
   await page.reload();
+  await expect(
+    page.getByRole("region", { name: "Файл" }).getByText("Не найден", { exact: true }),
+  ).toBeVisible();
   const link = page.getByRole("link", { name: "https://doi.org/10.1234/wind.2019" });
   await expect(link).toBeVisible();
   expect(asked).toEqual([]);

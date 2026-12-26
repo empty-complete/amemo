@@ -14,6 +14,7 @@ import { Select } from "../../ui/Select";
 import { Outgoing } from "./Outgoing";
 import { PublishDocuments } from "./PublishDocuments";
 import { PublishFiles } from "./PublishFiles";
+import { PublishThere, thereOf } from "./PublishThere";
 import { publishTargets, useCrystalList } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -82,12 +83,15 @@ function Publish({
     enabled: !!into && mode === "hand" && hand.size > 0,
   });
   const p = seen.data;
+  // net-2: records whose version is there already go by «Отправить версию», the others are published
+  const there = thereOf(p, seen.error);
+  const going = refs.filter((r) => !there.some((x) => x.ref === r));
   const chain = p?.chain ?? [];
   const person = chain.some((r) => r.person);
   const effective: Mode | null = mode ?? (p ? (p.missing.length ? null : "only") : null);
   const missing = mode === "hand" ? (hand.size ? (check.data?.missing ?? []) : (p?.missing ?? [])) : [];
   const count =
-    effective === "only" ? refs.length : effective === "chain" ? refs.length + chain.length : chosen.length;
+    effective === "only" ? going.length : effective === "chain" ? going.length + chain.length : chosen.length;
   // the click carries the digest of the preview that was shown: a text changed since then is refused
   const digest =
     effective === "hand"
@@ -115,6 +119,7 @@ function Publish({
         : (p?.documents ?? []).filter((d) => !d.chain);
   const refused = outgoing.some((o) => o.refused.length > 0);
   const ready =
+    going.length > 0 &&
     !!crystal &&
     !!p &&
     !!effective &&
@@ -140,7 +145,7 @@ function Publish({
     try {
       const done = await remoteApi.publish(
         crystal.id,
-        effective === "hand" ? chosen : refs,
+        (effective === "hand" ? chosen : refs).filter((r) => !there.some((x) => x.ref === r)),
         effective === "chain",
         digest,
         mark,
@@ -197,6 +202,8 @@ function Publish({
             <p className="teamdlg__note" id={`${ids}-text`}>
               {t("team.publish.loading")}
             </p>
+          ) : seen.isError && there.length ? (
+            <PublishThere items={there} onLeave={onClose} />
           ) : seen.isError || !p ? (
             <RegionState
               state="error"
@@ -325,6 +332,7 @@ function Publish({
               )}
             </>
           )}
+          {p && <PublishThere items={there} onLeave={onClose} />}
           {p?.mark && marking && (
             <Checkbox className="teampub__pick" isSelected={mark} onChange={setMark}>
               <span className="teampub__box" aria-hidden="true">

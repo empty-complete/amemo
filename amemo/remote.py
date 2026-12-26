@@ -290,8 +290,10 @@ def _request(method: str, url: str, *, body: dict | None = None, token: str | No
                 problem = {}
             detail = problem.get("detail") or problem.get("title") or e.reason
             code = problem.get("code") if isinstance(problem.get("code"), str) else None
-            # окну нужны reason отказа identity_taken и срок Retry-After («Попробуйте завтра.»); другого не несём
+            # окну нужны reason отказа identity_taken, asked и срок Retry-After («Попробуйте завтра.»); другого не несём
             extra = {k: problem[k] for k in ("reason",) if isinstance(problem.get(k), str)}
+            if problem.get("asked") is True:          # net-14: the refused join waits as a request
+                extra["asked"] = True
             wait = e.headers.get("Retry-After") if e.headers else None
             if wait and wait.isdigit():
                 extra["retry_after"] = int(wait)

@@ -5,6 +5,11 @@
       "differs": "Другой текст",
       "compare": "Сравнить"
     },
+    "sum": {
+      "also": "Есть и в кристалле «{{crystal}}»: {{count}}",
+      "also_differ": "Текст другой: {{count}}",
+      "show": "Показать"
+    },
     "title": "Версии",
     "title_of": "Версии · {{label}}",
     "back": "К записи",

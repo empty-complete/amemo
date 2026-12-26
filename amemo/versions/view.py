@@ -378,7 +378,10 @@ def _record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: s
     family = {record_id, *merged}
     shown = [f for f in items if _shown_pair(f, seen)]
     if cloud_row:
-        mine = [f for f in shown if f.cloud is not None and f.cloud.atom == record_id]
+        # a pair whose own record was published into another cloud crystal sleeps (_home): not the own version here
+        # (read-8 import-second-7); that row is shown through the family, and «Вести свою версию» is offered again
+        mine = [f for f in shown if f.cloud is not None and f.cloud.atom == record_id
+                and not store.is_cloud(conn, f.own.crystal)]
         # the rows of other cloud crystals that are this record (atom_family): «Такой же текст», «Другой текст»,
         # «Одна запись», «Разные записи»; only rows the call may read
         kin = fam.members(conn, record_id)

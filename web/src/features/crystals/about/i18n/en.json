@@ -32,6 +32,8 @@
     "new_address": "New address",
     "address": "Address",
     "sign": "Sign",
-    "statement": "Statement"
+    "statement": "Statement",
+    "close_asks": "Requests by it: {{count}}",
+    "keep": "Keep"
   }
 }

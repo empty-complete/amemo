@@ -32,6 +32,8 @@
     "new_address": "Новый адрес",
     "address": "Адрес",
     "sign": "Подписать",
-    "statement": "Заявление"
+    "statement": "Заявление",
+    "close_asks": "Заявки по ней: {{count}}",
+    "keep": "Оставить"
   }
 }
