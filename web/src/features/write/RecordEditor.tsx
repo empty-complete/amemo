@@ -35,6 +35,7 @@ import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
+import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
@@ -223,6 +224,8 @@ export function RecordEditor(p: RecordEditorProps) {
   // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
   const [markKind] = useMentionKind();
   const kindNames = useKindVocab(p.crystal);
+  // the crystal the record is written to (useSubmit: the switcher's): «Уже есть» looks there; none chosen — everywhere
+  const { writeId } = useCrystal();
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(p.initial);
@@ -515,7 +518,7 @@ export function RecordEditor(p: RecordEditorProps) {
           {issues.label}
         </p>
       )}
-      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo} />}
+      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker
