@@ -183,16 +183,17 @@ def refresh_records(conn: psycopg.Connection, target: Target, record_ids) -> Non
     if not ids:
         return
     with conn.transaction():
+        # the crystal of a record is needed only for its names; a base before 0032 has no such column yet
+        names_ = _has_record_name(conn)
         current = {r[0]: r[1:] for r in conn.execute(
-            "SELECT c.atom_id, c.id, c.payload, c.content_hash, c.recorded_at, a.crystal FROM atom_current c "
-            "JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s)", (ids,)).fetchall()}
+            f"SELECT c.atom_id, c.id, c.payload, c.content_hash, c.recorded_at, {'a.crystal' if names_ else 'NULL'} "
+            "FROM atom_current c JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s)", (ids,)).fetchall()}
         # Personal memory has its own partition-aware retrieval. Rebuilding the generic search index must
         # never resurrect entries removed on consent withdrawal. Older schema versions have no registry.
         if current and conn.execute("SELECT to_regclass('catalyst_memory_item')").fetchone()[0]:
             for (atom,) in conn.execute("SELECT atom FROM catalyst_memory_item WHERE atom = ANY(%s)",
                                         (list(current),)).fetchall():
                 current.pop(atom, None)
-        names_ = _has_record_name(conn)
         if names_:
             conn.execute("DELETE FROM record_name WHERE record_id = ANY(%s)", (ids,))
         conn.execute("DELETE FROM search_code WHERE target = %s AND record_id = ANY(%s)", (target, ids))
