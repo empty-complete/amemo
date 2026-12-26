@@ -4443,6 +4443,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/far/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Кратко» (net-9): a page of the list of a topic of a crystal kept in brief, from its server (a click); nothing is kept. state: fresh, no_connection or closed. Only a person */
+        get: operations["listFarRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/records/{wire}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A record of a crystal kept in brief, from its server; the page is kept (at most 200 a crystal). kept=1 — only the kept page. A failed request shows the kept page with state no_connection, gone or closed. Only a person */
+        get: operations["getFarRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/records/{wire}/own": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Своя версия» from the kept page: links and sources that cannot be taken are named first — without sure, 409 left_out with links and sources, nothing written. Only a person */
+        post: operations["ownFarRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/recent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Недавние»: the kept pages of a crystal kept in brief, newest first; no request to the server. Only a person */
+        get: operations["listFarRecent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/far/objects/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A file of a source of a crystal kept in brief, from its server; not kept here. Only a person */
+        get: operations["getFarObject"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/search/far": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The crystals kept in brief a search in others would ask («Запрос увидят: …»), with their kept topics; no request. Only a person */
+        get: operations["farSearchNames"];
+        put?: never;
+        /** «Искать в других»: the query without its <private> parts to every crystal kept in brief (quiet=1, at most four at once, 10 s each); groups by crystal, a record that is here already is not repeated. Only a person */
+        post: operations["farSearch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/settings": {
         parameters: {
             query?: never;
@@ -5656,6 +5759,65 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        FarList: {
+            items: {
+                /** Format: uuid */
+                wire: string;
+                label?: string | null;
+                kind?: string | null;
+                recorded_at?: string | null;
+            }[];
+            next_cursor?: string | null;
+            total?: number | null;
+            /** @enum {string} */
+            state: "fresh" | "no_connection" | "closed" | "gone";
+        };
+        FarRecord: {
+            crystal: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            };
+            /** Format: uuid */
+            wire: string;
+            /** @description The record view of the server without open_items, usefulness, merge, distinct and versions */
+            page?: {
+                [key: string]: unknown;
+            } | null;
+            /** @enum {string} */
+            state: "fresh" | "kept" | "no_connection" | "gone" | "closed";
+            kept: boolean;
+            /** Format: date-time */
+            opened_at?: string | null;
+            /** @description The own version here, atm:<UUID> */
+            own?: string | null;
+        };
+        FarOwn: {
+            ref: string;
+            created: boolean;
+            status?: string | null;
+            answer?: string | null;
+            kind_changed?: string | null;
+        };
+        FarSearch: {
+            q: string;
+            groups: {
+                crystal: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                };
+                /** @enum {string} */
+                state: "fresh" | "no_connection" | "closed";
+                items: {
+                    /** Format: uuid */
+                    wire: string;
+                    label?: string | null;
+                    snippet?: string | null;
+                    kind?: string | null;
+                }[];
+            }[];
+        };
         LiveMessage: {
             /** @enum {string} */
             type: "beat" | "editing" | "ask" | "answer" | "room.join" | "room.resume" | "room.change" | "room.at" | "room.set" | "room.aware" | "room.freeze" | "room.leave";
@@ -6957,6 +7119,8 @@ export interface components {
         };
         /** @description The page of a crystal (net-8) */
         AboutPage: {
+            /** @description Kept in brief (net-9): connected, no copy here; topics and records are read by clicks */
+            brief?: boolean;
             crystal: {
                 id: string;
                 name: string;
@@ -14131,6 +14295,8 @@ export interface operations {
                 author?: components["parameters"]["AuthorScope"];
                 /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
                 crystal?: components["parameters"]["Crystal"];
+                /** @description A search of a crystal kept in brief (net-9): no retrieval row and no line of the query journal. An older server ignores it */
+                quiet?: "1";
             };
             header?: never;
             path?: never;
@@ -19602,6 +19768,211 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    listFarRecords: {
+        parameters: {
+            query?: {
+                tag?: string;
+                folder?: string;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarList"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFarRecord: {
+        parameters: {
+            query?: {
+                kept?: "1";
+            };
+            header?: never;
+            path: {
+                id: string;
+                wire: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarRecord"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    ownFarRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                wire: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    crystal?: string | null;
+                    /** @default false */
+                    sure?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description The own version was there */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarOwn"];
+                };
+            };
+            /** @description Made */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarOwn"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    listFarRecent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            wire: string;
+                            label?: string | null;
+                            /** Format: date-time */
+                            opened_at: string;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getFarObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    farSearchNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        crystals: {
+                            /** Format: uuid */
+                            id: string;
+                            name: string;
+                            topics: string[];
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    farSearch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    q: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FarSearch"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getTeamSettings: {
         parameters: {
             query?: never;
@@ -19986,6 +20357,12 @@ export interface operations {
                      * @default false
                      */
                     everywhere?: boolean;
+                    /**
+                     * @description «Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
+                     * @default full
+                     * @enum {string}
+                     */
+                    keep?: "full" | "brief";
                 };
             };
         };

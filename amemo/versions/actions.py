@@ -688,6 +688,57 @@ def own(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> dic
             "changeset_id": str(made[2]), "answer": str(answer_id), "status": final, "kind_changed": kind_changed}
 
 
+def own_far(conn: psycopg.Connection, crystal: uuid.UUID, wire: uuid.UUID, body: dict, page: Mapping, *, agent: str,
+            target=None, objects=None) -> dict:
+    """«Своя версия» of a record of a crystal kept in brief (net-9): an own record with the text taken from its kept
+    page (amemo.far.own_body), and the pair (mine, crystal, wire, cloud NULL, found own). The base is the taken
+    text, so what was not taken is not counted as removed by the person; the pair gets its cloud row when the
+    crystal is kept in full."""
+    _person(agent)
+    from .. import api, crystals
+    target = uuid.UUID(str(target)) if target else crystals.main_id(conn)
+    if target is None or store.is_cloud(conn, target):
+        raise VersionError("an own version goes into a personal crystal, not a cloud one", code="cloud_target")
+    crystals.require_active(conn, target)
+    status = "verified" if page.get("status") == "verified" else "needs_review"
+    with conn.transaction():
+        conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 17))", (f"own far {crystal} {wire} {target}",))
+        existing = conn.execute("SELECT p.mine, a.status FROM version_pair p JOIN atom a ON a.id = p.mine "
+                                "WHERE p.crystal = %s AND p.wire = %s AND a.crystal = %s AND a.status = ANY(%s) "
+                                "AND p.different IS NULL ORDER BY p.created_at LIMIT 1",
+                                (crystal, wire, target, list(store.LIVE))).fetchone()
+        if existing:
+            return {"ref": f"atm:{existing[0]}", "created": False, "status": existing[1], "kind_changed": None}
+        payload, kind_changed = api._copy_body(conn, body, target)
+        try:
+            done = api.submit(conn, objects, None, agent=agent,
+                              proposals=[{"target": "atom", "payload": payload}], crystal=str(target),
+                              reason=f"versions: own version of atm:{wire} of a crystal in brief",
+                              person_status=status, quotes="soft")
+        except api.CheckRejected as e:
+            raise VersionError(f"the text does not pass the check of its kind here: {e}", code="template_check",
+                               status=422) from None
+        mine = uuid.UUID(done["records"][0]["ref"].split(":", 1)[1])
+        if status == "needs_review":
+            from .. import review
+            review.enqueue(conn, done["records"][0]["ref"], "audit", agent=agent,
+                           note=f"An own version of atm:{wire} of a crystal in brief: the text there is not verified")
+        pair = store.make_pair(conn, mine, crystal, wire, None, "own")
+        made = conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (mine,)).fetchone()
+        keys = store.Keys(conn, crystal=crystal)
+        keys.prepare([body])
+        revision = page.get("revision_id")
+        try:
+            revision = uuid.UUID(str(revision)) if revision else None
+        except ValueError:
+            revision = None
+        answer_id = store.answer(conn, pair, "own", agent=agent, seen_key=keys.key(body), seen_revision=revision,
+                                 seen_body=body, mine_after=made[0], taken_revision=revision, taken_body=body)
+        final = conn.execute("SELECT status FROM atom WHERE id = %s", (mine,)).fetchone()[0]
+    return {"ref": f"atm:{mine}", "created": True, "answer": str(answer_id), "status": final,
+            "kind_changed": kind_changed}
+
+
 # --- send («Отправить мою версию»): the outgoing body of amemo/outgoing.py, a proposal on the server ---
 
 SEND_OFF = {"private_record": "private", "private_mark": "private", "personal_reference": "private",

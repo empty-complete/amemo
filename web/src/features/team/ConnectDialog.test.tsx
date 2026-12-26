@@ -87,6 +87,18 @@ test("прежнее имя — строки нет и everywhere не уход�
   expect(sent[0]).toMatchObject({ name: "anna", everywhere: false });
 });
 
+test("«Хранить: целиком · кратко»: выбрано «целиком», «кратко» уходит как keep brief", async () => {
+  const sent: Record<string, unknown>[] = [];
+  serve(SEEN, [], sent);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  expect(await screen.findByRole("radio", { name: ru.team.keep_full })).toBeChecked();
+  await userEvent.click(screen.getByRole("radio", { name: ru.team.keep_brief }));
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  await waitFor(() => expect(sent).toHaveLength(1));
+  expect(sent[0]).toMatchObject({ keep: "brief" });
+});
+
 test("ссылка из #open=: до «Продолжить» никуда не ходит, видно только имя сервера", async () => {
   const asked: string[] = [];
   serve(SEEN, asked);
