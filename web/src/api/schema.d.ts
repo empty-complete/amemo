@@ -657,6 +657,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Копии: 214 файлов, 3,1 ГБ»: copies in the store, one per fingerprint, and their size (lit-10b) */
+        get: operations["documentCopies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/documents/copies/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Before «Убрать копии»: how many go («Уберём 180.»), how many exist nowhere else («34 больше нигде нет.») and the drives the files stay on («Останутся на дисках: C:, D:.»); nothing is written (lit-10b) */
+        get: operations["documentCopiesPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/copies/remove": {
         parameters: {
             query?: never;
@@ -2565,6 +2599,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/defaults": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От AI», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server */
+        post: operations["crystalDefaultNames"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}": {
         parameters: {
             query?: never;
@@ -3630,6 +3681,40 @@ export interface paths {
         get: operations["getBase"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/outside": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Files a backup without «С файлами» leaves outside: the notice «Бэкап без файлов: 4 812.» (lit-10b) */
+        get: operations["backupOutside"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backups/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Сделать бэкап» from the screen, only the person: a full snapshot; with_files («С файлами», off by default) carries the files from their places, and after a restore they are copies (lit-10b) */
+        post: operations["backupSnapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9336,6 +9421,11 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
+            /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave */
+            already_there?: {
+                ref: string;
+                label: string;
+            }[];
         };
         OutgoingRecord: {
             record: string;
@@ -12130,6 +12220,12 @@ export interface components {
                 /** @description «Точно такие же, но записаны отдельно»: unpaired records with equal version keys */
                 equal: number;
             };
+            /** @description Pairs of document cards, compared in their wire form (lit-32, literature 10.9); they are not in counts. changed — «Документы: N изменено» (the cloud card gains by a merge by fields); newer — «Документы: N новее» (only the own card gains); look — «Нужно посмотреть: N» (both changed one field) */
+            documents?: {
+                changed: number;
+                newer: number;
+                look: number;
+            };
             stamp: string;
             /** Format: date-time */
             synced_at: string | null;
@@ -12142,7 +12238,7 @@ export interface components {
         };
         CrystalVersionsRun: {
             /** @enum {string} */
-            action: "update" | "merge_sets" | "pair_equal" | "later" | "stop";
+            action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";
             /**
              * @description stopped — «Остановить» was pressed; failed — the run ended on an error (what was written stays and can be undone)
              * @enum {string}
@@ -13389,6 +13485,55 @@ export interface operations {
                     "application/json": {
                         not_found: number;
                         changed: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCopies: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        files: number;
+                        bytes: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    documentCopiesPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        will: number;
+                        nowhere: number;
+                        drives: string[];
                     };
                 };
             };
@@ -17090,6 +17235,41 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    crystalDefaultNames: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    lang: "ru" | "en";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        renamed: {
+                            /** Format: uuid */
+                            id: string;
+                            from: string;
+                            to: string;
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     renameCrystal: {
         parameters: {
             query?: never;
@@ -19307,6 +19487,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Base"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    backupOutside: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        outside_files: number;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    backupSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    with_files?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        created_at: string;
+                        outside_files: number;
+                        carried: number;
+                        missing: number;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -24899,8 +25135,11 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @enum {string} */
-                    action: "update" | "merge_sets" | "pair_equal" | "later" | "stop";
+                    /**
+                     * @description send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp
+                     * @enum {string}
+                     */
+                    action: "update" | "merge_sets" | "pair_equal" | "send_cards" | "update_cards" | "later" | "stop";
                     /** @description CrystalVersions.stamp; required except for later and stop */
                     stamp?: string;
                 };

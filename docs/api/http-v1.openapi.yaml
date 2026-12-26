@@ -588,6 +588,22 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/copies:
+    get:
+      summary: "«Копии: 214 файлов, 3,1 ГБ»: copies in the store, one per fingerprint, and their size (lit-10b)"
+      operationId: documentCopies
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["files", "bytes"], "properties": {"files": {"type": "integer"}, "bytes": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /documents/copies/preview:
+    get:
+      summary: "Before «Убрать копии»: how many go («Уберём 180.»), how many exist nowhere else («34 больше нигде нет.») and the drives the files stay on («Останутся на дисках: C:, D:.»); nothing is written (lit-10b)"
+      operationId: documentCopiesPreview
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["will", "nowhere", "drives"], "properties": {"will": {"type": "integer"}, "nowhere": {"type": "integer"}, "drives": {"type": "array", "items": {"type": "string"}}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/copies/remove:
     post:
       summary: "«Убрать копии»: a work with a count and «Стоп»; each copy goes by the rule of «Убрать копию», a copy that exists nowhere else is counted as failed and stays (lit-10a)"
@@ -2638,6 +2654,28 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/defaults:
+    post:
+      tags: [write]
+      operationId: crystalDefaultNames
+      summary: "The language of the screen is known (start, the choice in Settings): a personal crystal whose name is still the default one of the other language (the main one, «Входящие», «От AI», «Каталист», with a number too) takes the name of this language. A changed name, a name taken by another crystal and a cloud copy stay; nothing goes into the journal. Only the person of this amemo. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, additionalProperties: false, required: [lang], properties: { lang: { type: string, enum: [ru, en] } } } } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [renamed]
+                properties:
+                  renamed:
+                    type: array
+                    items: { type: object, additionalProperties: false, required: [id, from, to], properties: { id: { type: string, format: uuid }, from: { type: string }, to: { type: string } } }
+        default: { $ref: "#/components/responses/Problem" }
   /crystals/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -3977,6 +4015,23 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Base" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /backups/outside:
+    get:
+      summary: "Files a backup without «С файлами» leaves outside: the notice «Бэкап без файлов: 4 812.» (lit-10b)"
+      operationId: backupOutside
+      tags: [maintenance]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["outside_files"], "properties": {"outside_files": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /backups/snapshot:
+    post:
+      summary: "«Сделать бэкап» from the screen, only the person: a full snapshot; with_files («С файлами», off by default) carries the files from their places, and after a restore they are copies (lit-10b)"
+      operationId: backupSnapshot
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"with_files": {"type": "boolean"}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["name", "created_at", "outside_files", "carried", "missing"], "properties": {"name": {"type": "string"}, "created_at": {"type": "string"}, "outside_files": {"type": "integer"}, "carried": {"type": "integer"}, "missing": {"type": "integer"}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /backups:
     get:
       tags: [base]
@@ -6939,7 +6994,7 @@ paths:
               type: object
               required: [action]
               properties:
-                action: { type: string, enum: [update, merge_sets, pair_equal, later, stop] }
+                action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop], description: "send_cards — «Отправить» of the line «Документы: N изменено»: the changed own cards leave as edits of the cloud cards in one request, only with a connection (409 needs_connection); update_cards — «Обновить» of «Документы: N новее»: the own cards take the fields of the cloud cards (lit-32). Neither needs stamp" }
                 stamp: { type: string, description: "CrystalVersions.stamp; required except for later and stop" }
       responses:
         "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalVersionsRun" } } } }
@@ -9768,6 +9823,10 @@ components:
           description: "Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true"
           items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
         server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
+        already_there:
+          type: array
+          description: "Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave"
+          items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }
 
     OutgoingRecord:
       type: object
@@ -12255,6 +12314,14 @@ components:
             look: { type: integer, minimum: 0, description: "«Нужно посмотреть»: both changed texts, no proven base, or retired there" }
             kept: { type: integer, minimum: 0 }
             equal: { type: integer, minimum: 0, description: "«Точно такие же, но записаны отдельно»: unpaired records with equal version keys" }
+        documents:
+          type: object
+          description: "Pairs of document cards, compared in their wire form (lit-32, literature 10.9); they are not in counts. changed — «Документы: N изменено» (the cloud card gains by a merge by fields); newer — «Документы: N новее» (only the own card gains); look — «Нужно посмотреть: N» (both changed one field)"
+          required: [changed, newer, look]
+          properties:
+            changed: { type: integer, minimum: 0 }
+            newer: { type: integer, minimum: 0 }
+            look: { type: integer, minimum: 0 }
         stamp: { type: string }
         synced_at: { type: [string, "null"], format: date-time }
         later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }
@@ -12265,7 +12332,7 @@ components:
       type: object
       required: [action, state, done, skipped, total, changeset_id]
       properties:
-        action: { type: string, enum: [update, merge_sets, pair_equal, later, stop] }
+        action: { type: string, enum: [update, merge_sets, pair_equal, send_cards, update_cards, later, stop] }
         state: { type: string, enum: [running, stopped, done, failed], description: "stopped — «Остановить» was pressed; failed — the run ended on an error (what was written stays and can be undone)" }
         done: { type: integer, minimum: 0 }
         skipped: { type: integer, minimum: 0, description: "Moved since the stamp, retired, or outside the template check" }

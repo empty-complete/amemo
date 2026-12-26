@@ -1434,6 +1434,8 @@ def row_of(f: PairFacts) -> str | None:
     s = f.state
     if s is None or s.kind in (state.Kind.DIFFERENT, state.Kind.OWN_RETIRED, state.Kind.OWN_ALONE):
         return None
+    if isinstance(f.own.payload, dict) and "bib" in f.own.payload and f.own.payload.get("kind") == "document":
+        return None                    # a document card: the lines «Документы» count it (card_sync, lit-32)
     if f.unproven and not s.quiet and s.kind != state.Kind.SAME:
         return "look"                  # an unproven base is asked about, never taken in bulk (loss-r4-2)
     if s.quiet:
@@ -1512,10 +1514,15 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
         mark = stamp(conn, cid, at, items)
     counts = dict.fromkeys(ROWS, 0)
     counts["same"] = plain
+    # pairs of document cards are compared in their wire form and counted by the lines «Документы» (lit-32): a
+    # change made by a machine never asks
+    from .. import card_sync
+    card_pairs = card_sync.pair_ids(conn, cid)
     for f in items:
-        row = row_of(f)
+        row = row_of(f) if f.pair.id not in card_pairs else None
         if row:
             counts[row] += 1
+    documents = card_sync.summary(conn, cid)
     counts["equal"] = len(equal_candidates(conn, cid))
     total = conn.execute("SELECT count(*) FROM atom WHERE crystal = %s AND status = ANY(%s)",
                          (cid, list(LIVE))).fetchone()[0]
@@ -1535,6 +1542,7 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
             "done": run.done if run is not None else 0, "total": total,
             "shared": plain + sum(1 for f in items if f.pair.different is None and f.cloud is not None),
             "counts": counts, "stamp": mark,
+            "documents": {k: documents[k] for k in ("changed", "newer", "look")},
             "synced_at": synced[0].isoformat() if synced and synced[0] else None,
             "later": later(conn, cid),
             # the running or the last run, readable after a reload until the next run or its undo (decision 14)
