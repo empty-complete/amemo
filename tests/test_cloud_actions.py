@@ -13,7 +13,7 @@ from amemo import api, sync
 from sync_support import doc
 from test_sync_service import PERSON, V1
 
-pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture local
+pytest_plugins = ["test_team_service", "sync_support", "test_sync_service"]   # the fixture member_app
 
 FOLDER = "Проекты"
 
@@ -39,33 +39,33 @@ def known_record_in_a_folder(two) -> uuid.UUID:
 
 # --- cloud-record-actions-local ---
 
-def test_a_known_cloud_record_is_filed_on_the_server(local, two):
+def test_a_known_cloud_record_is_filed_on_the_server(member_app, two):
     a, server = two["a"], two["server"]
     known_record_in_a_folder(two)
     record = rid(a.write(doc("Знает сервер")))
     a.exchange()
-    moved = local.patch(f"{V1}/records/atm:{record}/folder", json={"folder": FOLDER}, headers=PERSON)
+    moved = member_app.patch(f"{V1}/records/atm:{record}/folder", json={"folder": FOLDER}, headers=PERSON)
     assert moved.status_code == 200, moved.text
     assert folder_of(server, record) == FOLDER and folder_of(a.conn, record) == FOLDER
 
 
-def test_an_unsent_cloud_record_is_filed_at_home(local, two):
+def test_an_unsent_cloud_record_is_filed_at_home(member_app, two):
     a = two["a"]
     known_record_in_a_folder(two)
     a.transport.cut = True
     record = rid(a.write(doc("Не отправлена")))
-    moved = local.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": FOLDER}, headers=PERSON)
+    moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}"], "folder": FOLDER}, headers=PERSON)
     assert moved.status_code == 200, moved.text
     assert moved.json()["moved"][0]["done"] == "here" and folder_of(a.conn, record) == FOLDER
 
 
-def test_a_mixed_list_is_split_by_crystal_and_each_record_says_where(local, two):
+def test_a_mixed_list_is_split_by_crystal_and_each_record_says_where(member_app, two):
     a, server = two["a"], two["server"]
     known_record_in_a_folder(two)
     on_server = rid(a.write(doc("На сервере")))
     a.exchange()
     personal = rid(a.write(doc("Личная"), crystal=None))
-    moved = local.post(f"{V1}/records/move", json={"refs": [f"atm:{on_server}", f"atm:{personal}"],
+    moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{on_server}", f"atm:{personal}"],
                                                    "folder": FOLDER}, headers=PERSON)
     assert moved.status_code == 200, moved.text
     done = {m["ref"]: m["done"] for m in moved.json()["moved"]}
@@ -73,54 +73,54 @@ def test_a_mixed_list_is_split_by_crystal_and_each_record_says_where(local, two)
     assert folder_of(server, on_server) == FOLDER and folder_of(a.conn, personal) == FOLDER
 
 
-def test_without_a_connection_nothing_changes_at_home(local, two):
+def test_without_a_connection_nothing_changes_at_home(member_app, two):
     a = two["a"]
     known_record_in_a_folder(two)
     record = rid(a.write(doc("Без связи")))
     a.exchange()
     personal = rid(a.write(doc("Личная рядом"), crystal=None))
     a.transport.cut = True
-    moved = local.post(f"{V1}/records/move", json={"refs": [f"atm:{record}", f"atm:{personal}"],
+    moved = member_app.post(f"{V1}/records/move", json={"refs": [f"atm:{record}", f"atm:{personal}"],
                                                    "folder": FOLDER}, headers=PERSON)
     assert moved.status_code == 409 and moved.json()["code"] == "needs_connection", moved.text
     assert folder_of(a.conn, record) is None and folder_of(a.conn, personal) is None
 
 
-def test_a_member_files_only_into_folders_the_cloud_crystal_has(local, two):
+def test_a_member_files_only_into_folders_the_cloud_crystal_has(member_app, two):
     a = two["a"]
     record = rid(a.write(doc("Новая папка")))
     a.exchange()
-    moved = local.patch(f"{V1}/records/atm:{record}/folder", json={"folder": "Новая папка участника"},
+    moved = member_app.patch(f"{V1}/records/atm:{record}/folder", json={"folder": "Новая папка участника"},
                         headers=PERSON)
-    assert moved.status_code == 404 and moved.json()["code"] == "not_found", moved.text
+    assert moved.status_code == 404 and moved.json()["code"] == "folder_not_found", moved.text
 
 
-def test_a_known_cloud_record_goes_to_review_on_the_server(local, two):
+def test_a_known_cloud_record_goes_to_review_on_the_server(member_app, two):
     a, server = two["a"], two["server"]
     record = rid(a.write(doc("На проверку")))
     a.exchange()
-    sent = local.post(f"{V1}/review/enqueue", json={"ref": f"atm:{record}", "reason": "audit"}, headers=PERSON)
+    sent = member_app.post(f"{V1}/review/enqueue", json={"ref": f"atm:{record}", "reason": "audit"}, headers=PERSON)
     assert sent.status_code == 200, sent.text
     assert server.execute("SELECT 1 FROM review_item WHERE record_id = %s AND reason = 'audit'",
                           (record,)).fetchone() is not None
 
 
-def test_an_unsent_cloud_record_goes_to_review_at_home(local, two):
+def test_an_unsent_cloud_record_goes_to_review_at_home(member_app, two):
     a = two["a"]
     a.transport.cut = True
     record = rid(a.write(doc("На проверку без связи")))
-    sent = local.post(f"{V1}/review/enqueue", json={"ref": f"atm:{record}", "reason": "audit"}, headers=PERSON)
+    sent = member_app.post(f"{V1}/review/enqueue", json={"ref": f"atm:{record}", "reason": "audit"}, headers=PERSON)
     assert sent.status_code == 200, sent.text
     assert a.conn.execute("SELECT 1 FROM review_item WHERE record_id = %s AND reason = 'audit'",
                           (record,)).fetchone() is not None
 
 
-def test_a_batch_the_server_has_is_reverted_there(local, two):
+def test_a_batch_the_server_has_is_reverted_there(member_app, two):
     a, server = two["a"], two["server"]
     made = a.write(doc("Отменить пакет"))
     record, cs = rid(made), made["changeset_id"]
     a.exchange()
-    undone = local.post(f"{V1}/changesets/{cs}/revert", json={}, headers=PERSON)
+    undone = member_app.post(f"{V1}/changesets/{cs}/revert", json={}, headers=PERSON)
     assert undone.status_code == 200, undone.text
     from amemo import records
     assert server.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == records.REVERTED_STATUS
@@ -128,11 +128,11 @@ def test_a_batch_the_server_has_is_reverted_there(local, two):
         server.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0]
 
 
-def test_an_unsent_batch_is_reverted_at_home(local, two):
+def test_an_unsent_batch_is_reverted_at_home(member_app, two):
     a = two["a"]
     a.transport.cut = True
     made = a.write(doc("Отменить без связи"))
-    undone = local.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
+    undone = member_app.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
     assert undone.status_code == 200, undone.text
 
 
@@ -155,15 +155,15 @@ def test_a_link_the_server_has_is_not_withdrawn_and_says_why(two):
     assert a.conn.execute("SELECT retired_at FROM link WHERE id = %s", (link[0],)).fetchone()[0] is None
 
 
-def test_a_folder_with_cloud_records_is_renamed_on_the_server_only(local, two):
+def test_a_folder_with_cloud_records_is_renamed_on_the_server_only(member_app, two):
     known_record_in_a_folder(two)
-    renamed = local.patch(f"{V1}/folders/{FOLDER}", json={"path": "Другие проекты"}, headers=PERSON)
+    renamed = member_app.patch(f"{V1}/folders/{FOLDER}", json={"path": "Другие проекты"}, headers=PERSON)
     assert renamed.status_code == 409 and renamed.json()["code"] == "cloud_folder", renamed.text
 
 
 # --- move-out-of-cloud-rejected ---
 
-def test_a_rejected_cloud_record_moves_to_the_personal_crystal(local, two, monkeypatch):
+def test_a_rejected_cloud_record_moves_to_the_personal_crystal(member_app, two, monkeypatch):
     from amemo import numbering
     a = two["a"]
     monkeypatch.setattr(numbering, "NEW_N_MAX", 1)
@@ -173,32 +173,32 @@ def test_a_rejected_cloud_record_moves_to_the_personal_crystal(local, two, monke
     a.transport.cut = False
     a.exchange()
     assert a.conn.execute("SELECT state FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone()[0] == "rejected"
-    moved = local.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
     assert moved.status_code == 200, moved.text
     assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (record,)).fetchone()[0] == a.personal
 
 
-def test_an_unsent_cloud_record_moves_out_after_access_was_revoked(local, two):
+def test_an_unsent_cloud_record_moves_out_after_access_was_revoked(member_app, two):
     a = two["a"]
     a.transport.cut = True
     record = rid(a.write(doc("Доступ отозван")))
     sync.set_state(a.conn, sync.get(a.conn, "team").id, "revoked", "test: the token was revoked")
-    moved = local.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
     assert moved.status_code == 200, moved.text
 
 
-def test_a_record_the_server_has_is_not_moved_out_but_copied(local, two):
+def test_a_record_the_server_has_is_not_moved_out_but_copied(member_app, two):
     a = two["a"]
     record = rid(a.write(doc("Уже на сервере")))
     a.exchange()
-    moved = local.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
+    moved = member_app.post(f"{V1}/crystals/{a.personal}/atoms", json={"refs": [f"atm:{record}"]}, headers=PERSON)
     assert moved.status_code == 409 and moved.json()["code"] == "cloud_known", moved.text
 
 
-def test_a_record_goes_into_a_cloud_crystal_only_by_publishing(local, two):
+def test_a_record_goes_into_a_cloud_crystal_only_by_publishing(member_app, two):
     a = two["a"]
     personal = rid(a.write(doc("Личная"), crystal=None))
-    moved = local.post(f"{V1}/crystals/{a.crystal}/atoms", json={"refs": [f"atm:{personal}"]}, headers=PERSON)
+    moved = member_app.post(f"{V1}/crystals/{a.crystal}/atoms", json={"refs": [f"atm:{personal}"]}, headers=PERSON)
     assert moved.status_code == 409 and moved.json()["code"] == "publish_instead", moved.text
 
 

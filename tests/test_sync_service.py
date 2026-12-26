@@ -24,7 +24,7 @@ def _dsn(conn) -> str:
 
 
 @pytest.fixture
-def local(two, tmp_path, monkeypatch):
+def member_app(two, tmp_path, monkeypatch):
     """Своя служба участника a на его базе; любой обмен идёт его транспортом."""
     a = two["a"]
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: a.transport)
@@ -49,23 +49,23 @@ def test_crystals_show_the_exchange_of_a_connected_crystal(two):
     assert listed[a.personal]["remote"] is None
 
 
-def test_the_local_service_lists_and_exchanges(local, two):
+def test_the_local_service_lists_and_exchanges(member_app, two):
     a = two["a"]
     a.transport.cut = True
     a.write(doc("Через службу"))
     a.transport.cut = False
-    body = contract.check(local.get(f"{V1}/crystals"), "/crystals")
+    body = contract.check(member_app.get(f"{V1}/crystals"), "/crystals")
     team = next(c for c in body["crystals"] if c["id"] == str(a.crystal))
     assert team["remote"]["unsent"] == 1
-    done = local.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "now"}, headers=PERSON)
+    done = member_app.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "now"}, headers=PERSON)
     assert done.status_code == 200, done.text
-    after = local.get(f"{V1}/crystals").json()
+    after = member_app.get(f"{V1}/crystals").json()
     assert next(c for c in after["crystals"] if c["id"] == str(a.crystal))["remote"]["unsent"] == 0
 
 
-def test_disable_needs_confirmation_through_the_service(local, two):
+def test_disable_needs_confirmation_through_the_service(member_app, two):
     a = two["a"]
-    response = local.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "disable"}, headers=PERSON)
+    response = member_app.post(f"{V1}/crystals/{a.crystal}/sync", json={"action": "disable"}, headers=PERSON)
     assert response.status_code == 400 and response.json()["code"] == "confirm_required"
     assert sync.get(a.conn, "team").sync is True
 
@@ -85,9 +85,9 @@ def test_the_pause_grows_after_failures_and_is_capped():
     assert service_app.sync_delay(50) == service_app.SYNC_MAX
 
 
-def test_the_exchange_loop_stops_with_the_service(local):
+def test_the_exchange_loop_stops_with_the_service(member_app):
     """Служба с фоновым обменом закрывается без ожидания паузы (фикстура закрывает её после теста)."""
-    assert local.get("/health").status_code == 200
+    assert member_app.get("/health").status_code == 200
 
 
 def test_cli_remote_status_and_sync(two, tmp_path, capsys, monkeypatch):
