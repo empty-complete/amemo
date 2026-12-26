@@ -1,6 +1,7 @@
 // The page «Документы» (literature, lit-6, lit-8, lit-17a, lit-17b): every document in one list, «Добавить», files
-// dropped on the page, the filters and the search, the top lines, rows chosen for the selection bar. The rows come from GET /documents without offset (lit-15):
-// a card by its title, or a file without a card by its name, a page at a time by a cursor.
+// dropped on the page, the filters and the search, the top lines, rows chosen for the selection bar. The rows come
+// from GET /documents without offset (lit-15): a card by its title, or a file without a card by its name, a page at
+// a time by a cursor.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ComponentType, type DragEvent, useState } from "react";
@@ -27,10 +28,9 @@ const TOP = Object.entries(import.meta.glob<{ Top: ComponentType<TopProps> }>(".
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([path, m]) => ({ path, Top: m.Top }));
 
-// the actions under «Ещё», one file per part (plan, rule 3.2): actions/check.tsx is the first (lit-9)
-const ACTIONS = Object.entries(
-  import.meta.glob<{ default: ComponentType }>("./actions/*.tsx", { eager: true }),
-)
+// the actions under «Ещё», one file per part (plan, rule 3.2): more/check.tsx is the first (lit-9); actions/ is the
+// folder of the selection bar
+const ACTIONS = Object.entries(import.meta.glob<{ default: ComponentType }>("./more/*.tsx", { eager: true }))
   .sort(([a], [b]) => a.localeCompare(b))
   .map(([, m]) => m.default);
 
