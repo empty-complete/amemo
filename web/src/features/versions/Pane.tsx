@@ -176,25 +176,36 @@ export function Pane({
     void act(() => versionsApi.take(ownRef, node.id, own.head), t("versions.done.take"));
   };
   const fromCloud = line?.kind !== "own";
+  // the exposure of the crystal of the chosen dot; the opened record's only as a fallback (an own record)
+  const exposes = line?.exposes ?? view.versions?.exposes;
+  const [asked, setAsked] = useState<"take" | "own">("take");
+  const keepOwn = () => {
+    setBusy(true);
+    void versionsApi
+      .own(line?.ref ?? recordRef, node.id)
+      .then((made) => {
+        refreshVersions(qc, made.ref);
+        navigate({ to: "/atom/$ref", params: { ref: made.ref }, search: {} as never });
+      })
+      .catch((e) => setFailure(versionError(e, t)))
+      .finally(() => setBusy(false));
+  };
   const run = (c: Can) => {
     switch (c) {
       case "take":
-        if (fromCloud && needsExposure(view.versions?.exposes)) setAsking(true);
-        else take();
+        if (fromCloud && needsExposure(exposes)) {
+          setAsked("take");
+          setAsking(true);
+        } else take();
         return;
       case "merge":
         setStep({ kind: "merge" });
         return;
       case "own":
-        setBusy(true);
-        void versionsApi
-          .own(line?.ref ?? recordRef, node.id)
-          .then((made) => {
-            refreshVersions(qc, made.ref);
-            navigate({ to: "/atom/$ref", params: { ref: made.ref }, search: {} as never });
-          })
-          .catch((e) => setFailure(versionError(e, t)))
-          .finally(() => setBusy(false));
+        if (needsExposure(exposes)) {
+          setAsked("own");
+          setAsking(true);
+        } else keepOwn();
         return;
       case "send":
         setSending(true);
@@ -300,13 +311,14 @@ export function Pane({
           )}
           {asking ? (
             <Exposure
-              exposes={view.versions?.exposes}
-              crystal={cloudOf()?.crystal?.name ?? ""}
+              exposes={exposes}
+              crystal={line?.crystal?.name ?? cloudOf()?.crystal?.name ?? ""}
               busy={busy}
               onCancel={() => setAsking(false)}
               onOk={() => {
                 setAsking(false);
-                take();
+                if (asked === "own") keepOwn();
+                else take();
               }}
             />
           ) : (
@@ -359,6 +371,14 @@ export function Pane({
           crystal={cloud.crystal}
           head={node.id}
           onClose={() => setSending(false)}
+          // places both changed: the merge step with the cloud head, then sending
+          onMerge={() =>
+            navigate({
+              to: "/atom/$ref",
+              params: { ref: recordRef },
+              search: { view: "versions", at: cloud.head, step: "merge" } as never,
+            })
+          }
           onDone={(text) => onMoved({ text })}
         />
       )}

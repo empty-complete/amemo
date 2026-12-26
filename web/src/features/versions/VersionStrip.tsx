@@ -196,6 +196,7 @@ export function VersionStrip({
           crystal={o.crystal}
           head={view.revision_id ?? ""}
           onClose={() => setSending(false)}
+          onMerge={() => onVersions(o.head, "merge")}
           onDone={(text) => {
             onDone({ text });
             refreshVersions(qc, view.ref);

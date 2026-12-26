@@ -55,6 +55,7 @@ import { TitleProposal } from "./TitleProposal";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
 import { CreditAuthor } from "../../ui/Author";
+import { Exposure, needsExposure } from "../versions/Exposure";
 
 const SourceView = lazy(() => import("./SourceView"));
 const MergeDialog = lazy(() => import("./MergeDialog"));
@@ -266,6 +267,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const canOwn =
     !!session.data?.agent.startsWith("person:") &&
     (view.versions ? view.versions.can.own : !!team.remote && live && !!session.data?.can_write);
+  // the cloud text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
+  const [askOwn, setAskOwn] = useState(false);
   const ownVersion = async () => {
     try {
       const made = data(
@@ -462,7 +465,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "move") setMoving(true);
                     if (key === "crystal") setToCrystal(true);
                     if (key === "publish") setPublishing(true);
-                    if (key === "own-version") await ownVersion();
+                    if (key === "own-version") {
+                      if (needsExposure(view.versions?.exposes)) setAskOwn(true);
+                      else await ownVersion();
+                    }
                     if (key === "split" || key === "group") setDerived(key);
                     if (key === "merge") setMerging(true);
                     if (key === "deviation")
@@ -701,6 +707,17 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               }}
             />
           </Suspense>
+        )}
+        {askOwn && (
+          <Exposure
+            exposes={view.versions?.exposes}
+            crystal={view.crystal?.name ?? ""}
+            onCancel={() => setAskOwn(false)}
+            onOk={() => {
+              setAskOwn(false);
+              void ownVersion();
+            }}
+          />
         )}
         <Suspense fallback={null}>
           {publishing && (

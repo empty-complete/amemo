@@ -15,6 +15,7 @@ import ru from "./i18n/ru.json";
 import { MergeStep } from "./MergeStep";
 import { SendVersion } from "./SendVersion";
 import { stripShown } from "./VersionBar";
+import { VersionsView } from "./VersionsView";
 
 const V = ru.versions;
 const calls = (path: string) => versionsMock.calls.filter((c) => c.path === path);
@@ -463,4 +464,54 @@ test("after an answer the queue, its counters and every record are read again", 
   const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey[0]);
   for (const k of ["review-items", "review-item", "review-stats", "record", "versions"])
     expect(keys).toContain(k);
+});
+
+// --- the versions screen ---
+
+test("«Взять эту» on a cloud dot names the chats that read only my crystal, from the line of that dot", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "newer";
+  versionsMock.exposes = { chats: [{ id: "c1", name: "Рабочий чат" }], catalyst: false };
+  await renderWithApp(<VersionsView recordRef={VERSIONED} at={R.lab3} />, `/atom/${VERSIONED}`);
+  await user.click(await screen.findByRole("button", { name: V.act.take }));
+  expect(await screen.findByText(/Рабочий чат/)).toBeInTheDocument();
+  expect(calls("take")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: V.exposes_ok }));
+  await waitFor(() => expect(calls("take")).toHaveLength(1));
+});
+
+test("a revision the record does not have is said, not replaced by another text", async () => {
+  versionsMock.state = "newer";
+  await renderWithApp(<VersionsView recordRef={VERSIONED} atN={99} />, `/atom/${VERSIONED}`);
+  expect(await screen.findByText(V.not_here)).toBeInTheDocument();
+});
+
+test("sending with places both changed says «Сначала объедините.» and offers «Объединить»", async () => {
+  const user = userEvent.setup();
+  versionsMock.state = "apart_same";
+  const onMerge = vi.fn();
+  await renderWithApp(
+    <SendVersion
+      recordRef={VERSIONED}
+      crystal={LAB}
+      head={R.mine3}
+      onClose={() => {}}
+      onMerge={onMerge}
+      onDone={vi.fn()}
+    />,
+  );
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  expect(await within(dialog).findByText(V.send.blocked.places_open)).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: V.act.merge }));
+  expect(onMerge).toHaveBeenCalled();
+  expect(calls("send")).toHaveLength(0);
+});
+
+test("the send window prints the text that leaves", async () => {
+  versionsMock.state = "mine_newer";
+  await renderWithApp(
+    <SendVersion recordRef={VERSIONED} crystal={LAB} head={R.mine3} onClose={() => {}} onDone={vi.fn()} />,
+  );
+  const dialog = await screen.findByRole("dialog", { name: V.send.title });
+  expect(await within(dialog).findByText(V.send.text)).toBeInTheDocument();
 });
