@@ -113,6 +113,21 @@ def test_documents_pages_3_a_finished_set_leaves_the_bar_only_by_accept_or_put_a
     assert doc_jobs.view(kb) == [] and work.results(kb, other)["results"]    # «Убрать»: the answers stay
 
 
+def test_a_finished_set_stays_in_the_bar_after_later_jobs(kb, store, docs, net):
+    """documents-lookup-1: five later single look ups or other finished jobs pushed the set out of the bar of five."""
+    from datetime import datetime, timedelta, timezone
+    from amemo import copies
+    from amemo.ids import uuid7
+    ids, job = _answered_set(kb, store, docs)
+    for i in range(6):
+        work.one(kb, ids[i % 3], by=PERSON)
+        later = datetime.now(timezone.utc) + timedelta(seconds=i + 1)
+        kb.execute("INSERT INTO doc_job (id, kind, state, total, done, failed, params, by, started_at, finished_at) "
+                   "VALUES (%s, %s, 'done', 1, 1, 0, '{}', %s, %s, %s)", (uuid7(), copies.JOB, PERSON, later, later))
+    shown = doc_jobs.view(kb)
+    assert shown[0]["id"] == str(job) and all(j["kind"] != work.KIND for j in shown[1:])
+
+
 def test_a_set_with_a_card_that_is_gone_is_written_for_the_other_cards(kb, store, docs, net):
     """documents-pages-7: «Принять» stopped at the first card that was gone (404 for all), every press again."""
     ids, job = _answered_set(kb, store, docs)

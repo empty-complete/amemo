@@ -96,8 +96,9 @@ export function Lookup({
     mutationFn: async (chosen: Pick[]) =>
       data(await api.POST("/documents/lookup/apply", { body: { job: job ?? "", picks: chosen } })),
     onSuccess: (r) => {
-      // the open card reads its fields from ["record"] and its proposals from ["card-proposals"] (documents-pages-4)
-      for (const key of [["documents"], ["document-card"], ["record"], ["card-proposals"]])
+      // the open card reads its fields from ["record"] and its proposals from ["card-proposals"] (documents-pages-4);
+      // an accepted set leaves the bar (documents-lookup-1)
+      for (const key of [["documents"], ["document-card"], ["record"], ["card-proposals"], ["doc-jobs"]])
         void client.invalidateQueries({ queryKey: key });
       if (r.refused.length) {
         setRefused(r.refused);
