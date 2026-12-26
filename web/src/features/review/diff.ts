@@ -1,4 +1,5 @@
 // Пословное сравнение ревизий: LCS по словам (знаки препинания — отдельные токены, пробелы сохраняются).
+import { i18n } from "../../app/i18n";
 import { LANGS, type Lang, type LangString } from "../../ui/lang";
 
 export type Op = "same" | "del" | "add";
@@ -72,6 +73,103 @@ function langText(v: object, showSlots: boolean): string | null {
   return filled.map((x) => `${x}: ${s[x]}`).join("\n");
 }
 
+/** The word for a key of a record part (quote, page, unit…), in the language of the screen; field words otherwise. */
+function word(k: string): string {
+  return i18n.t(`review.part.${k}`, { defaultValue: i18n.t(`review.field.${k}`, { defaultValue: k }) });
+}
+
+const empty = (x: unknown) =>
+  x == null ||
+  x === "" ||
+  (Array.isArray(x) && !x.length) ||
+  (typeof x === "object" && !Object.keys(x).length);
+
+/** A value of a property: its name, then the amount or the bounds with the unit, then the rest (state, note,
+ * qualifiers). Recognised by `property` together with an amount, bounds or a value text. */
+function valueItem(o: Record<string, unknown>): string | null {
+  if (typeof o.property !== "string") return null;
+  const has = ["amount", "lower_bound", "upper_bound", "value_text"].some((k) => !empty(o[k]));
+  if (!has) return null;
+  const name = (o.label && typeof o.label === "object" ? langText(o.label, false) : null) || o.property;
+  const range =
+    !empty(o.lower_bound) || !empty(o.upper_bound) ? `${o.lower_bound ?? "…"}–${o.upper_bound ?? "…"}` : "";
+  const amount = [o.value_text, o.amount != null ? String(o.amount) : "", range]
+    .filter((x) => !empty(x))
+    .join(" ");
+  const head = `${name}: ${[amount, o.unit].filter((x) => !empty(x)).join(" ")}`;
+  const done = new Set(["property", "label", "amount", "lower_bound", "upper_bound", "value_text", "unit"]);
+  const rest = Object.entries(o)
+    .filter(([k, x]) => !done.has(k) && !empty(x))
+    .map(([k, x]) => `${word(k)}: ${inline(x)}`);
+  return rest.length ? `${head} (${rest.join("; ")})` : head;
+}
+
+/** One item in full on one line: its name first, then every other key that is not empty, nested parts included. */
+export function fullItem(v: unknown): string {
+  if (empty(v)) return "";
+  if (typeof v !== "object") return String(v);
+  if (Array.isArray(v)) return v.map(fullItem).filter(Boolean).join(", ");
+  const lang = langText(v as object, false);
+  if (lang !== null) return lang;
+  const o = v as Record<string, unknown>;
+  const value = valueItem(o);
+  if (value !== null) return value;
+  const headKey = ["label", "name", "title"].find((k) => !empty(o[k]));
+  // a head in several languages reads in the screen's language («Паспорт», not «ru: Паспорт»)
+  const headLang =
+    headKey && o[headKey] && typeof o[headKey] === "object" ? langText(o[headKey] as object, false) : null;
+  const head = headKey ? (headLang ?? inline(o[headKey])) : "";
+  const rest = Object.entries(o)
+    .filter(([k, x]) => k !== headKey && !empty(x))
+    .map(([k, x]) => `${word(k)}: ${inline(x)}`);
+  if (!head) return rest.join("; ");
+  return rest.length ? `${head} — ${rest.join("; ")}` : head;
+}
+
+/** A nested part on one line: a language text with all its languages, a list in brackets. */
+function inline(x: unknown): string {
+  if (Array.isArray(x)) return x.length > 1 ? `(${x.map(fullItem).join("; ")})` : fullItem(x[0]);
+  if (x && typeof x === "object") {
+    const t = langText(x, true);
+    if (t !== null) return t.replace(/\n/g, "; ");
+  }
+  return fullItem(x);
+}
+
+/** A value as a person reads it, never as JSON and never cut: an object as «word: value» lines, a list one whole
+ * item per line. What leaves the computer is printed with this, so nothing it binds is hidden. */
+export function readable(v: unknown): string {
+  if (empty(v)) return "";
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return v.map(fullItem).filter(Boolean).join("\n");
+  if (typeof v === "object") {
+    const t = langText(v as object, false);
+    if (t !== null) return t;
+    const o = v as Record<string, unknown>;
+    if (valueItem(o) !== null) return fullItem(o);
+    return Object.entries(o)
+      .filter(([, x]) => !empty(x))
+      .map(([k, x]) =>
+        Array.isArray(x) && x.length > 1
+          ? `${word(k)}:\n${x.map((i) => `  ${fullItem(i)}`).join("\n")}`
+          : `${word(k)}: ${inline(x)}`,
+      )
+      .join("\n");
+  }
+  return String(v);
+}
+
+/** Stable JSON: two items are equal only when their whole content is equal, whatever the order of keys. */
+export function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v && typeof v === "object")
+    return `{${Object.keys(v)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${stable((v as Record<string, unknown>)[k])}`)
+      .join(",")}}`;
+  return JSON.stringify(v ?? null);
+}
+
 const text = (v: unknown, showSlots = false): string => {
   if (v == null) return "";
   if (typeof v === "string") return v;
@@ -79,12 +177,24 @@ const text = (v: unknown, showSlots = false): string => {
     const t = langText(v, showSlots);
     if (t !== null) return t;
   }
-  return JSON.stringify(v);
+  return readable(v);
 };
+
+/** A list on both sides (tags, aliases, sources…): compared as a set of readable items. */
+const isList = (a: unknown, b: unknown) =>
+  (Array.isArray(a) || a == null) &&
+  (Array.isArray(b) || b == null) &&
+  (Array.isArray(a) || Array.isArray(b));
 
 export interface FieldChange {
   field: string;
+  /** Text and values: the words, marked. Empty for a set. */
   pieces: Piece[];
+  /** Sets (tags, aliases, sources, references): what was added and what was taken away. */
+  added?: string[];
+  removed?: string[];
+  /** A language slot or a property key. */
+  slot?: string | null;
 }
 
 const ORDER = [
@@ -100,22 +210,81 @@ const ORDER = [
   "sources",
 ];
 
-/** Только изменённые поля, в порядке, в котором их читает человек. */
+/** Только изменённые поля, в порядке, в котором их читает человек. Lists are sets: added and removed items. */
 export function fieldDiff(current: Payload, proposed: Payload): FieldChange[] {
   const keys = [...new Set([...Object.keys(current), ...Object.keys(proposed)])].filter((k) => k !== "ref");
   keys.sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
-  return keys
-    .map((field) => {
-      const a = current[field];
-      const b = proposed[field];
-      const showSlots =
-        typeof a === "object" &&
-        a !== null &&
-        typeof b === "object" &&
-        b !== null &&
-        LANGS.some((lang) => Object.hasOwn(a, lang) !== Object.hasOwn(b, lang));
-      return { field, a: text(a, showSlots), b: text(b, showSlots) };
-    })
-    .filter((x) => x.a !== x.b)
-    .map((x) => ({ field: x.field, pieces: wordDiff(x.a, x.b) }));
+  return keys.flatMap((field): FieldChange[] => {
+    const a = current[field];
+    const b = proposed[field];
+    if (isList(a, b)) {
+      // items are equal only when their whole content is; a changed item shows in full on both sides
+      const x = (a as unknown[] | undefined) ?? [];
+      const y = (b as unknown[] | undefined) ?? [];
+      const xs = new Set(x.map(stable));
+      const ys = new Set(y.map(stable));
+      const added = y.filter((v) => !xs.has(stable(v))).map(fullItem);
+      const removed = x.filter((v) => !ys.has(stable(v))).map(fullItem);
+      return added.length || removed.length ? [{ field, pieces: [], added, removed }] : [];
+    }
+    const showSlots =
+      typeof a === "object" &&
+      a !== null &&
+      typeof b === "object" &&
+      b !== null &&
+      LANGS.some((lang) => Object.hasOwn(a, lang) !== Object.hasOwn(b, lang));
+    if (stable(a) === stable(b)) return [];
+    const ta = text(a, showSlots);
+    const tb = text(b, showSlots);
+    // a difference the words do not show (a type, a hidden key) is shown as the data itself
+    return ta === tb
+      ? [{ field, pieces: wordDiff(stable(a), stable(b)) }]
+      : [{ field, pieces: wordDiff(ta, tb) }];
+  });
+}
+
+type ServiceChange = {
+  field: string;
+  slot?: string | null;
+  kind: "text" | "set" | "value" | "refs" | "sources";
+  from?: string | null;
+  to?: string | null;
+  added: { label: string }[];
+  removed: { label: string }[];
+};
+
+/** The service's readable comparison (versions): text and values are marked by words here, sets come as they are. */
+export function fromServiceChanges(changes: ServiceChange[]): FieldChange[] {
+  return changes.map((c) =>
+    c.kind === "text" || c.kind === "value"
+      ? { field: c.field, slot: c.slot ?? null, pieces: wordDiff(c.from ?? "", c.to ?? "") }
+      : {
+          field: c.field,
+          slot: c.slot ?? null,
+          pieces: [],
+          added: c.added.map((x) => x.label),
+          removed: c.removed.map((x) => x.label),
+        },
+  );
+}
+
+/** Paragraphs of a marked text: a paragraph is unchanged when all its pieces are the same on both sides. */
+export function paragraphs(pieces: Piece[]): { pieces: Piece[]; same: boolean }[] {
+  const out: { pieces: Piece[]; same: boolean }[] = [{ pieces: [], same: true }];
+  for (const p of pieces) {
+    const parts = p.op === "same" ? p.text.split(/(\n\s*\n)/) : [p.text];
+    parts.forEach((part, i) => {
+      if (p.op === "same" && i % 2 === 1) {
+        // the break between paragraphs closes the current one
+        (out[out.length - 1] as { pieces: Piece[] }).pieces.push({ text: part, op: "same" });
+        out.push({ pieces: [], same: true });
+        return;
+      }
+      if (!part) return;
+      const cur = out[out.length - 1] as { pieces: Piece[]; same: boolean };
+      cur.pieces.push({ text: part, op: p.op });
+      if (p.op !== "same") cur.same = false;
+    });
+  }
+  return out.filter((x) => x.pieces.length);
 }

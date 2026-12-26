@@ -333,8 +333,11 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                  statuses: Iterable[str] | None = None, tag: str | Iterable[str] | None = None,
                  about: str | None = None, nested: bool = True, target: Target | None = None,
                  limit: int = 50, cursor: str | None = None, lang: str | None = None, author: str | None = None,
-                 owner: str | None = None, crystal: uuid.UUID | None = None, with_credit: bool = False) -> dict:
-    """Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
+                 owner: str | None = None, crystal: uuid.UUID | None = None, with_credit: bool = False,
+                 ids: Iterable[uuid.UUID] | None = None) -> dict:
+    """ids — only these records (the rows of a summary of versions, api._version_list); the other filters add up.
+
+    Сводки записей для списка (панель папок, «Все записи»): новые сверху, страницами по курсору.
 
     author — all / mine / agents / keeper / ai relative to owner (amemo.authorship): writer of the current text, in the query
     itself, so the page and total count only the records of that scope. crystal — id кристалла (amemo.crystals):
@@ -407,6 +410,9 @@ def list_records(conn: psycopg.Connection, *, folder: str | None = None, kinds: 
                     return dict(_EMPTY)
         params |= {"about": about_id, "object": source_id}
         revision_where = {"atom": _revision_filters("atom", tag, about_id, source_id, crystal=crystal is not None)}
+        if ids is not None:
+            revision_where["atom"].append("r.atom_id = ANY(%(ids)s::uuid[])")
+            params["ids"] = [str(i) for i in ids]
         for t, where in revision_where.items():
             authorship.scope_condition(conn, t, f"r.{t}_id", author, owner, where, params)
         targets = ["atom"]

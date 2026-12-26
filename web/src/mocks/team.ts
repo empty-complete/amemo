@@ -347,7 +347,50 @@ export const handlersTeam = [
       records: refs.map((r) => ({ ref: r, label: r, kind: "document", person: false })),
       missing: team.chain.filter((c) => wanted.has(c.ref)),
       chain: team.chain.filter((c) => !chosen.has(c.ref)),
-      outgoing: [],
+      outgoing: [...refs, ...team.chain.filter((c) => !chosen.has(c.ref)).map((c) => c.ref)].map((ref, i) => {
+        const row = team.chain.find((c) => c.ref === ref);
+        const first = i === 0;
+        return {
+          record: ref,
+          revision: null,
+          body: {
+            kind: row?.kind ?? "note",
+            label: { ru: row?.label ?? "Погрешность" },
+            text: { ru: "Ветер 7 м/с." },
+          },
+          removed: first ? ["provenance.import_path"] : [],
+          refused: row?.person ? ["person_record"] : [],
+          new_tags: first ? ["мачта"] : [],
+          files: first
+            ? [
+                {
+                  object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
+                  name: "паспорт.pdf",
+                  kind: "file",
+                  media_type: "application/pdf",
+                  url: "https://example.org/passport",
+                  retrieved_at: null,
+                },
+              ]
+            : [],
+          links: first
+            ? [
+                {
+                  rel: "see_also",
+                  target: "atm:p3",
+                  label: "Площадка",
+                  note: "после бури",
+                  qualifiers: { скорость: "7 м/с" },
+                  confidence: null,
+                },
+              ]
+            : [],
+          mentions: first ? [{ ref: "atm:p9", label: "Мой черновик", how: "title" }] : [],
+          mentions_total: first ? 3 : 0,
+          references: [],
+          digest: `sha256:${ref}`,
+        };
+      }),
       digest: `sha256:${[...refs].sort().join(",")}`,
       digest_with_links: `sha256:links:${[...refs].sort().join(",")}`,
     });

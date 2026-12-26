@@ -66,7 +66,10 @@ def take(kb, mine, rev):
 def merge_all(kb, mine, rev, pick="mine"):
     preview = actions.merge_preview(kb, ref(mine), {"with": str(rev)}, agent=PERSON)
     choices = [{"id": p["id"], "take": pick} for p in preview["places"]]
-    return actions.merge(kb, ref(mine), {"with": str(rev), "heads": preview["heads"], "digest": preview["digest"],
+    chosen = actions.merge_preview(kb, ref(mine), {"with": str(rev), "choices": choices, "digest": preview["digest"]},
+                                   agent=PERSON) if choices else preview
+    return actions.merge(kb, ref(mine), {"with": str(rev), "heads": preview["heads"],
+                                         "digest": chosen["result"]["digest"],
                                          "choices": choices}, agent=PERSON)
 
 
@@ -236,7 +239,8 @@ def test_loss_r4_6_a_merge_after_keep_in_another_window_is_refused(kb):
     actions.keep(kb, ref(mine), {"with": str(c2)}, agent=PERSON)             # the second window
     answers = len(facts_in(kb, mine, lab).answers)
     with pytest.raises(VersionError) as e:
-        actions.merge(kb, ref(mine), {"with": str(c2), "heads": preview["heads"], "digest": preview["digest"],
+        actions.merge(kb, ref(mine), {"with": str(c2), "heads": preview["heads"],
+                                      "digest": preview["result"]["digest"],
                                       "choices": []}, agent=PERSON)
     assert e.value.code == "version_moved"
     assert len(facts_in(kb, mine, lab).answers) == answers and text(kb, mine) == "A\n\nX"
