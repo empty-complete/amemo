@@ -71,7 +71,9 @@ class TeamError(ValueError):
 
     STATUS = {"not_initialised": 409, "invitation_invalid": 403, "identity_taken": 409, "identity_mismatch": 409,
               "last_admin": 409, "not_found": 404, "bad_request": 400, "forbidden": 403, "used": 409,
-              "owner": 409, "too_many": 429, "hidden_character": 400}
+              "owner": 409, "too_many": 429, "hidden_character": 400,
+              # вход по ключу (net-10, amemo/key_join.py)
+              "key_refused": 403, "restored": 409, "too_large": 413, "proof_invalid": 400}
 
     def __init__(self, message: str, *, code: str, extra: dict | None = None):
         super().__init__(message)
@@ -387,9 +389,14 @@ def pass_on(conn: psycopg.Connection) -> bool:
     return bool(row and row[0] == "true")
 
 
-def team_settings(conn: psycopg.Connection) -> dict:
+def team_settings(conn: psycopg.Connection, *, admin: bool = False) -> dict:
+    """«Приглашают»; администратору ещё held — сервер восстановлен из копии и ждёт «Впустить» (net-10)."""
     _require(conn)
-    return {"pass_on": pass_on(conn)}
+    out: dict = {"pass_on": pass_on(conn)}
+    if admin:
+        from . import key_join
+        out["held"] = key_join.held(conn)
+    return out
 
 
 def set_pass_on(conn: psycopg.Connection, on, *, actor: uuid.UUID | None, address: str | None = None,

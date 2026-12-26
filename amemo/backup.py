@@ -812,7 +812,7 @@ def _read_snapshot(root: Path) -> tuple[dict, Path]:
 # Восстановление
 
 
-def _quiesce(conn: psycopg.Connection) -> dict:
+def _quiesce(conn: psycopg.Connection, copied_at=None) -> dict:
     """Make the automatic work a copy caught in flight inert; the owner's decisions and all history stay.
 
     A restored vault is a new place: the runner, the agent processes and their secrets of the copied moment do not
@@ -872,6 +872,12 @@ def _quiesce(conn: psycopg.Connection) -> dict:
         if present("invitation"):
             done["invitation"] = conn.execute(
                 "UPDATE invitation SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()").rowcount
+        # net-10: members come back by key only after the administrator checked them and pressed «Впустить»
+        # (amemo team admit); until then a login by key answers restored
+        if present("member"):
+            from . import key_join
+            if key_join.hold(conn, copied_at):
+                done["held"] = 1
     return done
 
 
@@ -969,7 +975,7 @@ def restore(source: Path, dsn: str, *, objects_root: Path | None = None, held: P
         else:
             _restore_via_sql(pg_restore, psql, manifest.parent / dump["file"], conninfo, env, password)
         with psycopg.connect(dsn, autocommit=True) as conn:
-            quiesced = _quiesce(conn)            # first: even a restore that fails the check below hands over nothing live
+            quiesced = _quiesce(conn, dump.get("created_at"))   # first: even a restore that fails the check below hands over nothing live
             facts = _facts(conn, extended_counts=dump.get("counts_version", 1) >= 2)
             for key in ("base_id", "migrations", "counts"):
                 if facts[key] != dump[key]:

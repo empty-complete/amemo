@@ -95,6 +95,31 @@ def test_the_second_computer_joins_each_crystal_and_one_refusal_does_not_stop_th
     assert identity.show(kb, PERSON)["name"] == "Анна Новая"      # the uid of the link is this one: its name too
 
 
+def test_a_crystal_without_a_code_joins_by_the_key_of_this_computer(kb, monkeypatch):
+    """net-10: a second computer that holds the key joins the crystals the link names without a code (or with a spent
+    one) by key; their addresses count as given now (key_join.offer)."""
+    from amemo import key_join, keyfile
+
+    me = identity.show(kb, PERSON)
+    monkeypatch.setattr(keyfile, "_own", lambda conn: ("id-of-anna", uuid.UUID(me["uid"])))
+    crystals = [{"url": "https://c.example", "crystal": str(uuid.uuid4()), "name": "C"},
+                {"url": "https://d.example", "crystal": str(uuid.uuid4()), "name": "D", "code": "spent"}]
+    keyed = []
+
+    def one(url, code, uid):
+        raise remote.RemoteError("spent", code="invitation_invalid", status=403)
+
+    def by_key(url, crystal):
+        assert key_join.offered(url, crystal) == me["uid"]
+        keyed.append(url)
+        return {"name": url[8:9]}
+
+    done = pair.connect(kb, _link({"v": 1, "uid": me["uid"], "name": me["name"], "crystals": crystals}),
+                        agent=PERSON, connect_one=one, key_one=by_key)
+    assert keyed == ["https://c.example", "https://d.example"]
+    assert [r["state"] for r in done["crystals"]] == ["connected", "connected"]
+
+
 def test_a_fresh_second_computer_takes_the_id_of_the_link_and_a_server_naming_another_person_is_refused(
         kb, monkeypatch):
     """The real api.remote_connect: the base here has its own fresh id, the device invitation names the id of the

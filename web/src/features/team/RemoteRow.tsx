@@ -6,7 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Suspense, useRef, useState } from "react";
 import { Link } from "react-aria-components";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { refreshTeam, remoteApi } from "../../api/queries/team";
 import { desktop, openLink } from "../../ui/desktop";
 import { IconButton, Tip } from "../../ui/IconButton";
@@ -52,6 +52,33 @@ export function RemoteRow({
   const state = linkState(remote);
   const stopped = STOPPED.includes(state);
   const steps = nextStep(t, state, remote);
+
+  // «Подключить» (net-10): the login by key at the remembered address; a refusal opens the connect window — a link
+  // from the administrator is needed then
+  const byKey = async () => {
+    setBusy(true);
+    setFailure("");
+    try {
+      await remoteApi.key(crystal.id);
+      onStatus(t("team.synced"));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : undefined;
+      if (code === "key_refused" || code === "address_unknown" || code === "no_key") setReconnecting(true);
+      else setFailure(errorText(e, t("region.offline")));
+    } finally {
+      setBusy(false);
+      refreshTeam(qc);
+    }
+  };
+  const keyed = person && (state === "detached" || state === "revoked") && remote.key !== "closed";
+  const line =
+    remote.key === "restored" && state === "revoked"
+      ? t("team.restored")
+      : remote.key === "closed" && state === "revoked"
+        ? t("team.access_closed")
+        : state === "detached"
+          ? t("team.not_connected")
+          : [t(`team.state.${state}`), ...steps].join(" ");
 
   const run = async (body: Parameters<typeof remoteApi.sync>[1], done: string) => {
     setBusy(true);
@@ -201,7 +228,7 @@ export function RemoteRow({
       )}
       {(steps.length > 0 || state !== "in_sync") && (
         <div className="teamrow__do" data-state={state}>
-          <p>{[t(`team.state.${state}`), ...steps].join(" ")}</p>
+          <p>{line}</p>
           {state === "conflict" && <RawDetails text={remote.error} />}
           {person && state === "partial" && remote.lost > 0 && (
             <Button
@@ -225,7 +252,13 @@ export function RemoteRow({
               {t("team.do.adopt_ontology")}
             </Button>
           )}
-          {person && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
+          {keyed && (
+            <Button size="sm" variant="ghost" isPending={busy} onPress={() => void byKey()}>
+              <Icon name="link" />
+              {t("team.connect_do")}
+            </Button>
+          )}
+          {person && !keyed && ["other_server", "history_changed", "revoked", "detached"].includes(state) && (
             <Button size="sm" variant="ghost" onPress={() => setReconnecting(true)}>
               <Icon name="link" />
               {t("team.reconnect")}

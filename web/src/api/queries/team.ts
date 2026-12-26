@@ -23,6 +23,9 @@ const path = (id: string) => ({ params: { path: { id } } });
 export const remoteApi = {
   /** «Добавить компьютер» on the second computer: every crystal of the link amemo-add:…, a row for each (net-10). */
   pair: async (link: string) => data(await api.POST("/remotes/pair", { body: { link } })),
+  /** «Подключить» for a crystal of this base without a connection: the login by key (net-10). */
+  key: async (crystal: string) =>
+    data(await api.POST("/crystals/{id}/remote/key", { params: { path: { id: crystal } } })),
   /** What the invitation gives; the code is not spent. */
   preview: async (url: string, code: string) =>
     data(await api.POST("/remotes/preview", { body: { url, code } })),

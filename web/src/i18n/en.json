@@ -1806,7 +1806,12 @@
       "other_file": "This is another file.",
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
-      "asks_off": "Requests are not accepted"
+      "asks_off": "Requests are not accepted",
+      "key_refused": "A link from the administrator is needed.",
+      "restored": "The server was restored and waits for the administrator.",
+      "proof_invalid": "The signature was not accepted, update amemo.",
+      "address_unknown": "Paste the link again.",
+      "no_key": "There is no key on this computer."
     }
   },
   "roles": {
@@ -2584,7 +2589,11 @@
       "last_admin": "The last administrator. Make another one first."
     },
     "unfinished": "The connection is not finished. Nothing was sent.",
-    "finish": "Finish"
+    "finish": "Finish",
+    "not_connected": "Not connected",
+    "connect_do": "Connect",
+    "access_closed": "Access closed",
+    "restored": "The server was restored and waits for the administrator."
   },
   "connections": {
     "title": "Connections",
