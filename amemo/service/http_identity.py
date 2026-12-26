@@ -59,6 +59,15 @@ async def _run(request: Request, what: str, operation):
     return await run_in_threadpool(run)
 
 
+def _whole(conn, agent: str, result: dict) -> dict:
+    """Ответ по схеме Identity: uid, name и agent человека поверх полей ключа (и у `identity` ответа «Ввести»)."""
+    if "case" in result:                       # ответ «Ввести»: name в нём — имя из файла, не трогаем
+        if "identity" not in result:
+            return result
+        return {**result, "identity": {**identity.show(conn, agent), **result["identity"]}}
+    return {**identity.show(conn, agent), **result}
+
+
 def fields(conn, agent: str, state) -> dict:
     """Новые поля GET /identity (http_v1.get_identity): id, key, was, waiting, computers, asks."""
     uid = identity.ensure(conn, agent)
@@ -66,7 +75,7 @@ def fields(conn, agent: str, state) -> dict:
         return keyfile.view(conn, state, uid)
     except keyfile.KeyfileError:
         return {"id": None, "shown": None, "key": {"state": "no_work", "saved": None}, "was": [], "waiting": [],
-                "computers": [], "asks": []}
+                "computers": [], "asks": [], "personal": 0}
 
 
 async def open_window(request: Request) -> JSONResponse:
@@ -80,7 +89,7 @@ async def open_window(request: Request) -> JSONResponse:
 
 async def make(request: Request) -> JSONResponse:
     """«Сделать»: ключ человека из `none`."""
-    result = await _run(request, "making a private key", lambda c, s, a, u, n: keyfile.make(c, s, u))
+    result = await _run(request, "making a private key", lambda c, s, a, u, n: _whole(c, a, keyfile.make(c, s, u)))
     return JSONResponse(result, headers=NO_STORE)
 
 
@@ -108,7 +117,7 @@ async def saved(request: Request) -> JSONResponse:
     if document is None:
         raise problems.Problem(409, "not_saved", "save the file first")
     result = await _run(request, "saving the private key",
-                        lambda c, s, a, u, n: keyfile.saved(c, s, u, document, body.get("password")))
+                        lambda c, s, a, u, n: _whole(c, a, keyfile.saved(c, s, u, document, body.get("password"))))
     windows.spend(body["window"])
     return JSONResponse(result, headers=NO_STORE)
 
@@ -144,9 +153,9 @@ async def enter(request: Request) -> JSONResponse:
     windows = _windows(request)
     _window(request, body, "enter")
     yes = body.get("yes") is True
-    result = await _run(request, "entering a private key", lambda c, s, a, u, n: keyfile.enter(
+    result = await _run(request, "entering a private key", lambda c, s, a, u, n: _whole(c, a, keyfile.enter(
         c, s, a, u, body.get("opener"), own=body.get("own"), yes=yes, without=body.get("without") is True,
-        quiet=body.get("quiet") is True))
+        quiet=body.get("quiet") is True)))
     if yes:
         windows.spend(body["window"])
     return JSONResponse(result, headers=NO_STORE)
@@ -159,7 +168,8 @@ async def new(request: Request) -> JSONResponse:
     windows = _windows(request)
     _window(request, body, "new")
     stolen = body.get("stolen") is True
-    result = await _run(request, "making a new private key", lambda c, s, a, u, n: keyfile.renew(c, s, u, stolen))
+    result = await _run(request, "making a new private key",
+                        lambda c, s, a, u, n: _whole(c, a, keyfile.renew(c, s, u, stolen)))
     windows.spend(body["window"])
     return JSONResponse(result, headers=NO_STORE)
 

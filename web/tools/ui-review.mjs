@@ -26,6 +26,7 @@ if (!device) throw new Error(`нет размера окна ${viewportName}: ${
 if (!["light", "dark"].includes(theme)) throw new Error(`нет темы ${theme}: light, dark`);
 const phone = viewportName === "phone";
 const TIMEOUT = 15_000;
+const KEY_PASSWORD = "липа-Кедр-47-ольха"; // the password of the sample key in scenes 81 and 82
 
 const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
 // Include the dictionaries that load when their respective panels open.
@@ -40,6 +41,13 @@ for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(
+    readFileSync(join(here, "..", "src", "features", "settings", "identity", "i18n", "ru.json"), "utf8"),
+  ),
+);
 // the team editor of the Catalyst loads its own texts
 merge(
   dict,
@@ -4449,58 +4457,83 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
-  // 71. «Это я на другой машине» (POST /identity/adopt): объяснение, неверный id, подтверждение, отказ «id другого
-  // человека», готово; в конце сцены прежний id возвращается тем же путём
-  async "71-profile-adopt"(page) {
+  // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
+  // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
+  // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
+  async "80-key-profile"(page) {
     await open(page, "/ui/");
     await openSettings(page);
     const win = page.locator(".setwin");
-    const id = win.locator(".settings__id code");
-    await id.waitFor();
-    const mine = (await id.textContent()).trim();
-    await shot(page, "71-profile-id", { id: await box(id) });
-    const adopt = async (uid, { taken = false, keep = false } = {}) => {
-      await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-      const form = win.getByRole("form", { name: t("settings.adopt") });
-      await form.waitFor();
-      const field = form.getByRole("textbox", { name: t("settings.adopt_field") });
-      await field.fill(uid);
-      await form.getByRole("button", { name: t("settings.adopt_next") }).click();
-      await form.locator(".settings__confirm").waitFor();
-      if (keep) await shot(page, "71-profile-adopt-confirm", { form: await box(form) });
-      if (taken)
-        await page.route(
-          (url) => url.pathname.endsWith("/api/v1/identity/adopt"),
-          (route) =>
-            route.fulfill({
-              status: 409,
-              contentType: "application/problem+json",
-              body: JSON.stringify({ title: "The id is already here", status: 409, code: "identity_taken" }),
-            }),
-          { times: 1 },
-        );
-      await form.getByRole("button", { name: t("settings.adopt_do") }).click();
-      if (taken) {
-        await form.getByText(t("settings.adopt_taken")).waitFor();
-        await shot(page, "71-profile-adopt-taken", { form: await box(form) });
-        await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-        return;
-      }
-      await win.getByText(t("settings.adopt_done")).waitFor();
-    };
-    await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-    const form = win.getByRole("form", { name: t("settings.adopt") });
-    await form.getByRole("textbox", { name: t("settings.adopt_field") }).fill("anna");
-    await form.getByText(t("settings.adopt_invalid")).waitFor();
-    await shot(page, "71-profile-adopt-invalid", { form: await box(form) });
-    await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-    await adopt("0193b000-0000-7000-8000-0000000000b0", { taken: true, keep: true });
-    const other = "0193c111-0000-7000-8000-0000000000c1";
-    await adopt(other);
-    await win.locator(".settings__id code", { hasText: other }).waitFor();
-    await shot(page, "71-profile-adopt-done");
-    await adopt(mine);
-    await win.locator(".settings__id code", { hasText: mine }).waitFor();
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.waitFor();
+    const make = row.getByRole("button", { name: t("identity.make"), exact: true });
+    if (await make.isVisible()) {
+      await shot(page, "80-key-profile-none", { row: await box(row) });
+      await make.click();
+      await win.locator(".settings__id code").waitFor();
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "80-key-profile", { id: await box(win.locator(".settings__id")), row: await box(row) });
+  },
+  async "81-key-save"(page) {
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = async () => ({ createWritable: async () => new WritableStream() });
+    });
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    const fields = dialog.locator('input[type="password"]');
+    if ((await fields.count()) === 2) {
+      await fields.nth(0).fill("липа-Кедр");
+      await dialog.getByText(t("identity.short_few").replace("{{count}}", "3")).waitFor();
+      await shot(page, "81-key-save-short", { dialog: await box(dialog) });
+      await fields.nth(0).fill(KEY_PASSWORD);
+      await fields.nth(1).fill(KEY_PASSWORD);
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "81-key-save", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    await dialog.waitFor({ state: "detached", timeout: 60_000 });
+    await row.getByText(/^сохранён /).waitFor();
+    await shot(page, "81-key-save-done", { row: await box(row) });
+  },
+  async "82-key-words"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
+    await shot(page, "82-key-words", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.locator("input").first().waitFor();
+    await shot(page, "82-key-words-check", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
+  },
+  async "83-key-enter"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "83-key-enter", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.words"), exact: true }).click();
+    const field = dialog.getByRole("textbox", { name: t("identity.words"), exact: true });
+    await field.fill(`${"abandon ".repeat(11)}about`);
+    await field.blur();
+    await dialog.getByRole("status").waitFor();
+    await shot(page, "83-key-enter-found", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
   },
   // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
   ...Object.fromEntries(

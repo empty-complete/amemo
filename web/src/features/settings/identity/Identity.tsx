@@ -1,0 +1,182 @@
+// «Мой id» and «Личный ключ» in Settings, Profile (net-5; spec 2026-12-24-amemo-person-keys-design, «Профиль»). They
+// replace the former «Мой id» with its «Это я на другой машине» window. Only the person of their own amemo has them;
+// the page of a server says one line: the key is entered in your own amemo.
+import { Button, Dropdown, Label } from "@heroui/react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../../api/client";
+import { errorText } from "../../../api/errors";
+import { q } from "../../../api/queries";
+import { IconButton } from "../../../ui/IconButton";
+import { InfoTip } from "../../../ui/InfoTip";
+import { Icon } from "../../../ui/icons";
+import { useCopy } from "../../../ui/useCopy";
+import { IDENTITY, type KeyState, keyError, type Identity as Shown } from "./api";
+import { EnterKey } from "./EnterKey";
+import { NewKey } from "./NewKey";
+import { SaveKey } from "./SaveKey";
+import { Words } from "./Words";
+import "./i18n/load";
+import "./identity.css";
+
+type Open = null | "save" | "words" | "enter" | "new";
+
+export function Identity() {
+  const { t, i18n } = useTranslation();
+  const qc = useQueryClient();
+  const me = useQuery({
+    queryKey: IDENTITY,
+    queryFn: async () => data(await api.GET("/identity")),
+    retry: false,
+  });
+  const copy = useCopy(t("identity.copy_failed"));
+  const [open, setOpen] = useState<Open>(null);
+  const [note, setNote] = useState("");
+  const settle = (next: Shown | null, line: string) => {
+    if (next) qc.setQueryData(IDENTITY, next);
+    else void qc.invalidateQueries({ queryKey: IDENTITY });
+    // «Ввести ключ» may take the uid of the file: who the records belong to changes with it
+    void qc.invalidateQueries({ queryKey: q.session().queryKey });
+    setOpen(null);
+    setNote(line);
+  };
+  const make = useMutation({
+    mutationFn: async () => data(await api.POST("/identity/make")),
+    onSuccess: (next) => settle(next, ""),
+  });
+  if (me.isError)
+    return (
+      <span className="fielderr" role="alert">
+        {errorText(me.error, t("region.offline"))}
+        <Button size="sm" variant="ghost" onPress={() => void me.refetch()}>
+          {t("region.retry")}
+        </Button>
+      </span>
+    );
+  if (!me.data) return null;
+  const state: KeyState = me.data.key?.state ?? "none";
+  const shown = me.data.shown ?? "";
+  const was = me.data.was ?? [];
+  const saved = me.data.key?.saved
+    ? new Intl.DateTimeFormat(i18n.language, {
+        day: "numeric",
+        month: "long",
+        hour: "2-digit",
+        minute: "2-digit",
+      }).format(new Date(me.data.key.saved))
+    : "";
+  const words: Record<KeyState, string> = {
+    none: t("identity.none"),
+    open: t("identity.open"),
+    locked: t("identity.saved_at", { when: saved }),
+    absent: t("identity.absent"),
+    missing: t("identity.missing"),
+    no_work: t("identity.no_work"),
+  };
+  const menu = state === "open" || state === "locked" || state === "absent";
+  return (
+    <>
+      {shown && (
+        <div className="settings__row settings__row--flush settings__row--id">
+          <span>
+            <span className="settings__label">{t("identity.my_id")}</span>
+          </span>
+          <span className="settings__ctl settings__id">
+            <code>{shown}</code>
+            <IconButton
+              icon="copy"
+              label={t("identity.copy")}
+              onPress={() => void copy.copy(shown, t("identity.copied"))}
+            />
+          </span>
+        </div>
+      )}
+      {was.length > 0 && (
+        <span className="muted settings__note">
+          {t("identity.before", { id: was.map((w) => w.shown.slice(0, 4)).join(", ") })}
+        </span>
+      )}
+      <div className="settings__row settings__row--flush">
+        <span>
+          <span className="settings__label">
+            {t("identity.key")}
+            {state === "open" && <InfoTip>{t("identity.only_you")}</InfoTip>}
+          </span>
+        </span>
+        <span className="settings__ctl settings__key">
+          <span className="settings__key-state" data-state={state}>
+            {words[state]}
+          </span>
+          {state === "none" && (
+            <>
+              <Button size="sm" isPending={make.isPending} onPress={() => make.mutate()}>
+                {t("identity.make")}
+              </Button>
+              <Button size="sm" variant="ghost" onPress={() => setOpen("enter")}>
+                {t("identity.enter")}
+              </Button>
+            </>
+          )}
+          {(state === "open" || state === "locked") && (
+            <Button size="sm" onPress={() => setOpen("save")}>
+              {t("identity.save")}
+            </Button>
+          )}
+          {state === "missing" && (
+            <>
+              <Button size="sm" onPress={() => setOpen("enter")}>
+                {t("identity.enter_key")}
+              </Button>
+              <Button size="sm" variant="ghost" onPress={() => setOpen("new")}>
+                {t("identity.new_key")}
+              </Button>
+            </>
+          )}
+          {menu && (
+            <Dropdown>
+              <Button isIconOnly size="sm" variant="ghost" aria-label={t("identity.menu")}>
+                <Icon name="more" />
+              </Button>
+              <Dropdown.Popover>
+                <Dropdown.Menu onAction={(key) => setOpen(key as Open)}>
+                  {[
+                    ...(state === "locked" ? [["words", t("identity.words")]] : []),
+                    ["enter", t("identity.enter_key")],
+                    ["new", t("identity.new_key")],
+                  ].map(([id, name]) => (
+                    <Dropdown.Item key={id} id={id} textValue={name}>
+                      <Label>{name}</Label>
+                    </Dropdown.Item>
+                  ))}
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
+          )}
+        </span>
+      </div>
+      <span role="status" className="muted settings__note">
+        {copy.message || note || (make.error ? keyError(make.error, t) : "")}
+      </span>
+      {open === "save" && (
+        <SaveKey shown={shown} locked={state === "locked"} onClose={() => setOpen(null)} onSaved={settle} />
+      )}
+      {open === "words" && <Words onClose={() => setOpen(null)} />}
+      {open === "enter" && (
+        <EnterKey
+          personal={me.data.personal ?? 0}
+          hasKey={!!shown}
+          onClose={() => setOpen(null)}
+          onDone={settle}
+        />
+      )}
+      {open === "new" && <NewKey onClose={() => setOpen(null)} onDone={(next) => settle(next, "")} />}
+    </>
+  );
+}
+
+/** The page of a server: no field for a password, the words or a file anywhere. */
+export function ServerKeyLine() {
+  const { t } = useTranslation();
+  return <span className="muted">{t("identity.own_amemo")}</span>;
+}

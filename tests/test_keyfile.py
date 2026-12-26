@@ -316,7 +316,8 @@ def test_words_only_for_a_locked_key_and_they_change_nothing(kb, state, me):
         keyfile.words(state, PASSWORD)
     assert refused.value.code == "not_saved"
     secret = secret_of(state)
-    locked_doc = locked(kb, state, me)
+    locked_doc = keyfile.save_document(kb, state, me, "Анна", PASSWORD)
+    keyfile.saved(kb, state, me, locked_doc, PASSWORD)
     before = (keyfile.folder(state) / keyfile.NAME).read_bytes()
     shown = keyfile.words(state, PASSWORD)
     assert len(shown["words"]) == 12 and keyfile.from_words(shown["words"]) == secret
@@ -594,7 +595,7 @@ def test_a_model_an_agent_header_and_a_token_get_403_on_every_identity_address(s
     assert not (tmp_path / "home" / ".local" / "state" / "amemo" / "keys").exists()
 
 
-def test_amemo_mcp_has_no_key_tool(env):
+def test_amemo_mcp_has_no_key_tool(env, kb):
     import anyio
     from test_mcp import connect
 
