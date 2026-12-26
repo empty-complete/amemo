@@ -138,8 +138,8 @@ def test_p5_20_a_quote_in_a_file_with_one_edition_and_one_card_gets_the_edition(
     assert body_of(kb, note["record_id"])["sources"][0]["edition"] == edition
 
 
-def test_until_lit_14b_a_card_is_never_the_holder(kb, store, docs):
+def test_the_one_card_of_a_file_is_the_holder(kb, store, docs):
+    """lit-14b снял задвижку lit-12b: единственная карточка файла держит его цитаты."""
     version = objects.ingest(kb, store, docs, MD, agent=PERSON)
-    write(kb, store, docs, card(bib=STANDARD, sources=[own(version)]))
-    assert cards.CARD_HOLDS is False
-    assert cards.holder(kb, version.object_id, version.n) is None
+    made = write(kb, store, docs, card(bib=STANDARD, sources=[own(version)]))
+    assert cards.holder(kb, version.object_id, version.n) == f"atm:{made['record_id']}"

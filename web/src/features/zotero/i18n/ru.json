@@ -1,0 +1,23 @@
+{
+  "zotero": {
+    "title": "Zotero",
+    "closed": "Zotero закрыт.",
+    "allow": "Включите доступ в Zotero.",
+    "allow_note": "Zotero откроет библиотеку всем программам этого компьютера.",
+    "version": "Эта версия Zotero не поддержана.",
+    "wsl": "Недоступен из WSL.",
+    "silent": "Zotero не ответил.",
+    "collections": "Коллекции",
+    "whole": "Вся библиотека",
+    "new": "Новых: {{count}}",
+    "do": {
+      "read": "Прочитать",
+      "refresh": "Обновить",
+      "open": "В Zotero",
+      "read_files": "Прочитать файлы"
+    },
+    "changed": "Изменено: {{count}}",
+    "gone": "Ушло: {{count}}",
+    "trash": "В корзине Zotero."
+  }
+}

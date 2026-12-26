@@ -386,7 +386,7 @@ test("a reader sees no write actions on a team record", async () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Править/ })).not.toBeInTheDocument());
 });
 
-test("«Вести свою версию» of a team record: one menu item, even for a reader, and the own version opens", async () => {
+test("«Своя версия» of a team record: one menu item, even for a reader, and the own version opens", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "reader" });
   db.placement[A3] = TEAM;
@@ -420,7 +420,7 @@ test("«Вести свою версию» of a team record: one menu item, even
   await waitFor(() => expect(crystalReads).toBeGreaterThan(before));
 });
 
-test("a personal record offers no «Вести свою версию»", async () => {
+test("a personal record offers no «Своя версия»", async () => {
   const user = userEvent.setup();
   connectTeam();
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);

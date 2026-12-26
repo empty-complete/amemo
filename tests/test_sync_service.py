@@ -85,6 +85,24 @@ def test_the_pause_grows_after_failures_and_is_capped():
     assert service_app.sync_delay(50) == service_app.SYNC_MAX
 
 
+def test_a_look_of_the_channel_ends_the_pause_but_not_before_the_gap(monkeypatch):
+    """«Сейчас»: after another's write the server says look, and the own amemo exchanges at once instead of waiting
+    for its 30-second turn — but not sooner than SYNC_WAKE_GAP after the last exchange."""
+    import time
+
+    import anyio
+
+    monkeypatch.setattr(service_app, "SYNC_WAKE_GAP", 0.2)
+    monkeypatch.setattr(service_app, "SYNC_WAKE_STEP", 0.02)
+    sync.WAKE.clear()
+    sync.LOOK.clear()
+    sync.look("lab")
+    began = time.monotonic()
+    anyio.run(service_app.sync_pause, 30.0)
+    took = time.monotonic() - began
+    assert 0.2 <= took < 2.0
+
+
 def test_the_exchange_loop_stops_with_the_service(member_app):
     """Служба с фоновым обменом закрывается без ожидания паузы (фикстура закрывает её после теста)."""
     assert member_app.get("/health").status_code == 200
@@ -236,3 +254,26 @@ def test_a_small_gzip_answer_that_unpacks_past_64_mib_is_refused():
     with pytest.raises(sync.SyncError) as e:                   # не просили — не читаем
         sync._read(_Answer(zlib.compress(b"{}"), "br"))
     assert e.value.code == "bad_answer"
+
+
+def test_together_travels_with_a_revision_and_a_wrong_form_is_dropped(two):
+    """«Сейчас», «Данные»: the optional field together of a revision document; a wrong form does not hold the
+    document back, the revision is applied without it, and the parked list stays empty."""
+    import uuid
+
+    a, b = two["a"], two["b"]
+    a.write(doc("Вместе"), doc("Сломано"))
+    a.exchange()
+    remote = sync.get(b.conn, "team")
+    batch = b.transport.request("GET", f"{V1}/sync/changes",
+                                params={"after": remote.cursor, "mark": str(remote.cursor_mark)}).json()
+    good = {"room": str(uuid.uuid4()), "version": 812, "with": [{"uid": str(uuid.uuid4()), "name": "Анна"}],
+            "more": False}
+    for d in batch["documents"]:
+        if d["type"] == "revision":
+            d["together"] = good if d["payload"]["label"]["ru"] == "Вместе" else {"room": "nope", "with": "all"}
+    sync.apply_batch(b.conn, remote, batch)
+    got = dict(b.conn.execute("SELECT r.payload->'label'->>'ru', r.together FROM atom_revision r "
+                              "JOIN atom t ON t.id = r.atom_id WHERE t.crystal = %s", (b.crystal,)).fetchall())
+    assert got == {"Вместе": good, "Сломано": None}
+    assert b.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0

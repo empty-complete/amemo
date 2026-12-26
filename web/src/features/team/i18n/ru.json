@@ -167,7 +167,10 @@
         "key_replace": "id заменён",
         "key_refuse": "id отклонён",
         "key_cancel": "компьютер отозван",
-        "key_add": "компьютер добавлен"
+        "key_add": "компьютер добавлен",
+        "people_close": "визитка убрана",
+        "people_open": "визитка разрешена",
+        "people_brought": "чужие визитки"
       },
       "confirm": "Подтвердить",
       "failed": "Не получилось. {{error}}",
@@ -241,6 +244,21 @@
     "open": "Открыть",
     "yes": "Да",
     "no": "Нет",
+    "docs_cloud": {
+      "count": "Документы: {{count}}",
+      "stay": "Остаются дома: {{fields}}.",
+      "need": "Участникам нужен amemo 0.1.0a19.",
+      "update": "Обновите сервер.",
+      "field": {
+        "abstract": "аннотация",
+        "note": "заметка",
+        "keyword": "ключевые слова",
+        "accessed": "дата доступа",
+        "citation-key": "метка",
+        "URL": "адрес",
+        "call-number": "шифр"
+      }
+    },
     "ids": {
       "title": "Новые id",
       "first_one": "{{name}} · {{id}} · само через {{count}} день",

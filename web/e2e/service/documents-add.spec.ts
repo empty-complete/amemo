@@ -40,7 +40,7 @@ test("a browser adds a file by its path; its page shows the block «Файл» a
   const row = page.getByRole("link", { name: "field-journal", exact: true });
   await expect(row).toBeVisible();
   await row.click();
-  const block = page.getByRole("region", { name: "Файл" });
+  const block = page.getByRole("region", { name: "Файл", exact: true });
   await expect(block).toBeVisible();
   await block.getByRole("button", { name: "Ещё" }).click();
   await expect(block.getByText("Отпечаток")).toBeVisible();
@@ -77,7 +77,7 @@ test("the desktop app adds by a ticket of its dialog and shows the file in its f
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
   await page.getByRole("link", { name: "calibration", exact: true }).click();
-  const block = page.getByRole("region", { name: "Файл" });
+  const block = page.getByRole("region", { name: "Файл", exact: true });
   await block.getByRole("button", { name: "В папке" }).click();
   await expect
     .poll(() =>

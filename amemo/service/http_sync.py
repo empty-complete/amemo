@@ -61,9 +61,11 @@ def _int(request: Request, name: str, default: int) -> int:
 async def sync_state(request: Request) -> JSONResponse:
     principal = _team(request)
     # name рядом с role: второй компьютер того же человека узнаёт новое имя («Доступ», «Имя»); keys_mark — расклад
-    # ключей этого человека (net-6)
+    # ключей этого человека (net-6); features — умения клиента (литература 10.5): клиент без нужного кристаллу
+    # умения получает знак «стоп»
+    features = request.query_params.get("features")
     return JSONResponse(await _sync_call(request, lambda conn: sync_docs.state(conn, principal.role,
-                                                                                principal.name,
+                                                                                principal.name, features,
                                                                                 person=principal.person)))
 
 
@@ -95,8 +97,9 @@ async def sync_changes(request: Request) -> JSONResponse:
     after = _int(request, "after", 0)
     limit = _int(request, "limit", sync_docs.LIMIT_DEFAULT)
     mark = request.query_params.get("mark")
+    features = request.query_params.get("features")
     return JSONResponse(await _sync_call(request, lambda conn: sync_docs.changes(conn, after=after, mark=mark,
-                                                                                  limit=limit)))
+                                                                                  limit=limit, features=features)))
 
 
 def _file_of(conn, store, digest: str):
@@ -171,9 +174,12 @@ async def sync_push(request: Request) -> JSONResponse:
     state = request.app.state
     from .app import provider
     agent = request.state.agent
-    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.push(
+    result = await _sync_call(request, lambda conn: sync_docs.push(
         conn, state.store, state.settings.docs, state.settings.state, body, agent=agent, person=principal.person,
-        provider=provider(request), token=principal.token_id)))
+        provider=provider(request), token=principal.token_id))
+    from .http_live import poke
+    poke(request.app)                               # look goes out to the streams at once («Сейчас»)
+    return JSONResponse(result)
 
 
 async def crystal_sync(request: Request) -> JSONResponse:
@@ -330,6 +336,7 @@ ROUTES = [
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),
     Route(f"{TEAM}/me", _team_proxy("me"), methods=["PUT"]),
+    Route(f"{TEAM}/people/{{card}}", _team_proxy("people/{card}"), methods=["DELETE", "PUT"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
     Route(f"{API}/sync/keys", sync_keys, methods=["GET"]),
     Route(f"{API}/sync/keys", sync_keys_put, methods=["PUT"]),
