@@ -56,6 +56,42 @@ def test_no_role_no_signature():
     assert text_signatures.sign(_NoRows(), None, record="r", base=None, text="vk1:0", as_="boss") is None
 
 
+# Таблица «Чья подпись у текста» (общая страница, раздел 2): по случаю на каждую из 13 строк. Признаки собирают
+# role() (строки 1–6, 11), drafts.deliver и http_v1.submit (typed), sign_revision и api._sync_route (12, 13);
+# комната (8–10) и cards.origin (7) приходят с net-15 и литературой — до них их признаков нет.
+ROWS = [
+    (1, {"typed": True, "writer": "person:anna"}, "author"),
+    (2, {"writer": "model:claude"}, "agent"),
+    (3, {"writer": "person:anna"}, "sender"),                                   # «Взять эту», «Объединить»
+    (4, {"writer": "model:claude", "restored": True}, "sender"),                # возврат прежней ревизии
+    (5, {"writer": "model:claude", "imported": True}, "sender"),                # подборка, Markdown, Zotero
+    (6, {"rename": "agent", "typed": True}, "agent"),                           # роль ревизии под переименованием
+    (7, {"card": None, "writer": "model:claude"}, "sender"),                    # cards.origin ещё нет
+    (8, {"room": {"with": ["u2"], "unknown": False}, "typed": True}, "together"),
+    (9, {"in_room": True, "typed": True}, None),
+    (10, {"writer": "person:anna", "received": True}, "sender"),                # «Своя версия» общего текста
+    (11, {"before": "agent", "typed": True}, "agent"),                          # потерянная — прежняя роль
+    (12, {"typed": True, "server_id": False}, None),                            # нет id сервера, ключа нет
+    (13, {"composed": True, "typed": True}, None),                              # составил сервер
+]
+
+
+@pytest.mark.parametrize("row,facts,want", ROWS, ids=[f"row{r[0]}" for r in ROWS])
+def test_whose_signature_a_text_carries(row, facts, want):
+    assert text_signatures.decide(**facts) == want
+
+
+def test_the_table_has_its_nuances():
+    """8: менял только записавший — author, буквы неизвестно чьи — без подписи; 11: общий — без подписи;
+    7: у карточки решает её происхождение; 12: подписывать нечем."""
+    assert text_signatures.decide(room={"with": [], "unknown": False}) == "author"
+    assert text_signatures.decide(room={"with": ["u2"], "unknown": True}) is None
+    assert text_signatures.decide(before="together") is None
+    assert text_signatures.decide(card="author") == "author"
+    assert text_signatures.decide(typed=True, key=False) is None
+    assert text_signatures.decide(writer="model:claude", received=True) == "sender"
+
+
 # --- с базой: сервер и два участника ---
 
 pytest_plugins = ["test_team_service", "sync_support"]
