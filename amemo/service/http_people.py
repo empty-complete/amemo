@@ -102,7 +102,9 @@ async def draft(request: Request) -> JSONResponse:
 async def show(request: Request) -> JSONResponse:
     """«Показать» и «Готово»: тело — пароль, слова или файл ({opener}), если секрет не `open`. Секрета нет и ничего
     не введено — 409 key_needed, текст остаётся черновиком. Ответ no-store, секрет не попадает в журнал и ошибку."""
-    body = await _body(request)
+    # the body is optional: with nothing to open, «Показать» without a body answers like one with {}
+    empty = request.headers.get("content-length", "0").strip() == "0" and "transfer-encoding" not in request.headers
+    body = {} if empty else await _body(request)
     opener = body.get("opener") if isinstance(body.get("opener"), dict) else None
     agent = request.app.state.settings.agent
     state = request.app.state.settings.state
