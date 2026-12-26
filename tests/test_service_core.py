@@ -265,7 +265,7 @@ def test_quick_capture_privacy_contract(name, text, expected):
     assert private.strip(text) == expected, name
 
 
-@pytest.mark.serial(reason="measures time")
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 @pytest.mark.parametrize("tail", [" ", "\n", "\t ", "< "])
 def test_private_strip_is_linear_on_long_whitespace(tail):
     """«<» с длинным хвостом пробелов или переводов строк разбирается без перебора (захватывающие квантификаторы)."""

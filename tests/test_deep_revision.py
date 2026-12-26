@@ -934,7 +934,7 @@ def test_a_note_citing_a_hidden_record_skips_only_its_own_unit(audit, pg):
 
 
 
-@pytest.mark.serial(reason="measures time")
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_probe_the_start_of_an_incremental_repeat_with_2000_records(audit, pg):
     """A probe on Actions: the start (snapshot, dependencies, reuse) of a repeat over 2000 unchanged records."""
     import time

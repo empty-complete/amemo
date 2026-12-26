@@ -386,6 +386,7 @@ def test_a_tag_renamed_on_both_sides_is_the_same_record(kb):
     assert store.summary(kb, lab)["counts"]["same"] == 1
 
 
+@pytest.mark.scale(reason="a bound on time or size: by hand before a tag")
 def test_a_tag_renamed_in_5000_records_asks_nothing(kb):
     from versions_support import many, twins
     lab = cloud_crystal(kb)
