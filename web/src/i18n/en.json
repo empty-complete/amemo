@@ -489,6 +489,7 @@
     "foot": "revision {{revision}}",
     "source_view": "Record source",
     "agent_view": "The record as AI receives it",
+    "card_rejected": "The card did not pass the check.",
     "not_found": "No record {{ref}}",
     "restored": "restore of revision {{n}}",
     "same_as_now": "Same as the current one",
