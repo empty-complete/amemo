@@ -111,6 +111,10 @@ def settle(conn: psycopg.Connection, atoms: Iterable[uuid.UUID] | None = None) -
         rows = conn.execute(_ROWS + "(a.id = ANY(%(g)s::uuid[]) OR coalesce(a.origin, a.id) IN (SELECT "
                             "coalesce(b.origin, b.id) FROM atom b WHERE b.id = ANY(%(g)s::uuid[])))",
                             {"g": given}).fetchall()
+        # rows that came earlier and name one of these by a mark (the crystal of the copy connected first)
+        seen = {r[0] for r in rows}
+        rows += [r for r in conn.execute(_ROWS + "a.same && %s::text[]", (sorted({mark(r[2]) for r in rows}),))
+                 if r[0] not in seen]
     _by_id(conn, rows)
     _by_mark(conn, [r for r in rows if r[3]])
     members = {r[0] for r in rows}

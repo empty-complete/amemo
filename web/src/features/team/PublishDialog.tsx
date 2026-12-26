@@ -115,6 +115,8 @@ function Publish({
     );
 
   const marked = [...new Set((p?.records ?? []).flatMap((r) => r.same ?? []))];
+  // a record carries a mark whenever the field is there, also with no crystal name: the box is shown then too
+  const marking = (p?.records ?? []).some((r) => r.same !== undefined);
 
   const publish = async () => {
     if (!crystal || !effective || !digest) return;
@@ -196,9 +198,10 @@ function Publish({
               <PublishDocuments
                 documents={documents}
                 server={p.server_cards}
-                items={(effective === "hand" && hand.size ? (check.data?.outgoing ?? []) : p.outgoing).filter(
-                  (o) => o.document,
-                )}
+                items={(effective === "hand" && hand.size
+                  ? (check.data?.outgoing ?? [])
+                  : (p.outgoing ?? [])
+                ).filter((o) => o.document)}
               />
             </div>
           ) : p.missing.length === 0 ? (
@@ -287,7 +290,7 @@ function Publish({
               )}
             </>
           )}
-          {p?.mark && marked.length > 0 && (
+          {p?.mark && marking && (
             <Checkbox className="teampub__pick" isSelected={mark} onChange={setMark}>
               <span className="teampub__box" aria-hidden="true">
                 {mark && <Icon name="check" size={12} />}

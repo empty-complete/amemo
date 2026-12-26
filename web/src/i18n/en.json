@@ -587,6 +587,7 @@
       "changing": "Changing",
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
+      "no_file": "No file",
       "no_place": "No place"
     },
     "check": {
@@ -1579,6 +1580,9 @@
       "507": "No space left"
     },
     "code": {
+      "kept_in_full": "The crystal is kept in full.",
+      "not_opened": "Open the record first.",
+      "left_out": "Not everything goes into your version.",
       "key_needed": "The private key is needed.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
@@ -2517,8 +2521,8 @@
     "rejected": "not accepted: {{count}}",
     "menu": "Actions for the crystal “{{name}}”",
     "now": "Exchange now",
-    "sync_on": "Turn synchronisation on",
-    "sync_off": "Turn synchronisation off",
+    "sync_on": "Keep in full",
+    "sync_off": "Keep in brief",
     "reconnect": "Connect again",
     "disconnect": "Disconnect",
     "team_open": "Team",
@@ -2955,5 +2959,9 @@
     "exposes_catalyst": "Catalyst",
     "exposes_ok": "Take",
     "cancel": "Cancel"
+  },
+  "author": {
+    "unconfirmed": "Author not confirmed",
+    "new_id": "New id · {{date}}"
   }
 }

@@ -38,6 +38,15 @@ def test_a_new_label_is_ascii_family_and_year_with_a_tail_when_taken():
     assert citekeys.make({"type": "standard", "number": "СП 20.13330.2016"}, set()) == "sp20133302016"
 
 
+def test_p8_10_from_text_takes_pandoc_and_cite_labels_and_not_a_bare_name():
+    text = (r"As shown [@watson1953; see @kolmogorov1941, p. 3] and \citep[ch.~2]{gelman2013, cormen2009}. "
+            r"@ann wrote it; mail ann@example.org; \textcite{watson1953} again; [-@shannon1948]. "
+            r"\cite*{hoare1969}\parencite{brin1998}")
+    assert citekeys.scan(text) == ["watson1953", "kolmogorov1941", "gelman2013", "cormen2009", "shannon1948",
+                                   "hoare1969", "brin1998"]
+    assert citekeys.scan("@ann and @bob talked; email x@y.z") == []
+
+
 def test_p8_8_the_label_stays_after_an_edit_of_the_year_and_after_a_merge(kb, store, docs):
     a = write(kb, store, docs, card(KOLMOGOROV))
     assert bib_of(kb, a)["citation-key"] == "kolmogorov1941"

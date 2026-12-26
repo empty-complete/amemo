@@ -87,14 +87,35 @@ def text_key(conn, crystal, wire_body: Mapping[str, Any], ids=None) -> str:
 
 # --- роль: таблица «Чья подпись у текста» ---
 
-def role(conn, revision) -> str | None:
-    """Роль ревизии, когда она уходит (строки 1–6 и 11). None — без подписи (строка 12, 13 и общий текст).
+def decide(*, typed: bool = False, writer: str | None = None, imported: bool = False, restored: bool = False,
+           received: bool = False, rename: str | None = "-", card: str | None = "-", room: Mapping | None = None,
+           in_room: bool = False, before: str | None = "-", key: bool = True, server_id: bool = True,
+           composed: bool = False) -> str | None:
+    """Таблица «Чья подпись у текста» (общая страница, раздел 2) одной функцией: роль или None — без подписи.
+    "-" — признака нет. Строки сверху вниз: первая подошедшая решает; ни одна — sender (строки 3, 4, 5, 10)."""
+    if composed or not key or not server_id:            # 13: составил сервер; 12: ключа нет, нет id сервера
+        return None
+    if in_room:                                         # 9: общий текст из обычного редактора
+        return None
+    if room is not None:                                # 8: ответ room.freeze прошёл через свою службу
+        if room.get("unknown"):
+            return None
+        return "together" if room.get("with") else "author"
+    if before != "-":                                   # 11: потерянная сервером — роль моей прежней подписи
+        return before if before in ("author", "agent", "sender") else None
+    if rename != "-":                                   # 6: роль ревизии под переименованием
+        return rename if rename in ROLES else "sender"
+    if card != "-":                                     # 7: карточка — по происхождению полей; нет функции — sender
+        return card if card in ("author", "agent", "sender") else "sender"
+    if typed:                                           # 1: набрал человек в редакторе
+        return "author"
+    if (writer or "").startswith("model:") and not imported and not restored and not received:
+        return "agent"                                  # 2: написала модель здесь
+    return "sender"
 
-    1. `written_here (changeset, 'author')` — пакет человека из редактора: author.
-    2. credit.writer — model:…, пакет не перенос (IMPORT_REPORT), нет restored_from: agent.
-    6. ревизия переименования тегов: роль ревизии под ней.
-    11. потерянная сервером: роль моей прежней подписи.
-    Иначе — sender."""
+
+def role(conn, revision) -> str | None:
+    """Роль ревизии, когда она уходит: признаки из базы → decide (строки 1, 2, 3–5, 6, 11). None — без подписи."""
     row = conn.execute("SELECT r.atom_id, r.n, r.changeset_id, c.check_report, r.payload FROM atom_revision r "
                        "JOIN changeset c ON c.id = r.changeset_id WHERE r.id = %s", (revision,)).fetchone()
     if row is None:
@@ -103,20 +124,27 @@ def role(conn, revision) -> str | None:
     if isinstance(report, dict) and report.get("format") == authorship.TAG_REPORT \
             or report == authorship.TAG_REPORT:
         under = _under_rename(conn, atom_id, n)
-        return role(conn, under) if under is not None and under != revision else "sender"
+        return decide(rename=role(conn, under) if under is not None and under != revision else "sender")
+    from . import keyfile
+    own = keyfile._own(conn)
+    me = own[1] if own else None
     before = conn.execute("SELECT role FROM revision_signature WHERE revision = %s AND role <> 'none' "
-                          "ORDER BY first_seen LIMIT 1", (revision,)).fetchone()
+                          "AND person = %s ORDER BY first_seen LIMIT 1", (revision, me)).fetchone()
     if before is not None:
-        return before[0] if before[0] in ROLES else "sender"
-    if conn.execute("SELECT 1 FROM written_here WHERE changeset = %s AND how = 'author'", (changeset,)).fetchone():
-        return "author"
+        return decide(before=before[0])                 # 11: роль моей прежней подписи
+    # текст другого человека (его подпись у ревизии или его пакет) — «передал, сам не писал»
+    if conn.execute("SELECT 1 FROM revision_signature WHERE revision = %(r)s AND role <> 'none' "
+                    "AND person IS DISTINCT FROM %(m)s UNION ALL SELECT 1 FROM changeset WHERE id = %(c)s "
+                    "AND person IS NOT NULL AND person IS DISTINCT FROM %(m)s",
+                    {"r": revision, "m": me, "c": changeset}).fetchone():
+        return "sender"
+    typed = conn.execute("SELECT 1 FROM written_here WHERE changeset = %s AND how = 'author'",
+                         (changeset,)).fetchone() is not None
     credit = _credit(conn, revision)
-    writer = credit.get("writer") or ""
     imported = isinstance(report, dict) and report.get("format") == authorship.IMPORT_REPORT \
         or report == authorship.IMPORT_REPORT
-    if writer.startswith("model:") and not imported and not credit.get("restored_from"):
-        return "agent"
-    return "sender"
+    return decide(typed=typed, writer=credit.get("writer"), imported=imported,
+                  restored=bool(credit.get("restored_from")))
 
 
 def _under_rename(conn, atom_id, n) -> uuid.UUID | None:
@@ -129,7 +157,8 @@ def _credit(conn, revision) -> dict:
     from .catalyst import credits
 
     try:
-        return credits.revisions(conn, [revision]).get(revision) or {}
+        got = credits.revisions(conn, [revision])        # ключи — строки
+        return got.get(str(revision)) or got.get(revision) or {}
     except Exception:                                   # чтение подписи автора не должно остановить отправку
         _log.debug("credit of %s is not read", revision, exc_info=True)
         return {}
@@ -273,6 +302,8 @@ def take(conn, revision, items: Any) -> int:
                      "ON CONFLICT (revision, person, role) DO NOTHING",
                      (revision, person, claim["as"], claim.get("id"), claim.get("key"), item["signed"], sig, first))
         n += 1
+    if n:
+        verify(conn, revision)
     return n
 
 
@@ -287,3 +318,253 @@ def of_revisions(conn, revisions: Iterable) -> dict[uuid.UUID, list[dict]]:
             "AND signed IS NOT NULL ORDER BY revision, first_seen, person, role", (wanted,)):
         out.setdefault(rev, []).append({"signed": signed, "sig": keys.b64url(bytes(sig)), "first_seen": _iso(first)})
     return out
+
+
+# --- вторая половина: проверка копии и пометки («Личность» 7, «Проверка») ---
+
+NEW_ID_DAYS = 30                                        # id принят взамен прежнего меньше 30 дней назад
+
+
+def _public(conn, key: str) -> bytes | None:
+    row = conn.execute("SELECT public FROM key_public WHERE id = %s", (key,)).fetchone()
+    return bytes(row[0]) if row else None
+
+
+def verify(conn, revision, *, record_wire: str | None = None) -> int:
+    """Шаги 2–4 копии над строками ревизии с пустым fits: подпись над строкой как пришла (ключом компьютера, который
+    она называет), вид и поля, uid — человек ревизии или его прежний uid, `text` посчитан здесь. fits true / false
+    (why bad); набор незнаком или ключа ещё нет — остаётся пустым (проверится, когда ключ придёт). Число проверенных."""
+    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id) FROM atom_revision r "
+                       "JOIN changeset cs ON cs.id = r.changeset_id JOIN atom a ON a.id = r.atom_id "
+                       "WHERE r.id = %s", (revision,)).fetchone()
+    if row is None:
+        return 0
+    payload, person, record = row
+    record = record_wire or str(record)
+    n = 0
+    for person_id, role_, signed, sig in conn.execute(
+            "SELECT person, role, signed, sig FROM revision_signature WHERE revision = %s AND signed IS NOT NULL "
+            "AND fits IS NULL", (revision,)).fetchall():
+        claim = keys.parse_signed(signed)
+        if not claim or claim.get("set", keys.SET) != keys.SET:
+            continue                                    # шаг 1: набор незнаком — хранится, на экране без подписи
+        public = _public(conn, claim.get("key")) if keys.valid_id(claim.get("key")) else None
+        if public is None or not _vouched_ever(conn, claim.get("id"), claim.get("key")):
+            continue                                    # ключа или его computer ещё нет: проверится, когда придут
+        verdict = keys.check({"signed": signed, "sig": keys.b64url(bytes(sig))}, "text", public)
+        if verdict == keys.UNCHECKED:
+            continue                                    # шаг 3: поле или значение незнакомы — без пометки
+        fits = verdict == keys.FITS and claim.get("record") == record \
+            and claim.get("text") == text_key(conn, None, payload, None) \
+            and (person is None or claim.get("uid") in _uids(conn, person))
+        conn.execute("UPDATE revision_signature SET fits = %s, why = %s WHERE revision = %s AND person = %s "
+                     "AND role = %s", (fits, None if fits else "bad", revision, person_id, role_))
+        n += 1
+    return n
+
+
+def _uids(conn, person) -> set[str]:
+    """Человек ревизии и его прежние uid (person_was)."""
+    out = {str(person)}
+    if conn.execute("SELECT 1 FROM person_key WHERE state = 'own' AND person = %s", (person,)).fetchone():
+        out |= {str(r[0]) for r in conn.execute("SELECT uid FROM person_was").fetchall()}
+    return out
+
+
+def check(conn, revision) -> dict | None:
+    """Пометка у имени по таблице пометок, первая сверху: {mark, why, date} или None (пометки нет). mark —
+    unconfirmed («Автор не подтверждён») или new_id («Новый id · дата»); why — bad, other_id, revoked, not_yours,
+    waiting. Шаг 6 (id и ключ) считается здесь, при показе: отзыв и решения о человеке меняют пометки сами."""
+    rows = conn.execute(
+        "SELECT s.person, s.role, s.id, s.key, s.fits, s.why, s.waiting, s.first_seen FROM revision_signature s "
+        "WHERE s.revision = %s ORDER BY s.first_seen", (revision,)).fetchall()
+    for person, role_, id_, key, fits, why, waiting, first_seen in rows:
+        if role_ == "none":
+            if why == "elsewhere":
+                return {"mark": "unconfirmed", "why": "not_yours", "date": None}
+            continue
+        if fits is False:
+            return {"mark": "unconfirmed", "why": "bad", "date": None}
+        if fits is None:
+            continue                                    # ключ ещё не заверен, unchecked — без пометки
+        known = conn.execute("SELECT id, state, since FROM person_key WHERE person = %s", (person,)).fetchall()
+        mine = {k: (state, since) for k, state, since in known}
+        if id_ in mine and mine[id_][0] == "barred":
+            return {"mark": "unconfirmed", "why": "other_id", "date": None}
+        cancelled = conn.execute("SELECT cancelled FROM computer_key WHERE id = %s AND key = %s",
+                                 (id_, key)).fetchone()
+        if cancelled and cancelled[0] is not None and cancelled[0] < first_seen:
+            return {"mark": "unconfirmed", "why": "revoked", "date": None}
+        good = {k for k, (state, _) in mine.items() if state in ("own", "accepted", "bound", "replaced")}
+        if mine and id_ not in good and waiting is None and id_ not in mine:
+            return {"mark": "unconfirmed", "why": "other_id", "date": None}
+        if waiting is not None:
+            return {"mark": "new_id", "why": "waiting", "date": waiting.isoformat()}
+        state, since = mine.get(id_, (None, None))
+        if state in ("accepted", "bound") and since is not None and any(
+                s == "replaced" for s, _ in mine.values()) \
+                and (datetime.now(timezone.utc) - since).days < NEW_ID_DAYS:
+            return {"mark": "new_id", "why": "waiting", "date": since.date().isoformat()}
+    return None
+
+
+def sign_line(conn, revision, recorded_at: datetime | None = None) -> dict | None:
+    """Строка «Версий»: {state, date}. state — on («подписано 3 марта», только когда подпись старше записи больше чем
+    на сутки), none («без подписи»), или причина пометки (bad, other_id, revoked, not_yours). None — ничего."""
+    mark = check(conn, revision)
+    if mark is not None and mark["why"] != "waiting":
+        return {"state": mark["why"], "date": None}
+    rows = conn.execute("SELECT role, signed FROM revision_signature WHERE revision = %s ORDER BY first_seen",
+                        (revision,)).fetchall()
+    if not rows:
+        return None
+    if all(r[0] == "none" for r in rows):
+        return {"state": "none", "date": None}
+    claim = keys.parse_signed(next(r[1] for r in rows if r[1]))
+    at = claim.get("at") if claim else None
+    if isinstance(at, str) and recorded_at is not None:
+        try:
+            signed_at = datetime.fromisoformat(at.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if abs((signed_at - recorded_at).total_seconds()) > 86400:
+            return {"state": "on", "date": signed_at.date().isoformat()}
+    return None
+
+
+def checks(conn, revisions: Iterable) -> dict[str, dict]:
+    """check() для многих ревизий: str(revision) → пометка; без пометки — нет ключа."""
+    out: dict[str, dict] = {}
+    wanted = [r for r in revisions if r is not None]
+    if not wanted:
+        return out
+    signed = {r[0] for r in conn.execute("SELECT DISTINCT revision FROM revision_signature WHERE revision = ANY(%s)",
+                                         (wanted,)).fetchall()}
+    for r in wanted:
+        if (r if isinstance(r, uuid.UUID) else uuid.UUID(str(r))) in signed:
+            got = check(conn, r)
+            if got is not None:
+                out[str(r)] = got
+    return out
+
+
+def _vouched_ever(conn, id_, key) -> bool:
+    """Есть утверждение computer этого id о ключе (отзыв считается при показе, по first_seen)."""
+    return conn.execute("SELECT 1 FROM computer_key WHERE id = %s AND key = %s AND signed IS NOT NULL",
+                        (id_, key)).fetchone() is not None
+
+
+def recheck(conn, person) -> int:
+    """Пришёл computer или открытый ключ человека: проверяются только его строки с пустым fits; потом решения
+    «не с ваших компьютеров» смотрятся снова (reclaim). Число проверенных строк."""
+    n = 0
+    for (rev,) in conn.execute("SELECT DISTINCT revision FROM revision_signature WHERE person = %s "
+                               "AND signed IS NOT NULL AND fits IS NULL", (person,)).fetchall():
+        n += verify(conn, rev)
+    reclaim(conn)
+    return n
+
+
+# --- «без подписи» и текст под моим uid («Проверка») ---
+
+def _server_signs(conn, crystal) -> bool:
+    from . import sync
+    return crystal is not None and sync.server_has(conn, crystal, FEATURE)
+
+
+def unsigned(conn, crystal, revision, *, complete: bool) -> bool:
+    """Копия получила ревизию без подписи: строка none («без подписи»), если id человека в этом кристалле здесь уже
+    был. Решается один раз, при получении. При первом полном чтении (remote.complete = false) для текстов старше
+    seen этого id строка не пишется: новый участник иначе увидел бы неподписанными все старые записи."""
+    if not _server_signs(conn, crystal):
+        return False
+    if conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s", (revision,)).fetchone():
+        return False
+    row = conn.execute("SELECT cs.person, r.recorded_at, (SELECT min(k.seen) FROM person_key k WHERE "
+                       "k.person = cs.person AND (k.crystal = %s OR k.crystal IS NULL)) FROM atom_revision r "
+                       "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.id = %s", (crystal, revision)).fetchone()
+    if row is None or row[0] is None or row[2] is None:
+        return False
+    person, recorded, seen = row
+    if not complete and recorded < seen:
+        return False
+    conn.execute("INSERT INTO revision_signature (revision, person, role) VALUES (%s, %s, 'none') "
+                 "ON CONFLICT (revision, person, role) DO NOTHING", (revision, person))
+    return True
+
+
+def _proved(conn, revision, uid, changeset) -> bool:
+    """Признак, что текст мой: верная подпись моего ключа, заверенного и не отозванного раньше first_seen; или id
+    пакета — моя единица (sync_outbox.id) или written_here sent."""
+    if conn.execute(
+            "SELECT 1 FROM revision_signature s JOIN computer_key c ON c.id = s.id AND c.key = s.key "
+            "AND c.signed IS NOT NULL WHERE s.revision = %s AND s.fits AND s.id IN (SELECT id FROM person_key "
+            "WHERE person = %s AND state IN ('own', 'accepted', 'bound', 'replaced')) "
+            "AND (c.cancelled IS NULL OR c.cancelled >= s.first_seen)", (revision, uid)).fetchone():
+        return True
+    return changeset is not None and conn.execute(
+        "SELECT 1 FROM sync_outbox WHERE id = %(c)s UNION ALL SELECT 1 FROM written_here WHERE changeset = %(c)s "
+        "AND how = 'sent'", {"c": changeset}).fetchone() is not None
+
+
+def elsewhere(conn, crystal, revision, *, uid, changeset, recorded_at) -> bool:
+    """Текст под моим uid пришёл обменом, а признаков, что он мой, нет: True. Пометки нет у текстов старше моего
+    ключа в этом кристалле, на сервере без signatures, пока ждёт ответа «Ноутбук ваш?» или мой id ждёт здесь."""
+    if not _server_signs(conn, crystal):
+        return False
+    rows = conn.execute("SELECT id, state, crystal, seen FROM person_key WHERE person = %s "
+                        "AND (crystal = %s OR crystal IS NULL)", (uid, crystal)).fetchall()
+    if not rows:
+        return False
+    if any(state == "waiting" for _, state, c, _ in rows if c is not None):
+        return False
+    here = [seen for _, _, c, seen in rows if c is not None] or [seen for _, state, c, seen in rows if state == "own"]
+    if not here:
+        return False
+    if conn.execute("SELECT %s::timestamptz < %s::timestamptz", (recorded_at, min(here))).fetchone()[0]:
+        return False
+    if conn.execute("SELECT 1 FROM computer_key WHERE id = ANY(%s) AND signed IS NULL AND cancelled IS NULL",
+                    ([r[0] for r in rows],)).fetchone():
+        return False                                    # «Ноутбук ваш?» ждёт ответа
+    return not _proved(conn, revision, uid, changeset)
+
+
+def mark_elsewhere(conn, revision, uid) -> None:
+    """Решение «не с ваших компьютеров» — строка none, why elsewhere (check() читает её)."""
+    conn.execute("INSERT INTO revision_signature (revision, person, role, why) VALUES (%s, %s, 'none', 'elsewhere') "
+                 "ON CONFLICT (revision, person, role) DO UPDATE SET why = 'elsewhere'", (revision, uid))
+
+
+def is_elsewhere(conn, revision) -> bool:
+    return conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s AND role = 'none' "
+                        "AND why = 'elsewhere'", (revision,)).fetchone() is not None
+
+
+def clear_elsewhere(conn, revision) -> None:
+    """Текст снова мой: строка none остаётся «без подписи», если подписи нет; иначе уходит."""
+    conn.execute("DELETE FROM revision_signature WHERE revision = %s AND role = 'none' AND why = 'elsewhere' "
+                 "AND EXISTS (SELECT 1 FROM revision_signature s WHERE s.revision = %s AND s.role <> 'none')",
+                 (revision, revision))
+    conn.execute("UPDATE revision_signature SET why = NULL WHERE revision = %s AND role = 'none' "
+                 "AND why = 'elsewhere'", (revision,))
+
+
+def reclaim(conn) -> int:
+    """Обратный ход: пришёл computer, «Да» на «Ноутбук ваш?» или запоздавшая строка sent — credit.writer снова мой
+    агент, why пустеет, текст снова в «Моих». changeset.agent не меняется (его закрывает триггер)."""
+    from .catalyst import credits
+
+    n = 0
+    for rev, uid, changeset in conn.execute(
+            "SELECT s.revision, s.person, r.changeset_id FROM revision_signature s JOIN atom_revision r "
+            "ON r.id = s.revision WHERE s.role = 'none' AND s.why = 'elsewhere'").fetchall():
+        if not _proved(conn, rev, uid, changeset):
+            continue
+        own = conn.execute("SELECT agent FROM person WHERE uid = %s AND agent IS NOT NULL", (uid,)).fetchone()
+        if own is not None:
+            credit = _credit(conn, rev)
+            if credit:
+                credits.save(conn, rev, {**credit, "writer": own[0]})
+        clear_elsewhere(conn, rev)
+        n += 1
+    return n
