@@ -202,3 +202,15 @@ def test_a_circle_of_four_family_rows_keeps_one_row_shown(kb):
     family._fold(kb, {x, h})
     assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NULL").fetchone()[0] == 1
     assert len(set(listed(kb)) & {f"atm:{r}" for r in (x, y, z, h)}) == 1
+
+
+def test_a_mark_with_another_text_does_not_lend_its_links_to_the_named_record(kb):
+    # network-2: an unfolded family row is not «one record»: the links of U are not read as links of H
+    from amemo.versions import view
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    h = row(kb, a, note("Правильный текст"))
+    u = row(kb, b, note("Чужой текст"), same=[family.mark(h)])
+    family.settle(kb, [u])
+    assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NULL").fetchone()[0] == 1
+    assert view.versions_of(kb, [h]) == {}
+    assert kb.execute(f"SELECT count(*) FROM ({view._same_record_select('%s')}) x", (h,)).fetchone()[0] == 0

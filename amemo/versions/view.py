@@ -141,8 +141,9 @@ def _same_record_select(record: str) -> str:
             f"AND vpt.cloud <> vps.cloud AND vpt.different IS NULL JOIN atom vpm ON vpm.id = vps.mine "
             f"WHERE vps.cloud = {record} AND vps.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
             f"UNION SELECT aff.head FROM atom_family aff WHERE aff.atom = {record} AND aff.head IS NOT NULL "
-            f"AND aff.apart IS NULL UNION SELECT aff.atom FROM atom_family aff WHERE aff.head = {record} "
-            f"AND aff.atom IS NOT NULL AND aff.apart IS NULL) vpx "
+            f"AND aff.apart IS NULL AND aff.folded_at IS NOT NULL UNION SELECT aff.atom FROM atom_family aff "
+            f"WHERE aff.head = {record} AND aff.atom IS NOT NULL AND aff.apart IS NULL AND aff.folded_at IS NOT NULL"
+            f") vpx "
             f"JOIN atom vpa ON vpa.id = vpx.id WHERE vpx.id <> {record} AND {visibility.sql('vpa')}")
 
 
@@ -165,8 +166,8 @@ def versions_of(conn, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID]:
             "ON q.mine = p.mine AND q.cloud <> p.cloud AND q.different IS NULL JOIN atom vpm ON vpm.id = p.mine "
             f"WHERE p.different IS NULL AND {visibility.sql('vpm')} AND {_home('vpm')} "
             "UNION SELECT f.atom, f.head FROM atom_family f JOIN ids ON ids.id = f.atom WHERE f.head IS NOT NULL "
-            "AND f.apart IS NULL UNION SELECT f.head, f.atom FROM atom_family f JOIN ids ON ids.id = f.head "
-            "WHERE f.atom IS NOT NULL AND f.apart IS NULL) "
+            "AND f.apart IS NULL AND f.folded_at IS NOT NULL UNION SELECT f.head, f.atom FROM atom_family f "
+            "JOIN ids ON ids.id = f.head WHERE f.atom IS NOT NULL AND f.apart IS NULL AND f.folded_at IS NOT NULL) "
             f"SELECT x.node, x.other FROM x JOIN atom vpa ON vpa.id = x.other WHERE {visibility.sql('vpa')} "
             "ORDER BY x.node, x.other", {"ids": ids}):
         if other not in given:
