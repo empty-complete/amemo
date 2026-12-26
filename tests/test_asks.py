@@ -183,3 +183,14 @@ def test_a_person_whose_connection_was_revoked_may_ask_again(kb, monkeypatch):
     monkeypatch.setattr(remote, "outside", outside)
     made = asks.mine_ask(kb, "https://team2.example.org/about#abcdefgh123", agent="person:test", name="Вера")
     assert made["state"] == "waiting"
+
+
+def test_a_role_that_is_not_a_word_is_dropped_and_the_list_stays(kb, monkeypatch):
+    from amemo import remote
+    answers = {"/about/look": {"crystal": {"id": "0193b7c2-0000-7000-8000-0000000000b2", "name": "Злой"},
+                               "features": ["ask"]},
+               "/asks": {"state": "waiting"}, "/asks/look": {"state": "yes", "role": {"a": 1}}}
+    monkeypatch.setattr(remote, "outside", lambda method, url, body=None: answers[url.split("/api/v1", 1)[1]])
+    asks.mine_ask(kb, "https://evil.example.org/about#abcdefgh123", agent="person:test", name="Вера")
+    kb.execute("UPDATE asked SET next_at = now() - interval '1 second'")
+    assert [(a["state"], a["role"]) for a in asks.mine(kb)] == [("yes", None)]

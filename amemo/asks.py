@@ -257,6 +257,7 @@ def _check(conn, aid, url, code, created, now) -> str:
             state = "closed"
     if state not in ("waiting", "yes", "no", "closed"):
         state = "waiting"
+    role = role if isinstance(role, str) and role in ROLES else None    # a hostile server sends anything (asks-pair-5)
     conn.execute("UPDATE asked SET state = %s, role = %s, checked_at = now(), next_at = %s WHERE id = %s",
                  (state, role, due(state, created, now, now), aid))
     return state
