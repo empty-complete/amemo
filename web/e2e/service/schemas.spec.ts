@@ -9,7 +9,7 @@ const submitted = (page: Page) =>
 
 async function write(page: Page, payload: Record<string, unknown>, crystal?: string) {
   const res = await page.request.post("/api/v1/submit", {
-    headers: { Origin: new URL(page.url()).origin },
+    headers: { Origin: new URL(page.url()).origin, "Sec-Fetch-Site": "same-origin" },
     data: {
       proposals: [{ target: "atom", payload: { ref: "@n", basis: "author", ...payload } }],
       links: [],
@@ -72,7 +72,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   test.setTimeout(90_000);
   await page.goto("./");
   const made = await page.request.post("/api/v1/crystals", {
-    headers: { Origin: new URL(page.url()).origin },
+    headers: { Origin: new URL(page.url()).origin, "Sec-Fetch-Site": "same-origin" },
     data: { name: "Лаборатория" },
   });
   expect(made.ok(), await made.text()).toBe(true);
@@ -129,7 +129,9 @@ test("a crystal with «Исследование» shows its own kinds and asks f
 test("a deviation departs from a file: «Было» is the document", async ({ page }, testInfo) => {
   test.setTimeout(90_000);
   await page.goto("./");
-  const files = await (await page.request.get("/api/v1/objects?limit=1")).json();
+  const files = await (
+    await page.request.get("/api/v1/objects?limit=1", { headers: { "Sec-Fetch-Site": "same-origin" } })
+  ).json();
   const file = files.items[0] as { id: string; original_name?: string };
   expect(file).toBeTruthy();
   const about = await write(page, { kind: "note", ...words("Мачта метеостанции") });

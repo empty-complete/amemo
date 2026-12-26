@@ -23,8 +23,9 @@ def record(kind, label, ref="@n0", **extra):
                                           "summary_plain": {"ru": label}, **extra}}
 
 
-def submit(client, proposals, links=()):
-    reply = client.post("/api/v1/submit", json={"proposals": proposals, "links": list(links)})
+def submit(client, proposals, links=(), crystal=None):
+    body = {"proposals": proposals, "links": list(links), **({"crystal": crystal} if crystal else {})}
+    reply = client.post("/api/v1/submit", json=body)
     assert reply.status_code == 200, reply.text
     body = reply.json()
     issues = [i for i in (body.get("report") or {}).get("issues") or [] if i.get("severity") == "violation"]
@@ -36,19 +37,20 @@ def test_experiment_keeps_about_and_links(serve, pg):
     client = person(serve())
     home = str(crystals.main_id(pg))
     apply_builtin(client, home, "research")
-    hypothesis = submit(client, [record("hypothesis", "Клей держит на морозе")])["records"][0]["ref"]
-    other = submit(client, [record("note", "Заметка о клее")])["records"][0]["ref"]
+    hypothesis = submit(client, [record("hypothesis", "Клей держит на морозе")], crystal=home)["records"][0]["ref"]
+    other = submit(client, [record("note", "Заметка о клее")], crystal=home)["records"][0]["ref"]
     # «О чём», a [[link]] (see_also) and the recommended link, all in one record
     saved = submit(
         client,
         [record("experiment", "Опыт при −20 °C", about=[other])],
         [{"src": "@n0", "dst": other, "rel": "see_also"}, {"src": "@n0", "dst": hypothesis, "rel": "tests_hypothesis"}],
+        crystal=home,
     )
     experiment = saved["records"][0]["ref"]
     # a link from another record to the experiment (see_also is symmetric)
-    submit(client, [record("note", "Ещё заметка")], [{"src": "@n0", "dst": experiment, "rel": "see_also"}])
+    submit(client, [record("note", "Ещё заметка")], [{"src": "@n0", "dst": experiment, "rel": "see_also"}], crystal=home)
     # without the recommended link it is a hint, not a refusal
-    alone = submit(client, [record("experiment", "Опыт без гипотезы")])
+    alone = submit(client, [record("experiment", "Опыт без гипотезы")], crystal=home)
     assert alone["records"][0]["ref"]
 
 

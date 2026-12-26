@@ -33,14 +33,14 @@ def test_crystal_of_this_release_opens_under_a_later_core(serve, pg, monkeypatch
     apply_builtin(client, home, "research")
     first = registry.state(pg, home)
     old_lock, old_raw = lock_of(pg, home), registry.cached(pg, first["digest"])
-    hypothesis = submit(client, [record("hypothesis", "Клей держит на морозе")])["records"][0]["ref"]
+    hypothesis = submit(client, [record("hypothesis", "Клей держит на морозе")], crystal=home)["records"][0]["ref"]
 
     later_release(monkeypatch)
     assert artifact.builtin("research")[1] != old_raw
     # the active schema opens: its kinds keep their names and records of them are written and linked
     names = {r["code"]: r["label"] for r in client.get("/api/v1/vocab/kind", params={"crystal": home}).json()}
     assert names["experiment"]["ru"] == "Опыт"
-    submit(client, [record("experiment", "Опыт при −20 °C")], [{"src": "@n0", "dst": hypothesis, "rel": "tests_hypothesis"}])
+    submit(client, [record("experiment", "Опыт при −20 °C")], [{"src": "@n0", "dst": hypothesis, "rel": "tests_hypothesis"}], crystal=home)
     # the stored snapshot is trusted by its digest, and its built-in bytes of the earlier release still verify
     artifact.verify(encode(old_lock), old_raw)
     assert not artifact.ours(old_lock, old_raw)
