@@ -8,6 +8,7 @@ from pathlib import Path
 
 from live import check, sh, step, wait
 from s15_who_edits import Tab, _local
+from s23_room import SHORT
 
 HELP = Path(__file__).with_name("yhelp.py")
 
@@ -26,7 +27,7 @@ def run(world):
     team = world.team("Анна", "Борис")
     anna, boris = team.members
     with step("a record of the cloud crystal on both computers; both edit it in a tab of the own amemo"):
-        anna.write("Вместе через своё", crystal=anna.team_id, kind="note", body={"ru": "Начало."})
+        anna.write("Вместе через своё", crystal=anna.team_id, kind="note", body={"ru": "Начало."}, **SHORT)
         anna.exchange()
         boris.exchange()
         ra, rb = _local(anna, anna.team_id, "Вместе через своё"), _local(boris, boris.team_id, "Вместе через своё")
@@ -44,7 +45,7 @@ def run(world):
         wait("Boris sees Anna edit", lambda: tb.editing(rb), timeout=10, every=0.2)
         say(boris, tb, {"type": "ask", "record": f"atm:{rb}"})
         wait("Anna's tab is asked", lambda: _last(ta, "ask"), timeout=5, every=0.1)
-        share = {"base": base_a, "payload": {"kind": "note", "label": {"ru": "Вместе через своё"},
+        share = {"base": base_a, "payload": {"kind": "note", **SHORT, "label": {"ru": "Вместе через своё"},
                                              "body": {"ru": "Начало."}}, "slot": "ru", "client": 41}
         room = say(anna, ta, {"type": "answer", "record": f"atm:{ra}", "to": _last(ta, "ask")["conn"], "yes": True,
                               "share": share})
