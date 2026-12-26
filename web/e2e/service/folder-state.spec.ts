@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { test as base, expect, type Page } from "@playwright/test";
-import { chooseValue, selectButton, selectValue } from "../select";
+import { chooseValue, NO_VALUE, selectButton, selectValue } from "../select";
 import { openSampleCrystal } from "./sample-crystal";
 
 type Branch = { name: string; folder: string; moved: string; record: string };
@@ -77,7 +77,7 @@ test("a previously saved missing folder can be cleared on Home", async ({ page, 
   await expect(page.getByRole("application")).toHaveAccessibleName(/Memory Map\. [1-9]\d+ records,/);
   await page.goto("./?view=map");
   await filters(page).click();
-  await expect(selectValue(folderFilter(page))).toHaveValue("");
+  await expect(selectValue(folderFilter(page))).toHaveValue(NO_VALUE);
 });
 
 test("the next note is actually stored in the moved default folder", async ({ page, branch }) => {

@@ -459,7 +459,7 @@ jobs:
           foreach ($p in $programs.Keys) {
             New-Item -ItemType Directory -Force (Split-Path $programs[$p]) | Out-Null
             & "$env:APP_DIR\bin\amemo.exe" install $p
-            if ($LASTEXITCODE) { throw "amemo install $p: код $LASTEXITCODE" }
+            if ($LASTEXITCODE) { throw "amemo install ${p}: код $LASTEXITCODE" }
             $servers = (Get-Content $programs[$p] -Raw | ConvertFrom-Json).mcpServers
             if (-not $servers.amemo) { throw "amemo install $p не записал сервер amemo" }
           }
