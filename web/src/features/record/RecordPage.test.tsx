@@ -4,6 +4,7 @@ import { HttpResponse, http } from "msw";
 import views from "../../mocks/fixtures/records-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { flushAll } from "../write/submitQueue";
 import { RecordPage } from "./RecordPage";
 
 vi.mock("../source/PdfPage", () => ({
@@ -208,4 +209,44 @@ test("the property «Кристалл» names the record's crystal", async () =>
   const props = await screen.findByLabelText("Свойства");
   const row = (await within(props).findByText("Кристалл")).closest(".prop") as HTMLElement;
   expect(within(row).getByTitle("Основной")).toHaveTextContent("Основной");
+});
+
+test("a save refused for a stale revision shows the draft against the saved record", async () => {
+  const user = userEvent.setup();
+  const note = views[N1];
+  let saved = false;
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json(
+        saved
+          ? { ...note, revision: 2, payload: { ...note.payload, label: { ru: "Крепление мачты после бури" } } }
+          : note,
+      ),
+    ),
+    http.post("/api/v1/submit", () => {
+      saved = true;
+      return HttpResponse.json(
+        {
+          type: "about:blank",
+          title: "Rejected by the check",
+          status: 422,
+          code: "check_rejected",
+          detail: "stale",
+          issues: [{ code: "revision_stale", severity: "violation", message: "stale", ref: "@a", path: "" }],
+        },
+        { status: 422, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }),
+  );
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  const title = await screen.findByRole("textbox", { name: "Заголовок" });
+  await user.clear(title);
+  await user.type(title, "Крепление мачты после ливня");
+  await user.click(screen.getByRole("button", { name: "Записать" }));
+  flushAll();
+  // the editor opens again on the refusal; the record is read again only after that, and the conflict still shows
+  const conflict = await screen.findByRole("region", { name: "Сверьте черновик с записью" });
+  expect(within(conflict).getAllByText(/бури/, { selector: "del" }).length).toBeGreaterThan(0);
+  expect(within(conflict).getAllByText(/ливня/, { selector: "ins" }).length).toBeGreaterThan(0);
 });

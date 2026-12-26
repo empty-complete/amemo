@@ -366,8 +366,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setMergeNow(false);
   }, [editing]);
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
+  // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
+  // again: the refusal itself asks for the comparison
   const conflict =
-    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow) ? draft : null;
+    draft && draft.revision !== saved.revision && (!changedMeanwhile || mergeNow || rejected?.issues.stale)
+      ? draft
+      : null;
   useEffect(() => {
     if (!person) return;
     const onKey = (e: KeyboardEvent) => {
