@@ -98,7 +98,7 @@ def test_a_name_changed_everywhere_goes_with_the_next_exchange_and_only_then(two
     assert identity.name_sent(a.conn)["pending"]
     a.exchange()
     assert team.member(server, a.uid)["name"] == "Алексей"
-    assert identity.name_sent(a.conn)["pending"] == []
+    assert not identity.name_sent(a.conn)["pending"]
     a.exchange()
     assert len([s for s in a.transport.sent if s["path"] == "/api/v1/team/me"]) == 1
     assert sync.server_state(a.transport)["name"] == "Алексей"
@@ -133,4 +133,4 @@ def test_a_crystal_without_exchange_gets_the_name_at_once(two):
     assert team.member(server, a.uid)["name"] == "alex" and identity.name_sent(a.conn)["pending"]
     a.transport.cut = False
     sync.send_name_now(a.conn)
-    assert team.member(server, a.uid)["name"] == "Алекс" and identity.name_sent(a.conn)["pending"] == []
+    assert team.member(server, a.uid)["name"] == "Алекс" and not identity.name_sent(a.conn)["pending"]

@@ -193,13 +193,16 @@ class _Inflating:
     сжатое по частям; предел read_bounded поэтому считается по распакованному («Доступ», «Сжатые ответы»), и
     маленький ответ, который разворачивается в гигабайты, обрывается на BODY_MAX, а не заполняет память."""
 
-    def __init__(self, response):
+    def __init__(self, response, limit: int = BODY_MAX):
         import zlib
 
         self.response = response
         self.inflate = zlib.decompressobj(16 + zlib.MAX_WBITS)     # gzip-обёртка
         self.read = getattr(response, "read1", None) or response.read
         self.done = False
+        # сжатое тоже считается: байты после конца потока и пустые блоки распакованного не дают, и без этого
+        # счёта read_bounded не увидел бы ни предела, ни срока
+        self.limit, self.raw = limit + (64 << 10), 0
 
     @property
     def length(self):                                  # недочитанное сжатое тело — обрыв (read_bounded)
@@ -207,6 +210,8 @@ class _Inflating:
 
     def read1(self, n: int) -> bytes:
         import zlib
+
+        from . import remote
 
         while not self.done:
             try:
@@ -219,7 +224,15 @@ class _Inflating:
                         if not self.inflate.eof:
                             raise http.client.IncompleteRead(b"")    # сжатое тело кончилось раньше потока gzip
                         return b""
+                    if self.inflate.eof:                             # после конца потока gzip — ничего
+                        raise http.client.IncompleteRead(b"")
+                    self.raw += len(chunk)
+                    if self.raw > self.limit:
+                        raise remote.Unbounded("too_large", f"the answer of the server is larger than "
+                                                            f"{self.limit} compressed bytes")
                     out = self.inflate.decompress(chunk, n)
+                    if self.inflate.eof and self.inflate.unused_data:
+                        raise http.client.IncompleteRead(b"")
             except zlib.error:
                 raise http.client.IncompleteRead(b"") from None     # битое сжатие — как оборванный ответ
             if out:
@@ -234,7 +247,9 @@ def _encoding(response) -> str:
 
 def _inflated(response):
     """Отказ сервера тоже приходит сжатым: тело читается распакованным (без сжатия — как есть)."""
-    return _Inflating(response) if _encoding(response) == "gzip" else response
+    from . import remote
+
+    return _Inflating(response, remote.ERROR_MAX) if _encoding(response) == "gzip" else response
 
 
 def _read(response) -> bytes:
@@ -1863,37 +1878,55 @@ def _send_name(conn: psycopg.Connection, remote: Remote, transport: Transport, s
 
     if "name" not in (state.get("features") or []):
         return
-    row = conn.execute("SELECT p.uid, p.name FROM remote r JOIN person p ON p.uid = r.member WHERE r.id = %s",
-                       (remote.id,)).fetchone()
-    theirs = state.get("name")
-    if row is None or not isinstance(theirs, str):
+    row = conn.execute("SELECT p.uid, p.name FROM remote r JOIN person p ON p.uid = r.member "
+                       "WHERE r.id = %s AND p.agent IS NOT NULL", (remote.id,)).fetchone()
+    if row is None:                           # только владелец этого компьютера: чужой uid сервер не переименует
         return
+    theirs = _fair_name(state.get("name"))
     uid, mine = row
     held = identity.name_sent(conn)
     rid = str(remote.id)
     last = held["servers"].get(rid)
-    if rid in held["pending"] and mine and mine != theirs:
-        try:
-            answer = transport.request("PUT", "/api/v1/team/me", json_body={"name": mine})
-        except TransportError:
-            return
-        if answer.status != 200:
-            log.info("sync %s: the name was not taken (%s)", remote.name, answer.status)
-            if answer.status != 429:              # отказ по существу: больше не пытаться
-                identity.server_name(conn, remote.id, last)
-                _done_name(conn, rid)
-            return
-        identity.server_name(conn, remote.id, mine)
-        _done_name(conn, rid)
-    elif rid in held["pending"]:
-        identity.server_name(conn, remote.id, theirs)
-        _done_name(conn, rid)
+    if rid in held["pending"]:
+        want = held["pending"][rid] or mine   # подтверждённое строкой «Имя изменится везде.», не позднее
+        if want and want != theirs:
+            try:
+                answer = transport.request("PUT", "/api/v1/team/me", json_body={"name": want})
+            except TransportError:
+                return
+            if answer.status != 200:
+                log.info("sync %s: the name was not taken (%s)", remote.name, answer.status)
+                if answer.status != 429:          # отказ по существу: больше не пытаться
+                    identity.server_name(conn, remote.id, last)
+                    _done_name(conn, rid)
+                return
+            identity.server_name(conn, remote.id, want)
+            _done_name(conn, rid)
+        elif theirs is not None:
+            identity.server_name(conn, remote.id, theirs)
+            _done_name(conn, rid)
+    elif theirs is None:
+        return
     elif last is not None and theirs != last and mine == last:
         with conn.transaction():              # имя сменили на другом компьютере: берём, не рассылая дальше
             conn.execute("UPDATE person SET name = %s WHERE uid = %s", (theirs, uid))
             identity.server_name(conn, remote.id, theirs)
     elif last is None:
         identity.server_name(conn, remote.id, theirs)
+
+
+def _fair_name(name) -> str | None:
+    """Имя из состояния сервера проходит ту же проверку, что новое имя здесь (непустое, не длиннее NAME_MAX, без
+    невидимых и управляющих знаков, names.plain); иначе его нет: ни в Профиль, ни в память о сервере."""
+    from . import identity, names
+
+    if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX or not name.isprintable():
+        return None
+    try:
+        names.plain(name)
+    except names.NotPlain:
+        return None
+    return name
 
 
 def send_name_now(conn: psycopg.Connection) -> None:
@@ -1917,7 +1950,7 @@ def _done_name(conn: psycopg.Connection, rid: str) -> None:
 
     with conn.transaction():
         held = identity.name_sent(conn)
-        held["pending"] = [r for r in held["pending"] if r != rid]
+        held["pending"].pop(rid, None)
         identity._keep_name_sent(conn, held)
 
 

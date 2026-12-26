@@ -152,8 +152,8 @@ def rename(conn: psycopg.Connection, agent: str, name, *, everywhere: bool = Fal
         if before != text:
             held = name_sent(conn)
             held["everywhere"] = everywhere
-            if everywhere:                    # каждому серверу — со следующим обменом
-                held["pending"] = sorted(str(r) for (r,) in conn.execute("SELECT id FROM remote"))
+            if everywhere:                    # каждому серверу — со следующим обменом, именно это имя
+                held["pending"] = {str(r): text for (r,) in conn.execute("SELECT id FROM remote")}
             _keep_name_sent(conn, held)
     return show(conn, agent)
 
@@ -162,11 +162,16 @@ NAME_SENT = "name_sent"
 
 
 def name_sent(conn: psycopg.Connection) -> dict:
-    """meta name_sent: everywhere — было ли оно у последней смены имени; pending — id подключений, которым новое
-    имя ещё не ушло; servers — какое имя у каждого сервера было последним (отправлено или взято из его состояния)."""
+    """meta name_sent: everywhere — было ли оно у последней смены имени; pending — {id подключения: имя}, которым это
+    имя ещё не ушло (то, что подтвердили строкой «Имя изменится везде.»; имя, сменённое потом без неё, остаётся
+    здесь); прежний вид — список id, их имя — нынешнее (None); servers — какое имя у каждого сервера было последним
+    (отправлено или взято из его состояния)."""
     row = conn.execute("SELECT value FROM meta WHERE key = %s", (NAME_SENT,)).fetchone()
     held = row[0] if row and isinstance(row[0], dict) else {}
-    return {"everywhere": bool(held.get("everywhere")), "pending": list(held.get("pending") or []),
+    waiting = held.get("pending") or {}
+    pending = ({str(r): n if isinstance(n, str) else None for r, n in waiting.items()} if isinstance(waiting, dict)
+               else {str(r): None for r in waiting})
+    return {"everywhere": bool(held.get("everywhere")), "pending": pending,
             "servers": dict(held.get("servers") or {})}
 
 
@@ -185,7 +190,9 @@ def server_name(conn: psycopg.Connection, remote_id, name: str | None, *, send: 
         if name is not None:
             held["servers"][str(remote_id)] = name
         if send and str(remote_id) not in held["pending"]:
-            held["pending"].append(str(remote_id))
+            mine = conn.execute("SELECT p.name FROM remote r JOIN person p ON p.uid = r.member WHERE r.id = %s",
+                                (remote_id,)).fetchone()
+            held["pending"][str(remote_id)] = mine[0] if mine else None
         _keep_name_sent(conn, held)
 
 
@@ -208,6 +215,32 @@ def _remote_conflicts(conn, new: uuid.UUID) -> list[str]:
     return [r[0] for r in rows]
 
 
+def may_adopt(conn: psycopg.Connection, agent: str, uid) -> None:
+    """Те же отказы, что у adopt (identity_taken, identity_remote), ничего не меняя: окно приглашения устройства
+    (remote.add) спрашивает до того, как код потрачен."""
+    with conn.transaction():
+        _may_adopt(conn, agent, uid)
+
+
+def _may_adopt(conn: psycopg.Connection, agent: str, uid) -> tuple[uuid.UUID, uuid.UUID, tuple | None]:
+    try:
+        new = uuid.UUID(str(uid).strip())
+    except ValueError:
+        raise IdentityError(f"{uid!r} is not a UUID") from None
+    mine = ensure(conn, agent)
+    if mine == new:
+        return mine, new, None
+    row = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (new,)).fetchone()
+    if row is not None and row[0] is not None:
+        raise IdentityError(f"the id {new} already belongs to {row[0]} in this crystal", code="identity_taken")
+    remotes = _remote_conflicts(conn, new)
+    if remotes:
+        raise IdentityError(f"the connected cloud crystals {', '.join(remotes)} know this person under another "
+                            "id: disconnect them, change the id, then connect again by a new invitation",
+                            code="identity_remote", crystals=remotes)
+    return mine, new, row
+
+
 def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
     """uid человека agent — тот, что у него уже есть в другом кристалле; ссылки пакетов обновляются сами
     (ON UPDATE CASCADE). uid, известный здесь только по перенесённым или полученным из облачного кристалла записям
@@ -215,22 +248,10 @@ def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
     строку, та строка уступает место, отметки «прочитано» соединяются (остаётся более поздняя). uid другого
     человека этого кристалла — IdentityError identity_taken; подключённый облачный кристалл, где он участник под
     другим uid, — identity_remote (сначала отключить его, затем подключить заново по приглашению)."""
-    try:
-        new = uuid.UUID(str(uid).strip())
-    except ValueError:
-        raise IdentityError(f"{uid!r} is not a UUID") from None
     with conn.transaction():
-        mine = ensure(conn, agent)
+        mine, new, row = _may_adopt(conn, agent, uid)
         if mine == new:
             return show(conn, agent)
-        row = conn.execute("SELECT agent FROM person WHERE uid = %s FOR UPDATE", (new,)).fetchone()
-        if row is not None and row[0] is not None:
-            raise IdentityError(f"the id {new} already belongs to {row[0]} in this crystal", code="identity_taken")
-        remotes = _remote_conflicts(conn, new)
-        if remotes:
-            raise IdentityError(f"the connected cloud crystals {', '.join(remotes)} know this person under another "
-                                "id: disconnect them, change the id, then connect again by a new invitation",
-                                code="identity_remote", crystals=remotes)
         if row is not None:
             for table, column in _references(conn):
                 conn.execute(f'UPDATE {table} SET "{column}" = %s WHERE "{column}" = %s', (mine, new))

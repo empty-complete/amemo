@@ -6833,6 +6833,11 @@ components:
         key: { type: [string, "null"], description: "The id of the computer's key, when it joined by key" }
         agent: { type: boolean, description: "A token of the person's agent («AI · Claude»)" }
         closed: { type: boolean, description: "Revoked by another token or by an administrator" }
+        current:
+          type: boolean
+          description: >-
+            The token this request came with (the computer or browser in use). «Выйти» closes it; the window of
+            «Отозвать» does not offer it. Servers before 0.1.0a19 do not send it.
 
     TeamTokenList:
       type: object

@@ -338,6 +338,13 @@ JOINED = (b'{"token": "amt_' + b"a" * 43 + b'", "token_id": "01938a4c-0000-7000-
           b'"role": "member"}, "crystal": {"id": "01938a4c-0000-7000-8000-000000000003", "name": "T"}}')
 
 
+def _joined(pg, agent: str = "person:gleb") -> bytes:
+    """JOINED for the person who joins: an honest server answers the uid that was sent."""
+    from amemo import identity
+
+    return JOINED.replace(b"01938a4c-0000-7000-8000-00000000000a", identity.show(pg, agent)["uid"].encode())
+
+
 def _flaky_join(answers: list, seen: list, preview: bytes = PREVIEW):
     """Предпросмотр — первый раз ответ, дальше 403 (код использован); вход — по очереди из answers: None — обрыв
     до тела, иначе (статус, тело)."""
@@ -377,7 +384,7 @@ def test_a_lost_join_answer_is_asked_again_after_2_and_5_seconds(serve, pg, monk
     waited = []
     monkeypatch.setattr(remote, "_sleep", waited.append)
     seen = []
-    url = serve(_flaky_join([None, (201, JOINED)], seen))
+    url = serve(_flaky_join([None, (201, _joined(pg))], seen))
     made = remote.add(pg, url, "c" * 64, agent="person:gleb", device="laptop")
     assert made["name"] and waited == [2.0]
     joins = [body for path, body in seen if path.endswith("/api/v1/join")]
@@ -401,7 +408,7 @@ def test_retry_after_a_lost_join_goes_without_a_second_preview(serve, pg, monkey
     db.prepare(pg)
     monkeypatch.setattr(remote, "RETRY_WAITS", (0.0, 0.0))
     seen = []
-    url = serve(_flaky_join([None, None, None, (201, JOINED)], seen))
+    url = serve(_flaky_join([None, None, None, (201, _joined(pg))], seen))
     with pytest.raises(remote.RemoteError):
         remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
     made = remote.add(pg, url, "e" * 64, agent="person:gleb", device="laptop")
@@ -522,7 +529,7 @@ def test_outside_refuses_a_private_address_without_a_request(tls, trust):
 @pytest.mark.parametrize("address,public", [
     ("93.184.216.34", True), ("2606:2800:220:1:248:1893:25c8:1946", True),
     ("10.0.0.5", False), ("192.168.1.1", False), ("172.30.0.2", False), ("127.0.0.1", False), ("::1", False),
-    ("169.254.169.254", False), ("fe80::1", False), ("fd00::1", False), ("100.64.0.1", False), ("0.0.0.0", False),
+    ("169.254.169.254", False), ("fe80::1", False), ("fec0::2", False), ("fd00::1", False), ("100.64.0.1", False), ("0.0.0.0", False),
     ("::ffff:10.0.0.5", False), ("::ffff:127.0.0.1", False), ("2002:0a00:0005::1", False), ("224.0.0.1", False),
     ("64:ff9b::a00:1", False), ("64:ff9b::5db8:d822", True), ("64:ff9b:1::1", False),   # NAT64: IPv4 внутри
 ])

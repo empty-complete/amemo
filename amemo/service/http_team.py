@@ -181,7 +181,7 @@ async def list_tokens(request: Request) -> JSONResponse:
         except team.TeamError as e:
             raise _problem(e) from None
     return JSONResponse(await _team_call(request, lambda conn: team.tokens(
-        conn, person=None if everyone else principal.person)))
+        conn, person=None if everyone else principal.person, current=principal.token_id)))
 
 
 async def revoke_token(request: Request) -> JSONResponse:

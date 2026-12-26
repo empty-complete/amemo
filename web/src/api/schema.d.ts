@@ -5867,6 +5867,8 @@ export interface components {
             agent?: boolean;
             /** @description Revoked by another token or by an administrator */
             closed?: boolean;
+            /** @description The token this request came with (the computer or browser in use). «Выйти» closes it; the window of «Отозвать» does not offer it. Servers before 0.1.0a19 do not send it. */
+            current?: boolean;
         };
         TeamTokenList: {
             tokens: components["schemas"]["TeamToken"][];
