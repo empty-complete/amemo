@@ -303,6 +303,14 @@ export function Pane({
   const heading = (
     <h2 ref={headingRef} tabIndex={-1} className="vpane__h">
       {name} · <Who who={node.who} />, {shortDate(node.at, lang, true)}
+      {node.sign && (
+        <span className="vpane__sign">
+          {" · "}
+          {t(`versions.sign.${node.sign.state}`, {
+            date: node.sign.date ? shortDate(node.sign.date, lang, true) : "",
+          })}
+        </span>
+      )}
     </h2>
   );
 

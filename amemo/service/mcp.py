@@ -618,6 +618,35 @@ def build(runtime: Runtime) -> MCPServer:
                         lang: Lang = None) -> CallToolResult:
         return await call(ctx, lambda conn, caller: api.properties(conn, api.pick(conn, ref)), where=ref, lang=lang)
 
+    @server.tool(annotations=READ, description=(
+        "Список литературы, как окно «Список». / Reference list of the cards the records refs cite, or of the cards "
+        "with the labels keys. style: elsevier-with-titles (default), elsevier-harvard, apa, ieee, "
+        "nlm-citation-sequence, chicago-author-date, gost-2018, gost-2003, gost-2008; another is refused "
+        "with style_unknown."))
+    async def amemo_references(
+            ctx: Context,
+            refs: Annotated[list[str] | None, Field(description="записи atm: или ключи / record references")] = None,
+            keys: Annotated[list[str] | None, Field(description="метки карточек / labels of cards")] = None,
+            style: Annotated[str | None, Field(description="имя стиля / style name")] = None,
+            order: Annotated[Literal["cited", "alpha"], Field(description="cited — as cited, alpha — by alphabet")]
+            = "cited",
+            language: Annotated[Literal["en", "ru"], Field(
+                description="language of the words of a CSL style without its own language")] = "en",
+    ) -> CallToolResult:
+        def work(conn, caller):
+            from . import http_references
+            body = {"refs": refs, "keys": keys, "style": style or "elsevier-with-titles", "order": order,
+                    "language": language}
+            try:
+                out = http_references.run(conn, body, use=False)
+            except Exception as e:
+                refusal = http_references._refuse(e)
+                if refusal is None:
+                    raise
+                raise refusal from None
+            return {k: out[k] for k in ("style", "order", "language", "lines", "text")}
+        return await call(ctx, work)
+
     # --- graph roles (rules graph-roles/1): the service's computed summary and one bridge's witnesses, read in one
     # repeatable-read snapshot; scope is relative to the person of this base (settings.agent), as in amemo_search ---
 
@@ -1097,7 +1126,8 @@ TOOLS = ("amemo_search", "amemo_similar", "amemo_timeline", "amemo_get", "amemo_
          "amemo_link_review_resolve", "amemo_link_review_release", "amemo_link_changes", "amemo_enrich_propose",
          "amemo_duplicate_propose", "amemo_enrich_queue", "amemo_enrich_review", "amemo_graph_roles",
          "amemo_graph_bridge", "amemo_browse", "amemo_explore", "amemo_explorer_view", "amemo_keeper_note", "amemo_hook",
-         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend")
+         "amemo_news", "amemo_keeper_lesson", "amemo_verify_queue", "amemo_verify_record", "amemo_review_recommend",
+         "amemo_references")
 
 
 # --- /mcp службы ---

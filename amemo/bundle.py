@@ -661,7 +661,16 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
             for row in atom_rows:
                 for revision in [row["revision"], *row.get("history", [])]:
                     if isinstance(revision.get("payload"), dict):
-                        revision["payload"] = cards.wire(revision["payload"])
+                        body = cards.wire(revision["payload"])
+                        if body != revision["payload"]:
+                            # the hash names the body that leaves, and no exact string of a field left at home
+                            revision["payload"], revision["content_hash"] = body, canon.content_hash(body)
+                            kept = {path: exact for path, exact in (revision.get("verbatim") or {}).items()
+                                    if verbatim.apply(body, {path: exact}) != body}
+                            if kept:
+                                revision["verbatim"] = kept
+                            else:
+                                revision.pop("verbatim", None)
         with_cards = any(isinstance(rev.get("payload"), dict) and cards.is_card(rev["payload"].get("kind"),
                                                                                  rev["payload"])
                          for row in atom_rows for rev in [row["revision"], *row.get("history", [])])

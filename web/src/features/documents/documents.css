@@ -175,3 +175,16 @@
   align-items: center;
   gap: var(--s-xs);
 }
+/* lit-35: «В Zotero» opens the item in Zotero; the line of Zotero's trash is quiet, not red */
+.file-block__zotero {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  font-size: 0.875rem;
+  color: var(--accent);
+}
+.file-block__trash {
+  margin: var(--s-xs) 0 0;
+  font-size: 0.875rem;
+  color: var(--muted);
+}

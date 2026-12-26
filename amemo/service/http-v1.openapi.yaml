@@ -35,6 +35,8 @@ tags:
   - { name: enrichment, description: "Owner kind override and verified machine enrichment (amemo/service/http_enrichment.py)" }
 
   - { name: speech }
+  - { name: zotero, description: "Zotero on this computer, optional and off by default (amemo/service/http_zotero.py); owner only" }
+  - { name: references, description: "Reference lists of document cards: styles, order, language" }
   - { name: settings, description: "Installation settings of this device written to amemo.toml: the documents folder, semantic search, scan recognition" }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
@@ -235,6 +237,39 @@ paths:
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /references/list:
+    post:
+      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
+      operationId: makeReferenceList
+      tags: [references]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refs: { type: array, items: { type: string }, maxItems: 5000, description: "Records (atm: or keys), one of refs, folder, tag, keys" }
+                folder: { type: string, description: "A folder: its records and those of the folders below" }
+                tag: { type: string, description: "A tag: the records that carry it" }
+                keys: { type: array, items: { type: string }, maxItems: 5000, description: "Labels of cards (citation keys)" }
+                style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
+                order: { type: string, enum: [cited, alpha], default: cited, description: "As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it" }
+                language: { type: string, enum: [en, ru], default: en, description: "The words of a CSL style without its own language; GOST takes the language of each card" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceList" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/styles:
+    get:
+      summary: "The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server"
+      operationId: listReferenceStyles
+      tags: [references]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /documents:
     get:
@@ -939,6 +974,120 @@ paths:
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/DocumentSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
+  /zotero:
+    get:
+      tags: [zotero]
+      operationId: getZotero
+      summary: "What the Zotero section remembers: the switch (off by default), the picked collections or the whole library, the last reading and the last work «zotero». With check=1 and the switch on also one line about Zotero (closed, silent, forbidden, version, wsl, ready); without it amemo sends Zotero nothing. Only the person of the app; off on a team server"
+      parameters:
+        - { name: check, in: query, required: false, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [zotero]
+      operationId: setZotero
+      summary: "Turn the Zotero section on or off and remember the choice. Sends Zotero nothing. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                enabled: { type: boolean }
+                picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
+                whole: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/collections:
+    get:
+      tags: [zotero]
+      operationId: getZoteroCollections
+      summary: "The collections of the personal Zotero library, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [collections]
+                properties:
+                  collections:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, name, parent]
+                      properties:
+                        key: { type: string }
+                        name: { type: string }
+                        parent: { type: [string, "null"] }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/pick:
+    post:
+      tags: [zotero]
+      operationId: pickZotero
+      summary: "Pick collections, or the whole library (whole: true clears the picked collections). Sends Zotero nothing. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
+                whole: { type: boolean }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/read:
+    post:
+      tags: [zotero]
+      operationId: readZotero
+      summary: "«Прочитать» and «Обновить»: make cards of the picked Zotero items in the background (the work «zotero»); a library read before brings only what is new and changed (since), then compares the full list of keys to see what went (gone, trash); no file is read. 409 zotero_off, zotero_nothing_picked, zotero_busy, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/read-files:
+    post:
+      tags: [zotero]
+      operationId: readZoteroFiles
+      summary: "«Прочитать файлы»: the work zotero_files reads the file of each attachment that has no version yet, one a step, for its fingerprints (SHA-256 and md5) and makes it the source of the item's card; the text stays in Zotero. «Стоп» and «Продолжить» go through /documents/jobs. The address Zotero gives is checked like a path a person adds (file:/// of this machine, a document, not a folder of amemo). 409 zotero_off, job_running. Only the person of the app; off on a team server"
+      responses:
+        "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/DocJob" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/send/preview:
+    post:
+      tags: [zotero]
+      operationId: previewZoteroSend
+      summary: "«Отправить»: what a send would do — «Создать 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [create, there, files, bytes, linkable, group], properties: { create: { type: integer }, there: { type: integer }, files: { type: integer }, bytes: { type: integer }, linkable: { type: integer }, group: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/send:
+    post:
+      tags: [zotero]
+      operationId: sendToZotero
+      summary: "«Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden; 429 zotero_wait"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSent" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/send/files:
+    post:
+      tags: [zotero]
+      operationId: sendZoteroFiles
+      summary: "«Передать файлы» (stored: only when Zotero remembers the permission, otherwise nothing is written), «Ссылками» (linked) and «Без файлов» (none) for the files that did not go"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSent" } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /speech/models:
     post:
       tags: [speech]
@@ -1333,7 +1482,7 @@ paths:
               required: [window, yes]
               properties:
                 window: { type: string, description: "The one-time value of POST /identity/window" }
-                yes: { type: boolean }
+                "yes": { type: boolean }
                 opener: { $ref: "#/components/schemas/KeyOpener" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
@@ -1354,6 +1503,153 @@ paths:
         - { name: group, in: query, schema: { type: string, enum: [removed] } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PeopleList" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/cards:
+    get:
+      tags: [team]
+      operationId: listCards
+      summary: "Business cards of the team server in the order of seq: the own cards of members, revocations and pointers together; who is a member is not said. Up to 100, next — where to read on. A person, not an AI. 404 on the own service"
+      parameters:
+        - { name: after, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cards, next, more]
+                properties:
+                  cards: { type: array, items: { $ref: "#/components/schemas/CardEnvelope" } }
+                  next: { type: integer }
+                  more: { type: boolean }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: putCards
+      summary: "Lay cards {cards, mine}: mine — own ids, the server trusts only those it knows for this uid. A word for each card: kept, same, older, later, removed, off, bad, wait, other. A reader with a card of another — 403; up to 50 cards, 1 MiB (413 too_large), 10 requests a minute (429 too_many). A person, not an AI. 404 on the own service"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [cards]
+              properties:
+                cards: { type: array, maxItems: 50, items: { $ref: "#/components/schemas/CardEnvelope" } }
+                mine: { type: array, items: { type: string } }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items: { type: string, enum: [kept, same, older, later, removed, "off", bad, wait, other] }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/cards/me:
+    delete:
+      tags: [team]
+      operationId: removeOwnCards
+      summary: "Remove the cards of this person's ids by the token; a threshold stays (id and n for 365 days). A person, not an AI. 404 on the own service"
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { type: object, required: [removed], properties: { removed: { type: integer } } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/people/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, minLength: 43, maxLength: 43 } }
+    delete:
+      tags: [team]
+      operationId: closeTeamPerson
+      summary: "«Remove from server»: the card goes, the id is closed — nobody lays or brings it here; access log people_close. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardClosed" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: openTeamPerson
+      summary: "Open the id again; access log people_open. Administrator"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardClosed" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me:
+    get:
+      tags: [session]
+      operationId: getOwnCard
+      summary: "The own business card: the draft, the card as signed here, the cloud crystals with where it is shown. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [session]
+      operationId: keepCardDraft
+      summary: "The draft of the own card {about, where, was}: nothing is signed or sent. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                about: { type: string }
+                where: { type: array, items: { type: string, format: uuid } }
+                was: { type: array, items: { type: string }, maxItems: 3 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CardDraft" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/show:
+    post:
+      tags: [session]
+      operationId: showOwnCard
+      summary: "«Show» and «Done»: the person's key signs the card of the draft (the key is made at the first «Show»), and it is to be shown in the chosen crystals. The body carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, no crystal chosen — 409 no_crystal. no-store. Only the person of the app; off on a team server"
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                opener: { $ref: "#/components/schemas/KeyOpener" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/me/remove:
+    post:
+      tags: [session]
+      operationId: removeOwnCard
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open (else a threshold stays here and the servers drop it by the token). Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/OwnCard" } } } }
         "403": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
@@ -5161,6 +5457,28 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/team/people/{card}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: card, in: path, required: true, schema: { type: string, minLength: 43, maxLength: 43 } }
+    delete:
+      tags: [team]
+      operationId: closeRemoteTeamPerson
+      summary: "DELETE /team/people/{id} of the team server. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: openRemoteTeamPerson
+      summary: "PUT /team/people/{id} of the team server; the body is an empty object. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /crystals/{id}/team/settings:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -5238,6 +5556,76 @@ paths:
                 name: { type: string, minLength: 1, maxLength: 200 }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live:
+    get:
+      tags: [sync]
+      operationId: getLive
+      summary: "The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader"
+      parameters:
+        - { name: crystal, in: query, required: false, schema: { type: array, items: { type: string, format: uuid } }, style: form, explode: true, description: "The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent" }
+      responses:
+        "200": { description: "The stream of events", content: { text/event-stream: { schema: { type: string } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [sync]
+      operationId: postLive
+      summary: "A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 512 KB — 413"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LiveMessage" } } }
+      responses:
+        "200": { description: "answer, room.freeze: the server's answer", content: { application/json: { schema: { $ref: "#/components/schemas/LiveRoomAnswer" } } } }
+        "204": { description: Taken }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live/editing:
+    get:
+      tags: [sync]
+      operationId: getLiveEditing
+      summary: "Who edits which record of the whole crystal, for a client whose stream did not open. On the own amemo: for the crystal named, with local record ids. Person only. Reader"
+      parameters:
+        - { name: crystal, in: query, required: false, schema: { type: string, format: uuid }, description: "The own amemo only: the crystal" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LiveEditing" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live/drafts:
+    get:
+      tags: [sync]
+      operationId: listLiveDrafts
+      summary: "The own amemo: the unsaved shared texts on this computer; the rule of deletion is applied on the way. Person only. Not on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [drafts], properties: { drafts: { type: array, items: { type: object, properties: { ref: { type: string }, crystal: { type: [string, "null"] }, label: {}, at: { type: [string, "null"] } } } } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /live/drafts/{ref}:
+    parameters:
+      - { name: ref, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [sync]
+      operationId: getLiveDraft
+      summary: "The own amemo: the unsaved shared text of a record: {payload, slot, room, key, base {id, n}, version, dirty, left, at}. Person only"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/LiveDraft" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [sync]
+      operationId: putLiveDraft
+      summary: "The own amemo: keep the unsaved shared text of a record in <state>/live/<record>.json (0600), at most 1 MiB. Person only"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/LiveDraft" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [ref, saved], properties: { ref: { type: string }, saved: { type: string, enum: [device] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [sync]
+      operationId: deleteLiveDraft
+      summary: "The own amemo: «Удалить» the unsaved shared text of a record. Person only"
+      responses:
+        "204": { description: Deleted }
         default: { $ref: "#/components/responses/Problem" }
 
   /sync/state:
@@ -5903,6 +6291,74 @@ components:
           schema: { $ref: "#/components/schemas/Problem" }
 
   schemas:
+    LiveMessage:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [beat, editing, ask, answer, room.join, room.resume, room.change, room.at, room.set, room.aware, room.freeze, room.leave] }
+        conn: { type: string, description: "The open stream (a team server)" }
+        room: { type: string, description: "room.*: the id of the room" }
+        key: { type: string, description: "room.join, room.resume: the key of the room" }
+        client: { type: integer, description: "room.join, room.resume, answer: the Yjs client id of the editor" }
+        update: { type: string, description: "room.change, room.freeze: a Yjs update, base64" }
+        to: { type: string, description: "answer: the stream that asked" }
+        "yes": { type: boolean, description: "answer" }
+        share: { type: object, description: "answer (the first yes), room.resume: {base: revision id, payload, slot, client}" }
+        hold: { type: array, items: { type: string }, description: "room.at: the fields this editor holds" }
+        value: { description: "room.set: the whole value of the field" }
+        state: { type: string, description: "room.aware: cursor and selection, base64, at most 4 KiB" }
+        crystal: { type: string, format: uuid, description: "The crystal (the own amemo)" }
+        tab: { type: string, description: "The tab that marks (the own amemo): its marks go off when it closes" }
+        record: { type: string, description: "The id of the record (editing)" }
+        "on": { type: boolean, description: "editing: true — I edit it, false — I stopped" }
+    LiveDraft:
+      type: object
+      required: [payload]
+      properties:
+        ref: { type: string }
+        crystal: { type: [string, "null"] }
+        room: { type: [string, "null"] }
+        key: { type: [string, "null"] }
+        base: { type: [object, "null"], properties: { id: { type: string }, n: { type: integer } } }
+        payload: { type: object }
+        slot: { type: [string, "null"] }
+        version: { type: [integer, "null"] }
+        dirty: { type: [boolean, "null"] }
+        left: { type: [array, "null"], items: {} }
+        at: { type: [string, "null"] }
+    LiveRoomAnswer:
+      type: object
+      description: "POST /live answer and room.freeze: {room, key} or {room, version, base, with, touched, unknown}"
+      properties:
+        room: { type: string }
+        key: { type: string }
+        version: { type: integer }
+        base: { type: integer }
+        with: { type: array, items: { type: string, format: uuid } }
+        touched: { type: boolean }
+        unknown: { type: boolean }
+    LiveEditing:
+      type: object
+      required: [editing]
+      properties:
+        editing:
+          type: array
+          items:
+            type: object
+            required: [record, people]
+            properties:
+              record: { type: string }
+              people:
+                type: array
+                items:
+                  type: object
+                  required: [uid]
+                  properties:
+                    uid: { type: string, format: uuid }
+                    name: { type: [string, "null"] }
+                    since: { type: string, format: date-time }
+                    room: { type: [string, "null"] }
+                    device: { type: [string, "null"], description: "Only for the reader's own uid: the other computer" }
     TeamDefinition:
       type: object
       additionalProperties: false
@@ -7473,9 +7929,10 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
         key_sets: { type: array, items: { type: string }, description: "Signature sets a client may sign with (feature keys)" }
+        people: { type: integer, description: "The last number of the list of business cards (feature people): a client reads the list only when it grew" }
         keys_mark: { type: string, description: "16 characters of sha256 of the statements of the signed-in person and their states (feature keys): the same — nothing to present" }
         team_ids:
           type: object
@@ -7623,6 +8080,72 @@ components:
         ok: { type: boolean }
         reason: { type: string, enum: [ok, service_down, not_configured, old_version, failed] }
         detail: { type: [string, "null"] }
+    ZoteroSendChoice:
+      type: object
+      additionalProperties: false
+      properties:
+        records: { type: array, items: { type: string }, description: "Карточки документов; без поля — все" }
+        library: { type: string, description: "user или group:<id>" }
+        files: { type: string, enum: [stored, linked, none] }
+    ZoteroSent:
+      type: object
+      additionalProperties: false
+      required: [not_sent, not_linked, remember]
+      properties:
+        created: { type: integer }
+        there: { type: integer }
+        not_sent: { type: integer }
+        not_linked: { type: integer }
+        remember: { type: boolean, description: "Zotero запомнил разрешение: видна «Передать файлы»" }
+    ZoteroSettings:
+      type: object
+      required: [enabled, picked, whole, notes, read_at, groups, job]
+      properties:
+        enabled: { type: boolean }
+        picked: { type: array, items: { type: string } }
+        whole: { type: boolean }
+        notes: { type: boolean }
+        read_at: { type: [string, "null"], format: date-time }
+        groups:
+          type: array
+          items: { type: object, required: [library, enabled], properties: { library: { type: string }, enabled: { type: boolean } } }
+        job:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [id, state, total, done, failed, result, started_at, finished_at]
+              properties:
+                id: { type: string, format: uuid }
+                state: { type: string, enum: [running, stopped, done, failed] }
+                total: { type: [integer, "null"] }
+                done: { type: integer }
+                failed: { type: integer }
+                result:
+                  oneOf:
+                    - { type: "null" }
+                    - type: object
+                      properties:
+                        new: { type: integer }
+                        known: { type: integer }
+                        changed: { type: integer }
+                        gone: { type: integer }
+                        gone_known: { type: boolean }
+                        refresh: { type: boolean }
+                        attachments: { type: integer }
+                        files_known: { type: integer }
+                        failed: { type: integer }
+                        complete: { type: boolean }
+                        error: { type: string }
+                started_at: { type: string, format: date-time }
+                finished_at: { type: [string, "null"], format: date-time }
+        zotero:
+          oneOf:
+            - { type: "null" }
+            - type: object
+              required: [state, version]
+              properties:
+                state: { type: string, enum: [ready, closed, silent, forbidden, version, wsl] }
+                version: { type: [string, "null"] }
     DocumentSettings:
       type: object
       required: [docs, search, ocr, config]
@@ -7738,6 +8261,8 @@ components:
         signature: { $ref: "#/components/schemas/SignedEnvelope", description: "An edit forwarded to a team server with features signatures: the claim text over this payload (net-11). Taken out before the client_key digest; the text is written whatever the signature" }
         restore_revision: { type: integer, minimum: 1, description: "Exact copy of this revision of the same record. Requires a person and base_revision. The service verifies the body and copies the original credit." }
         base_revision: { type: [integer, "null"], minimum: 1, description: "Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей" }
+        together: { type: object, required: [room, version], properties: { room: { type: string }, version: { type: integer } }, description: "Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main" }
+        room: { type: string, description: "The own amemo: a text once written together, now saved alone; it goes without a signature and the field never leaves this computer" }
 
     LinkProposal:
       type: object
@@ -7949,6 +8474,59 @@ components:
         num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1 («Анна (2)»)" }
         label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" }
 
+    CardDraft:
+      type: object
+      properties:
+        about: { type: string }
+        where: { type: array, items: { type: string } }
+        was: { type: array, items: { type: string } }
+
+    OwnCard:
+      type: object
+      required: [id, draft, card, crystals, name_changed]
+      properties:
+        id: { type: [string, "null"] }
+        draft: { $ref: "#/components/schemas/CardDraft" }
+        card:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [name, about, at, gone]
+              properties:
+                name: { type: [string, "null"] }
+                about: { type: [string, "null"] }
+                at: { type: [string, "null"], format: date }
+                gone: { type: boolean }
+        crystals:
+          type: array
+          items:
+            type: object
+            required: [remote, crystal, want, result]
+            properties:
+              remote: { type: string, format: uuid }
+              crystal: { type: string }
+              want: { type: boolean }
+              result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection" }
+              older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
+        name_changed: { type: boolean }
+
+    CardEnvelope:
+      type: object
+      description: "A signed business card as it travels: signed, sig, the public keys by id; a revocation by a computer key also carries computer"
+      required: [signed, sig, public]
+      properties:
+        signed: { type: string, maxLength: 4096 }
+        sig: { type: string }
+        public: { type: object, additionalProperties: { type: string } }
+        computer: { type: object, additionalProperties: true }
+
+    CardClosed:
+      type: object
+      required: [id, closed]
+      properties:
+        id: { type: string }
+        closed: { type: boolean }
+
     PersonMet:
       type: object
       required: [crystal, host]
@@ -8018,7 +8596,17 @@ components:
                     why: { type: string, enum: [name] }
                     since: { type: [string, "null"], format: date }
             same_id: { type: "null", description: "Comes with the ids of people (net-6)" }
-            card: { type: "null", description: "Comes with business cards (net-12)" }
+            card:
+              description: "The business card of this person held here (net-12); gone — revoked: «Card not shown»"
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [name, about, at, gone]
+                  properties:
+                    name: { type: [string, "null"] }
+                    about: { type: [string, "null"] }
+                    at: { type: [string, "null"], format: date }
+                    gone: { type: boolean }
 
     Identity:
       type: object
@@ -8640,6 +9228,14 @@ components:
         label: { type: string }
         media_type: { type: [string, "null"] }
 
+    AuthorCheck:
+      type: object
+      required: [mark, why, date]
+      description: "net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый id · date». The text is shown either way"
+      properties:
+        mark: { type: string, enum: [unconfirmed, new_id] }
+        why: { type: string, enum: [bad, other_id, revoked, not_yours, waiting] }
+        date: { type: [string, "null"], format: date }
     RecordView:
       type: object
       required: [ref, target, revision, payload, status, review_state, recorded_at, agent, sources, open_items]
@@ -8649,6 +9245,7 @@ components:
         revision: { type: integer }
         revision_id: { type: string, format: uuid }
         credit: { $ref: "#/components/schemas/RevisionCredit" }
+        check: { $ref: "#/components/schemas/AuthorCheck" }
         payload: { type: object, description: "тело amem.atom/1 или сущности как есть" }
         status: { $ref: "#/components/schemas/Status" }
         review_state: { $ref: "#/components/schemas/ReviewState" }
@@ -9059,6 +9656,16 @@ components:
         sheets: { type: [array, "null"], items: { type: string }, description: "Имена листов — только xlsx/xlsm" }
         cited_by: { type: array, items: { $ref: "#/components/schemas/ObjectCitation" } }
         agents: { type: boolean, description: "У файла: галочка «Для AI» (lit-6) — программы читают файл, который человек добавил из своей папки" }
+        zotero:
+          type: object
+          description: "У файла из Zotero (lit-35): место Zotero последней версии — для «В Zotero» (zotero://select, zotero://open-pdf) и строки «В корзине Zotero.»; только местный API"
+          additionalProperties: false
+          required: [library, item, attachment, trash]
+          properties:
+            library: { type: string }
+            item: { type: string }
+            attachment: { type: string }
+            trash: { type: boolean }
 
     ObjectCitation:
       type: object
@@ -10415,9 +11022,11 @@ components:
         id: { type: string, format: uuid, description: "Revision id (local)" }
         line: { type: string, description: "VersionLine.id" }
         n: { type: integer, minimum: 1, description: "Number within its line: the screen says «Моя 5», «Лаборатория 5», never a bare number" }
+        together: { type: object, required: ["with", more], properties: { with: { type: array, items: { type: string } }, more: { type: boolean } }, description: "A revision of a shared text: the names of who wrote with its author (as the server set them); more — letters of unknown people too. «Борис, вместе: Анна»" }
         parents: { type: array, items: { type: string, format: uuid }, description: "Two for a merge; a parent this login cannot read is left out" }
         at: { type: string, format: date-time }
         who: { $ref: "#/components/schemas/VersionPerson" }
+        sign: { type: object, required: [state, date], properties: { state: { type: string, enum: [on, none, bad, other_id, revoked, not_yours] }, date: { type: [string, "null"], format: date } }, description: "net-11: «подписано 3 марта» (on, the signature is more than a day older or newer than the record), «без подписи» (none) or the reason of the mark at the name; absent — nothing to say" }
         current: { type: boolean }
         shared: { type: boolean, description: "The shared revision: the versions went apart here" }
         merge: { type: boolean }
@@ -10484,6 +11093,44 @@ components:
         added: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
         removed: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
 
+    ReferenceLine:
+      type: object
+      required: [id, text, html, latex, marks]
+      properties:
+        id: { type: string, description: "The card, atm:" }
+        text: { type: string, description: "The line as plain text, without marks" }
+        html: { type: string, description: "The line with <i>, <b> and links" }
+        latex: { type: string, description: "The line for LaTeX, escaped" }
+        marks: { type: array, items: { type: string, enum: [no_year, draft] }, description: "Shown in the window, never in the copied text" }
+    ReferenceList:
+      type: object
+      required: [style, sorts, order, language, lines, text, html]
+      properties:
+        style: { type: string }
+        sorts: { type: boolean, description: "The style sorts itself: the window offers no order" }
+        order: { type: string, enum: [cited, alpha] }
+        language: { type: string, enum: [en, ru] }
+        lines: { type: array, items: { $ref: "#/components/schemas/ReferenceLine" } }
+        text: { type: string, description: "The lines joined by line breaks" }
+        html: { type: string, description: "The lines as paragraphs" }
+    ReferenceStyle:
+      type: object
+      required: [id, origin, name, name_en, sorts, own_locale]
+      properties:
+        id: { type: string }
+        origin: { type: string, enum: [shipped, added] }
+        name: { type: string }
+        name_en: { type: string }
+        updated: { type: [string, "null"], description: "Date of the file or of the rules, YYYY-MM-DD" }
+        purpose: { type: [string, "null"], enum: [list, thesis, article, null], description: "What a GOST edition is for" }
+        sorts: { type: boolean }
+        own_locale: { type: boolean, description: "The style prints in its own language: the window offers no language" }
+    ReferenceStyles:
+      type: object
+      required: [styles, last]
+      properties:
+        styles: { type: array, items: { $ref: "#/components/schemas/ReferenceStyle" } }
+        last: { type: string }
     VersionCompare:
       type: object
       required: [from, to, same, changes]

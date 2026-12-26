@@ -34,6 +34,7 @@ from pathlib import Path
 import psycopg
 
 from .. import attachments, cards, objects, sources
+from ..cite import citekeys
 from ..ocfl_store import ObjectStore, StoreError
 from . import numbers
 from .level1 import Batch, Prepared
@@ -216,7 +217,13 @@ class _Level2:
             if url:
                 version = objects.web(self.conn, url)
             elif raw.startswith("bib:") and 4 < len(raw) <= 256:
+                card = citekeys.resolve(self.conn, raw[4:])
+                held = self.card_file(card) if card is not None else None
+                if held is not None:                    # метка одной карточки — её файл, держатель — она (8.3)
+                    return {**source, **held, "edition": f"atm:{card}"}
                 version = objects.message(self.conn, raw)
+                if card is not None:
+                    return {**source, "object": version.ref, "object_version": version.n, "edition": f"atm:{card}"}
             else:
                 self.add("violation", "source_unresolved", where, "Invalid source identifier")
                 return None
@@ -258,6 +265,19 @@ class _Level2:
                      f"{source['object']}", digest=source.get("digest"), expected=row[0])
             return None
         return dict(source)
+
+    def card_file(self, card) -> dict | None:
+        """Собственный файл карточки (источник без цитаты): object, object_version, digest; нет файла — None."""
+        row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()
+        for src in (row[0].get("sources") or []) if row and isinstance(row[0], dict) else []:
+            ref = src.get("object")
+            if isinstance(ref, str) and ref.startswith("obj:") and not src.get("quote") and src.get("object_version"):
+                got = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                                        (objects.object_uuid(ref), src["object_version"])).fetchone()
+                if got is not None:
+                    return {"object": ref, "object_version": src["object_version"],
+                            **({"digest": got[0]} if got[0] else {})}
+        return None
 
     def version(self, src: dict) -> tuple[str, str | None, str | None]:
         """(вид объекта, имя файла, media_type)."""
@@ -318,6 +338,11 @@ class _Level2:
                 return SourceCheck(i, None, None, None)
         if not is_atom and not p.given:
             return SourceCheck(i, None, None, None)              # источник сущности-документа — сам файл
+        held = self.zotero_held(src)
+        if held and p.quote and p.page and "prefix" not in src and "suffix" not in src:
+            confirmed = self.zotero_confirms(i, src, p)
+            if confirmed is not None:
+                return confirmed
         try:
             doc, no_ocr = self.text(src, where)
         except objects.NotHere:
@@ -354,6 +379,10 @@ class _Level2:
                 self.add("info", "page_moved", where, f"The quote is on page {v.page}, not {expected}",
                          page=v.page, expected=expected)
             found = sorted({v.page, *(n for n in p.pages if n <= len(doc.pages))})
+            if held and p.quote and v.page:
+                from ..zotero import text as zotero_text
+                zotero_text.around(self.conn, self.digest_of(src), p.quote, v.page, doc.pages[v.page - 1],
+                                   origin="file")
             return SourceCheck(i, v.verdict, v.page, v.anchor or None, [doc.pages[n - 1] for n in found])
         if v.verdict == "fuzzy":
             self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
@@ -372,6 +401,34 @@ class _Level2:
             return SourceCheck(i, "not_found", None, None)
         self.add("warning", "place_unresolved", where, "No quote is given and the place is not found in the document")
         return SourceCheck(i, "unresolved", None, None)
+
+    # --- документ из Zotero (lit-35, таблица «Документ из Zotero» раздела 7.4) ---
+
+    def digest_of(self, src: dict) -> str:
+        return self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                                 (objects.object_uuid(src["object"]), src["object_version"])).fetchone()[0]
+
+    def zotero_held(self, src: dict) -> bool:
+        if self.conn.execute("SELECT to_regclass('zotero_item')").fetchone()[0] is None:     # база до 0073
+            return False
+        from ..zotero import files as zotero_files
+        return zotero_files.held(self.conn, objects.object_uuid(src["object"]), src["object_version"]) is not None
+
+    def zotero_confirms(self, i: int, src: dict, p: Place) -> SourceCheck | None:
+        """Текст Zotero может только подтвердить цитату: страница p.page из текста Zotero (md5 прежний, деление
+        верно, страница прочитана), там цитата дословно после той же нормализации, что у сверки, — итог ok и окружение
+        с origin zotero. Иначе None: страница читается из файла, и решает файл («не найдена» — только от файла)."""
+        from ..zotero import text as zotero_text
+        object_id = objects.object_uuid(src["object"])
+        got = zotero_text.page(self.conn, object_id, src["object_version"], p.page)
+        if got is None:
+            return None
+        doc = sources.DocText.of([""] * (p.page - 1) + [got])
+        v = sources.judge(doc, p.quote, p.page, p.locator)
+        if v.verdict != "ok" or v.page != p.page:
+            return None
+        zotero_text.around(self.conn, self.digest_of(src), p.quote, p.page, got, origin="zotero")
+        return SourceCheck(i, "ok", p.page, v.anchor or None, [got])
 
     @staticmethod
     def locate(doc: sources.DocText, p: Place, name: str) -> tuple[sources.Verdict, int | None]:

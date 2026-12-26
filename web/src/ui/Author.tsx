@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { components } from "../api/schema";
 import { personPage, usePeopleOn } from "../features/people/store";
-import { agentName, agentTitle, creditName, KEEPER_AGENT, writerTitle } from "./format";
+import { agentName, agentTitle, creditName, formatDate, KEEPER_AGENT, writerTitle } from "./format";
 import { AuthorMark } from "./ProviderMark";
 import "./ui.css";
 
@@ -146,4 +146,16 @@ export function CreditAuthor({
       mark={mark}
     />
   );
+}
+
+/** net-11: the one mark at the name — «Автор не подтверждён» or «Новый id · 24 декабря»; a right signature shows
+ * nothing. The reason is in «Версии». */
+export function AuthorCheck({ check }: { check: components["schemas"]["AuthorCheck"] | undefined | null }) {
+  const { t, i18n } = useTranslation();
+  if (!check) return null;
+  const text =
+    check.mark === "new_id"
+      ? t("author.new_id", { date: check.date ? formatDate(check.date, i18n.language) : "" })
+      : t("author.unconfirmed");
+  return <span className="author__check">{text}</span>;
 }

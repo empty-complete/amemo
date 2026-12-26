@@ -1,0 +1,205 @@
+"""«Отправить» в Zotero (литература, lit-37; спецификация 9.6): правило «Уже есть» и П2.4 — без базы; П9.10,
+П9.20–П9.22, П9.25, П9.28 против поддельного Zotero — тесты с базой идут только в CI."""
+import ast
+import hashlib
+from pathlib import Path
+
+import pytest
+
+import fake_zotero
+from amemo import check, objects
+from amemo.check import Proposal
+from amemo.zotero import client, read, send
+from amemo.zotero.client import WriteError
+from amemo.zotero.read import ReadError
+from test_service_write import PERSON
+
+pytest_plugins = ["test_service_write", "test_zotero_files"]
+
+ROOT = Path(__file__).resolve().parents[1]
+CHAPTER = {"type": "chapter", "ISBN": "978-0-00-000000-2", "container-title": "Сборник условных статей",
+           "language": "ru"}
+
+
+# --- без базы ---
+
+def test_p9_10_two_chapters_of_one_isbn_are_not_the_same_work_and_a_book_is():
+    one, two = {**CHAPTER, "title": "Глава о кронштейнах"}, {**CHAPTER, "title": "Глава об анкерах"}
+    assert not send.there(one, two)
+    book = {"type": "book", "ISBN": "978-0-00-000000-2", "title": "Сборник"}
+    assert send.there(book, {**book, "ISBN": "0-00-000000-2", "title": "Сборник условных статей"})
+    assert send.there({"type": "article-journal", "DOI": "10.1/A"}, {"type": "document", "DOI": "10.1/a"})
+    same = {"title": "Ветер", "issued": {"date-parts": [[2020]]}, "author": [{"family": "Иванов"}]}
+    assert send.there({**same, "type": "report"}, {**same, "type": "thesis"})       # название, год, первая фамилия
+    assert not send.there({**same, "type": "report"}, {**same, "type": "thesis", "author": [{"family": "Петров"}]})
+
+
+def test_p2_4_only_send_writes_to_zotero_and_never_with_put_patch_or_delete():
+    callers = set()
+    for path in (ROOT / "amemo").rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in ("authorize", "create", "upload") and \
+                    isinstance(node.value, ast.Name) and node.value.id == "client":
+                callers.add(path.relative_to(ROOT).as_posix())
+            if isinstance(node, ast.Constant) and node.value in ("PUT", "PATCH", "DELETE") and \
+                    "zotero" in path.parts:
+                pytest.fail(f"{path}: {node.value} to Zotero")
+    assert callers == {"amemo/zotero/send.py"}
+
+
+def test_zotero_10_0_5_is_too_old_to_send():
+    assert not send._version_ok("10.0.5") and send._version_ok("10.0.6") and send._version_ok("11.0")
+    assert not send._version_ok(None)
+
+
+# --- с базой ---
+
+def ready(kb, store, docs, zotero):
+    read.set_settings(kb, {"enabled": True, "whole": True})
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+
+
+def card(kb, store, docs, bib, *, file: Path | None = None):
+    body = {"ref": "@c", "kind": "document", "label": {"ru": bib.get("title", "Документ")}, "bib": bib}
+    if file is not None:
+        version = objects.add_file(kb, store, file, agent=PERSON).version
+        body["sources"] = [{"object": version.ref, "object_version": version.n, "digest": version.digest}]
+    result = check.submit(kb, store, docs, [Proposal("atom", body)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    return result.records[0]["record_id"]
+
+
+def pdf(docs, name, text) -> Path:
+    path = docs / name
+    fake_zotero._pdf(path, [text])
+    return path
+
+
+def created(zotero, title) -> list:
+    return [i for i in zotero.library["items"] if i["data"].get("title") == title]
+
+
+def posts(zotero, tail) -> int:
+    return sum(1 for r in zotero.requests if r.method == "POST" and r.path.endswith(tail))
+
+
+def test_p9_10_send_creates_skips_what_is_there_and_two_chapters_stay_apart(kb, store, docs, zotero):
+    ready(kb, store, docs, zotero)
+    card(kb, store, docs, {"type": "article-journal", "title": "Ветровая нагрузка на витраж", "language": "ru"})
+    card(kb, store, docs, {**CHAPTER, "title": "Глава о кронштейнах"})
+    card(kb, store, docs, {**CHAPTER, "title": "Глава об анкерах"})
+    card(kb, store, docs, {"type": "book", "title": "Stone and Glass: A Field Guide", "language": "en"})
+    zotero.requests.clear()
+    got = send.preview(kb, store, base=zotero.base)
+    assert (got["create"], got["there"]) == (3, 5)                     # 4 карточки из Zotero и та же книга
+    assert posts(zotero, "/items") == 0
+    zotero.window = "allow"
+    result = send.send(kb, store, files="none", base=zotero.base)
+    assert (result["created"], result["there"]) == (3, 5)
+    one, two = created(zotero, "Глава о кронштейнах"), created(zotero, "Глава об анкерах")
+    assert len(one) == len(two) == 1 and one[0]["data"]["itemType"] == "bookSection"
+    assert not one[0]["data"].get("relations") and not two[0]["data"].get("relations")
+    again = send.send(kb, store, files="none", base=zotero.base)
+    assert (again["created"], again["there"]) == (0, 8)
+    assert zotero.violations == []
+
+
+def test_p9_20_with_files_the_file_lies_in_zotero_and_the_document_gets_a_zotero_place(kb, store, docs, zotero):
+    ready(kb, store, docs, zotero)
+    path = pdf(docs, "own report.pdf", "Own report of the facade test.")
+    before = path.read_bytes()
+    card(kb, store, docs, {"type": "report", "title": "Own report of the facade test"}, file=path)
+    zotero.window = "always"
+    result = send.send(kb, store, files="stored", base=zotero.base)
+    assert (result["created"], result["not_sent"], result["remember"]) == (1, 0, True)
+    [parent] = created(zotero, "Own report of the facade test")
+    [attachment] = [i for i in zotero.library["items"] if i["data"].get("parentItem") == parent["key"]]
+    stored = zotero.root / "storage" / attachment["key"] / "own report.pdf"
+    assert stored.read_bytes() == before and attachment["data"]["md5"] == hashlib.md5(before).hexdigest()
+    assert kb.execute("SELECT 1 FROM object_place WHERE kind = 'zotero' AND value = %s AND gone_at IS NULL",
+                      (f"user/{attachment['key']}",)).fetchone()
+    assert path.read_bytes() == before                                   # исходный файл не тронут
+
+
+def test_p9_21_a_one_time_permission_creates_only_items_and_send_files_writes_nothing(kb, store, docs, zotero):
+    ready(kb, store, docs, zotero)
+    path = pdf(docs, "once.pdf", "A file for a one time permission.")
+    card(kb, store, docs, {"type": "report", "title": "A file for a one time permission"}, file=path)
+    zotero.window = "allow"
+    result = send.send(kb, store, files="stored", base=zotero.base)
+    assert (result["created"], result["not_sent"], result["remember"]) == (1, 1, False)
+    [parent] = created(zotero, "A file for a one time permission")
+    assert not [i for i in zotero.library["items"] if i["data"].get("parentItem") == parent["key"]]   # пустых нет
+    zotero.requests.clear()
+    again = send.files(kb, store, mode="stored", base=zotero.base)
+    assert (again["not_sent"], again["remember"]) == (1, False)
+    assert posts(zotero, "/items") == 0 and posts(zotero, "/file") == 0      # с ключом на один раз — ничего
+    zotero.window = "always"
+    done = send.files(kb, store, mode="stored", base=zotero.base)
+    assert (done["not_sent"], done["remember"]) == (0, True)
+    assert [i for i in zotero.library["items"] if i["data"].get("parentItem") == parent["key"]]
+
+
+def test_p9_22_a_broken_connection_after_creation_creates_nothing_twice(kb, store, docs, zotero):
+    ready(kb, store, docs, zotero)
+    card(kb, store, docs, {"type": "report", "title": "Report sent over a bad line"})
+    zotero.window, zotero.break_after_create = "always", True
+    with pytest.raises(client.ZoteroError):
+        send.send(kb, store, files="none", base=zotero.base)
+    zotero.break_after_create = False
+    zotero.requests.clear()
+    send.send(kb, store, files="none", base=zotero.base)
+    assert len(created(zotero, "Report sent over a bad line")) == 1
+    assert posts(zotero, "/items") == 0
+
+
+def test_p9_25_zotero_10_0_5_reads_but_does_not_send(kb, store, docs, zotero):
+    ready(kb, store, docs, zotero)
+    zotero.zotero_version = "10.0.5"
+    with pytest.raises(ReadError) as e:
+        send.preview(kb, store, base=zotero.base)
+    assert e.value.code == "zotero_update"
+
+
+def test_p9_28_refusals_of_zotero(kb, store, docs, zotero, monkeypatch):
+    ready(kb, store, docs, zotero)
+    card(kb, store, docs, {"type": "report", "title": "Report for the refusals"})
+    zotero.window = "always"
+    real = client.create
+    calls = []
+
+    def changed_once(objects_, **kw):                     # 412 с прежним id — указатель заново, потом запись
+        calls.append(1)
+        if len(calls) == 1:
+            raise WriteError("changed", status=412)
+        return real(objects_, **kw)
+    monkeypatch.setattr(client, "create", changed_once)
+    assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
+    card(kb, store, docs, {"type": "report", "title": "Report for another Zotero"})
+
+    def other(objects_, **kw):
+        raise WriteError("other_zotero", status=412, server_id="another")
+    monkeypatch.setattr(client, "create", other)
+    with pytest.raises(ReadError) as e:
+        send.send(kb, store, files="none", base=zotero.base)
+    assert e.value.code == "zotero_other"
+    monkeypatch.setattr(client, "create", real)
+    zotero.windows_per_minute = 0
+    zotero.requests.clear()
+    with pytest.raises(ReadError) as e:
+        send.send(kb, store, files="none", base=zotero.base)
+    assert e.value.code == "zotero_wait" and posts(zotero, "local/authorize") == 1     # без повтора
+    zotero.windows_per_minute = 5
+    spent = []
+
+    def spent_once(objects_, **kw):                       # ключ погас — новый запрос разрешения
+        spent.append(1)
+        if len(spent) == 1:
+            raise WriteError("key", status=403)
+        return real(objects_, **kw)
+    monkeypatch.setattr(client, "create", spent_once)
+    zotero._windows.clear()
+    zotero.requests.clear()
+    assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
+    assert posts(zotero, "local/authorize") == 2

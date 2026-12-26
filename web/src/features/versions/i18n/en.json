@@ -68,7 +68,7 @@
       "one": "One record",
       "take": "Take this",
       "merge": "Merge",
-      "own": "Keep my own",
+      "own": "Own version",
       "send": "Send…",
       "accept": "Accept",
       "branch": "Keep as a branch",
@@ -246,6 +246,16 @@
       }
     },
     "not_here": "This revision is not here.",
-    "whole": "The whole text"
+    "whole": "The whole text",
+    "with": "{{who}}, with: {{names}}",
+    "with_others": "{{who}}, with: others",
+    "sign": {
+      "none": "unsigned",
+      "on": "signed {{date}}",
+      "bad": "signature does not fit",
+      "other_id": "another id",
+      "revoked": "computer revoked",
+      "not_yours": "not from your computers"
+    }
   }
 }
