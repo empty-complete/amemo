@@ -1,0 +1,47 @@
+name: probe-net05b
+# temporary: the test files net-5 (private key) touches, on the branch probe/net-05b; the branch is deleted afterwards
+on:
+  push:
+    branches: [probe/net-05b]
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    defaults:
+      run:
+        shell: bash
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PostgreSQL 18 client and server programs
+        run: |
+          sudo install -d /etc/postgresql-common
+          echo "create_main_cluster = false" | sudo tee -a /etc/postgresql-common/createcluster.conf
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          for attempt in 1 2 3; do
+            sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold postgresql-client-18 postgresql-18 postgresql-18-pgvector && break
+            sleep 15
+            [ "$attempt" = 3 ] && exit 1
+          done
+          echo "AMEMO_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+          echo "AMEMO_TEST_PG_SERVER_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+      - run: pip install -e ".[dev]"
+      - name: pytest, the files net-5 touches
+        run: |
+          pytest -q -p no:cacheprovider -rfE --durations=15 tests/test_keyfile.py tests/test_keys.py \
+            tests/test_identity_http.py tests/test_identity.py tests/test_identity_surfaces.py tests/test_db.py \
+            tests/test_sync_tables.py tests/test_team_service.py tests/test_service_contract.py tests/test_backup.py \
+            "tests/test_cli.py::test_backup_create_list_verify_restore"
