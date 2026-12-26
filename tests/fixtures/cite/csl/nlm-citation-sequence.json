@@ -1,0 +1,143 @@
+{
+ "about": "Expected lines of nlm-citation-sequence.csl for tests/fixtures/cite/cards.json in the order of the style (language words: English; Russian too for the styles without their own language). Checked by hand against the description of the style.",
+ "en": [
+  [
+   "article_ru",
+   "1. Колмогоров АН. Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса. Доклады Академии наук СССР. 1941;30(4):299–303."
+  ],
+  [
+   "article_en",
+   "2. Watson JD, Crick FHC. Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid. Nature. 1953 Apr 25;171(4356):737–8. doi:10.1038/171737a0"
+  ],
+  [
+   "book_1",
+   "3. Фихтенгольц ГМ. Курс дифференциального и интегрального исчисления. 8th ed. Vol. 1. Москва: Физматлит; 2003. 680 p."
+  ],
+  [
+   "book_3",
+   "4. Goodfellow I, Bengio Y, Courville A. Deep learning. Cambridge, MA: MIT Press; 2016. 775 p."
+  ],
+  [
+   "book_4",
+   "5. Cormen TH, Leiserson CE, Rivest RL, Stein C. Introduction to algorithms. 3rd ed. Cambridge, MA: MIT Press; 2009. 1292 p."
+  ],
+  [
+   "book_5",
+   "6. Gelman A, Carlin JB, Stern HS, Dunson DB, Vehtari A, Rubin DB. Bayesian data analysis. 3rd ed. Boca Raton: CRC Press; 2013. 667 p."
+  ],
+  [
+   "chapter",
+   "7. Hoare CAR. Notes on data structuring. In: Structured programming. London: Academic Press; 1972. p. 83–174."
+  ],
+  [
+   "paper",
+   "8. Brin S, Page L. The anatomy of a large-scale hypertextual Web search engine. In: Seventh International World Wide Web Conference. Brisbane; 1998. p. 107–17."
+  ],
+  [
+   "standard",
+   "9. СП 20.13330.2016 Нагрузки и воздействия [свод правил]. Москва: Стандартинформ; 2018."
+  ],
+  [
+   "thesis",
+   "10. Shannon CE. A symbolic analysis of relay and switching circuits [Master's thesis]. [Cambridge, MA]: Massachusetts Institute of Technology; 1940."
+  ],
+  [
+   "thesis_abstract",
+   "11. Перельман ГЯ. Седловые поверхности в евклидовых пространствах [автореферат диссертации на соискание ученой степени кандидата физико-математических наук]. [Ленинград]; 1990."
+  ],
+  [
+   "report",
+   "12. Bush V. Science, the endless frontier: a report to the President. Washington: United States Government Printing Office; 1945."
+  ],
+  [
+   "patent",
+   "13. Bell AG. Improvement in telegraphy. 174465, 1876."
+  ],
+  [
+   "law",
+   "14. 152-ФЗ О персональных данных [федеральный закон]. Собрание законодательства Российской Федерации. 2006 Jul 27."
+  ],
+  [
+   "webpage",
+   "15. Научная электронная библиотека eLIBRARY.RU [Internet]. [cited 2026 Dec 24]. Available from: https://elibrary.ru/"
+  ],
+  [
+   "deposited",
+   "16. Иванова МП. Расчёт стеклянных рёбер на устойчивость. Москва: Московский государственный строительный университет; 2001. Located at: ВИНИТИ"
+  ],
+  [
+   "sparse",
+   "17. Записка о кристаллах."
+  ]
+ ],
+ "ru": [
+  [
+   "article_ru",
+   "1. Колмогоров АН. Локальная структура турбулентности в несжимаемой вязкой жидкости при очень больших числах Рейнольдса. Доклады Академии наук СССР. 1941 г.;30(4):299–303."
+  ],
+  [
+   "article_en",
+   "2. Watson JD, Crick FHC. Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid. Nature. 25 апреля 1953 г.;171(4356):737–8. doi:10.1038/171737a0"
+  ],
+  [
+   "book_1",
+   "3. Фихтенгольц ГМ. Курс дифференциального и интегрального исчисления. 8-е изд. Т. 1. Москва: Физматлит; 2003. 680 с."
+  ],
+  [
+   "book_3",
+   "4. Goodfellow I, Bengio Y, Courville A. Deep learning. Cambridge, MA: MIT Press; 2016. 775 с."
+  ],
+  [
+   "book_4",
+   "5. Cormen TH, Leiserson CE, Rivest RL, Stein C. Introduction to algorithms. 3-е изд. Cambridge, MA: MIT Press; 2009. 1292 с."
+  ],
+  [
+   "book_5",
+   "6. Gelman A, Carlin JB, Stern HS, Dunson DB, Vehtari A, Rubin DB. Bayesian data analysis. 3-е изд. Boca Raton: CRC Press; 2013. 667 с."
+  ],
+  [
+   "chapter",
+   "7. Hoare CAR. Notes on data structuring. В: Structured programming. London: Academic Press; 1972. с. 83–174."
+  ],
+  [
+   "paper",
+   "8. Brin S, Page L. The anatomy of a large-scale hypertextual Web search engine. В: Seventh International World Wide Web Conference. Brisbane; 1998. с. 107–17."
+  ],
+  [
+   "standard",
+   "9. СП 20.13330.2016 Нагрузки и воздействия [свод правил]. Москва: Стандартинформ; 2018."
+  ],
+  [
+   "thesis",
+   "10. Shannon CE. A symbolic analysis of relay and switching circuits [Master's thesis]. [Cambridge, MA]: Massachusetts Institute of Technology; 1940."
+  ],
+  [
+   "thesis_abstract",
+   "11. Перельман ГЯ. Седловые поверхности в евклидовых пространствах [автореферат диссертации на соискание ученой степени кандидата физико-математических наук]. [Ленинград]; 1990."
+  ],
+  [
+   "report",
+   "12. Bush V. Science, the endless frontier: a report to the President. Washington: United States Government Printing Office; 1945 г."
+  ],
+  [
+   "patent",
+   "13. Bell AG. Improvement in telegraphy. 174465, 1876."
+  ],
+  [
+   "law",
+   "14. 152-ФЗ О персональных данных [федеральный закон]. Собрание законодательства Российской Федерации. 27 июля 2006 г."
+  ],
+  [
+   "webpage",
+   "15. Научная электронная библиотека eLIBRARY.RU [Интернет]. [цитируется по 24 декабря 2026 г.]. Доступно на: https://elibrary.ru/"
+  ],
+  [
+   "deposited",
+   "16. Иванова МП. Расчёт стеклянных рёбер на устойчивость. Москва: Московский государственный строительный университет; 2001. Located at: ВИНИТИ"
+  ],
+  [
+   "sparse",
+   "17. Записка о кристаллах."
+  ]
+ ]
+}

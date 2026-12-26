@@ -1314,8 +1314,12 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         if work.touched:
             # one record in several crystals (net-2): the families of the rows this page changed
             from .versions import family
-            family.settle_first(conn)
-            family.settle(conn, work.touched)
+            try:
+                with conn.transaction():          # a family fault never rolls back the page and its cursor
+                    family.settle_first(conn)
+                    family.settle(conn, work.touched)
+            except psycopg.Error as e:
+                log.warning("families of %d rows not settled: %s", len(work.touched), e)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
     return applied
@@ -3449,13 +3453,14 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
             raise SyncError(str(e), code=e.code, status=409) from None
         # the mark (net-2): a record that is a version of rows of other cloud crystals carries their marks, before
         # the move, in the same transaction; the server without the feature gets no field (its check would refuse
-        # the unit), and an unticked box sends none. Its pairs with those crystals sleep while it lies here
-        if mark and server_has(conn, remote.crystal, "same"):
-            from .versions import family
-            for a in sorted(chosen, key=str):
-                marks = family.marks_for(conn, a, remote.crystal)
-                if marks:
-                    conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL", (marks, a))
+        # the unit), and an unticked box sends none: marks left from an earlier publishing are cleared, never sent.
+        # Its pairs with those crystals sleep while it lies here
+        from .versions import family
+        marking = mark and server_has(conn, remote.crystal, "same")
+        for a in sorted(chosen, key=str):
+            marks = family.marks_for(conn, a, remote.crystal) if marking else []
+            conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS DISTINCT FROM %s",
+                         (marks or None, a, marks or None))
         # файлы, на которые ссылаются текущие ревизии опубликованных записей (источники и вложения), публикуются
         # вместе с ними: человек сам выбрал эти записи и видел их имена. Уйдут только версии, на которые они
         # ссылаются (_unit_body), не другие версии объекта. Раньше копий карточек: их тела держат файл, и запись в

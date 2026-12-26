@@ -57,7 +57,7 @@ import { distinctSummary } from "./summary";
 import { TitleProposal } from "./TitleProposal";
 import { AttachmentsWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
-import { CreditAuthor } from "../../ui/Author";
+import { AuthorCheck, CreditAuthor } from "../../ui/Author";
 import { Exposure, needsExposure } from "../versions/Exposure";
 
 const SourceView = lazy(() => import("./SourceView"));
@@ -852,7 +852,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         )}
         <footer className="foot">
           <span>
-            <CreditAuthor credit={view.credit} /> · {formatDate(view.recorded_at, lang)}
+            <CreditAuthor credit={view.credit} /> <AuthorCheck check={view.check} /> ·{" "}
+            {formatDate(view.recorded_at, lang)}
           </span>
           <span>{t("record.foot", { revision: view.revision })}</span>
           <span className="spacer" />

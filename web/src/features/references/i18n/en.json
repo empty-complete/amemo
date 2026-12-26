@@ -1,0 +1,33 @@
+{
+  "refs": {
+    "title": "References",
+    "style": "Style",
+    "language": "Language",
+    "languages": {
+      "en": "English",
+      "ru": "Русский"
+    },
+    "styles": {
+      "elsevier-with-titles": "Elsevier",
+      "elsevier-harvard": "Elsevier, author–date",
+      "apa": "APA 7",
+      "ieee": "IEEE",
+      "nlm-citation-sequence": "Vancouver",
+      "chicago-author-date": "Chicago 18",
+      "gost-2018": "GOST R 7.0.100-2018 · list",
+      "gost-2003": "GOST 7.1-2003 · thesis",
+      "gost-2008": "GOST R 7.0.5-2008 · article"
+    },
+    "do": {
+      "list": "List",
+      "alphabet": "By alphabet",
+      "cited": "As cited",
+      "copy": "Copy",
+      "save": "Save"
+    },
+    "incomplete_year": "Incomplete: no year",
+    "incomplete": "Incomplete",
+    "draft": "Draft",
+    "failed": "The style did not work."
+  }
+}

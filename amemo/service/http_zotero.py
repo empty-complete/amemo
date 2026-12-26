@@ -30,6 +30,8 @@ REFUSALS = {
     "zotero_busy": (409, "zotero_busy"),
     "closed": (409, "zotero_closed"), "silent": (409, "zotero_silent"), "forbidden": (409, "zotero_forbidden"),
     "version": (409, "zotero_version"), "other_zotero": (409, "zotero_other"),
+    "zotero_other": (409, "zotero_other"), "zotero_wait": (429, "zotero_wait"), "zotero_update": (409, "zotero_update"),
+    "zotero_forbidden": (409, "zotero_forbidden"),
 }
 BASE = None          # the address of Zotero: the constant of the client; a test puts the fake's address here
 
@@ -129,6 +131,56 @@ async def read_files(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, _guard(call)), status_code=202)
 
 
+def _send_body(body) -> dict:
+    from ..zotero.read import ReadError
+    if not isinstance(body, dict):
+        raise ReadError("bad_request", "a JSON object is required", 400)
+    records = body.get("records")
+    if records is not None and not (isinstance(records, list) and all(isinstance(r, str) for r in records)):
+        raise ReadError("bad_request", "records: a list of record ids", 400)
+    library = body.get("library", "user")
+    if not isinstance(library, str) or not (library == "user" or library.startswith("group:")):
+        raise ReadError("bad_request", "library: user or group:<id>", 400)
+    out = {"library": library}
+    if records is not None:
+        import uuid as _uuid
+        try:
+            out["records"] = [_uuid.UUID(r.removeprefix("atm:")) for r in records]
+        except ValueError:
+            raise ReadError("bad_request", "records: a list of record ids", 400) from None
+    return out
+
+
+async def send_preview(request: Request) -> JSONResponse:
+    """«Отправить» (lit-37): «Создать 28» and «Уже есть: 12» before anything is written."""
+    session.person_only(request, PERSON)
+    from ..zotero import send
+    body, store = await _body(request), request.app.state.store
+    return JSONResponse(await _call(request, _guard(lambda conn: send.preview(conn, store, **_send_body(body),
+                                                                              base=BASE))))
+
+
+async def send_now(request: Request) -> JSONResponse:
+    """«Создать 28»: only by this press; Zotero shows its own window of permission; the key lives in memory only."""
+    session.person_only(request, PERSON)
+    from ..zotero import send
+    body, store = await _body(request), request.app.state.store
+    mode = body.get("files", "stored") if isinstance(body, dict) else "stored"
+    return JSONResponse(await _call(request, _guard(lambda conn: send.send(conn, store, **_send_body(body),
+                                                                           files=mode, base=BASE))))
+
+
+async def send_files(request: Request) -> JSONResponse:
+    """«Передать файлы», «Ссылками», «Без файлов» for the files that did not go."""
+    session.person_only(request, PERSON)
+    from ..zotero import send
+    body, store = await _body(request), request.app.state.store
+    mode = body.get("files", "stored") if isinstance(body, dict) else "stored"
+    library = _send_body(body)["library"] if isinstance(body, dict) else "user"
+    return JSONResponse(await _call(request, _guard(lambda conn: send.files(conn, store, mode=mode, library=library,
+                                                                            base=BASE))))
+
+
 ROUTES = [
     Route(f"{API}/zotero", get_zotero, methods=["GET"]),
     Route(f"{API}/zotero", put_zotero, methods=["PUT"]),
@@ -136,4 +188,7 @@ ROUTES = [
     Route(f"{API}/zotero/pick", pick, methods=["POST"]),
     Route(f"{API}/zotero/read", read_now, methods=["POST"]),
     Route(f"{API}/zotero/read-files", read_files, methods=["POST"]),
+    Route(f"{API}/zotero/send/preview", send_preview, methods=["POST"]),
+    Route(f"{API}/zotero/send", send_now, methods=["POST"]),
+    Route(f"{API}/zotero/send/files", send_files, methods=["POST"]),
 ]

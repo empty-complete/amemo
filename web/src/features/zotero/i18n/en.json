@@ -14,10 +14,33 @@
       "read": "Read",
       "refresh": "Refresh",
       "open": "In Zotero",
-      "read_files": "Read files"
+      "read_files": "Read files",
+      "send": "Send"
     },
     "changed": "Changed: {{count}}",
     "gone": "Gone: {{count}}",
-    "trash": "In Zotero's trash."
+    "trash": "In Zotero's trash.",
+    "send": {
+      "title": "Send to Zotero",
+      "there": "Already there: {{count}}",
+      "files": "Files",
+      "do": {
+        "create": "Create {{count}}",
+        "stored": "With files",
+        "linked": "As links",
+        "none": "No files",
+        "files": "Send files"
+      },
+      "size": "{{count}} files, {{size}}, will go into Zotero.",
+      "upload": "Zotero may upload them to its server.",
+      "stay": "Files stay in place.",
+      "group": "Group members will see the files.",
+      "created": "Created: {{count}}.",
+      "not_sent": "Files not sent: {{count}}.",
+      "not_linked": "Files not linked: {{count}}.",
+      "other": "This is a different Zotero.",
+      "wait": "Zotero asks to wait."
+    },
+    "update": "Update Zotero."
   }
 }
