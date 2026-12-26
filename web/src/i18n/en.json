@@ -1788,7 +1788,10 @@
       "records": "Records cite the file.",
       "bad_link": "Paste the link again.",
       "nothing_connected": "No cloud crystal.",
-      "other_file": "This is another file."
+      "other_file": "This is another file.",
+      "member": "You are here already",
+      "not_accepted": "The request is not accepted yet.",
+      "asks_off": "Requests are not accepted"
     }
   },
   "roles": {
