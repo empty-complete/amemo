@@ -2793,7 +2793,8 @@ def merge_undo_record(conn: psycopg.Connection, ref, *, agent: str, store=None) 
     return merges.undo(conn, merges.live_merge_of(conn, record_id), agent=agent)
 
 
-def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: str, store=None) -> dict:
+def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: str, store=None,
+                  choices=None) -> dict:
     """«Другая редакция» (литература 5.9, lit-21): две карточки одной работы с разным текстом файлов — по записи-
     редакции на файл под старшей карточкой; младшая объединяется со старшей. Только человек, свой кристалл."""
     from . import card_pairs
@@ -2806,7 +2807,10 @@ def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: st
     older, newer = (r[0] for r in conn.execute(
         "SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY created_at, id", ([str(x), str(y)],)))
     try:
-        done = card_pairs.edition(conn, store, older, newer, agent=agent)
+        if choices is not None and (not isinstance(choices, dict) or not all(
+                isinstance(k, str) and v in ("survivor", "retired") for k, v in choices.items())):
+            raise merges.MergeError("choices: {field: survivor | retired}", code="merge_text")
+        done = card_pairs.edition(conn, store, older, newer, agent=agent, choices=choices)
     except merges.MergeError as e:
         raise Conflict(str(e), code=e.code) from None
     return {"a": f"atm:{older}", "b": f"atm:{newer}", "reason": "another edition", **done}

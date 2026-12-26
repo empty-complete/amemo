@@ -3597,6 +3597,7 @@ paths:
                 reason: { type: string, description: "How they differ; without it — «marked different in review»" }
                 review_item: { type: string, format: uuid, description: "The duplicate item this decides: it is closed" }
                 answer: { type: string, enum: [edition], description: "«Другая редакция» for two cards of one work (literature 5.9): each file gets an edition record under the older card, the newer one is merged into it" }
+                choices: { type: object, additionalProperties: { type: string, enum: [survivor, retired] }, description: "With answer edition: which value stays where the two cards hold different values (the conflicts of the merge preview); without it such cards answer 409 merge_choice_required and nothing is written" }
       responses:
         "201":
           description: Remembered
