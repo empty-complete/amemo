@@ -165,3 +165,49 @@ def test_one_person_takes_the_mark_away_and_separate_brings_it_back(signing):
     assert text_signatures.check(b.conn, rev) is None
     people.separate(b.conn, other)
     assert text_signatures.check(b.conn, rev)["why"] == "other_id"
+
+
+def _signed_by_a_key_the_server_named(conn, rev, uid):
+    """The text is signed by N, a key a server named `bound` for uid (device link of an administrator); O, the id
+    known before, is now `barred` in that crystal."""
+    crystal = conn.execute("SELECT crystal FROM person_key WHERE person = %s AND crystal IS NOT NULL "
+                           "AND state = 'bound'", (uid,)).fetchone()[0]
+    conn.execute("UPDATE person_key SET state = 'barred', seen = now() - interval '2 days' WHERE person = %s "
+                 "AND crystal = %s AND state = 'bound'", (uid, crystal))
+    conn.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, 'pk1-N', 'bound', "
+                 "'server')", (uid, crystal))
+    conn.execute("INSERT INTO computer_key (id, key, signed, sig) VALUES ('pk1-N', 'ck1-N', 'x', '\\x00')")
+    conn.execute("UPDATE revision_signature SET id = 'pk1-N', key = 'ck1-N', fits = true WHERE revision = %s "
+                 "AND role <> 'none'", (rev,))
+    return crystal
+
+
+def test_a_key_named_only_by_the_server_proves_nothing_and_other_members_see_a_new_id(signing):
+    """people-0: an administrator's device link makes N bound and O barred. On the person's own computer a text
+    signed by N is not hers (only ids known here without the server's word are), but nothing is decided while she
+    has no own key here; other members see «Новый id» at her name, because O was known in that crystal before N."""
+    from datetime import datetime, timezone
+
+    import psycopg
+    from sync_support import doc
+    from test_text_signatures import _published
+    a, b = signing["a"], signing["b"]
+    _published(a, doc("Чужим ключом"))
+    b.exchange()
+    rev = _revision_of(a.conn, "Чужим ключом")
+    assert text_signatures._proved(a.conn, rev, a.uid, None)                   # signed by her own id: hers
+    crystal = _signed_by_a_key_the_server_named(a.conn, rev, a.uid)
+    assert not text_signatures._proved(a.conn, rev, a.uid, None)
+    now = datetime.now(timezone.utc)
+    assert text_signatures.elsewhere(a.conn, crystal, rev, uid=a.uid, changeset=None, recorded_at=now)
+    try:
+        with a.conn.transaction():
+            a.conn.execute("DELETE FROM person_key WHERE person = %s AND crystal IS NULL", (a.uid,))
+            assert not text_signatures.elsewhere(a.conn, crystal, rev, uid=a.uid, changeset=None, recorded_at=now)
+            raise psycopg.Rollback()
+    except psycopg.Rollback:                                               # pragma: no cover — taken by the block
+        pass
+    brev = _revision_of(b.conn, "Чужим ключом")
+    assert text_signatures.check(b.conn, brev) is None
+    _signed_by_a_key_the_server_named(b.conn, brev, a.uid)
+    assert text_signatures.check(b.conn, brev)["mark"] == "new_id"
