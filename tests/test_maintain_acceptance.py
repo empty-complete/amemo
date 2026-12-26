@@ -270,7 +270,6 @@ def test_codex_api_review_seals_only_authenticated_independent_models(kb, menv, 
     assert bool(pending_reasons(kb)) == mismatch
 
 
-@pytest.mark.skipif(not os.environ.get("AMEMO_TEST_OPENCODE_BIN"), reason="pinned OpenCode installed by CI")
 def _keep_client_stderr(monkeypatch, executors):
     """Keep what the client wrote to stderr (the service reads it only on a failure), so a failed assertion shows it.
     The client runs as before: only a copy of each block its stderr pipe gives is kept."""
@@ -307,6 +306,7 @@ def _stderr_tail(errors, streams, lines=40):
     return "\n".join(text.splitlines()[-lines:]) or "(empty)"
 
 
+@pytest.mark.skipif(not os.environ.get("AMEMO_TEST_OPENCODE_BIN"), reason="pinned OpenCode installed by CI")
 def test_real_opencode_uses_scoped_mcp_tools(kb, menv, monkeypatch):
     """A synthetic provider asks the published OpenCode CLI to page the real amemo MCP server."""
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
