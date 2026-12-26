@@ -2675,6 +2675,7 @@ paths:
         - { name: target, in: query, schema: { type: string, enum: [atom, entity] } }
         - { name: kind, in: query, description: "Only records of this kind (reviewed kind aliases resolve)", schema: { type: string } }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 8 } }
+        - { name: crystal, in: query, description: "Only records of this crystal", schema: { type: string, format: uuid } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/SuggestItem" } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -4958,6 +4959,7 @@ components:
         fingerprint: {"type":"string"}
         generation: {"type":"integer"}
         summary: {"type":"string"}
+        action: {"type":"string","description":"The change: role, temporary, local, select, style, reset, restore, import, package or publish"}
         before: {"type":"object","additionalProperties":{"type":"string"}}
         files: {"type":"object","additionalProperties":{"type":"string"}}
         matches: {"type":"array","items":{"type":"string"}}
@@ -7845,6 +7847,17 @@ components:
         widgets: { type: array, items: { type: string, enum: [sources, links, around, values_table, similar, children] } }
         editable: { type: boolean }
         records: { type: integer, description: "Сколько записей этого вида" }
+        links:
+          type: array
+          description: "Links the kind requires (required) or recommends, one record picker each in the form"
+          items:
+            type: object
+            required: [rel, label, to_kinds, required]
+            properties:
+              rel: { type: string }
+              label: { $ref: "#/components/schemas/LangString" }
+              to_kinds: { type: array, items: { type: string } }
+              required: { type: boolean }
 
     TemplateDraft:
       type: object

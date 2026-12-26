@@ -620,6 +620,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             <MergeDialog
               current={{ ref: view.ref, label: label || view.ref }}
               kind={kind}
+              crystal={view.crystal?.id}
               onClose={() => setMerging(false)}
               onMerged={(done) => {
                 if (done.survivor !== view.ref) navigate(recordPath(done.survivor));

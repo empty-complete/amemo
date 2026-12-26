@@ -19,6 +19,7 @@ import "./bundles.css";
 import { Check } from "../../ui/Check";
 import { Fold } from "../../ui/Fold";
 import { Select } from "../../ui/Select";
+import { useKindVocab } from "../crystals/kindVocab";
 
 type Status = components["schemas"]["Status"];
 const STATUSES: Status[] = ["verified", "auto_verified", "needs_review", "draft", "deprecated", "superseded"];
@@ -97,7 +98,7 @@ function ReportButton({ href }: { href: string }) {
  * refs — выбранные в списке записи: отбор — ровно они (поля отбора скрыты), статусы — любые. */
 export function ExportForm({ refs, share = false }: { refs?: string[]; share?: boolean } = {}) {
   const { t, i18n } = useTranslation();
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab();
   const projects = useQuery({
     ...q.records(null),
     select: (d) => d.items.filter((r) => r.kind_or_class === "project"),

@@ -15,6 +15,8 @@ import { slug } from "./slug";
 import "./kinds.css";
 import { Check } from "../../ui/Check";
 import { Select } from "../../ui/Select";
+import { useKindVocab } from "../crystals/kindVocab";
+import { ONTOLOGY_LIBRARY, settingsWindow } from "../settings/store";
 
 type Draft = components["schemas"]["TemplateDraft"];
 const TYPES: FormField["type"][] = [
@@ -84,7 +86,7 @@ function FieldRow({
   onRemove: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const kinds = useQuery(q.vocab("kind"));
+  const kinds = useKindVocab();
   const props = useQuery(q.vocab("property"));
   const lab = (l: LangString) => pickText(l, i18n.language);
   const toggle = (list: string[] | undefined, v: string) =>
@@ -344,7 +346,12 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     <>
       {!d ? (
         <div className="drawer__body">
-          <p className="muted">{t("kinds.intro")}</p>
+          <p className="muted">
+            {t("kinds.intro")}{" "}
+            <Button size="sm" variant="ghost" onPress={() => settingsWindow.open(ONTOLOGY_LIBRARY)}>
+              {t("kinds.to_crystal")}
+            </Button>
+          </p>
           <ul className="kinds">
             {mine.map((x) => (
               <li key={x.code}>

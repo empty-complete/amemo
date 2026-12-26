@@ -12,6 +12,7 @@ import { type LangString, pickText, useText } from "../../ui/lang";
 import { AuthorMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
+import { useKindVocab } from "../crystals/kindVocab";
 import { MemoryMap } from "../map/MemoryMap";
 import { Body } from "../record/Body";
 import { type Content, RecordContent } from "../record/Content";
@@ -161,7 +162,7 @@ export function ReviewItemPane({
   const { t, i18n } = useTranslation();
   const word = useCodeText();
   const v = useQuery(q.reviewItem(id));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab();
   const [active, setActive] = useState(0);
   if (v.isPending) return <RegionState state="loading" />;
   if (v.isError)

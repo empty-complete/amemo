@@ -46,6 +46,7 @@ import {
   CORE_PLUGINS,
   type CorePlugin,
   MY_KINDS,
+  ONTOLOGY_LIBRARY,
   setCorePlugin,
   settingsWindow,
   useCorePlugin,
@@ -694,7 +695,9 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           ? "kinds"
           : initial === CLOUD_CHATS
             ? "connections"
-            : initial; // прежние разделы
+            : initial === ONTOLOGY_LIBRARY
+              ? "storage"
+              : initial; // прежние разделы
     return sections.some((x) => x.id === start) ? start : "profile";
   });
   const [query, setQuery] = useState("");

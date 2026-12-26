@@ -138,3 +138,25 @@ def test_two_writers_create_one_edition_and_keep_old_evidence(document, pg, stor
     client.post(path + "/preference", json={**remote, "fingerprint": preview["fingerprint"]}).raise_for_status()
     assert client.get(path).json()["url"] == "https://doi.org/10.1234/edition"
     assert client.get(f"/api/v1/records/atm:{note.record_id}").json()["sources"] == old
+
+
+@pytest.mark.parametrize("mode", ["deny", "read"])
+def test_catalyst_rule_does_not_limit_the_person(document, pg, mode):
+    from amemo import crystals
+
+    client, v, src = document
+    cite(pg, src, 0)
+    policy = "/api/v1/catalyst/policy"
+    version = client.get(policy).json()["version"]
+    main = str(crystals.main_id(pg))
+    client.put(policy, json={"version": version, "crystal": main, "mode": mode, "priority": "auto"}).raise_for_status()
+    path = f"{BASE}/{v.object_id}"
+    listed = client.get(BASE).json()["items"]
+    assert [item["id"] for item in listed] == [str(v.object_id)]
+    doc = client.get(path).json()
+    assert doc["count"] == 1 and doc["manage"]
+    staged = client.post(path + "/attachments", content=b"New edition", headers=BINARY)
+    assert staged.status_code == 200, staged.text
+    body = {"expected_version": 1, "attachment": staged.json()["attachment"]}
+    replaced = client.post(path + "/versions", json=body)
+    assert replaced.status_code == 200 and replaced.json()["version"] == 2

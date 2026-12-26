@@ -30,7 +30,7 @@ export default function SettingsWindow() {
               <Icon name="cross" />
             </button>
           </div>
-          {section != null && <SettingsView initial={section} />}
+          {section != null && <SettingsView key={section} initial={section} />}
         </Dialog>
       </Modal>
     </ModalOverlay>

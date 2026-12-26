@@ -64,6 +64,9 @@ export interface Draft {
    * restored draft links to the record that was picked, not to the first record with the same name. Absent in
    * drafts saved before 0.1.0a19. */
   wiki?: Record<string, string>;
+  /** Links the kind asks for (Template.links) and a preset one such as `answers`: rel → the records picked. Only
+   * new links are sent; an existing link is withdrawn in link review. */
+  links?: Record<string, string[]>;
 }
 export interface Proposal {
   target: "atom" | "entity";
@@ -211,7 +214,12 @@ export function toProposal(
   const links = [...d.body.matchAll(WIKI)]
     .map((m) => opts.resolve?.(m[1] as string))
     .filter((x): x is string => !!x)
-    .map((dst) => ({ src, dst, rel: "see_also" }));
+    .map((dst) => ({ src, dst, rel: "see_also" }))
+    .concat(
+      Object.entries(d.links ?? {}).flatMap(([rel, refs]) =>
+        refs.filter((dst) => dst !== src).map((dst) => ({ src, dst, rel })),
+      ),
+    );
   // record_id в /submit — UUID записи без приставки atm:/ent: (контракт 4a)
   const recordId = opts.recordId ? opts.recordId.replace(/^(atm|ent):/, "") : null;
   const base = recordId && d.revision ? { base_revision: d.revision } : {};

@@ -44,7 +44,7 @@ from .catalyst import credits
 from . import __version__, authorship, backup, bundle, check, db, folders, forms, lang, lookup, mine, objects, \
     private, profile, recipes, records, review, tasks, usefulness, vocab
 from . import attachments, crystals, duplicates, identity, link_review, merges, migrate, news, notes_md, team, \
-    tags, verbatim
+    tags, verbatim, visibility
 from .migrate import evernote as migrate_evernote, notion as migrate_notion, obsidian as migrate_obsidian, \
     writer as migrate_writer
 from .anthology import default_title as default_anthology_title, export as anthology_export
@@ -1462,12 +1462,14 @@ def tags_rename(conn: psycopg.Connection, source, to, *, agent: str, merge=None)
 SUGGEST_LIMIT = 8
 
 
-def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=None) -> list[dict]:
+def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=None, crystal=None) -> list[dict]:
     """Подсказки при наборе (@объект, [[запись, поле «О чём»): записи, в названии которых есть q — часть слова,
     без учёта регистра; сначала названия, которые с q начинаются, затем недавние. Пустой q — последние изменённые.
     target — устаревший фильтр (до 0.3.0): entity — только виды семьи object. kind — только записи этого вида (@
-    ищет людей среди людей, а не среди всех записей). Отклонённые и выведенные из оборота не предлагаются."""
+    ищет людей среди людей, а не среди всех записей). crystal — только записи этого кристалла (связь остаётся в
+    одном кристалле). Отклонённые и выведенные из оборота не предлагаются."""
     q = _str(q, "q")
+    crystal = _crystal(conn, crystal)
     kinds = _record_kinds(conn, target if target not in (None, "") else None, kind if kind not in (None, "") else None)
     limit = _int(limit, "limit", low=1, high=50, default=SUGGEST_LIMIT)
     text = unicodedata.normalize("NFC", (q or "").strip().lstrip("@#["))
@@ -1478,11 +1480,12 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
         "coalesce(c.payload->'label'->>%(lang)s, c.payload->'label'->>'ru', c.payload->'label'->>'en') AS label, "
         "c.recorded_at AS at FROM atom r JOIN atom_current c ON c.atom_id = r.id "
         "WHERE r.status NOT IN ('rejected', 'deprecated', 'superseded') "
-        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[]))) x "
+        "AND (%(kinds)s::text[] IS NULL OR r.kind = ANY(%(kinds)s::text[])) "
+        "AND (%(crystal)s::uuid IS NULL OR r.crystal = %(crystal)s::uuid)) x "
         f"WHERE {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(any)s')} "
         f"ORDER BY {lang.unicode_lower('label')} LIKE {lang.unicode_lower('%(start)s')} DESC, at DESC, ref LIMIT %(limit)s",
         {"lang": lang.current() or "ru", "any": f"%{esc}%", "start": f"{esc}%", "limit": limit,
-         "kinds": kinds}).fetchall()
+         "kinds": kinds, "crystal": crystal}).fetchall()
     return [{"ref": r, "target": t, "kind_or_class": k, "label": label or r} for r, t, k, label in rows]
 
 
@@ -2194,9 +2197,22 @@ def duplicates_candidates(conn: psycopg.Connection, *, kind, label, aliases=None
     names_ = [_str(a, "aliases") for a in (aliases or [])] if isinstance(aliases, list) else []
     payload = {"kind": kind, "label": {"ru": label}, **({"aliases": [a for a in names_ if a]} if names_ else {})}
     skip = [records.resolve(conn, _atm(_str(exclude, "exclude")))[1]] if exclude else []
-    found = duplicates.candidates(conn, payload, crystal=_crystal(conn, crystal), exclude=skip,
-                                  of=skip[0] if skip else None, limit=CANDIDATES_MAX, lang_=lang)
-    return {"items": [{k: c[k] for k in ("ref", "label", "kind", "rule")} for c in found]}
+    named = _crystal(conn, crystal)
+    # no crystal named («Все кристаллы»): every crystal the caller sees, each with the naming of its own kind; a new
+    # record lands in «Входящие» while its namesake often lives elsewhere
+    seen = visibility.current()
+    homes = [named] if named is not None else [
+        c["id"] for c in crystals.listing(conn) if seen is None or crystals.as_id(c["id"]) in seen]
+    found, refs = [], set()
+    for home in homes:
+        for c in duplicates.candidates(conn, payload, crystal=home, exclude=skip, of=skip[0] if skip else None,
+                                       limit=CANDIDATES_MAX, lang_=lang):
+            if c["ref"] not in refs:
+                refs.add(c["ref"])
+                found.append(c)
+    from .names import RULES
+    found.sort(key=lambda c: (RULES.index(c["rule"]), str(c["record_id"])))
+    return {"items": [{k: c[k] for k in ("ref", "label", "kind", "rule")} for c in found[:CANDIDATES_MAX]]}
 
 
 def merge_preview(conn: psycopg.Connection, survivor, retired) -> dict:
@@ -3097,20 +3113,28 @@ def _sync_route(conn: psycopg.Connection, crystal, proposals, links):
     if len(homes) > 1:
         raise BadRequest("a batch writes into one crystal: a team crystal cannot be written together with another")
     remote = remotes[team_homes[0]]
+    # links alone go to the server only when it knows both ends of every link; a link from a record not sent yet
+    # stays here and leaves with the next exchange
+    known = not proposals and isinstance(links, list) and bool(links)
     for i, link in enumerate(links if isinstance(links, list) else []):
         for end in ("dst", "src"):
             ref = link.get(end) if isinstance(link, dict) else None
             if not isinstance(ref, str) or not ref.startswith(("atm:", "ent:")):
+                known = False
                 continue
             try:
                 _, target = records.resolve(conn, ref, remote.crystal)
             except records.RecordError:
+                known = False
                 continue
             home = conn.execute("SELECT crystal FROM atom WHERE id = %s", (target,)).fetchone()[0]
             if home != remote.crystal:
                 raise BadRequest(f"links[{i}].{end}: a record of a team crystal cannot link to a record of another "
                                  "crystal — publish that record into the team crystal first")
-    return remote, forward
+            if known and not conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (target,)).fetchone():
+                known = False
+    # links alone between records the server knows: the server writes them, like an edit of such a record
+    return remote, forward or known
 
 
 def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, agent: str, proposals, links=None,
@@ -3224,11 +3248,12 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, 
     на секрет (private.secret_like), записывается как есть, с предупреждением secret_like без значения. Отказ
     проверки — CheckRejected (422) с issues; ошибка провайдера эмбеддингов только ослабляет уровень 4 (degraded
     отчёта)."""
-    if not isinstance(proposals, list) or not proposals:
-        raise BadRequest("proposals: a non-empty list of proposals [{target, payload, record_id?}] is required")
     links = [] if links is None else links
     if not isinstance(links, list):
         raise BadRequest("links: a list of link bodies is required")
+    # a batch of links alone links existing records (a decision answers a question)
+    if not isinstance(proposals, list) or not (proposals or links):
+        raise BadRequest("proposals: a non-empty list of proposals [{target, payload, record_id?}] is required")
     warnings: list[dict] = []
     names: set[str] = set()
     items = []

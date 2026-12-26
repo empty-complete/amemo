@@ -38,10 +38,21 @@ function When({ ref_ }: { ref_: string }) {
   return at ? <span className="muted merge__when">{formatDate(at, i18n.language, true)}</span> : null;
 }
 
-function Picker({ kind, current, onPick }: { kind: string; current: string; onPick: (r: Rec) => void }) {
+function Picker({
+  kind,
+  current,
+  crystal,
+  onPick,
+}: {
+  kind: string;
+  current: string;
+  /** Only records of this crystal merge with the current one. */
+  crystal?: string | null;
+  onPick: (r: Rec) => void;
+}) {
   const { t } = useTranslation();
   const [text, setText] = useState("");
-  const found = useQuery(q.search({ q: text, kind: [kind], status: LIVE, limit: 8 }));
+  const found = useQuery(q.search({ q: text, kind: [kind], status: LIVE, limit: 8, crystal }));
   const items = (found.data?.items ?? []).filter((h) => h.ref !== current);
   return (
     <div className="merge__pick">
@@ -81,9 +92,12 @@ export function MergeDialog({
   reviewItem,
   onClose,
   onMerged,
+  crystal,
 }: {
   current: Rec;
   kind: string;
+  /** The crystal of the current record. */
+  crystal?: string | null;
   /** Вторая запись, если уже известна (пункт очереди «дубликат»). */
   other?: Rec;
   reviewItem?: string;
@@ -162,7 +176,7 @@ export function MergeDialog({
           <Heading slot="title">{t("merge.title")}</Heading>
           <p id="merge-text">{t("merge.intro", { label: current.label })}</p>
           {!other ? (
-            <Picker kind={kind} current={current.ref} onPick={setOther} />
+            <Picker kind={kind} current={current.ref} crystal={crystal} onPick={setOther} />
           ) : (
             <>
               <RadioGroup

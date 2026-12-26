@@ -1910,7 +1910,8 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
             schema = portable.read(root, manifest["parts"])
         except (ValueError, KeyError, TypeError) as exc:
             raise BundleError("the bundle ontology is invalid", code=DAMAGED) from exc
-        if schema and registry.state(conn, crystal)["lock"] != schema[0]:
+        # the schema's bytes decide, not the whole lock: a built-in lock of an earlier release reads back as local
+        if schema and registry.state(conn, crystal)["digest"] != schema[0]["ontology"]["sha256"]:
             raise BundleError("preview and confirm the bundled crystal.lock in the target crystal before importing",
                               code="bundle_ontology_mismatch")
         installed: list[str] = []
@@ -2014,7 +2015,7 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
         try:
             with conn.transaction():
                 if schema:
-                    if registry.state(conn, crystal, locked=True)["lock"] != schema[0]:
+                    if registry.state(conn, crystal, locked=True)["digest"] != schema[0]["ontology"]["sha256"]:
                         raise BundleError("target ontology changed during import", code="bundle_ontology_mismatch")
                     for pin, raw in schema[1].values():
                         registry.store(conn, pin, raw)

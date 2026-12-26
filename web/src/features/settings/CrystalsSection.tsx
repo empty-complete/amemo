@@ -3,7 +3,7 @@
 // The main crystal can be renamed and cannot be merged away. A taken name is said under the row being edited.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type KeyboardEvent, lazy, Suspense, useRef, useState } from "react";
+import { type KeyboardEvent, lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -19,6 +19,7 @@ import { UnfinishedRow } from "../team/Unfinished";
 import { KindsButton } from "../team-work/KindsButton";
 import { MergeDialog } from "./MergeDialog";
 import { ProjectsBlock } from "./ProjectsBlock";
+import { ONTOLOGY_LIBRARY, useSettingsWindow } from "./store";
 import "../crystals/crystals.css";
 
 const MigrationFlow = lazy(() =>
@@ -53,7 +54,14 @@ function CrystalList() {
   const off = new Set(session.data?.off ?? []);
   const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
   const editable = person && !off.has("crystals_edit");
+  // «Добавить в кристалл» on the page of own kinds opens the wizard of the main crystal on «Мои виды»
+  const asked = useSettingsWindow() === ONTOLOGY_LIBRARY;
   const [ontologyId, setOntologyId] = useState<string | null>(null);
+  const [library, setLibrary] = useState(asked);
+  const main = list.data?.crystals.find((c) => c.main)?.id ?? null;
+  useEffect(() => {
+    if (library && main && editable) setOntologyId(main);
+  }, [library, main, editable]);
   const [connecting, setConnecting] = useState(false);
   const crystals = sortCrystals(list.data?.crystals ?? [], i18n.language);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -211,7 +219,14 @@ function CrystalList() {
               </div>
               {ontologyId === c.id && (
                 <Suspense fallback={null}>
-                  <OntologyWizard id={c.id} close={() => setOntologyId(null)} />
+                  <OntologyWizard
+                    id={c.id}
+                    start={library && c.main ? "library" : undefined}
+                    close={() => {
+                      setLibrary(false);
+                      setOntologyId(null);
+                    }}
+                  />
                 </Suspense>
               )}
             </li>

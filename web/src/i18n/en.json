@@ -33,7 +33,7 @@
     "preview": "Preview changes",
     "cancel": "Cancel",
     "export": "Download schema template",
-    "disk": "The ontology is on. Open the wizard again to write crystal.lock.",
+    "disk": "The ontology is on. crystal.lock was not written.",
     "invalid": "Select an archive or crystal.lock and a valid schema file.",
     "file": "A .zip archive or crystal.lock",
     "git": "GitHub repository",
@@ -992,6 +992,7 @@
   "kinds": {
     "title": "My kinds",
     "intro": "Changes are turned on in “Crystal ontology”.",
+    "to_crystal": "Add to a crystal",
     "new": "Kind",
     "records_one": "{{count}} record",
     "records_few": "{{count}} records",
@@ -1422,6 +1423,7 @@
       "kind_not_allowed": "This kind is not allowed in this crystal. Choose another",
       "personal_kind": "A model writes records of this kind only to a personal crystal",
       "record_error": "The batch is not written",
+      "personal_file": "The file is not in this crystal.",
       "source_unresolved": "Source not found",
       "version_missing": "The file has no such version",
       "digest_mismatch": "The file has changed: the checksum does not match the version",
@@ -1481,6 +1483,12 @@
       "forbidden": "Only for a person",
       "read_only": "Read-only token",
       "not_found": "Not found",
+      "merge_self": "A record cannot merge with itself.",
+      "merge_kind": "Only records of one kind merge.",
+      "merge_crystal": "Records of different crystals cannot merge.",
+      "merge_missing": "The record was not found.",
+      "merge_retired": "The record is already merged or retired.",
+      "merge_choice_required": "Choose what to keep.",
       "method_not_allowed": "Method not allowed",
       "ambiguous": "Several records match",
       "check_rejected": "Rejected by the check",
@@ -2591,6 +2599,12 @@
       "unseen_ask_other": "You have not seen {{count}} events. Mark everything as read?",
       "unseen_yes": "Mark",
       "unseen_no": "Cancel"
+    },
+    "answer": {
+      "menu": "Answer",
+      "new": "New decision",
+      "pick": "Pick a decision",
+      "search": "Find a decision"
     },
     "deviation": {
       "title": "New deviation",

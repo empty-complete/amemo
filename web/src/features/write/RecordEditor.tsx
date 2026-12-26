@@ -21,7 +21,7 @@ import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
 import { documentToRecord, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
-import { useAllowedKinds } from "../team-work/allowed";
+import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
 import { dropDraft, saveDraft } from "./drafts";
 import { PropertyEditor } from "./fields";
@@ -35,6 +35,8 @@ import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
 import { useSubmit } from "./useSubmit";
 import "./write.css";
+import { useCrystal } from "../crystals/choice";
+import { useKindVocab } from "../crystals/kindVocab";
 
 const BodyEditor = lazy(() => import("./BodyEditor"));
 
@@ -70,6 +72,8 @@ export interface RecordEditorProps {
   onRejected?: (d: Draft, issues: FieldIssues) => void;
   /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
   extraLinks?: { src: string; dst: string; rel: string }[];
+  /** Write into this crystal, not the chosen one: a decision goes where its question is. */
+  writeTo?: string | null;
   /** Папка новой записи («» — корень); без неё — из настроек. */
   folder?: string;
 }
@@ -219,7 +223,9 @@ export function RecordEditor(p: RecordEditorProps) {
   const templates = useQuery(q.templates("atom", p.crystal));
   // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
   const [markKind] = useMentionKind();
-  const kindNames = useQuery(q.vocab("kind"));
+  const kindNames = useKindVocab(p.crystal);
+  // the crystal the record is written to (useSubmit: the switcher's): «Уже есть» looks there; none chosen — everywhere
+  const { writeId } = useCrystal();
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
   const [d, setD] = useState<Draft>(p.initial);
@@ -251,7 +257,10 @@ export function RecordEditor(p: RecordEditorProps) {
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
-  const allowed = useAllowedKinds();
+  // a decision for a question is written into the question's crystal: its kinds, not the switcher's
+  const chosenKinds = useAllowedKinds();
+  const writeKinds = useKindsOf(p.writeTo);
+  const allowed = p.writeTo ? writeKinds : chosenKinds;
   const tpl = templates.data?.find((x) => x.code === d.kind);
 
   const change = useCallback(
@@ -432,7 +441,7 @@ export function RecordEditor(p: RecordEditorProps) {
       (l) => !(l.rel === "see_also" && named.has(l.dst)),
     );
     submit(
-      { proposals: [proposal], links: sent },
+      { proposals: [proposal], links: sent, ...(p.writeTo ? { crystal: p.writeTo } : {}) },
       {
         label: draft.label,
         what: (pickText(tpl?.label, lang) || draft.kind).toLowerCase(),
@@ -512,7 +521,7 @@ export function RecordEditor(p: RecordEditorProps) {
           {issues.label}
         </p>
       )}
-      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} />}
+      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
       <div className="editor__kind">
         <span className="muted">{t("record.p_kind")}</span>
         <KindPicker
@@ -566,6 +575,7 @@ export function RecordEditor(p: RecordEditorProps) {
             labels={labels}
             issues={issues?.fields ?? {}}
             onChange={change}
+            crystal={p.crystal}
           />
           {tpl?.body === "none" ? (
             <p className="muted">{t("edit.no_body")}</p>

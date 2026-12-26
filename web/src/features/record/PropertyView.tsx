@@ -13,6 +13,7 @@ import { Notes } from "./properties/Notes";
 import "../records/records.css";
 import "./properties/card.css";
 import { Fold } from "../../ui/Fold";
+import { useKindVocab } from "../crystals/kindVocab";
 
 function Summary({ card }: { card: Card }) {
   const { t } = useTranslation();
@@ -166,7 +167,7 @@ export function PropertyView({ recordRef }: { recordRef: string }) {
 export function MentionsWidget({ recordRef }: { recordRef: string }) {
   const { t } = useTranslation();
   const list = useQuery(q.about(recordRef));
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab();
   if (!list.data?.items.length) return null;
   return (
     <section className="widget" aria-label={t("record.mentions")}>

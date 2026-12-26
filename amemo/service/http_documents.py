@@ -9,8 +9,7 @@ from pathlib import Path
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import api, documents, objects, team
-from ..catalyst import scope
+from .. import api, documents, objects, team, visibility
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from . import problems, session
@@ -118,9 +117,10 @@ async def endpoint(request):
     def call(conn):
         if team.initialised(conn):
             raise Refused("unavailable", 403)
-        with conn.transaction(), scope.operation(conn, principal):
-            conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (principal,))
-            scope.recheck(conn)
+        # the person's own screen: every crystal of this base, whatever the rule for Catalyst says (that rule
+        # limits Catalyst's runs only)
+        every = [row[0] for row in conn.execute("SELECT id FROM crystal")]
+        with conn.transaction(), visibility.using(every):
             if path.endswith("/attachments"):
                 return documents.attach(conn, principal, oid, bytes(raw))
             if path.endswith("/versions"):

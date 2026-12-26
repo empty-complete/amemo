@@ -5,10 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { q } from "../../api/queries";
 import { createdAt, dup } from "../../api/queries/duplicates";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { useKindVocab } from "../crystals/kindVocab";
 import { recordPath } from "../records/RecordList";
 
 const WAIT = 300; // мс после ввода: запрос не идёт на каждую букву
@@ -24,13 +24,16 @@ export function SameNameHint({
   kind,
   label,
   exclude,
+  crystal,
 }: {
   kind: string;
   label: string;
   exclude?: string | null;
+  /** The crystal the record is written into: «Уже есть» looks there. */
+  crystal?: string | null;
 }) {
   const { t, i18n } = useTranslation();
-  const vocab = useQuery(q.vocab("kind"));
+  const vocab = useKindVocab(crystal);
   const entry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
     (e) => e.code === kind,
   );
@@ -41,7 +44,7 @@ export function SameNameHint({
     return () => clearTimeout(id);
   }, [label]);
   const found = useQuery({
-    ...dup.candidates(kind, typed, exclude),
+    ...dup.candidates(kind, typed, exclude, crystal),
     enabled: thing && typed.trim().length > 1,
   });
   const items = thing ? (found.data?.items ?? []) : [];

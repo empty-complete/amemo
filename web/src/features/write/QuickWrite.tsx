@@ -56,6 +56,7 @@ import { titleOf } from "./title";
 import { parseTokens, removeTokens, type Token, TRIGGERS, typingAt } from "./tokens";
 import { useAutoGrow } from "./useAutoGrow";
 import "./write.css";
+import { useKindVocab } from "../crystals/kindVocab";
 
 const DEVICE_DELAY_MS = 250;
 const sessionScope = (session: { base: unknown; agent: unknown }) =>
@@ -364,7 +365,7 @@ export function QuickWrite({
   const [markKind] = useMentionKind();
   const ofKind = useQuery({ ...q.ofKind(markKind), enabled: showing });
   // the line under the field names what @ marks by the kind chosen in Settings (person by default)
-  const kinds = useQuery({ ...q.vocab("kind"), enabled: showing });
+  const kinds = useKindVocab(crystalId, showing);
   const hintId = useId();
   useAutoGrow(field, draft?.text, home ? 1 : 4, 12);
   const markName = pickText(kinds.data?.find((v) => v.code === markKind)?.label, i18n.language) || markKind;

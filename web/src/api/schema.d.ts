@@ -4341,6 +4341,8 @@ export interface components {
             fingerprint: string;
             generation: number;
             summary: string;
+            /** @description The change: role, temporary, local, select, style, reset, restore, import, package or publish */
+            action?: string;
             before: {
                 [key: string]: string;
             };
@@ -7041,6 +7043,13 @@ export interface components {
             editable: boolean;
             /** @description Сколько записей этого вида */
             records?: number;
+            /** @description Links the kind requires (required) or recommends, one record picker each in the form */
+            links?: {
+                rel: string;
+                label: components["schemas"]["LangString"];
+                to_kinds: string[];
+                required: boolean;
+            }[];
         };
         TemplateDraft: {
             label: components["schemas"]["LangString"];
@@ -12766,6 +12775,8 @@ export interface operations {
                 /** @description Only records of this kind (reviewed kind aliases resolve) */
                 kind?: string;
                 limit?: number;
+                /** @description Only records of this crystal */
+                crystal?: string;
             };
             header?: never;
             path?: never;
