@@ -5,6 +5,7 @@ import pymupdf
 from amemo import cards, check, objects
 from amemo.check import Proposal
 
+pytest_plugins = ["test_service_write"]
 PERSON = "person:ann"
 TEXT = "Ветровая нагрузка на фасад определяется по своду правил, страница {n}."
 
