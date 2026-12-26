@@ -74,11 +74,13 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None) -> dict:
             if n >= limits.ASKS_A_DAY:
                 raise AskError("too many requests from this address today: try again tomorrow", code="too_many",
                                status=429, extra={"retry_after": max(3601, int(first or 3601))})
-        if conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting'").fetchone()[0] >= limits.ASKS:
+        # an expired request holds no place (asks-pair-3): only look() still names it, as closed
+        if conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting' AND expires_at > now()"
+                        ).fetchone()[0] >= limits.ASKS:
             raise AskError("requests are not accepted now", code="asks_off", status=429)
         lid = found[0]
         waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
-                               "ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
+                               "AND expires_at > now() ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
         if len(waiting) >= limits.ASKS_BY_LINK:              # the oldest without an accepted id gives way: its look
             conn.execute("DELETE FROM access_ask WHERE id = %s", (waiting[0][0],))    # gets 404, shown as closed
         aid = uuid7()

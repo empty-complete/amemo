@@ -91,6 +91,15 @@ def test_the_hundred_first_is_refused(kb, server, monkeypatch):
     with pytest.raises(asks.AskError) as e:
         _ask(kb, server, 4, address=None)
     assert e.value.code == "asks_off"
+    kb.execute("UPDATE access_ask SET expires_at = now() - interval '1 second' WHERE name = 'Вера 0'")
+    _ask(kb, server, 5, address=None)                        # an expired request holds no place
+
+
+def test_closing_a_link_closes_its_waiting_requests(kb, server):
+    code, _ = _ask(kb, server, 1)
+    lid = kb.execute("SELECT link FROM access_ask").fetchone()[0]
+    about.link_close(kb, lid, actor=server["admin"])
+    assert asks.look(kb, team.digest(code)) == {"state": "closed"} and asks.listing(kb) == {"asks": []}
 
 
 def test_a_wrong_link_and_a_bad_hash_answer_alike(kb, server):
