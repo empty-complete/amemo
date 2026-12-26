@@ -258,3 +258,29 @@ def test_the_word_of_another_crystal_or_a_bundle_does_not_change_the_marks_here(
     b.conn.execute("UPDATE revision_signature SET id = %s, key = 'ck1-X' WHERE revision = %s AND role <> 'none'",
                    (stranger, rev))
     assert text_signatures.check(b.conn, rev) == {"mark": "unconfirmed", "why": "other_id", "date": None}
+
+
+def test_a_reference_to_a_record_whose_id_was_taken_here_still_fits(signing):
+    """people-4: a record arrives under a new local id L (its id W was taken here, origin = W), and the body of a
+    signed text that names atm:W is stored with atm:L. The signature was made over atm:W and still fits."""
+    import uuid
+    from sync_support import doc
+    from test_text_signatures import _published
+    a, b = signing["a"], signing["b"]
+    wire = str(uuid.uuid4())
+    _published(a, doc(f"Ссылка на atm:{wire}"))
+    _published(a, doc("Запись с занятым id"))
+    b.exchange()
+    rev = _revision_of(b.conn, f"Ссылка на atm:{wire}")
+    local = b.conn.execute("SELECT r.atom_id FROM atom_revision r WHERE r.id = %s",
+                           (_revision_of(b.conn, "Запись с занятым id"),)).fetchone()[0]
+    with b.conn.transaction():
+        b.conn.execute("SET LOCAL session_replication_role = replica")
+        b.conn.execute("UPDATE atom SET origin = %s WHERE id = %s", (wire, local))
+        b.conn.execute("UPDATE atom_revision SET payload = jsonb_set(payload, '{label,ru}', to_jsonb(%s::text)) "
+                       "WHERE id = %s", (f"Ссылка на atm:{local}", rev))
+        b.conn.execute("UPDATE revision_signature SET fits = NULL WHERE revision = %s", (rev,))
+    text_signatures.verify(b.conn, rev)
+    assert b.conn.execute("SELECT fits FROM revision_signature WHERE revision = %s AND role <> 'none'",
+                          (rev,)).fetchone()[0] is True
+    assert text_signatures.check(b.conn, rev) is None

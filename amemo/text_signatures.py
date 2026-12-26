@@ -384,12 +384,15 @@ def verify(conn, revision, *, record_wire: str | None = None) -> int:
     """Шаги 2–4 копии над строками ревизии с пустым fits: подпись над строкой как пришла (ключом компьютера, который
     она называет), вид и поля, uid — человек ревизии или его прежний uid, `text` посчитан здесь. fits true / false
     (why bad); набор незнаком или ключа ещё нет — остаётся пустым (проверится, когда ключ придёт). Число проверенных."""
-    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id) FROM atom_revision r "
+    row = conn.execute("SELECT r.payload, cs.person, coalesce(a.origin, a.id), a.crystal FROM atom_revision r "
                        "JOIN changeset cs ON cs.id = r.changeset_id JOIN atom a ON a.id = r.atom_id "
                        "WHERE r.id = %s", (revision,)).fetchone()
     if row is None:
         return 0
-    payload, person, record = row
+    payload, person, record, crystal = row
+    if crystal is not None:             # people-4: signed over the body as sent, before taken ids were replaced
+        from .sync_ids import records_as_sent
+        payload = records_as_sent(conn, crystal, payload)
     record = record_wire or str(record)
     n = 0
     for person_id, role_, signed, sig in conn.execute(
