@@ -31,7 +31,8 @@ FORMAT = "amem.sync/1"
 # cards — тела карточек документов (bib, bib_en, bib_by) и поле checked у карточки в push (литература 10.5);
 # keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
 FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys",
-            "same", "about", "neighbours", "cards")
+            "same", "about", "neighbours", "cards", "signatures")
+# signatures — подпись текста у записи push и у предложения /submit, signatures документа ревизии (net-11)
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
 # отвечают этим форматом — клиент 0.1.0a18 говорит «обновите amemo» и ждёт; клиенту a19 — всегда FORMAT
 STOP_FORMAT = "amem.sync/2"
@@ -425,10 +426,14 @@ def _revision_rows(conn, ids: list) -> list[dict]:
     signatures = credits.revisions(conn, [r[0] for r in rows])
     pins = dict(conn.execute("SELECT revision::text,snapshot FROM revision_ontology WHERE revision=ANY(%s)", (ids,)))
     branches = _branches(conn, ids)
+    # net-11: подписи текста ревизии; без подписей поля нет (прежний клиент лишнего поля не читает)
+    from . import text_signatures
+    signed = text_signatures.of_revisions(conn, ids)
     return [{"type": "revision", "ontology": pins.get(str(r[0])), "credit": signatures[str(r[0])], "id": r[0], "record": r[1], "n": r[2], "schema_version": r[3], "payload": r[4],
              "content_hash": r[5], "changeset": r[6], "valid_from": _iso(r[7]), "valid_to": _iso(r[8]),
              "recorded_at": _iso(r[9]), "review_state": r[10], "reviewed_by": r[11], "reviewed_at": _iso(r[12]),
-             "verbatim": r[13], "sources": sources.get(r[0], []), **branches.get(r[0], {})} for r in rows]
+             "verbatim": r[13], "sources": sources.get(r[0], []), **branches.get(r[0], {}),
+             **({"signatures": signed[r[0]]} if r[0] in signed else {})} for r in rows]
 
 
 def _branches(conn, ids: list) -> dict:
@@ -535,7 +540,7 @@ def _check_unit(unit) -> dict:
     out["records"] = []
     for r in records_:
         if not isinstance(r, dict) or set(r) - {"id", "revision", "n", "payload", "base", "propose", "parent", "same",
-                                                "checked"} \
+                                                 "checked", "signature"} \
                 or not isinstance(r.get("payload"), dict) or not isinstance(r.get("n"), int) \
                 or isinstance(r.get("n"), bool) or r["n"] < 1 \
                 or (r.get("base") is not None and (not isinstance(r["base"], int) or isinstance(r["base"], bool)
@@ -570,7 +575,9 @@ def _check_unit(unit) -> dict:
                                "records[].revision"), "n": r["n"], "payload": r["payload"], "base": r.get("base"),
                                "same": marks,
                                "propose": propose is True, "checked": checked is True,
-                               "parent": _uuid(r["parent"], "records[].parent") if propose else None})
+                               "parent": _uuid(r["parent"], "records[].parent") if propose else None,
+                               # net-11: подпись текста; её форма не отвергает единицу — только подпись (refused)
+                               "signature": r.get("signature") if isinstance(r.get("signature"), dict) else None})
     out["links"] = []
     for link in links_:
         if not isinstance(link, dict) or set(link) - {"id", "rel", "src", "dst", "note", "qualifiers", "confidence"} \
@@ -956,6 +963,7 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                 revisions={r["id"]: (r["revision"], None if r["propose"] else r["n"]) for r in unit["records"]},
                 links=link_ids)
             used: list = []
+            kept: dict[str, str] = {}
             try:
                 with conn.transaction(), records.preset(given):    # точка сохранения: отказ откатывает и объекты
                     if foreign:
@@ -985,19 +993,50 @@ def push(conn: psycopg.Connection, store, docs, state_dir, body, *, agent: str, 
                                 conn.execute("UPDATE atom SET same = %s WHERE id = %s AND same IS NULL",
                                              (record["same"], record["id"]))
                         _card_status(conn, unit["records"], agent=agent)
+                        kept = _keep_signatures(conn, unit["records"], person=person, agent=agent,
+                                                crystal=crystal)
                     else:
                         _links_only(conn, links, agent=agent, reason=unit["reason"], crystal=crystal)
             except _Undo as undo:
-                used = []
+                used, kept = [], {}
                 with records.preset(given):
                     records.reject(conn, agent=agent, check_report=undo.report, reason=unit["reason"])
-            out.append(_answer(conn, uid, replayed=False))
+            answer = _answer(conn, uid, replayed=False)
+            if kept:
+                answer["signatures"] = kept
+            out.append(answer)
             for path in used:                    # файл стал объектом: присланная копия больше не нужна
                 try:
                     path.unlink()
                 except OSError:
                     pass
     return {"format": FORMAT, "units": out}
+
+
+def _keep_signatures(conn, records_: list[dict], *, person, agent: str, crystal) -> dict[str, str]:
+    """net-11: подписи записанных ревизий единицы — в той же транзакции; revision → kept | refused. Текст записан
+    в любом случае. Ключ версии считается над тем, что сервер сохранил. Основа: у предложения — parent, у правки
+    с base — ревизия сервера с этим номером, иначе null."""
+    from . import text_signatures
+
+    out: dict[str, str] = {}
+    for record in records_:
+        envelope = record.get("signature")
+        if envelope is None:
+            continue
+        row = conn.execute("SELECT r.id, r.payload FROM atom_revision r WHERE r.atom_id = %s AND r.id = %s",
+                           (record["id"], record["revision"])).fetchone()
+        if row is None:                                 # равна основной (same main) — новой ревизии нет
+            continue
+        base = record["parent"] if record["propose"] else None
+        if base is None and record["base"] is not None:
+            got = conn.execute("SELECT id FROM atom_revision WHERE atom_id = %s AND n = %s",
+                               (record["id"], record["base"])).fetchone()
+            base = got[0] if got else None
+        out[str(row[0])] = text_signatures.keep(conn, row[0], envelope, record=record["id"], base=base,
+                                                wire_body=row[1], person=person, crystal=crystal,
+                                                agent_token=not agent.startswith("person:"))
+    return out
 
 
 def _card_status(conn, records_: list[dict], *, agent: str) -> None:
