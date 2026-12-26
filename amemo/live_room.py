@@ -380,9 +380,12 @@ class Room:
         """merge3(ancestor, room, incoming): text lines of both stay, the incoming first; a single field in dispute
         keeps the room's value and is listed (left). The update that brings the room's text to the result."""
         result = merge_.merge3(ancestor, self.payload(), body)
+        both = {p.path: "both" for p in result.places if p.text}
+        if both:                                         # a line both changed: both stay, nobody's words are lost
+            result = merge_.merge3(ancestor, self.payload(), body, choices=both)
         left = sorted({p.path.split(".")[0].split("~")[0] for p in result.places})
         # «Два варианта: N»: the text points where both sides wrote and both stand
-        self.variants = len(result.both_added) + sum(1 for p in result.places if p.path.split(".")[0] == "body")
+        self.variants = len(result.both_added) + sum(1 for path in result.chosen if path.split(".")[0] == "body")
         merged = result.body
         body_ = merged.get("body") if isinstance(merged.get("body"), dict) else {}
         new = body_.get(self.slot) if isinstance(body_.get(self.slot), str) else ""

@@ -109,7 +109,8 @@ def test_p10_23_a_model_token_keeps_no_witness(two):
     a.exchange()
     [sent] = witnesses_sent(a)
     unit = {"id": str(uuid7()), "records": [], "links": [], "witnesses": [sent]}
-    got = http.post(f"{V1}/sync/push", json=body(server, unit),
+    # the document stayed with A, so the crystal answers only programs that know a version without its file
+    got = http.post(f"{V1}/sync/push", json={**body(server, unit), "features": ["cards", "files_optional"]},
                     headers={**auth(world, "member"), "X-Amemo-Agent": "model:bot"}).json()["units"][0]
     assert got["witnesses"] == ["refused"]
 
@@ -122,14 +123,15 @@ def test_p10_12_witnesses_go_down_only_to_a_client_that_named_files_optional(two
     checked(a)
     a.exchange()
 
-    def revisions(features):
+    def page(features):
         params = {"features": features} if features else {}
-        page = http.get(f"{V1}/sync/changes", params=params, headers=auth(world, "reader")).json()
-        return [d for d in page["documents"] if d["type"] == "revision"]
+        return http.get(f"{V1}/sync/changes", params=params, headers=auth(world, "reader")).json()
 
-    assert all("witnesses" not in d for d in revisions(None))
-    assert all("witnesses" not in d for d in revisions("cards"))
-    assert [len(d.get("witnesses") or []) for d in revisions("cards,files_optional")] == [1]
+    # the document stayed with A: a program that does not know a version without its file is asked to update instead
+    assert "documents" not in page(None) and "witnesses" not in str(page(None))
+    assert "documents" not in page("cards") and "witnesses" not in str(page("cards"))
+    revisions = [d for d in page("cards,files_optional")["documents"] if d["type"] == "revision"]
+    assert [len(d.get("witnesses") or []) for d in revisions] == [1]
 
 
 def test_a_record_without_a_check_carries_no_witness(two):

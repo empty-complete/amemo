@@ -2,10 +2,10 @@
 // (off by default) and «Сделать бэкап» make a snapshot; the notice «Бэкап без файлов» shows once while a file has no
 // copy, «С файлами» in it ticks the same box and «Понятно» closes it. A file added in place has no copy: the notice
 // is there, its «С файлами» ticks the box, and the snapshot carries the file.
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { addByPath, filesFolder } from "./documents";
 
 const pdf = (text: string) =>
   Buffer.from(
@@ -16,13 +16,12 @@ const pdf = (text: string) =>
   );
 
 test("«С файлами» and «Сделать бэкап» on the page of the crystal", async ({ page }) => {
-  const folder = mkdtempSync(join(tmpdir(), "amemo-backup-"));
-  const file = join(folder, "facade-load.pdf");
-  writeFileSync(file, pdf("Facade wind load, calculation sheet"));
+  // not under the temporary folder: amemo keeps a copy of the bytes of a file that lies there, and the notice is
+  // about a file without a copy
+  const file = join(filesFolder("backup"), "facade-load.pdf");
+  writeFileSync(file, pdf(`Facade wind load, calculation sheet ${Date.now().toString(36)}`));
   await page.goto("./documents");
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
+  await addByPath(page, file);
 
   await page.goto("./base");
   await page.getByText("Служебные сведения").click();

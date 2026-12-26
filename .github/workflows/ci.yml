@@ -79,7 +79,7 @@ jobs:
     services:
       # тестовая база, как в docker-compose.yml: PostgreSQL 18 на 5433
       db-test:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
         ports: ["5433:5432"]
         options: >-
@@ -198,7 +198,7 @@ jobs:
       AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
     services:
       db-test:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
         ports: ["5433:5432"]
         options: >-
@@ -235,7 +235,7 @@ jobs:
       ADMIN_DSN: postgresql://test:test@localhost:5433/test
     services:
       db-test:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18
         env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
         ports: ["5433:5432"]
         options: >-
@@ -328,10 +328,10 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     env:
-      PG_INSTALLER: https://get.enterprisedb.com/postgresql/postgresql-18.6-5-windows-x64.exe
-      PG_INSTALLER_SHA256: 227E2BC08091B4C2B8338C7D61B11D057F895711480B006F90BFCFCD2410A58A
+      PG_INSTALLER: https://get.enterprisedb.com/postgresql/postgresql-18.7-3-windows-x64.exe
+      PG_INSTALLER_SHA256: 9EE23B8C189EA41D04C7B65D71CDAEAD1ED09255EBF038CC6B36E0D1D40B5980
       PGROOT: C:\Program Files\PostgreSQL\18      # в образе раннера PGROOT указывает на его PostgreSQL 17
-      PGVECTOR: v0.8.1
+      PGVECTOR: v0.8.7
       AMEMO_BACKEND: none
     defaults:
       run:

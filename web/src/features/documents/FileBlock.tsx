@@ -62,6 +62,10 @@ export function FileBlock({
       ? ([...o.versions].reverse().find((v) => v.digest && (v.state === "in_place" || v.state === "copy")) ??
         newest)
       : newest;
+  // «Указать» and «Найти» stay once the file was not found: the file they bind is «На месте» at once, and their
+  // answer («Найдено 1 из 3») must still be read
+  const [finding, setFinding] = useState(false);
+  if (last?.state === "not_found" && !finding) setFinding(true);
   const open = useMutation({
     mutationFn: async (version: number) => {
       const ticket = data(
@@ -131,7 +135,7 @@ export function FileBlock({
         <span>{info}</span>
         <FileState state={last.state} />
       </p>
-      {owner && last.state === "not_found" && <FindFiles id={o.id} version={last.n} />}
+      {owner && finding && <FindFiles id={o.id} version={last.n} />}
       {o.cloud && <CloudFile o={o} owner={owner} />}
       <div className="file-block__do">
         {/* a file of a cloud crystal that is not here opens by «Открыть» of CloudFile: it brings the bytes first */}

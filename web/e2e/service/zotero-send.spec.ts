@@ -73,8 +73,16 @@ test.describe("a one-time permission", () => {
   fakeZotero(["--window", "allow"]);
 
   test("creates the items; the files wait, and «Ссылками» answers them", async ({ page }) => {
-    await addDocument(page, `send-once-${Date.now()}`);
-    const dialog = await sendWindow(page);
+    const name = `send-once-${Date.now()}`;
+    await addDocument(page, name);
+    await (await sendWindow(page)).getByRole("button", { name: "Отмена" }).click();
+    // its own card only: a one-time key goes after the first write, so the whole library of the tests would need a
+    // window of Zotero for every part, and Zotero gives five a minute
+    await page.goto("./documents");
+    await chooseRow(page, `Report ${name}`);
+    await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
+    const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
+    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
     // «Файлы» is chosen before anything is written
     await dialog.getByText("Без файлов", { exact: true }).click();
     await dialog.getByText("С файлами", { exact: true }).click();

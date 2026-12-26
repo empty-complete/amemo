@@ -23,7 +23,7 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
   // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
   await openDocument(page, "Wind loads on facades are taken from the code");
   const card = decodeURIComponent(page.url()).match(UUID)?.[1] ?? "";
-  const got = await page.request.get(`./api/v1/documents/${card}`);
+  const got = await page.request.get(`/api/v1/documents/${card}`);
   const object = (await got.json()).files[0].object as string;
 
   // the way a person takes (read-5 pages-0): «Читать» on the card leads to the page of the file
@@ -59,7 +59,7 @@ test("«Текст страницы» in the source panel shows the words of the
   // the row shows the card: its title is the largest text of the first page (lit-20), not the file name
   await openDocument(page, "Snow loads on roofs follow the map of regions");
   const card = decodeURIComponent(page.url()).match(UUID)?.[1] ?? "";
-  const doc = await (await page.request.get(`./api/v1/documents/${card}`)).json();
+  const doc = await (await page.request.get(`/api/v1/documents/${card}`)).json();
   const res = await page.request.post("/api/v1/submit", {
     headers: { Origin: new URL(page.url()).origin },
     data: {
