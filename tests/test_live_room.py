@@ -513,3 +513,37 @@ def test_nobody_writes_letters_in_another_name_also_after_his_first_change():
     assert e.value.code == "bad_change"
     room.change("b", boris.edit(0, 0, "REAL "))
     assert str(room.text) == str(boris) == "REAL B1 base text"
+
+
+def test_a_co_author_of_fields_only_is_named_and_returned_fields_are_unknown():
+    """read-2 live-7, case 1: Anna changed only the title and the tags in her draft; Boris's freeze named nobody."""
+    hub, clock = _hub()
+    a, pa = _stream(hub, "anna", "t1")
+    b, pb = _stream(hub, "boris", "t2")
+    hub.mark(a, RECORD, True)
+    hub.message(b.id, pb, {"type": "ask", "record": RECORD})
+    share = {"base": BASE["id"], "payload": {**BASE["payload"], "label": {"ru": "Мачта Анны"}, "tags": ["мачта"]},
+             "client": 1}
+    got = hub.message(a.id, pa, {"type": "answer", "record": RECORD, "to": b.id, "yes": True, "share": share},
+                      {"current": BASE, "ancestor": BASE["payload"]})
+    hub.message(b.id, pb, {"type": "room.join", "room": got["room"], "key": got["key"], "client": 2})
+    frozen = hub.message(b.id, pb, {"type": "room.freeze", "room": got["room"]})
+    assert frozen["with"] == ["anna"] and frozen["touched"]
+    room = _room("т")
+    _in(room, "vera", "v", 5)
+    room.merge_in({**room.payload(), "label": {"ru": "после разрыва"}}, room.payload(), live_room.UNKNOWN)
+    assert room.freeze("v", 0).unknown
+
+
+def test_letters_typed_between_the_freeze_and_the_save_keep_their_person():
+    """read-2 live-7, case 2: saved() made every present letter the base, also Anna's typed after Boris froze."""
+    room = _room("основа")
+    anna = _in(room, "anna", "a", 1)
+    boris = _in(room, "boris", "b", 2)
+    snap = room.freeze("b", 0)
+    assert snap.with_ == []
+    room.change("a", anna.edit(len(str(anna)), 0, " Анна после"))
+    room.saved({"id": "x", "n": 4, "payload": snap.payload}, snap)
+    boris.take(room.doc.get_update())
+    again = room.freeze("b", 1)
+    assert again.with_ == ["anna"] and again.touched
