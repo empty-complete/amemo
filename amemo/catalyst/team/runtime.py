@@ -1,8 +1,8 @@
 """Pin definition and style at admission; verify the live assignment at every execution boundary."""
 
-from dataclasses import asdict, replace
+from dataclasses import replace
 
-from .. import orchestrator, tariffs
+from .. import orchestrator
 
 from ..builtins import ROLES
 from ..dispatch import Connection, Refused, Step, StepType
@@ -23,14 +23,16 @@ def register(runtime):
 
     def resolve(conn, owner, context):
         snap = orchestrator.resolve(conn, owner, context, allow_empty=True)
-        choices = runtime.dynamic_connections["team_specialist"](conn)
-        snap["revision"].update(tariff=tariffs.VERSION, connections=[asdict(c) for c in choices])
-        return snap
+        # the role's own instructions come on top of the protocol: room for them is kept as for a long one
+        return orchestrator.fitted(conn, owner, snap, runtime.dynamic_connections["team_specialist"](conn),
+                                   [runtime.steps["team_specialist"].instruction + " " * ROLE_TEXT])
 
     runtime.register_dialogue_intent(
         "specialist", lambda snap: [Step("specialist", "team_specialist")], resolve=resolve
     )
 
+
+ROLE_TEXT = 4000    # bytes kept for the own instructions of a role (its prompt) on an API key
 
 # the roles of the comparison answer through compare; these built-in roles are inner steps of research and of the
 # ontology wizard and have no answer of their own to a person: «$» does not offer them

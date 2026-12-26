@@ -1,4 +1,5 @@
 """Owner CLI conversations, sources, isolation and explicit one-agent maintenance."""
+import json
 import os
 import sys
 import uuid
@@ -670,7 +671,74 @@ def test_catalyst_answers_what_is_new_over_http_and_never_moves_the_read_mark(cl
     turn = reply.json()
     assert turn["answer"] == "Boris made one decision."
     assert [s["label"] for s in turn["sources"]] == ["Import: Boris decided"]
+    # the card says what happened and who did it, in its own field
+    assert turn["sources"][0]["event"].startswith("Decision") and "boris" in turn["sources"][0]["event"].lower()
     after = api.crystal_news(pg, main, owner="person:ann", agent="person:ann")
     assert (after["unread"], after["mark"]) == (before["unread"], before["mark"])
-    other = client.post(SLOT, json={**msg, "client_key": str(uuid.uuid4()), "message": "What's new about tariffs?"})
-    assert other.json()["answer"] == "Nothing new."
+
+
+@pytest.mark.parametrize("question,topic", [
+    ("Что нового?", ""), ("что нового в кристалле?", ""), ("Что новенького в моих заметках", ""),
+    ("Что нового по теме ветер?", "ветер"), ("Какие новости про фасады?", "фасады"),
+    ("Что изменилось в СП 20.13330 после 2016 года?", "СП 20.13330 после 2016 года"),
+    ("What's new?", ""), ("What's new about tariffs?", "tariffs"),
+    ("Где я писал про ветер?", None), ("Новая заметка о фасадах", None), ("Что нужно изменить в узле?", None),
+    ("How do I add something new?", None),
+])
+def test_the_topic_of_a_news_question(question, topic):
+    """4.7: «что нового (по теме X)» узнаётся по словам; остальные вопросы — не новости (None)."""
+    assert chat.news_topic(question) == topic
+
+
+def _respond(pg, question, seen, answer="Ответ из базы."):
+    def complete(_client, _model, prompt, env):
+        seen.append(json.loads(prompt.split("\n", 1)[1]))
+        return answer
+
+    return chat.respond(pg, key=uuid.uuid4(), question=question, login="test", owner="person:ann", slot="linker",
+                        profile=PROFILE, complete=complete)
+
+
+def test_a_question_with_a_topic_and_no_news_is_an_ordinary_question(client, pg):
+    """Review of PR 275 (news-swallows-questions): «Что изменилось в СП …» with no event on that topic is not
+    answered «Нового нет.» without a search: it goes to the model as any question. With an event it is news."""
+    start(client)
+    seen = []
+    turn = _respond(pg, "Что изменилось в СП 20.13330 после 2016 года?", seen)
+    assert turn["answer"] == "Ответ из базы." and seen and "news_events" not in seen[-1]
+    decision = {"kind": "decision", "label": {"ru": "Решение по СП 20.13330"},
+                "summary_plain": {"ru": "Решение по СП 20.13330"}, "basis": "author"}
+    records.commit(pg, [Item("atom", decision)], agent="person:boris")
+    seen.clear()
+    turn = _respond(pg, "Что нового по теме СП 20.13330?", seen, "Борис принял решение.")
+    assert [e["label"] for e in seen[-1]["news_events"]] == ["Решение по СП 20.13330"]
+
+
+def test_news_without_a_link_to_the_cloud_crystal_says_so(client, pg, monkeypatch):
+    """Review of PR 275 (news-offline): a cloud crystal that cannot be asked gives «Нет связи с облачным
+    кристаллом.», not «Нового нет.»; its cached news, not chosen by the topic, is no answer to a question on one."""
+    from amemo import api, sync
+
+    start(client)
+    real = api.crystal_news
+
+    def unreachable(*args, **kwargs):
+        raise sync.SyncError("no link")
+
+    monkeypatch.setattr(api, "crystal_news", unreachable)
+    seen = []
+    assert _respond(pg, "Что нового?", seen)["answer"] in chat.NEWS_OFFLINE.values()
+    assert not seen                                                     # no model call for that line
+    decision = {"kind": "decision", "label": {"ru": "Кровля"}, "summary_plain": {"ru": "Кровля"}, "basis": "author"}
+    records.commit(pg, [Item("atom", decision)], agent="person:boris")
+
+    def cached(conn, crystal, **kwargs):
+        return {**real(conn, crystal, **{**kwargs, "topic": None}), "topic": None, "offline": True}
+
+    monkeypatch.setattr(api, "crystal_news", cached)
+    turn = _respond(pg, "Что нового про фасады?", seen)
+    assert turn["answer"] == "Ответ из базы." and "news_events" not in seen[-1]
+    seen.clear()
+    turn = _respond(pg, "Что нового?", seen, "Одно решение.")
+    assert [e["label"] for e in seen[-1]["news_events"]] == ["Кровля"]
+    assert turn["answer"].endswith(tuple(chat.NEWS_OFFLINE.values()))

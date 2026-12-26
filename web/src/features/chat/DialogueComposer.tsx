@@ -213,6 +213,10 @@ export function DialogueComposer({
           e.type === "role" &&
           !["catalyst", "dialectician", "reviewer"].includes(e.id),
       );
+      // a mention of a role of the pair runs the pair, as /compare does
+      const pair = entries.some(
+        (e) => e.kind === "mention" && e.type === "role" && ["dialectician", "reviewer"].includes(e.id),
+      );
       // one source: one model answers; two specialists compare two or more sources
       const sources = new Set(
         entries.flatMap((e) =>
@@ -221,7 +225,7 @@ export function DialogueComposer({
       );
       const intent = revision
         ? "deep_revision"
-        : (command ?? (role?.kind === "mention" ? role.id : sources.size > 1 ? "compare" : "chat"));
+        : (command ?? (role?.kind === "mention" ? role.id : pair || sources.size > 1 ? "compare" : "chat"));
       const fp = JSON.stringify([thread, intent, context]);
       if (request.current?.fp !== fp) request.current = { fp, id: crypto.randomUUID() };
       const result = data(
@@ -299,11 +303,23 @@ export function DialogueComposer({
           <div className="chat-chips">
             {suggestions.data?.pages
               .flatMap((p) => p.items)
-              .map((item) => (
-                <button type="button" className="chat-chip" key={item.id} onClick={() => pick.mutate(item)}>
-                  {item.label}
-                </button>
-              ))}
+              .map((item) => {
+                // a built-in role without a name of the person's own: its name in the language of the screen
+                const label =
+                  token.kind === "role" && item.label === item.id
+                    ? t(`search.writerRole.${item.id}`, { defaultValue: item.label })
+                    : item.label;
+                return (
+                  <button
+                    type="button"
+                    className="chat-chip"
+                    key={item.id}
+                    onClick={() => pick.mutate({ ...item, label })}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             {suggestions.hasNextPage && (
               <button type="button" onClick={() => void suggestions.fetchNextPage()}>
                 {t("dialogue.more")}

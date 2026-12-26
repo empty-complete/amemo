@@ -609,7 +609,9 @@ def test_a_quote_that_is_not_in_the_file_leaves_the_answer_unverified(one_source
 
     def transport(choice, keys, instruction, inputs, parents, attempt):
         assert inputs["documents"] and all(p["text"] for p in inputs["documents"])
-        value = {**finding("Invented", []), "citations": [{"index": 0, "quote": "words that the file never had"}]}
+        # a true quote of the record stands beside it: only the invented file quote can make the answer unverified
+        true = {**src, "quote": "Wind load", "start": 0, "end": 9}
+        value = {**finding("Invented", [true]), "citations": [{"index": 0, "quote": "words that the file never had"}]}
         return json.dumps({"findings": [value]}), _evidence(choice, attempt, "answer"), 60
 
     state.catalyst_registry.complete = transport
@@ -638,7 +640,7 @@ def test_every_builtin_role_offered_by_dollar_answers(one_source, pg):
         return json.dumps({"findings": [finding("Answer", [src])]}), _evidence(choice, attempt, "specialist"), 60
 
     state.catalyst_registry.complete = transport
-    for n, role in enumerate(("analyst", "verifier")):
+    for n, role in enumerate(("analyst", "verifier", "archivist", "librarian", "linker", "profiler")):
         body = {"thread": None, "client_key": f"role-{role}", "intent": role,
                 "context": {**context, "mentions": [{"kind": "role", "id": role}]}}
         reply = client.post(URL, json=body)
@@ -696,3 +698,167 @@ def test_a_new_record_of_the_chat_may_be_a_question(dialogue_run, pg):
     assert created.status_code == 200, created.text
     kind, = pg.execute("SELECT payload->>'kind' FROM atom_current WHERE id=%s", (created.json()["revision"],)).fetchone()
     assert kind == "question"
+
+
+# Review of PR 275: the size of what is sent, the lines that say what a model did not get, and the files.
+
+RU = ("Ветровая нагрузка на фасад зависит от района и высоты здания. " * 80)[:4000]
+
+
+@pytest.mark.parametrize("key", [False, True])
+@pytest.mark.parametrize("mode", ["economy", "balanced", "quality"])
+def test_long_russian_records_share_one_budget_in_every_mode_and_on_a_key(mode, key):
+    """writes/whole-record-plan-limit: whole records of full length in Russian are cut to what the mode (and an API
+    key) holds, measured as they are sent (UTF-8, letters as they are), sharing one budget; a fragment chosen by
+    hand is kept whole; the plan then fits (jobs.build)."""
+    from amemo.catalyst import adapters, orchestrator, resources
+    from amemo.catalyst.dispatch import Connection
+
+    whole = [{"atom": f"a{i}", "crystal": "c", "revision": f"r{i}", "number": 1, "field": "body", "language": "ru",
+              "start": 0, "end": len(RU), "quote": RU} for i in range(9)]
+    hand = {**whole[0], "atom": "h", "start": 7, "end": 27, "quote": RU[7:27]}
+    inputs = {"message": "Что общего у этих записей?", "sources": [*whole, hand], "edges": [], "drafts": [],
+              "documents": [], "mentions": [], "recorded_at": {}}
+    chosen = ([Connection("k", "claude-api", "claude-opus-5-5", None, 10, tariffs.TOKENS, 1)] if key
+              else [Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1)])
+    instruction = "x" * 1500
+    room = orchestrator.budget({"mode": mode}, chosen, [instruction])
+    assert room <= resources.CONTEXT_BYTES[mode]
+    assert orchestrator.sent(inputs) > room             # without the cut the job is refused as too large
+    fitted, cut = orchestrator.fit(inputs, room)
+    assert cut == 9 and orchestrator.sent(fitted) <= room
+    assert fitted["sources"][-1] == hand
+    shares = {len(s["quote"]) for s in fitted["sources"][:-1]}
+    assert max(shares) - min(shares) <= 1                 # one budget, equal shares
+    for s in fitted["sources"][:-1]:
+        assert s["quote"] and RU.startswith(s["quote"]) and (s["start"], s["end"]) == (0, len(s["quote"]))
+    if key:
+        # the request on the key still holds the instruction, a first answer and the answer itself
+        assert adapters.room(chosen[0], instruction, fitted, {"dialectician": "y" * 4000}) >= orchestrator.ANSWER_BYTES
+
+
+def test_two_long_russian_records_start_on_a_key_and_the_answer_says_they_were_cut(dialogue_run, pg):
+    """reads/whole-record-over-plan-limit: a question about two whole Russian records of full length starts (it was
+    refused as «Задача слишком большая»), each step's request fits the key, and the answer says records were cut."""
+    from amemo.catalyst import adapters, orchestrator
+
+    client, state, _, _, _ = dialogue_run
+    first, second = atom(pg, "Фасад", RU), atom(pg, "Кровля", RU[::-1])
+    ids = [str(first.record_id), str(second.record_id)]
+    sources = client.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    assert [len(s["quote"]) for s in sources] == [4000, 4000]
+    sent = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        sent.append(adapters.room(choice, instruction, inputs, parents))
+        assert all(len(s["quote"]) < 4000 for s in inputs["sources"]) and inputs["cut"] == 2
+        role = "reviewer" if parents else "dialectician"
+        return json.dumps({"findings": [finding("Общее", [inputs["sources"][0]])]}), _evidence(choice, attempt, role), 60
+
+    state.catalyst_registry.complete = transport
+    context = {"scope": {"atoms": ids, "crystals": [str(crystals.main_id(pg))]}, "message": "Что общего?",
+               "sources": sources}
+    reply = client.post(URL, json={"thread": None, "client_key": "long-ru", "intent": "compare", "context": context})
+    assert reply.status_code == 200, reply.text
+    _tick_all(state)
+    assert len(sent) == 2 and min(sent) >= orchestrator.ANSWER_BYTES
+    (item,) = client.post(URL + "/threads/" + reply.json()["thread"], json={}).json()["items"]
+    assert item["job"]["steps"][-1]["result"]["cut"] == 2
+
+
+def test_a_request_too_large_for_the_key_fails_plainly_before_it_is_sent(one_source, pg):
+    """reads/file-budget-over-key-cap: the size is checked with the real adapter rule before the step is marked
+    sent: the step fails with input_limit («Слишком много текста для одного запроса.»), nothing is owed, and no
+    unknown paid call keeps the job waiting. registry.complete is the real one: it is never reached."""
+    client, state, _, _, _ = one_source
+    drafts = [RU, RU[::-1]]                         # 16 KB of UTF-8: more than a key's request holds
+    context = {"scope": {"atoms": [], "crystals": []}, "message": "Что здесь сказано?", "sources": [],
+               "drafts": drafts}
+    reply = client.post(URL, json={"thread": None, "client_key": "too-large", "intent": "chat", "context": context})
+    assert reply.status_code == 200, reply.text
+    _tick_all(state)
+    (item,) = client.post(URL + "/threads/" + reply.json()["thread"], json={}).json()["items"]
+    step = item["job"]["steps"][-1]
+    assert (step["state"], step["reason"]) == ("failed", "input_limit")
+    assert item["job"]["state"] == "failed"
+    rows = pg.execute("SELECT s.dispatched,s.uncertain,u.cost,u.calls FROM catalyst_step s JOIN catalyst_usage u "
+                      "ON u.attempt_id=s.attempt_id AND u.billing_event='settled' WHERE s.job=%s",
+                      (reply.json()["id"],)).fetchall()
+    assert rows == [(False, False, 0, 0)]
+
+
+def _cite(pg, client, record, *versions):
+    payload = {"kind": "note", "label": {"en": "Wind"}, "summary_plain": {"en": "Wind load of region II."},
+               "body": {"en": "Wind load of region II."},
+               "sources": [{"object": v.ref, "digest": v.digest, "object_version": 1, "role": "primary"}
+                           for v in versions]}
+    records.commit(pg, [records.Item("atom", payload, record_id=record.record_id)], agent="person:ann")
+    (src,) = client.post(URL + "/context", json={"atoms": [str(record.record_id)], "language": "en"}).json()["sources"]
+    return src
+
+
+def test_a_file_cut_inside_a_page_and_a_file_without_text_are_named_under_the_answer(one_source, pg, store, docs):
+    """screens/files-silent: a one-page text file longer than a page is sent in part and says so (cut), a file
+    without text says so (total 0); both lines carry the file's name. On a key the pages fit what its request holds
+    besides the answer (the real adapter rule)."""
+    from amemo import objects
+    from amemo.catalyst import adapters, orchestrator
+
+    client, state, record, _, context = one_source
+    (docs / "long.md").write_text("Ветер. " * 900, encoding="utf-8")
+    (docs / "plan.doc").write_bytes(b"\xd0\xcf\x11\xe0 not a text file")
+    long_md = objects.ingest(pg, store, docs, "long.md", agent="person:ann")
+    plain = objects.ingest(pg, store, docs, "plan.doc", agent="person:ann")
+    src = _cite(pg, client, record, long_md, plain)
+    rooms = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        rooms.append(adapters.room(choice, instruction, inputs, parents))
+        assert [len(p["text"]) for p in inputs["documents"]] == [orchestrator.PAGE_TEXT]
+        return json.dumps({"findings": [finding("Wind", [src])]}), _evidence(choice, attempt, "answer"), 60
+
+    state.catalyst_registry.complete = transport
+    count, = pg.execute("SELECT count(*) FROM atom_revision").fetchone()
+    docs_ = [{"object": str(v.object_id), "version": 1} for v in (long_md, plain)]
+    reply = client.post(URL, json={"thread": None, "client_key": "cut-files", "intent": "chat",
+                                   "context": {**context, "sources": [src], "documents": docs_}})
+    assert reply.status_code == 200, reply.text
+    _tick_all(state)
+    assert rooms and rooms[0] >= orchestrator.ANSWER_BYTES
+    (item,) = client.post(URL + "/threads/" + reply.json()["thread"], json={}).json()["items"]
+    read = item["job"]["steps"][-1]["result"]["read"]
+    assert [(r["name"], r["pages"], r["total"], r["cut"]) for r in read] == [
+        ("long.md", 1, 1, True), ("plan.doc", 0, 0, False)]
+    assert pg.execute("SELECT count(*) FROM atom_revision").fetchone()[0] == count     # an answer writes nothing
+
+
+def test_files_the_reader_may_not_send_are_refused(one_source, pg, store, docs):
+    """The files of a question: one no visible record cites, one with a private mark on a page and one whose
+    record sits in a crystal Catalyst may not read are never sent."""
+    from amemo import objects
+    from amemo.catalyst import scope
+
+    client, state, record, _, context = one_source
+    sent = []
+    state.catalyst_registry.complete = lambda *args: sent.append(args)
+    (docs / "loose.md").write_text("Never cited.", encoding="utf-8")
+    loose = objects.ingest(pg, store, docs, "loose.md", agent="person:ann")
+    src = _cite(pg, client, record)
+    body = {"thread": None, "intent": "chat",
+            "context": {**context, "sources": [src], "documents": [{"object": str(loose.object_id), "version": 1}]}}
+    assert client.post(URL, json={**body, "client_key": "loose"}).status_code == 403
+    (docs / "secret.md").write_text("Open text.\n<private>salary</private>", encoding="utf-8")
+    secret = objects.ingest(pg, store, docs, "secret.md", agent="person:ann")
+    src = _cite(pg, client, record, secret)
+    body["context"] = {**context, "sources": [src], "documents": [{"object": str(secret.object_id), "version": 1}]}
+    reply = client.post(URL, json={**body, "client_key": "secret"})
+    if reply.status_code == 200:
+        _tick_all(state)
+        (item,) = client.post(URL + "/threads/" + reply.json()["thread"], json={}).json()["items"]
+        assert item["job"]["steps"][-1]["reason"] == "source_unavailable"
+    else:
+        assert reply.status_code == 403
+    scope.update(pg, "person:ann", {"version": 0, "crystal": context["scope"]["crystals"][0], "mode": "deny",
+                                    "priority": "auto"})
+    assert client.post(URL, json={**body, "client_key": "denied"}).status_code == 403
+    assert not sent
