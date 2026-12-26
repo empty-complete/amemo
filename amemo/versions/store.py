@@ -1351,7 +1351,9 @@ def row_of(f: PairFacts) -> str | None:
     if s.kind == state.Kind.SAME:
         return "same"
     if s.kind == state.Kind.CLOUD_NEWER:
-        return "newer"
+        # the cloud side alone changed, and only in sets (a tag added there): one line «Разные только теги» and one
+        # click for it, not «Обновить»
+        return "sets_only" if f.sets_only and f.base_key is not None else "newer"
     if s.kind == state.Kind.OWN_GOES_ON:
         return "mine_newer"
     if s.kind == state.Kind.BOTH_CHANGED and f.sets_only and f.base_key is not None:
@@ -1464,47 +1466,64 @@ def equal_candidates(conn: psycopg.Connection, crystal: uuid.UUID) -> list[tuple
                         "AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = b.id))",
                         (crystal, list(LIVE))).fetchone()[0]:
         return []                       # every cloud row has its pair: nothing to compare (no pass over the base)
+    # each side once, only the rows whose kind and label the other side has: no join of n own and m cloud rows of
+    # one label (view-r4-equal-square)
     rows = conn.execute(
-        "WITH cloud AS (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire, c.payload FROM atom b "
+        "WITH cloud AS MATERIALIZED (SELECT b.id, b.kind, coalesce(b.origin, b.id) AS wire, c.id AS rev, "
+        "  c.payload->'label' AS label FROM atom b "
         "  JOIN atom_current c ON c.atom_id = b.id WHERE b.crystal = %(crystal)s AND b.status = ANY(%(live)s) "
         "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.cloud = b.id)), "
-        "own AS (SELECT a.id, a.kind, c.payload FROM atom a JOIN crystal cr ON cr.id = a.crystal "
-        "  JOIN atom_current c ON c.atom_id = a.id "
+        "own AS MATERIALIZED (SELECT a.id, a.kind, c.id AS rev, c.payload->'label' AS label FROM atom a "
+        "  JOIN crystal cr ON cr.id = a.crystal JOIN atom_current c ON c.atom_id = a.id "
         f"  WHERE {PERSONAL_CRYSTAL} AND a.status = ANY(%(live)s) "
         "  AND NOT EXISTS (SELECT 1 FROM version_pair p WHERE p.mine = a.id AND p.crystal = %(crystal)s)) "
-        "SELECT own.id, own.payload, cloud.id, cloud.payload, cloud.wire FROM own JOIN cloud "
-        "ON own.kind = cloud.kind AND own.payload->'label' = cloud.payload->'label'",
+        "SELECT false, own.id, own.kind, own.label::text, own.rev, NULL::uuid FROM own WHERE EXISTS (SELECT 1 "
+        "  FROM cloud WHERE cloud.kind = own.kind AND cloud.label = own.label) "
+        "UNION ALL SELECT true, cloud.id, cloud.kind, cloud.label::text, cloud.rev, cloud.wire FROM cloud "
+        "  WHERE EXISTS (SELECT 1 FROM own WHERE own.kind = cloud.kind AND own.label = cloud.label)",
         {"crystal": crystal, "live": list(LIVE)}).fetchall()
     if not rows:
         return []
     keys = Keys(conn, crystal=crystal)
-    keys.prepare([r[1] for r in rows] + [r[3] for r in rows])
-    named = ref_ids(*[r[1] for r in rows], *[r[3] for r in rows])
-    wire_of = {b: w for _, _, b, _, w in rows}
+    # a body that names no record has the same key in every round and every summary: remembered by its revision
+    # (_KEY_CACHE), so a repeated summary reads and canonicalises only bodies it has not seen
+    fixed: dict = {}
+    for *_, rev, _ in rows:
+        hit = _KEY_CACHE.get((rev, crystal))
+        if hit is not None and not hit[1]:
+            fixed[rev] = hit[0]
+    bodies = dict(conn.execute("SELECT id, payload FROM atom_revision WHERE id = ANY(%s::uuid[])",
+                               ([r[4] for r in rows if r[4] not in fixed],)).fetchall()) if len(fixed) < len(rows) else {}
+    keys.prepare(bodies.values())
+    for rev, body in bodies.items():
+        if not ref_ids(body):
+            fixed[rev] = keys.key_of(rev, body)
+    named = ref_ids(*bodies.values())
+    sides = [[(i, (kind, label), rev) for cloud, i, kind, label, rev, _ in rows if cloud is side]
+             for side in (False, True)]
+    wire_of = {i: w for cloud, i, _, _, _, w in rows if cloud}
     base_ids = dict(keys.ids)
 
     def equal(extra: Mapping[str, str]) -> list[tuple]:
+        # one key per body and round, matched by (kind, label, key): one to one when the key is one own row's and
+        # one cloud row's (an ambiguous name is not offered)
         keys.ids = {**base_ids, **extra}
-        return _one_to_one([(a, b) for a, pa, b, pb, _ in rows if keys.key(pa) == keys.key(pb)])
+        found: dict[tuple, tuple[list, list]] = {}
+        for n, side in enumerate(sides):
+            for i, name, rev in side:
+                key = fixed[rev] if rev in fixed else keys.key(bodies[rev])
+                found.setdefault((*name, key), ([], []))[n].append(i)
+        return sorted((a[0], b[0]) for a, b in found.values() if len(a) == 1 and len(b) == 1)
 
     chosen = equal({i: _ANY_REF for i in named})
     while True:
         same = {}
         for a, b in chosen:
             same[str(a)] = same[str(b)] = str(wire_of[b])
-        now_ = equal(same)
-        now_ = [p for p in now_ if p in set(chosen)]
+        known = set(chosen)
+        now_ = [p for p in equal(same) if p in known]
         if now_ == chosen:
             break
         chosen = now_
     keys.ids = base_ids
     return chosen
-
-
-def _one_to_one(equal: Sequence[tuple]) -> list[tuple]:
-    count_a: dict = {}
-    count_b: dict = {}
-    for a, b in equal:
-        count_a[a] = count_a.get(a, 0) + 1
-        count_b[b] = count_b.get(b, 0) + 1
-    return sorted((a, b) for a, b in equal if count_a[a] == 1 and count_b[b] == 1)

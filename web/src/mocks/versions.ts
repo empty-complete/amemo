@@ -502,6 +502,7 @@ export const handlersVersions = [
           },
         ],
         mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
+        mentions_total: 1,
         blocked,
         only_yours: 2,
         parent_proven: true,
