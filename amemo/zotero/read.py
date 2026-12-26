@@ -97,6 +97,11 @@ def set_settings(conn: psycopg.Connection, body: dict) -> dict:
         raise ReadError("bad_request", "picked: a list of keys of Zotero collections", 400)
     with conn.transaction():
         conn.execute("INSERT INTO zotero_link (library) VALUES ('user') ON CONFLICT DO NOTHING")
+        was_picked, was_whole = conn.execute("SELECT picked, whole FROM zotero_link WHERE library = 'user'").fetchone()
+        if picked is not None and set(picked) - set(was_picked or []) or whole is True and not was_whole:
+            # a wider choice: «Обновить» with since would bring only items changed later, never the older ones of a
+            # new collection; the next reading takes all that is picked, and known items give no second card
+            conn.execute("UPDATE zotero_link SET version = NULL WHERE library = 'user'")
         if enabled is not None:
             conn.execute("UPDATE zotero_link SET enabled = %s WHERE library = 'user'", (enabled,))
         if picked is not None:
