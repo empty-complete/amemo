@@ -166,12 +166,19 @@ def test_two_edits_of_one_revision_diverge_and_keep_both_texts(two):
 
 def test_rejected_record_stays_with_reason_then_fixed_and_resent(two):
     a, b = two["a"], two["b"]
-    b.write(doc("Ключ Беллы", key="kb14"))
+    bella = rid(b.write(doc("Ключ Беллы", key="kb14")))
     b.exchange()
     a.transport.cut = True
     mine = rid(a.write(doc("Ключ Алекса", key="kb14")))       # в копии ключа ещё нет — локально принято
     a.transport.cut = False
     a.exchange()
+    # the key is taken off the unsent holder (its body keeps it) and the server's record applies in the same
+    # exchange: its revision, its key and its search row are here, nothing is parked
+    assert revisions(a.conn, bella)
+    assert a.conn.execute("SELECT key FROM atom WHERE id = %s", (mine,)).fetchone()[0] is None
+    assert a.conn.execute("SELECT key FROM atom WHERE id = %s", (bella,)).fetchone()[0] == "kb14"
+    assert a.conn.execute("SELECT 1 FROM search_document WHERE record_id = %s", (bella,)).fetchone()
+    assert a.conn.execute("SELECT count(*) FROM sync_parked").fetchone()[0] == 0
     reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)", (mine,)).fetchone()
     assert reason[0] == "rejected" and reason[1]["issues"]
     assert sync.summary(a.conn, a.crystal)["rejected"] == 1
@@ -182,6 +189,41 @@ def test_rejected_record_stays_with_reason_then_fixed_and_resent(two):
     assert unsent(a.conn, a.crystal) == 0
     b.exchange()
     assert revisions(b.conn, mine)[-1][2] == "Ключ Алекса"
+
+
+def _parked(conn) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT reason FROM sync_parked ORDER BY reason").fetchall()]
+
+
+def test_a_key_held_by_a_record_the_server_knows_parks_with_the_readable_reason(two):
+    a, b = two["a"], two["b"]
+    a.transport.cut = True
+    mine = rid(a.write(doc("Ключ Алекса", key="kb16")))
+    a.transport.cut = False
+    # as if the server knew this record (a rename of it has not come yet): its key is not taken off
+    a.conn.execute("INSERT INTO sync_known (ref, remote, kind) VALUES (%s, %s, 'atom')",
+                   (mine, sync.get(a.conn, "team").id))
+    bella = rid(b.write(doc("Ключ Беллы", key="kb16")))
+    b.exchange()
+    a.exchange()
+    assert a.conn.execute("SELECT key FROM atom WHERE id = %s", (mine,)).fetchone()[0] == "kb16"
+    assert _parked(a.conn) == [f"atm:{bella}: the key 'kb16' is already taken by another record in this crystal"]
+
+
+def test_an_overlapping_edition_parks_with_the_readable_reason(two):
+    a, b = two["a"], two["b"]
+    document = rid(b.write(doc("Норматив")))
+    b.exchange()
+    a.exchange()
+    a.transport.cut = True
+    a.write({"kind": "edition", "label": {"ru": "Редакция Алекса"}, "edition_of": f"atm:{document}",
+             "valid_from": "2020-01-01"})
+    a.transport.cut = False
+    bella = rid(b.write({"kind": "edition", "label": {"ru": "Редакция Беллы"}, "edition_of": f"atm:{document}",
+                         "valid_from": "2021-01-01"}))
+    b.exchange()
+    a.exchange()
+    assert _parked(a.conn) == [f"atm:{bella}: the validity period overlaps another edition of the same document"]
 
 
 def test_team_to_personal_link_refused_before_sending(two):

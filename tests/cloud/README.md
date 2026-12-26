@@ -7,9 +7,20 @@ by pytest (no `test_` files): it runs only in that workflow.
 - `live.py` — the helpers: `Server` (the documented `docker compose` commands plus `compose.ci.yml`), `Member` (one
   person's own amemo: its venv, database, state folder and port, driven through the routes of the app), `check`,
   `step`, `wait`.
-- `sNN_name.py` — one scenario each, run in order by `run.py main` against one server; a scenario reads what an
+- `sNN_name.py` — one scenario each, run in order by `run.py main` against one server (then the versions `vNN`); a scenario reads what an
   earlier one left in `world.notes`. `uNN_name.py` — the path from the released version, `run.py upgrade`.
 - `measure.py` — time and memory of a command (the image build).
+- `delay.py` — a slow network for one member: `world.member("vera", delay=300)` puts a CONNECT proxy in front of
+  its server (and of its `Wire`) that holds every byte for half of 300 ms each way and passes it on as it comes, so
+  a stream keeps flowing. `tests/test_cloud_delay.py` checks it (it is the only file here pytest runs).
+- `lNN_name.py` — a load, one job of `cloud-small` each (`run.py load l01`). `live.Light` is the light client for
+  loads: a thread, `http.client` and the token of one invitation, no installation of its own.
+- `run.py small FIRST-LAST` — the job `cloud-small`: the `release` target built from the wheels of the branch
+  (`AMEMO_WHEELS=1`) at 1 GB. It checks that the image says `wheels` and that the base has every migration of the
+  checkout, then runs the range. `s01-s09` stop at the first failure. `s10-s29` and `l*` each take their own people
+  (`world.team()`), all of them run, and the end names those that failed. `Server.peak()` reads `memory.peak`,
+  `anon` and `shmem` of every container every 5 seconds, before every recreation and at the end. A greatest `anon`
+  above 800 MiB for the three containers together fails the job.
 
 A scenario is a module with a docstring (its first line is the title in the log) and `run(world)`. Every check has a
 plain message: what a person would see go wrong. To add one, copy the nearest scenario, give it the next number and
@@ -36,3 +47,10 @@ checks only that nothing is lost: it is the state that the record versions desig
 - `Member.own_rows()` and `rows_changed(before, after)` / `check_own_rows_kept(before, after, what)` — every row of
   the person's own crystals (records, revisions, links, sources, file versions) before and after a step: nothing
   lost, nothing changed.
+- `versions.py` — the actions of a person on the versions of one record (take, keep, merge, own, send, undo, bulk)
+  and `part()`: after every scenario no own row changed without a click, no private marker crossed the wire, and
+  the questions each person was asked against the number the check allows (the summary counts only as the last
+  step of the connect dialog, where the app opens it).
+- `w01_three_computers_random_steps.py` — the random walk, `run.py walk`, one seed per job of `cloud-walk`
+  (`CLOUD_WALK_SEEDS`, `CLOUD_WALK_STEPS`). The log prints the steps as `CLOUD_WALK_REPLAY=kind:who:record:pick,…`;
+  set it to replay a walk. A failed walk is cut to the shortest list that breaks the same rule and printed so.

@@ -45,9 +45,11 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
         warnings: _w,
         ...extra
       } = p as Partial<Problem> & Record<string, unknown>;
+      // a refusal of a cloud server (extension server): the role there, not «only for a person»
+      const role = p.code === "forbidden" && typeof extra.server === "string";
       return new ApiError(
         p.status ?? res.status,
-        problemTitle(p.code, p.status ?? res.status, p.title),
+        role ? i18n.t("error.code.role_forbidden") : problemTitle(p.code, p.status ?? res.status, p.title),
         p.detail,
         p.code,
         // у check_rejected рядом с ошибками — предупреждения (private_removed и др.): человек видит всё сразу
@@ -63,7 +65,7 @@ export async function problemFromResponse(res: Response): Promise<ApiError> {
 
 /** Сеть недоступна вовсе (служба не запущена). */
 export function offlineError(cause: unknown): ApiError {
-  return new ApiError(0, "Нет связи со службой amemo", cause instanceof Error ? cause.message : undefined);
+  return new ApiError(0, i18n.t("region.offline"), cause instanceof Error ? cause.message : undefined);
 }
 
 /** Текст ошибки службы для экрана. Подробности служба пишет по-английски — их читают агенты и журналы, — поэтому
@@ -89,7 +91,12 @@ export function problemText(err: ApiError): string {
 }
 
 /** Текст ошибки для человека: что случилось; для обрыва связи — подсказка, что делать. */
+/** A mistake found on the page itself (a wrong line, a wrong command): its text is shown as it is, not as «no
+ *  connection». */
+export class LocalError extends Error {}
+
 export function errorText(err: unknown, offline: string): string {
   if (err instanceof ApiError) return err.status === 0 ? offline : problemText(err);
+  if (err instanceof LocalError) return err.message;
   return offline;
 }

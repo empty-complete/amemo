@@ -177,6 +177,34 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 }, 15_000);
 
+test("the header names the model's effort in words of the interface", async () => {
+  await i18n.changeLanguage("ru");
+  const agent = (slot: string, on: boolean) => ({
+    slot,
+    connected: on,
+    client: on ? "codex" : "",
+    model: on ? "gpt-5.5" : "",
+    effort: on ? "high" : null,
+    source: "settings",
+    available: on,
+    reason: on ? null : "agent_not_connected",
+  });
+  server.use(
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        enabled: false,
+        paused: false,
+        independent_review: false,
+        activity: { state: "idle", reason: null },
+        agents: [agent("linker", true), agent("reviewer", false)],
+      }),
+    ),
+  );
+  await renderWithApp(<AgentChat />);
+  expect(await screen.findByText("gpt-5.5 · Высокое")).toBeInTheDocument();
+  expect(screen.queryByText(/· high$/)).toBeNull();
+});
+
 test("shows source links on replies and leaves private history hidden from other users", async () => {
   server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, owner: false })));
   const { unmount } = await renderWithApp(<AgentChat />);
@@ -421,7 +449,8 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
     http.get("/api/v1/catalyst/dialogue/mentions", ({ request }) => {
       const q = new URL(request.url).searchParams;
       if (q.get("kind") === "role")
-        return HttpResponse.json({ items: [{ id: "dialectician", label: "Диалектик" }], next: null });
+        // a built-in role without a name of the person's own comes with its id as the label
+        return HttpResponse.json({ items: [{ id: "dialectician", label: "dialectician" }], next: null });
       const offset = Number(q.get("offset"));
       queries.push(offset);
       return HttpResponse.json({
@@ -458,11 +487,14 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
   await user.click(field);
   await user.paste("[[Equal");
   await user.click(await screen.findByRole("button", { name: "Show more" }));
-  await user.click(await screen.findByRole("button", { name: "Equal label · " + atom }));
+  // the list shows titles, never ids: of two equal titles the second page's one is the later button
+  await waitFor(() => expect(screen.getAllByRole("button", { name: "Equal label" })).toHaveLength(2));
+  await user.click(screen.getAllByRole("button", { name: "Equal label" })[1] as HTMLElement);
   await waitFor(() => expect(field).toHaveValue("[[Equal label]] "));
   await user.click(field);
-  await user.paste("$Диа");
-  await user.click(await screen.findByRole("button", { name: "Диалектик · dialectician" }));
+  await user.paste("$dia");
+  // the role is listed by its name in the language of the screen, never by its id
+  await user.click(await screen.findByRole("button", { name: "Dialectician" }));
   await user.click(field);
   await user.keyboard("{Enter}");
   await waitFor(() => expect(submitted).toHaveLength(1));
@@ -472,6 +504,8 @@ test("paginated suggestions bind the chosen atom and role alias to their ids", a
     { kind: "role", id: "dialectician" },
   ]);
   expect(submitted[0]?.context.scope.atoms).toEqual([atom]);
+  // one source with a role of the pair runs the pair, as /compare does
+  expect(submitted[0]?.intent).toBe("compare");
 });
 
 test("deep revision previews a bare command and submits only the confirmed snapshot", async () => {
@@ -492,6 +526,7 @@ test("deep revision previews a bare command and submits only the confirmed snaps
         mode: "full",
         max_calls: 21,
         max_cost: 42,
+        days: 6,
       });
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
@@ -522,6 +557,8 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   expect(previews).toEqual([{ scope: null, sources: [], language: "en", mode: "full" }]);
   expect(starts).toHaveLength(0);
   expect(screen.getByText("Library")).toBeVisible();
+  // more runs than a day of the subscription holds: the estimate says the days
+  expect(screen.getByText("About 6 days")).toBeVisible();
   await user.click(confirm);
   await waitFor(() => expect(starts).toHaveLength(1));
   expect(starts[0]).toMatchObject({

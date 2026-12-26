@@ -143,6 +143,14 @@ export function Sidebar({ chatOpen, onChat }: { chatOpen: boolean; onChat: () =>
               )}
             </Link>
           </li>
+          {/* the desktop column: the list of changes (with the undo of an agent's batch); narrow windows have it
+              in the list below */}
+          <li className="sidebar__changes">
+            <Link to="/changes" {...label(t("nav.changes"))}>
+              <Icon name="history" />
+              <span className="sidebar__label">{t("nav.changes")}</span>
+            </Link>
+          </li>
           <li className="sidebar__library-rail">
             <Link to="/records" activeOptions={{ exact: true }} {...label(t("nav.library"))}>
               <Icon name="folder" />

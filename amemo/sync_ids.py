@@ -88,11 +88,12 @@ class Ids:
                 self._records_out[row[0]] = wire
         return self._records_in[wire]
 
-    def new_record(self, wire) -> tuple[uuid.UUID, uuid.UUID | None]:
+    def new_record(self, wire, taken: bool | None = None) -> tuple[uuid.UUID, uuid.UUID | None]:
         """(local id, origin) for a record of this crystal that is not here yet: the server's id if it is free here,
-        else a new uuid7 with origin = the server's id."""
+        else a new uuid7 with origin = the server's id. taken — already known (sync._Page), else asked."""
         wire = _id(wire)
-        taken = self.conn.execute("SELECT 1 FROM atom WHERE id = %s", (wire,)).fetchone() is not None
+        if taken is None:
+            taken = self.conn.execute("SELECT 1 FROM atom WHERE id = %s", (wire,)).fetchone() is not None
         local, origin = (uuid7(), wire) if taken else (wire, None)
         self._records_in[wire] = local
         self._records_out[local] = wire
@@ -139,11 +140,13 @@ class Ids:
             "AND coalesce(i.origin, i.id) = %s", (self.crystal, _id(wire))).fetchone()
         return row[0] if row else None
 
-    def fresh(self, table: str, wire) -> tuple[uuid.UUID, uuid.UUID | None]:
-        """(local id, origin) for a new row of table: the server's id if no row of the table has it, else uuid7."""
+    def fresh(self, table: str, wire, taken: bool | None = None) -> tuple[uuid.UUID, uuid.UUID | None]:
+        """(local id, origin) for a new row of table: the server's id if no row of the table has it, else uuid7.
+        taken — already known (sync._Page), else asked."""
         assert table in ("atom_revision", "link", "review_item", "source", "status_log", "folder_log")
         wire = _id(wire)
-        taken = self.conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (wire,)).fetchone() is not None
+        if taken is None:
+            taken = self.conn.execute(f"SELECT 1 FROM {table} WHERE id = %s", (wire,)).fetchone() is not None
         return (uuid7(), wire) if taken else (wire, None)
 
     # --- files ---

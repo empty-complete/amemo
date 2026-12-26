@@ -5,6 +5,8 @@ type Status = Omit<typeof fixture, "latest" | "checked_at" | "rolled_back"> & {
   latest: { version: string; url: string | null } | null;
   checked_at: string | null;
   rolled_back: { version: string; reason: string; by: "app" | "service" } | null;
+  /** the Windows app updates the service itself: the switch does not act here */
+  auto_locked?: boolean;
 };
 
 /** Обновления (U3): состояние живёт в памяти мока; установка — «в фоне», через мгновение ready. */

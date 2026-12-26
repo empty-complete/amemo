@@ -204,7 +204,11 @@ def get_identity(request: Request) -> JSONResponse:
     человек в своей сессии приложения; на сервере команды выключено (access.HTTP)."""
     session.person_only(request, "showing the identity of the crystal")
     owner = request.app.state.settings.agent
-    return JSONResponse(_identity(request, lambda conn, identity: identity.show(conn, owner)))
+    from .http_identity import fields         # личный ключ (net-5): id, key, was — рядом с именем и uid
+
+    state = request.app.state.settings.state
+    return JSONResponse(_identity(request, lambda conn, identity: {**identity.show(conn, owner),
+                                                                   **fields(conn, owner, state)}))
 
 
 async def rename_identity(request: Request) -> JSONResponse:
@@ -453,7 +457,7 @@ def delete_my_template(request: Request) -> Response:
 
 def get_base(request: Request) -> JSONResponse:
     with connection(request) as conn:
-        return JSONResponse(api.base(conn))
+        return JSONResponse(api.base(conn, crystal=_q(request, "crystal")))
 
 
 def get_backups(request: Request) -> JSONResponse:
@@ -688,7 +692,8 @@ async def withdraw_review_item(request: Request) -> JSONResponse:
 async def revert_changeset(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.revert_changeset(
-        conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"))))
+        conn, request.path_params["id"], agent=request.state.agent, reason=body.get("reason"),
+        store=request.app.state.store)))
 
 
 # --- дубликаты и объединение (спецификация 2026-12-15-amemo-duplicates-design) ---
@@ -753,9 +758,30 @@ async def document_settings(request: Request) -> JSONResponse:
             wake = getattr(state, "embed_wake", None)
             if body["semantic"] and wake is not None:
                 wake.set()                        # досчитать вектора записей, сделанных без поиска, сразу (M8)
-    return JSONResponse(await _call(request, lambda conn: doc_settings.view(
-                            conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))),
+    return JSONResponse(await _call(request, lambda conn: doc_settings_view(state, conn, request)),
                         headers={"Cache-Control": "no-store"})
+
+
+async def download_search_model(request: Request) -> JSONResponse:
+    """«Скачать» модель смыслового поиска (G25b): загрузка в фоне по нажатию человека своего приложения; ответ — тот
+    же DocumentSettings, search.download показывает, сколько уже скачано."""
+    from .. import model_download
+
+    state = request.app.state
+    session.person_only(request, "downloading the semantic search model")
+
+    def ready():
+        state.provider_chosen = False               # выбрать provider заново: у модели теперь есть файлы
+
+    model_download.start(state.pool.connection, on_ready=ready)
+    return JSONResponse(await _call(request, lambda conn: doc_settings_view(state, conn, request)), status_code=202,
+                        headers={"Cache-Control": "no-store"})
+
+
+def doc_settings_view(state, conn, request: Request) -> dict:
+    from .. import doc_settings
+
+    return doc_settings.view(conn, state.settings, provider=provider(request), kept=getattr(state, "embed_kept", None))
 
 
 def merge_preview(request: Request) -> JSONResponse:
@@ -801,7 +827,8 @@ async def withdraw_distinct(request: Request) -> JSONResponse:
 async def enqueue_review(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.review_enqueue(
-        conn, agent=request.state.agent, ref=body.get("ref"), reason=body.get("reason"), note=body.get("note"))))
+        conn, agent=request.state.agent, ref=body.get("ref"), reason=body.get("reason"), note=body.get("note"),
+        store=request.app.state.store)))
 
 
 def get_review_stats(request: Request) -> JSONResponse:
@@ -1033,7 +1060,8 @@ async def move_record(request: Request) -> JSONResponse:
                                "body: the field folder is required — a folder path or null (no folder)")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.record_folder(
-        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create)))
+        conn, request.path_params["ref"], body["folder"], agent=request.state.agent, may_create=may_create,
+        store=request.app.state.store)))
 
 
 async def move_records(request: Request) -> JSONResponse:
@@ -1043,7 +1071,8 @@ async def move_records(request: Request) -> JSONResponse:
                                "body: refs (a list of references) and folder (a folder path or null) are required")
     may_create = access.may_create_folders(getattr(request.state, "team", None))
     return JSONResponse(await _call(request, lambda conn: api.records_folder(
-        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create)))
+        conn, body["refs"], body["folder"], agent=request.state.agent, may_create=may_create,
+        store=request.app.state.store)))
 
 
 # --- подборки ---
@@ -1510,6 +1539,7 @@ ROUTES = [
     Route(f"{API}/duplicates/clear/merge", merge_clear_duplicates, methods=["POST"]),
     Route(f"{API}/duplicates/scan", scan_duplicates, methods=["POST"]),
     Route(f"{API}/settings/documents", document_settings, methods=["GET", "PUT"]),
+    Route(f"{API}/settings/documents/model", download_search_model, methods=["POST"]),
     Route(f"{API}/merges/preview", merge_preview, methods=["GET"]),
     Route(f"{API}/merges", merge_records, methods=["POST"]),
     Route(f"{API}/merges/{{id}}/undo", undo_merge, methods=["POST"]),

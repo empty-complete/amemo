@@ -55,7 +55,7 @@ function cardsOf(turn: Turn) {
   const picked = (all.length ? listed(turn.answer) : turn.sources.map((_, i) => i)).flatMap((i) =>
     turn.sources[i] ? [turn.sources[i]] : [],
   );
-  return picked.map((s) => ({ ref: s.ref, summary: { label: s.label, snippet: s.snippet } }));
+  return picked.map((s) => ({ ref: s.ref, summary: { label: s.label, snippet: s.snippet, event: s.event } }));
 }
 
 function Exchange({
@@ -461,7 +461,11 @@ export function AgentChat({
           {selected && (
             <p className="chat-model">
               {mark && <ProviderMark id={mark} size={20} className="provmark--inline" />}
-              <span>{[selected.model, effort].filter(Boolean).join(" · ")}</span>
+              <span>
+                {[selected.model, effort && t(`chat.effort.${effort}`, { defaultValue: effort })]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             </p>
           )}
         </div>

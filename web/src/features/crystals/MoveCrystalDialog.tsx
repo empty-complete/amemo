@@ -45,7 +45,10 @@ export function MoveCrystalDialog({
   // one crystal for them all: it is not offered, and nothing needs explaining
   const same = known.length === 1 ? known[0] : undefined;
   const current = same ? places[0]?.id : undefined;
-  const offered: Crystal[] = sortCrystals(crystals, i18n.language).filter((c) => c.id !== current);
+  // a cloud crystal takes records only by publishing («Опубликовать»): it is not offered as a target
+  const offered: Crystal[] = sortCrystals(crystals, i18n.language).filter(
+    (c) => c.id !== current && !c.remote,
+  );
   const [to, setTo] = useState<string | null>(null);
   const target = offered.find((c) => c.id === to);
   const title = single ? t("crystals.move_one_title") : t("crystals.move_title", { count });

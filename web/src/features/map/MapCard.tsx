@@ -9,6 +9,7 @@ import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
 import { useKindVocab } from "../crystals/kindVocab";
 import { kindLabel, recordPath } from "../records/RecordList";
+import { MapVersionLine } from "../versions/marks";
 import type { MapModel, MapNode } from "./model";
 import { RoleBlock } from "./RoleBlock";
 import type { AuthorScope } from "./roles";
@@ -62,6 +63,7 @@ export function MapCard({
           {t(`roles.author_${node.author}`)}
         </p>
       )}
+      {rec.data && <MapVersionLine recordRef={node.id} versions={rec.data.versions} />}
       {!node.object && !node.id.startsWith("@") && <RoleBlock atom={node.id} scope={authorScope} />}
       <div className="mapcard__acts">
         <Link className="pillbtn" {...recordPath(node.id)}>

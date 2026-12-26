@@ -1,8 +1,9 @@
-// «Войти» / «Разрешить»: страница Tailscale открывается в браузере. Приложение для Windows может не суметь открыть
-// браузер (новое окно там не открывается, а window.open с noopener не говорит об отказе), поэтому после нажатия
-// рядом видна сама ссылка с кнопкой копирования: человек не застревает на шаге.
+// «Войти» / «Разрешить»: страница Tailscale открывается в браузере. В браузере window.open с noopener не говорит
+// об отказе, поэтому после нажатия рядом видна сама ссылка с кнопкой копирования: человек не застревает на шаге.
+// Приложение для Windows открывает ссылку само (open_link) и показывает запасной путь, только если браузер не открылся.
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { desktop, openLink } from "../../ui/desktop";
 import { IconButton } from "../../ui/IconButton";
 import { useCopy } from "../../ui/useCopy";
 import "./cloud.css";
@@ -11,6 +12,11 @@ import "./cloud.css";
 export function useOpenLink() {
   const [opened, setOpened] = useState<string | null>(null);
   const open = (url: string) => {
+    if (desktop()) {
+      setOpened(null);
+      void openLink(url).catch(() => setOpened(url));
+      return;
+    }
     window.open(url, "_blank", "noopener,noreferrer");
     setOpened(url);
   };

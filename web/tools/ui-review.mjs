@@ -26,6 +26,7 @@ if (!device) throw new Error(`нет размера окна ${viewportName}: ${
 if (!["light", "dark"].includes(theme)) throw new Error(`нет темы ${theme}: light, dark`);
 const phone = viewportName === "phone";
 const TIMEOUT = 15_000;
+const KEY_PASSWORD = "липа-Кедр-47-ольха"; // the password of the sample key in scenes 81 and 82
 
 const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
 // Include the dictionaries that load when their respective panels open.
@@ -34,12 +35,19 @@ const merge = (a, b) => {
     a[k] = v && typeof v === "object" && a[k] && typeof a[k] === "object" ? merge(a[k], v) : v;
   return a;
 };
-for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review"]) {
+for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review", "versions"]) {
   merge(
     dict,
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(
+    readFileSync(join(here, "..", "src", "features", "settings", "identity", "i18n", "ru.json"), "utf8"),
+  ),
+);
 // the team editor of the Catalyst loads its own texts
 merge(
   dict,
@@ -113,7 +121,16 @@ function track(page) {
     if (r.method() === "GET" && url.pathname.startsWith("/api/v1/")) gets.add(url.pathname + url.search);
   });
   for (const end of ["requestfinished", "requestfailed"]) page.on(end, (r) => requests.delete(r));
+  // versions of a record: the sample service does not build them (501 not_ready, the contract's answer), and the
+  // scenes answer them with fakes; neither is the service's timing, so they are not asked again
+  page.on("response", (r) => {
+    const url = new URL(r.url());
+    if (r.status() === 501 && VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  });
 }
+const VERSIONS_PATH = /\/versions(\/|$)/;
+/** GET addresses that time_requests.py must not ask: faked or not built by the sample service. */
+const notTimed = new Set();
 
 const slow = new Map();
 /** The page has its data: no request without an answer for half a second. A request that takes longer than `limit` is
@@ -495,8 +512,11 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
+  // «О кристалле» leads to the crystal's details, packs and backups (the page /base): without the line the step fails
+  const about = body.getByRole("link", { name: t("nav.base"), exact: true });
+  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «О кристалле»");
   const summary = body.locator("details > summary, .uifold__trigger").first();
-  if (!(await summary.count())) return;
+  if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
   const before = await measure();
   await summary.click();
   await idle(page);
@@ -603,14 +623,19 @@ function remoteOf(s) {
     url: TEAM_URL,
     role: s.role ?? "member",
     sync: !(state === "off" || state === "detached"),
+    // «waiting»: connected, before the first exchange (state null with synchronisation on)
     busy: state === "exchanging",
     member: ME_UID,
     device: "0193b7c2-0000-7000-8000-00000000d001",
-    state: ["pending", "exchanging"].includes(state) ? "in_sync" : state === "off" ? null : state,
+    state: ["pending", "exchanging"].includes(state)
+      ? "in_sync"
+      : state === "off" || state === "waiting"
+        ? null
+        : state,
     error:
       s.error ?? (s.reasons ? `2 documents of the server are set aside (for example: ${s.reasons})` : null),
     unsent: s.unsent ?? 0,
-    rejected: 0,
+    rejected: s.rejected ?? 0,
     diverged: 0,
     parked: s.parked ?? 0,
     parked_reasons: s.reasons ? [{ reason: s.reasons, count: s.parked ?? 1 }] : [],
@@ -620,8 +645,11 @@ function remoteOf(s) {
   };
 }
 
-const json = (route, body, status = 200) =>
-  route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+const json = (route, body, status = 200) => {
+  const url = new URL(route.request().url());
+  if (VERSIONS_PATH.test(url.pathname)) notTimed.add(url.pathname + url.search);
+  return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+};
 
 /** Tags of scene 50: Cyrillic and Latin, two spellings of one name, a long name and one with a slash. */
 const TAG_LIST = [
@@ -832,7 +860,55 @@ async function fakeTeam(page, { states, records = [], teamRefs = [], publish = f
         records: refs.map((r) => ({ ref: r, label: r, kind: "parameter", person: false })),
         missing: publish ? missing : [],
         chain: publish ? chain : [],
-        outgoing: [],
+        // what leaves, record by record, and the digests the click carries back (amemo.outgoing)
+        outgoing: [
+          ...refs,
+          ...(publish ? chain.filter((c) => !chosen.has(c.ref)).map((c) => c.ref) : []),
+        ].map((ref, i) => {
+          const row = chain.find((c) => c.ref === ref);
+          return {
+            record: ref,
+            revision: null,
+            body: {
+              kind: row?.kind ?? "parameter",
+              label: { ru: row?.label ?? "Погрешность влажности В-2: ±2 %" },
+              summary_plain: { ru: "Погрешность нормируется от 10 до 90 %." },
+            },
+            removed: i === 0 ? ["provenance.import_path"] : [],
+            refused: [],
+            new_tags: i === 0 ? ["влажность"] : [],
+            files:
+              i === 0
+                ? [
+                    {
+                      object: "obj:0193b7c2-0000-7000-8000-0000000f0f01",
+                      name: "Руководство_МС-1.pdf",
+                      kind: "file",
+                      media_type: "application/pdf",
+                      url: null,
+                      retrieved_at: null,
+                    },
+                  ]
+                : [],
+            links:
+              i === 0
+                ? [
+                    {
+                      rel: "about",
+                      target: chain[0].ref,
+                      label: chain[0].label,
+                      note: "датчик этой метеостанции",
+                      qualifiers: null,
+                      confidence: null,
+                    },
+                  ]
+                : [],
+            mentions: i === 0 ? [{ ref: "atm:p9", label: "Черновик о тумане", how: "title" }] : [],
+            mentions_total: i === 0 ? 1 : 0,
+            references: [],
+            digest: `sha256:${ref}`,
+          };
+        }),
         digest: `sha256:${[...refs].sort().join(",")}`,
         digest_with_links: `sha256:links:${[...refs].sort().join(",")}`,
       });
@@ -1121,7 +1197,7 @@ function connectionRows() {
       plugin_version: "0.1.0a19",
       plugin_api: 2,
       last_seen: ago(12),
-      actions: ["check"],
+      actions: ["check", "disconnect"],
     },
     {
       ...base,
@@ -1327,6 +1403,343 @@ async function connectionMocks(
   return state;
 }
 
+// --- versions of one record (part 5): the service of the sample does not serve them yet (501), so every route of
+// the contract is answered here for one record; the graph, the strip state and failures are chosen per scene ---
+const VREV = (n) => `0193b7c2-0000-7000-8000-0000000f${n.toString(16).padStart(4, "0")}`;
+const V_LAB = { id: teamId(0), name: NAMES[0] };
+const V_FIELD = { id: teamId(1), name: NAMES[1] };
+const V_AT = (h) => new Date(Date.UTC(2026, 11, 22, 8) - h * 3_600_000).toISOString();
+const ANNA_V = { name: "Анна", others: false };
+const vnode = (id, line, n, parents, h, over = {}) => ({
+  id,
+  line,
+  n,
+  parents,
+  at: V_AT(h),
+  who: { name: null, others: false },
+  current: false,
+  shared: false,
+  merge: parents.length > 1,
+  sent: false,
+  only_yours: false,
+  kept: false,
+  has_text: true,
+  proposal: null,
+  can: [],
+  ...over,
+});
+const vline = (id, kind, crystal, head, over = {}) => ({
+  id,
+  ref: `atm:0193b7c2-5e1a-7d40-9f2e-0000000${id.padEnd(5, "0").slice(0, 5)}`,
+  kind,
+  crystal,
+  who: null,
+  other_device: false,
+  head,
+  state: kind === "own" ? null : "apart_same",
+  base: kind === "own" ? null : VREV(1),
+  synced_at: kind === "own" ? null : V_AT(1),
+  connection: kind === "own" ? null : "online",
+  answer: null,
+  can: kind === "own" ? [] : ["compare"],
+  retired: false,
+  ...(kind === "own" ? {} : { exposes: { chats: [], catalyst: false } }),
+  ...over,
+});
+/** The pictures of the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers. */
+function versionGraph(kind, ref) {
+  const S = VREV(1);
+  const own = (head) => vline("mine", "own", null, head, { ref });
+  const lab = (head, over) => vline("lab", "cloud", V_LAB, head, over);
+  const shared = vnode(S, "mine", 1, [], 60, { shared: true, can: ["take"] });
+  const graphs = {
+    one: () => ({
+      versions: [own(VREV(4))],
+      nodes: [
+        vnode(VREV(4), "mine", 4, [VREV(3)], 1, { current: true }),
+        vnode(VREV(3), "mine", 3, [VREV(2)], 20, { can: ["take", "own"] }),
+        vnode(VREV(2), "mine", 2, [S], 40, { who: ANNA_V, can: ["take", "own"] }),
+        { ...shared, shared: false },
+      ],
+    }),
+    fork: () => ({
+      versions: [own(VREV(3)), lab(VREV(13))],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [VREV(2)], 1, { current: true, only_yours: true, can: ["send"] }),
+        vnode(VREV(13), "lab", 3, [VREV(12)], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(2), "mine", 2, [S], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 2, [S], 30, { who: ANNA_V, can: ["take", "merge"] }),
+        shared,
+      ],
+    }),
+    merge: () => ({
+      versions: [own(VREV(4)), lab(VREV(13), { state: "newer" })],
+      nodes: [
+        vnode(VREV(4), "mine", 4, [VREV(3), VREV(12)], 1, { current: true }),
+        vnode(VREV(13), "lab", 3, [VREV(12)], 3, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(3), "mine", 3, [S], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 2, [S], 30, { who: ANNA_V, can: ["take"] }),
+        shared,
+      ],
+    }),
+    three: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13)),
+        vline("petr", "branch", V_LAB, VREV(21), {
+          who: { name: "Пётр", others: false },
+          state: "suggested_other",
+        }),
+        vline("olga", "branch", V_LAB, VREV(31), {
+          who: { name: "Ольга", others: false },
+          state: "suggested_other",
+        }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [S], 1, { current: true }),
+        vnode(VREV(21), "petr", 1, [VREV(13)], 2, {
+          current: true,
+          who: { name: "Пётр", others: false },
+          proposal: "0193b7c2-0000-7000-8000-0000000e0b01",
+          can: ["accept", "branch"],
+        }),
+        vnode(VREV(31), "olga", 1, [VREV(13)], 5, { current: true, who: { name: "Ольга", others: false } }),
+        vnode(VREV(13), "lab", 2, [S], 10, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        shared,
+      ],
+    }),
+    folded: () => ({
+      versions: [own(VREV(9))],
+      nodes: [
+        // the browser folds the run 8…4 into «ещё 4»
+        vnode(VREV(9), "mine", 9, [VREV(8)], 1, { current: true }),
+        ...[8, 7, 6, 5, 4].map((n) =>
+          vnode(VREV(n), "mine", n, [VREV(n - 1)], 10 + (9 - n) * 3, { can: ["take"] }),
+        ),
+        vnode(VREV(3), "mine", 3, [VREV(2)], 30, { can: ["take"] }),
+        vnode(VREV(2), "mine", 2, [S], 40, { can: ["take"] }),
+        { ...shared, shared: false },
+      ],
+    }),
+    // no common text proven (state unknown): no shared dot, the cloud line offers «Это разные»
+    unproven: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13), { state: "unknown", base: null, can: ["compare", "different"] }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [VREV(2)], 1, { current: true }),
+        vnode(VREV(13), "lab", 2, [VREV(12)], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(2), "mine", 2, [], 20, { can: ["take"] }),
+        vnode(VREV(12), "lab", 1, [], 30, { who: ANNA_V, can: ["take", "merge"] }),
+      ],
+    }),
+    servers: () => ({
+      versions: [
+        own(VREV(3)),
+        lab(VREV(13), { state: "newer" }),
+        vline("field", "cloud", V_FIELD, VREV(43), {
+          state: "apart_clean",
+          connection: "stopped",
+          synced_at: V_AT(26),
+        }),
+      ],
+      nodes: [
+        vnode(VREV(3), "mine", 3, [S], 2, { current: true }),
+        vnode(VREV(13), "lab", 2, [S], 4, { current: true, who: ANNA_V, can: ["take", "merge"] }),
+        vnode(VREV(43), "field", 2, [S], 26, { current: true, who: { name: null, others: true } }),
+        shared,
+      ],
+    }),
+  };
+  const g = graphs[kind]();
+  return { shown: g.versions[0].head, ...g, next: null, shortened: false, server: "ok" };
+}
+const V_CHANGES = [
+  {
+    field: "body",
+    slot: "ru",
+    kind: "text",
+    from: "Проверить крепление мачты после ветра.\n\nХомуты верхний и средний.\n\nЗаписать в журнал.",
+    to: "Проверить крепление мачты после ветра.\n\nХомуты верхний, средний и нижний.\n\nЗаписать в журнал.",
+    added: [],
+    removed: [],
+  },
+  {
+    field: "tags",
+    slot: null,
+    kind: "set",
+    from: null,
+    to: null,
+    added: [{ label: "ветер" }],
+    removed: [{ label: "буря" }],
+  },
+];
+/** Answers every versions route for `ref`; `st` is changed by the scene between shots. */
+async function fakeVersions(page, ref, st) {
+  const isRec = (u) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}`);
+  const under = (u, tail) => decodeURIComponent(u.pathname).endsWith(`/records/${ref}/versions${tail}`);
+  const done = (over = {}) => ({
+    ref,
+    revision: 5,
+    revision_id: VREV(5),
+    changeset_id: "0193b7c2-0000-7000-8000-0000000c5001",
+    answer: null,
+    status: "verified",
+    ...over,
+  });
+  await page.route(isRec, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const real = await route.fetch();
+    const view = await real.json();
+    return json(route, { ...view, ...(st.record ? { versions: st.record() } : {}) });
+  });
+  await page.route(
+    (u) => under(u, ""),
+    (route) => {
+      const g = versionGraph(st.graph ?? "fork", ref);
+      // st.who: Анна's dots written by someone else (her agent, scene 66)
+      if (st.who) g.nodes = g.nodes.map((n) => (n.who?.name === "Анна" ? { ...n, who: st.who } : n));
+      return json(route, g);
+    },
+  );
+  await page.route(
+    (u) => under(u, "/compare"),
+    (route) => {
+      if (st.compareFails) return json(route, { code: "internal", title: "internal", status: 500 }, 500);
+      const q = new URL(route.request().url()).searchParams;
+      const same = q.get("from") === q.get("to") || st.same;
+      return json(route, { from: {}, to: {}, same, changes: same ? [] : V_CHANGES });
+    },
+  );
+  const preview = (chosen = 0) => ({
+    digest: "sha256:mock",
+    base: st.noBase ? null : { id: VREV(1) },
+    heads: { mine: VREV(3), other: VREV(13) },
+    joined: st.noBase ? 0 : 4,
+    places: [
+      {
+        id: "p1",
+        field: "body",
+        slot: "ru",
+        name: null,
+        lang: "ru",
+        part: 3,
+        own_text: true,
+        base: st.noBase ? null : "Хомуты верхний и средний.",
+        mine: "Хомуты верхний, средний и нижний.",
+        other: "Хомуты верхний и средний, растяжки.",
+        both_allowed: true,
+      },
+      {
+        id: "p2",
+        field: "label",
+        slot: "ru",
+        name: null,
+        lang: null,
+        part: null,
+        own_text: true,
+        base: st.noBase ? null : "Проверить крепление мачты",
+        mine: "Проверить крепление мачты после ветра",
+        other: "Проверить мачту и растяжки",
+        both_allowed: false,
+      },
+    ],
+    result: {
+      payload: {},
+      changes: V_CHANGES,
+      digest: `sha256:result-${chosen}`,
+      open: Math.max(0, 2 - chosen),
+    },
+    status: "verified",
+    exposes: { chats: [], catalyst: false },
+  });
+  await page.route(
+    (u) => under(u, "/merge/preview") || /\/versions\/proposals\/[^/]+\/preview$/.test(u.pathname),
+    (route) => {
+      // asked again with the choices: the result of those choices and its digest
+      const body = route.request().postDataJSON() ?? {};
+      const chosen = Array.isArray(body.choices) ? body.choices.length : 0;
+      return json(route, { ...preview(chosen), take_whole: V_CHANGES.slice(0, 1) });
+    },
+  );
+  await page.route(
+    (u) => under(u, "/send/preview"),
+    (route) =>
+      json(route, {
+        crystal: V_LAB,
+        digest: "sha256:3f1c",
+        body: {},
+        changes: V_CHANGES,
+        new_tags: ["ветер"],
+        files: [
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a01",
+            name: "паспорт-мачты.pdf",
+            kind: "file",
+            media_type: "application/pdf",
+            url: null,
+            retrieved_at: null,
+          },
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a02",
+            name: "Монтаж мачт",
+            kind: "page",
+            media_type: "text/html",
+            url: "https://example.org/mast-guide",
+            retrieved_at: V_AT(30),
+          },
+        ],
+        mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
+        blocked: st.blocked ?? null,
+        only_yours: 2,
+      }),
+  );
+  for (const tail of ["/take", "/keep", "/merge", "/send", "/different", "/own"])
+    await page.route(
+      (u) => under(u, tail),
+      (route) =>
+        st.fail ? json(route, { code: st.fail, title: st.fail, status: 409 }, 409) : json(route, done()),
+    );
+  await page.route(
+    (u) => u.pathname.endsWith("/api/v1/versions/undo"),
+    (route) => json(route, { undone: 1, skipped: 0 }),
+  );
+}
+/** RecordView.versions of the strip scenes. */
+const stripVersions =
+  (state, over = {}) =>
+  () => ({
+    total: 2,
+    other: {
+      ref: "atm:0193b7c2-5e1a-7d40-9f2e-0000000c100b",
+      crystal: V_LAB,
+      state,
+      who: ANNA_V,
+      at: V_AT(3),
+      places: state === "apart_same" ? 2 : 0,
+      kept: false,
+      synced_at: V_AT(1),
+      connection: "online",
+      head: VREV(13),
+      mine: false,
+      proposal: state.startsWith("suggested") ? "0193b7c2-0000-7000-8000-0000000e0b01" : null,
+      parts: null,
+      ...over,
+    },
+    dot: false,
+    exposes: { chats: [], catalyst: false },
+    can: {
+      update: ["newer", "apart_clean", "apart_same", "retired"].includes(state),
+      merge: state.startsWith("apart"),
+      keep: ["newer", "apart_clean", "apart_same", "retired"].includes(state),
+      send: state === "mine_newer",
+      own: false,
+      compare: true,
+    },
+    send_off: null,
+  });
+
 // постоянная громкость сцены диктовки (amemo.effects.still.voice)
 const VOICE = { silent: "0", quiet: "0.3", loud: "0.85" };
 const scenes = {
@@ -1358,6 +1771,20 @@ const scenes = {
     });
     await page.waitForTimeout(400);
     await shot(page, "39-connections-end");
+    // «Отключить» from the row menu asks first: the row of a connected program has the menu, the dialog says
+    // that only amemo's own entries go and the file copy stays
+    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code` });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole("menuitem", { name: t("connections.disconnect.menu") }).click();
+    const leave = page.getByRole("dialog", {
+      name: t("connections.disconnect.title").replace("{{name}}", "Claude Code"),
+    });
+    await leave.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connections-disconnect");
+    await leave.getByRole("button", { name: t("connections.disconnect.cancel") }).click();
+    await leave.waitFor({ state: "detached" });
   },
   // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
   // «Подключить чат» → итог «облачным чатам открыт доступ»
@@ -2714,7 +3141,7 @@ const scenes = {
     await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
     const fixtures = join(here, "..", "..", "tests", "fixtures");
     await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
@@ -2724,7 +3151,7 @@ const scenes = {
       .click();
     await page.locator(".migr__app", { hasText: "Evernote" }).click();
     await page.locator("#migr-path").fill(join(fixtures, "evernote"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
@@ -2748,12 +3175,12 @@ const scenes = {
     await shot(page, "36-migration-source");
     const path = page.locator("#migr-path");
     await path.fill("/tmp/sample/state");
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
     await shot(page, "36-migration-empty");
     await page.getByRole("button", { name: t("migrate.change") }).click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     const name = page.locator("#migr-name");
     await name.waitFor();
     await page.waitForTimeout(300);
@@ -2802,7 +3229,7 @@ const scenes = {
       },
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}`, 2500);
-    const signature = "Каталист · Astra 6.3 · xhigh";
+    const signature = "Каталист · Astra 6.3 XHigh";
     const mark = page.locator(".props").getByText(signature, { exact: true });
     const foot = page.locator(".foot").getByText(signature);
     await mark.waitFor();
@@ -2999,35 +3426,91 @@ const scenes = {
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
   },
-  // 52. «Сделать личную копию» записи облачного кристалла (G16): пункт меню «Ещё», затем открытая копия; запись
-  // облачная только для приложения (fakeTeam), поэтому ответ копирования подменён ссылкой на настоящую запись образца
-  async "52-team-personal-copy"(page) {
+  // 52. «Вести свою версию» записи облачного кристалла (replaces «Сделать личную копию»): пункт меню «Ещё», затем
+  // открытая своя версия; ответ подменён ссылкой на настоящую запись образца
+  async "52-versions-own"(page) {
     const ref = await find("Проверить крепление мачты");
     const copy = await find("Погрешность влажности В-2");
-    const crystals = await (await api.request.get(`${base}/api/v1/crystals`)).json();
-    const main = crystals.crystals.find((c) => c.main).id;
     await fakeTeam(page, { states: [{ state: "in_sync", role: "reader" }], teamRefs: [ref] });
+    await fakeVersions(page, ref, {
+      record: () => ({
+        total: 1,
+        other: null,
+        dot: false,
+        can: { update: false, merge: false, keep: false, send: false, own: true, compare: false },
+        send_off: "reader",
+      }),
+    });
     await page.route(
-      (url) => url.pathname.endsWith("/personal-copy"),
+      (url) => url.pathname.endsWith("/versions/own"),
       (route) =>
-        route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ ref: copy, origin: ref, crystal: main, created: true }),
+        json(route, {
+          ref: copy,
+          created: true,
+          revision: 1,
+          revision_id: VREV(31),
+          changeset_id: null,
+          answer: null,
+          status: "verified",
         }),
     );
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("record.more") }).click();
-    const item = page.getByRole("menuitem", { name: t("team.record.copy_menu") });
+    const item = page.getByRole("menuitem", { name: t("version.menu_own") });
     await item.waitFor();
     await item.hover();
-    await shot(page, "52-team-personal-copy-menu");
+    await shot(page, "52-versions-own-menu");
     await item.click();
     await page.waitForURL((url) => url.pathname.includes(copy.slice(4)));
     await page.locator("h1").first().waitFor();
     await page.waitForTimeout(400);
-    await shot(page, "52-team-personal-copy-open");
+    await shot(page, "52-versions-own-open");
   },
+  // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
+  // before the first exchange, and a refused move that says why instead of vanishing
+  async "53-cloud-actions"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    await page.locator(".teamrow__rejected").first().waitFor();
+    await shot(page, "53-cloud-rejected", {
+      rejected: await page.locator(".teamrow__rejected").first().textContent(),
+    });
+    await page
+      .locator("[data-team-crystal]")
+      .first()
+      .getByRole("button", { name: /Действия с кристаллом/ })
+      .click();
+    const rename = page.getByRole("menuitem", { name: t("crystals.rename") });
+    await rename.waitFor();
+    await shot(page, "53-cloud-menu");
+    await rename.click();
+    await page.locator(".cryrow__field").waitFor();
+    await shot(page, "53-cloud-rename");
+    await page.keyboard.press("Escape");
+    await page.route(
+      (url) => url.pathname.endsWith("/folder"),
+      (route) =>
+        json(
+          route,
+          { type: "about:blank", title: "x", status: 409, code: "needs_connection", detail: "no connection" },
+          409,
+        ),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    await page.getByRole("menuitem", { name: t("folders.move_to") }).click();
+    await page.locator(".moveopt").first().click();
+    await page
+      .locator(".modal")
+      .getByRole("button", { name: t("folders.move_to") })
+      .click();
+    await page.locator(".undo-failed").waitFor();
+    await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
+  },
+  // 45. a diverged record of the exchange: «Сравнить» opens the screen «Версии» (the old history path while the
+  // service answers 501 for versions)
   async "45-team-divergence"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, {
@@ -3038,11 +3521,261 @@ const scenes = {
     });
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
     await page.getByRole("button", { name: t("team.record.compare") }).click();
-    await page.locator(".diverge__sides").waitFor();
-    await shot(page, "45-team-divergence");
-    await page.getByRole("button", { name: t("team.divergence.merge") }).click();
-    await page.locator(".diverge__merged").waitFor();
-    await shot(page, "45-team-divergence-merge");
+    await page.locator(".versions").waitFor();
+    await page.waitForTimeout(600);
+    await shot(page, "45-team-divergence-versions");
+  },
+  // 60. the strip of a record in every state that asks something, then the line after «Оставить мою»
+  async "60-versions-strip"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("newer") };
+    await fakeVersions(page, ref, st);
+    const states = [
+      ["newer", {}],
+      ["apart_clean", {}],
+      ["apart_same", {}],
+      ["mine_newer", {}],
+      ["suggested_other", {}],
+      ["suggested_mine", { who: { name: null, others: false } }],
+      ["retired", {}],
+      ["unknown", {}],
+      ["mine_newer", { connection: "offline" }],
+    ];
+    for (const [state, over] of states) {
+      st.record = stripVersions(state, over);
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+      await page.locator(".vstrip").waitFor();
+      await shot(page, `60-versions-strip-${state}${over.connection ? "-offline" : ""}`);
+    }
+    st.record = stripVersions("newer");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.keep") })
+      .click();
+    await page.locator(".vstrip__done").waitFor();
+    await shot(page, "60-versions-strip-kept");
+    st.fail = "needs_connection";
+    st.record = stripVersions("newer");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.update") })
+      .click();
+    await page.locator(".vstrip [role=alert]").waitFor();
+    await shot(page, "60-versions-strip-error");
+  },
+  // 61. the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers
+  async "61-versions-graph"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("apart_same"), graph: "one" };
+    await fakeVersions(page, ref, st);
+    for (const kind of ["one", "fork", "merge", "three", "folded", "servers"]) {
+      st.graph = kind;
+      await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+      await page.locator(".vlist .vrow").first().waitFor();
+      await shot(page, `61-versions-graph-${kind}`);
+    }
+    // «ещё N» opens the folded run in place
+    st.graph = "folded";
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+    await page.locator(".vrow--fold").first().click();
+    await page.waitForTimeout(300);
+    await shot(page, "61-versions-graph-folded-open");
+  },
+  // 62. the difference of a dot (on a phone the second step), the same text, a failed comparison
+  async "62-versions-compare"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("apart_same"), graph: "fork" };
+    await fakeVersions(page, ref, st);
+    const at = (id) => `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${id}`;
+    await open(page, at(VREV(13)), 600);
+    await page.locator(".vpane .diff").waitFor();
+    await shot(page, "62-versions-compare");
+    await page
+      .locator(".diff__fold")
+      .first()
+      .click()
+      .catch(() => {});
+    await shot(page, "62-versions-compare-unfolded");
+    st.same = true;
+    await open(page, at(VREV(2)), 600);
+    await page.locator(".vpane__h").waitFor();
+    await shot(page, "62-versions-compare-same");
+    st.same = false;
+    st.compareFails = true;
+    await open(page, at(VREV(12)), 600);
+    await page.locator(".vpane .region-state, .vpane [role=alert]").first().waitFor();
+    await shot(page, "62-versions-compare-error");
+  },
+  // 63. the merge step in the same pane: places to choose, then all chosen
+  async "63-versions-merge"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeVersions(page, ref, { record: stripVersions("apart_same"), graph: "fork" });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
+    const step = page.locator(".vmerge");
+    await step.waitFor();
+    await shot(page, "63-versions-merge");
+    const groups = step.getByRole("radiogroup");
+    await groups.nth(0).getByRole("radio").nth(2).click({ force: true });
+    await groups.nth(1).getByRole("radio").nth(0).click({ force: true });
+    await page.waitForTimeout(300);
+    await shot(page, "63-versions-merge-chosen");
+    // no common text proven: the comparison of the cloud head offers «Взять», «Объединить» and «Это разные»,
+    // and the merge asks in every place
+    const unproven = { record: stripVersions("unknown"), graph: "unproven", noBase: true };
+    await fakeVersions(page, ref, unproven);
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}`, 600);
+    await page.locator(".vpane__acts").waitFor();
+    await shot(page, "63-versions-unproven-compare");
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
+    await page.locator(".vmerge").waitFor();
+    await shot(page, "63-versions-unproven-merge");
+  },
+  // 64. sending my version: what goes, new tags, files, a mention of a personal record; then a reader's refusal
+  async "64-versions-send"(page) {
+    const ref = await find("Проверить крепление мачты");
+    const st = { record: stripVersions("mine_newer"), graph: "fork" };
+    await fakeVersions(page, ref, st);
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`, 600);
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    const dialog = page.getByRole("dialog", { name: t("versions.send.title") });
+    await dialog.locator(".diff").waitFor();
+    await shot(page, "64-versions-send");
+    await page.keyboard.press("Escape");
+    st.blocked = "reader";
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    await dialog.getByText(t("versions.send.blocked.reader")).waitFor();
+    await shot(page, "64-versions-send-reader");
+    // places both changed: «Сначала объедините.» with «Объединить»
+    await page.keyboard.press("Escape");
+    st.blocked = "places_open";
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    await dialog.getByText(t("versions.send.blocked.places_open")).waitFor();
+    await shot(page, "64-versions-send-places");
+  },
+  // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
+  async "65-versions-summary"(page) {
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }] });
+    let running = null;
+    let doneN = 0;
+    await page.route(
+      (u) => u.pathname.endsWith(`/api/v1/crystals/${V_LAB.id}/versions`),
+      (route) => {
+        if (route.request().method() === "POST") {
+          running = "update";
+          doneN = 6;
+          return json(
+            route,
+            {
+              action: "update",
+              state: "running",
+              done: 0,
+              skipped: 0,
+              total: 20,
+              changeset_id: null,
+              pairing: null,
+            },
+            202,
+          );
+        }
+        return json(route, {
+          crystal: V_LAB,
+          running,
+          done: doneN,
+          total: 812,
+          shared: 412,
+          counts: { same: 380, newer: 20, mine_newer: 3, sets_only: 7, look: 5, kept: 2, equal: 1 },
+          stamp: "stamp-1",
+          synced_at: V_AT(1),
+          later: false,
+          // the run is read from the summary: the running one, its total fixed at the click
+          last: running
+            ? {
+                action: "update",
+                state: "running",
+                done: doneN,
+                skipped: 0,
+                total: 20,
+                changeset_id: null,
+                pairing: null,
+              }
+            : null,
+          exposes: { chats: [], catalyst: false },
+        });
+      },
+    );
+    await open(page, "/ui/");
+    await openStorage(page);
+    const row = page.locator("[data-team-crystal]").first();
+    await row.locator(".vsum").waitFor();
+    await shot(page, "65-versions-summary-line");
+    await row.getByRole("button", { name: t("versions.summary.open") }).click();
+    await row.locator(".vsum__rows").waitFor();
+    await shot(page, "65-versions-summary");
+    await row.locator('[data-row="newer"]').getByRole("button").click();
+    await row.locator(".vsum__run").waitFor();
+    await shot(page, "65-versions-summary-running");
+  },
+  // 66. one way to show an author: a person, her agent (the «AI» bubble), a model alone and the Catalyst side by side
+  async "66-authors"(page) {
+    const at = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+    const anna = { uid: "0193b7c2-0000-7000-8000-00000000a001", name: "Анна" };
+    const ev = (id, agent, person, h, rel) => ({
+      id: `0193b7c2-0000-7000-8000-0000000ae${id}`,
+      type: "link_created",
+      at: at(h),
+      ref: "atm:0193b7c2-0000-7000-8000-0000000000b1",
+      label: "Датчик влажности В-2",
+      agent,
+      ...(person ? { person } : {}),
+      rel,
+    });
+    await page.route(
+      (u) => u.pathname.endsWith("/api/v1/changes"),
+      (route) =>
+        json(route, {
+          ref: null,
+          since: null,
+          until: null,
+          events: [
+            ev("001", "person:anna", anna, 1, "about"),
+            ev("002", "model:claude-code", anna, 2, "see_also"),
+            ev("003", "model:extractor", null, 3, "part_of"),
+            ev("004", "model:keeper", null, 4, "supports"),
+          ],
+        }),
+    );
+    await open(page, "/ui/changes?since=ever", 800);
+    await page.locator(".ev").first().waitFor();
+    await shot(page, "66-authors-changes");
+    const bubble = page.locator(".author__ai").first();
+    await bubble.hover().catch(() => {});
+    await shot(page, "66-authors-tooltip");
+    // the versions list: Анна's own revision and one her agent wrote with a known model
+    const ref = await find("Проверить крепление мачты");
+    await fakeVersions(page, ref, {
+      graph: "fork",
+      who: {
+        name: "Анна",
+        others: false,
+        agent: "model:claude-code",
+        observed_model: "claude-opus-5-6",
+        effort: "xhigh",
+      },
+    });
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+    await page.locator(".vrow").first().waitFor();
+    await shot(page, "66-authors-versions");
   },
   async "46-team-section"(page) {
     await fakeTeam(page, { states: [{ state: "in_sync", role: "admin" }] });
@@ -3919,6 +4652,59 @@ const scenes = {
     );
     await section();
     await shot(page, "53-documents-settings");
+    // the model of semantic search is missing: «Скачать» with its size, then the bar while it downloads (G25b)
+    const total = 250 * 1048576;
+    const download = { state: "idle", bytes: 0, total, error: null };
+    const missing = (d) => ({
+      docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+      search: {
+        semantic: "unavailable",
+        reason: "model_missing",
+        on: true,
+        locked: false,
+        state: "unavailable",
+        why: "no_model",
+        missing: null,
+        download: d,
+      },
+      ocr: {
+        mode: "auto",
+        languages: ["rus", "eng"],
+        choices: ["rus", "eng"],
+        installed: ["eng", "rus"],
+        working: ["rus", "eng"],
+        locked: false,
+      },
+      config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+    });
+    let fetching = false;
+    const json = (body, status = 200) => ({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+    // a later route wins over the earlier one of this scene (Playwright runs the newest handler first)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill(
+          json(missing(fetching ? { ...download, state: "downloading", bytes: total * 0.48 } : download)),
+        ),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents/model"),
+      (route) => {
+        fetching = true;
+        return route.fulfill(json(missing({ ...download, state: "downloading", bytes: total * 0.48 }), 202));
+      },
+    );
+    await section();
+    await page.getByRole("button", { name: t("docset.model_download") }).waitFor();
+    await shot(page, "53-documents-model-missing");
+    await page.getByRole("button", { name: t("docset.model_download") }).click();
+    await page.getByRole("progressbar", { name: t("docset.model") }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "53-documents-model-downloading");
   },
   // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
   async "48-editor-mention"(page) {
@@ -4191,6 +4977,183 @@ const scenes = {
     const section = page.locator("section", { has: page.locator("#job-decisions") }).last();
     await listed.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
+  },
+
+  // 80. Каталист отвечает тем, что предлагает: «что нового» карточками и пустой ответ одной строкой; предложение
+  // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; ответ одной модели по файлу,
+  // прочитанному не целиком; оценка ревизии в днях.
+  async "80-catalyst-offer"(page) {
+    const hits = await (
+      await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
+    ).json();
+    const real = hits.items
+      .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+      .slice(0, 2)
+      .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref }));
+    if (real.length < 2) throw new Error("образец: мало записей о точке росы");
+    const day = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
+    const turn = (n, question, answer, sources) => ({
+      id: `0193b7c2-0000-7000-8000-00000000f4${n}0`,
+      thread: QUESTION_THREAD,
+      task: "ask",
+      created_at: day(0.01 * n),
+      question,
+      answer,
+      sources,
+      statistics: null,
+      grouping: null,
+      followups: [],
+    });
+    const turns = [
+      turn(
+        1,
+        "Что нового по теме точки росы?",
+        "Две новости о точке росы: одна новая запись и один закрытый вопрос.",
+        [
+          { ...real[0], snippet: `${t("dialogue.record_kinds.note")} · Борис Ким · ${day(1).slice(0, 10)}` },
+          { ...real[1], snippet: `Вопрос закрыт · Вера Петрова · ${day(2).slice(0, 10)}` },
+        ],
+      ),
+      turn(2, "Что нового по теме мачты?", "Нового нет.", []),
+    ];
+    const atom = real[0].ref.slice(4);
+    const source = {
+      atom,
+      crystal: "0193b7c2-0000-7000-8000-0000000000c1",
+      number: 1,
+      field: "body",
+      language: "ru",
+      start: 0,
+      end: 18,
+      quote: "Точка росы зависит",
+    };
+    const finding = {
+      kind: "hypothesis",
+      claim: "Точку росы считают по температуре и влажности воздуха.",
+      status: "supported",
+      alternative: "",
+      limitations: "",
+      action: "",
+      evidence: [source],
+      unverified: false,
+    };
+    const completed = (step) => ({ ...step, result: { findings: [finding] } });
+    const offerItem = dialogueJob(4, "completed", [
+      completed(dialogueStep(1, "dialectician", "completed", null)),
+      completed(dialogueStep(1, "reviewer", "completed", null)),
+    ]);
+    const answer = {
+      ...dialogueStep(1, "catalyst", "completed", null),
+      step: "answer",
+      result: { findings: [finding], read: [{ name: "Паспорт датчика.pdf", pages: 12, total: 80 }] },
+    };
+    const answerItem = {
+      message: "Что в паспорте о точке росы?",
+      job: {
+        id: "0193b7c2-0000-7000-8000-00000000f150",
+        state: "completed",
+        version: 2,
+        steps: [answer],
+        proposal: null,
+      },
+    };
+    let kind = "note";
+    await page.route(
+      (url) => /\/api\/v1\/catalyst\/dialogue\/[^/]+\/proposal$/.test(url.pathname),
+      (route) => {
+        const body = route.request().postDataJSON();
+        kind = body.kind ?? kind;
+        const kept = body.links ?? real.map((r) => r.ref);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "0193b7c2-0000-7000-8000-00000000f401",
+            fingerprint: `fp-${kind}-${kept.length}`,
+            before: "",
+            after: finding.claim,
+            destination: "0193b7c2-0000-7000-8000-0000000000c2",
+            destination_name: "От агентов",
+            dependencies: kept,
+            links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
+            kinds: ["note", "question"],
+            record_kind: kind,
+          }),
+        });
+      },
+    );
+    const panel = await catalystChat(page, { items: [offerItem, answerItem], turns });
+    const cards = panel.locator(".reccards").first();
+    await cards.locator(".reccard__title").first().waitFor();
+    await cards.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-news", { cards: await box(cards) });
+    const none = panel.locator(".chat-turn").filter({ hasText: "Нового нет." }).last();
+    await none.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-news-none", { turn: await box(none) });
+    // the line of pages read of a file read in part
+    const read = panel.getByText(
+      t("dialogue.pages_read").replace("{{read}}", "12").replace("{{total}}", "80"),
+    );
+    await read.waitFor();
+    await read.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-pages-read", { line: await box(read) });
+    // the offer of a reviewed finding
+    const card = panel.locator(".cat-finding").first();
+    await card.locator(".uifold__trigger").first().click();
+    await card.getByRole("button", { name: t("dialogue.create") }).click();
+    const offer = card.locator(".cat-finding__offer");
+    await offer.getByText("От агентов").waitFor();
+    await offer.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-offer", { offer: await box(offer) });
+    await offer.getByText(real[1].label).click();
+    await page.waitForTimeout(400);
+    await offer.getByRole("button", { name: new RegExp(t("dialogue.record_kind")) }).click();
+    await page.getByRole("option", { name: t("dialogue.record_kinds.question") }).click();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-offer-question", { offer: await box(offer) });
+    // a deep revision of an ordinary crystal: more runs than a day holds, said in days
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/revision/preview"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            crystal_names: ["Образец"],
+            report: "0193b7c2-0000-7000-8000-00000000f501",
+            scope: { crystals: ["0193b7c2-0000-7000-8000-0000000000c1"] },
+            atoms: 25,
+            mode: "incremental",
+            max_calls: 175,
+            max_cost: 0,
+            days: 6,
+          }),
+        }),
+    );
+    const field = panel.getByRole("textbox").last();
+    await field.fill("/deep_revision");
+    await field.press("Enter");
+    const days = panel.getByText(t("dialogue.revision_days_many").replace("{{count}}", "6"));
+    await days.waitFor();
+    await days.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-revision-days", { line: await box(days) });
+    // a record chosen by [[ is a chip with its title, never its id (the service answers the mention list)
+    await field.fill("");
+    await field.fill("Что пишут о [[точка");
+    const choice = panel.locator("button.chat-chip").first();
+    await choice.waitFor();
+    await choice.click();
+    const chips = panel.getByRole("region", { name: t("dialogue.context") });
+    await chips.locator("li").first().waitFor();
+    const chip = await chips.locator("li").first().textContent();
+    if (/[0-9a-f]{8}-[0-9a-f]{4}-/.test(chip ?? "")) throw new Error(`id in a chip: ${chip}`);
+    // one pick is one chip, and a chip is one line however long its quote (the quote ends in an ellipsis)
+    const items = chips.locator("li.chat-chip");
+    if ((await items.count()) !== 1) throw new Error(`one pick, ${await items.count()} chips`);
+    const height = (await items.first().boundingBox())?.height ?? 0;
+    if (height > 48) throw new Error(`a chip of ${height}px: more than one line`);
+    await shot(page, "80-catalyst-chips", { chips: await box(chips) });
   },
 
   // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
@@ -4526,58 +5489,83 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
-  // 71. «Это я на другой машине» (POST /identity/adopt): объяснение, неверный id, подтверждение, отказ «id другого
-  // человека», готово; в конце сцены прежний id возвращается тем же путём
-  async "71-profile-adopt"(page) {
+  // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
+  // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
+  // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
+  async "80-key-profile"(page) {
     await open(page, "/ui/");
     await openSettings(page);
     const win = page.locator(".setwin");
-    const id = win.locator(".settings__id code");
-    await id.waitFor();
-    const mine = (await id.textContent()).trim();
-    await shot(page, "71-profile-id", { id: await box(id) });
-    const adopt = async (uid, { taken = false, keep = false } = {}) => {
-      await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-      const form = win.getByRole("form", { name: t("settings.adopt") });
-      await form.waitFor();
-      const field = form.getByRole("textbox", { name: t("settings.adopt_field") });
-      await field.fill(uid);
-      await form.getByRole("button", { name: t("settings.adopt_next") }).click();
-      await form.locator(".settings__confirm").waitFor();
-      if (keep) await shot(page, "71-profile-adopt-confirm", { form: await box(form) });
-      if (taken)
-        await page.route(
-          (url) => url.pathname.endsWith("/api/v1/identity/adopt"),
-          (route) =>
-            route.fulfill({
-              status: 409,
-              contentType: "application/problem+json",
-              body: JSON.stringify({ title: "The id is already here", status: 409, code: "identity_taken" }),
-            }),
-          { times: 1 },
-        );
-      await form.getByRole("button", { name: t("settings.adopt_do") }).click();
-      if (taken) {
-        await form.getByText(t("settings.adopt_taken")).waitFor();
-        await shot(page, "71-profile-adopt-taken", { form: await box(form) });
-        await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-        return;
-      }
-      await win.getByText(t("settings.adopt_done")).waitFor();
-    };
-    await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-    const form = win.getByRole("form", { name: t("settings.adopt") });
-    await form.getByRole("textbox", { name: t("settings.adopt_field") }).fill("anna");
-    await form.getByText(t("settings.adopt_invalid")).waitFor();
-    await shot(page, "71-profile-adopt-invalid", { form: await box(form) });
-    await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-    await adopt("0193b000-0000-7000-8000-0000000000b0", { taken: true, keep: true });
-    const other = "0193c111-0000-7000-8000-0000000000c1";
-    await adopt(other);
-    await win.locator(".settings__id code", { hasText: other }).waitFor();
-    await shot(page, "71-profile-adopt-done");
-    await adopt(mine);
-    await win.locator(".settings__id code", { hasText: mine }).waitFor();
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.waitFor();
+    const make = row.getByRole("button", { name: t("identity.make"), exact: true });
+    if (await make.isVisible()) {
+      await shot(page, "80-key-profile-none", { row: await box(row) });
+      await make.click();
+      await win.locator(".settings__id code").waitFor();
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "80-key-profile", { id: await box(win.locator(".settings__id")), row: await box(row) });
+  },
+  async "81-key-save"(page) {
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = async () => ({ createWritable: async () => new WritableStream() });
+    });
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    const fields = dialog.locator('input[type="password"]');
+    if ((await fields.count()) === 2) {
+      await fields.nth(0).fill("липа-Кедр");
+      await dialog.getByText(t("identity.short_few").replace("{{count}}", "3")).waitFor();
+      await shot(page, "81-key-save-short", { dialog: await box(dialog) });
+      await fields.nth(0).fill(KEY_PASSWORD);
+      await fields.nth(1).fill(KEY_PASSWORD);
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "81-key-save", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    await dialog.waitFor({ state: "detached", timeout: 60_000 });
+    await row.getByText(/^сохранён /).waitFor();
+    await shot(page, "81-key-save-done", { row: await box(row) });
+  },
+  async "82-key-words"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
+    await shot(page, "82-key-words", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.locator("input").first().waitFor();
+    await shot(page, "82-key-words-check", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
+  },
+  async "83-key-enter"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "83-key-enter", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.words"), exact: true }).click();
+    const field = dialog.getByRole("textbox", { name: t("identity.words"), exact: true });
+    await field.fill(`${"abandon ".repeat(11)}about`);
+    await field.blur();
+    await dialog.getByRole("status").waitFor();
+    await shot(page, "83-key-enter-found", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
   },
   // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
   ...Object.fromEntries(
@@ -4912,7 +5900,10 @@ const MEMORY = {
 
 /** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
  * с одним отчётом. Возвращает панель. */
-async function catalystChat(page, { reports = false, stopped = false, waiting = false, items = null } = {}) {
+async function catalystChat(
+  page,
+  { reports = false, stopped = false, waiting = false, items = null, turns = [] } = {},
+) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const agent = (slot, source) => ({
     slot,
@@ -4941,7 +5932,9 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
   const now = new Date().toISOString();
-  const threads = items ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
+  // turns — ответы чата в той же беседе (новости карточками)
+  const own = !!items || turns.length > 0;
+  const threads = own ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
   // a later route wins over an earlier one: called again on the same page, the new history is shown
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
@@ -4949,12 +5942,12 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
-    (route) => route.fulfill(json({ thread: items ? QUESTION_THREAD : null, turns: [] })),
+    (route) => route.fulfill(json({ thread: own ? QUESTION_THREAD : null, turns })),
   );
-  if (items) {
+  if (own) {
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
-      (route) => route.fulfill(json({ items })),
+      (route) => route.fulfill(json({ items: items ?? [] })),
     );
   }
   if (reports) {
@@ -5709,7 +6702,7 @@ const write = (file, data) => writeFileSync(join(out, file), `${JSON.stringify(d
 report.shots = counter;
 report.slow = Object.fromEntries(slow);
 write("scenes.json", report);
-write("requests.json", [...gets].sort());
+write("requests.json", [...gets].filter((g) => !notTimed.has(g)).sort());
 write("backgrounds.json", { theme, viewport: viewportName, scenes: backgrounds });
 write("anchors.json", { theme, viewport: viewportName, size: device.viewport, ...anchors });
 write("layout-shift.json", {

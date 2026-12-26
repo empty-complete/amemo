@@ -266,13 +266,15 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           $bin = uv tool dir --bin
           $bin >> $env:GITHUB_PATH
-      - name: Package files from the installed wheel — the RFC 10073 sample opens and checks (python -m amemo.keys)
+      - name: Package files from the installed wheel — the RFC 10073 sample, the password list and the word list
         run: |
           $python = Join-Path (uv tool dir) "amemo\Scripts\python.exe"
           Set-Location $env:RUNNER_TEMP               # не рабочая копия: amemo — только из колеса
           & $python -I -c "import importlib.resources as r, json; s = json.loads(r.files('amemo').joinpath('keys-sample.json').read_text(encoding='utf-8')); assert s['tcId'] == 'id-MLDSA44-Ed25519-SHA512', s['tcId']; print(r.files('amemo'))"
           if ($LASTEXITCODE) { exit 1 }
           & $python -I -m amemo.keys --check
+          if ($LASTEXITCODE) { exit 1 }
+          & $python -I -c "import importlib.resources as r; t = r.files('amemo').joinpath('common-passwords.txt').read_text(encoding='utf-8'); assert 'password' in t.split(); from mnemonic import Mnemonic; assert len(Mnemonic('english').wordlist) == 2048"
           if ($LASTEXITCODE) { exit 1 }
       - name: Object store, file lock and long path tests (snapshots on the CI database amemo)
         env:

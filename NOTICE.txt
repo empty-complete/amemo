@@ -40,7 +40,8 @@ Tailscale is a trademark of Tailscale Inc.; amemo is not affiliated with it.
 
 Signatures (amemo/keys.py) are made with the cryptography package (Apache-2.0
 OR BSD-3-Clause, Copyright (c) Individual contributors) and claims are written
-by rfc8785 (Apache-2.0, Copyright (c) Trail of Bits). The test vector in
+by rfc8785 (Apache-2.0, Copyright (c) Trail of Bits). The 12 words of a private key
+use the English word list of mnemonic (MIT, Copyright (c) 2013-2016 Pavol Rusnak). The test vector in
 amemo/keys-sample.json is copied from RFC 10073, Appendix E
 (https://www.rfc-editor.org/rfc/rfc10073.txt), a Code Component of an IETF
 document, under the Revised BSD License:

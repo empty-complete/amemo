@@ -42,6 +42,33 @@
       "en": "address",
       "note": "The way cloud chats reach amemo; how it is made stays behind the scenes.",
       "do_not_write": { "ru": ["туннел", "воронк"], "en": ["tunnel", "funnel"] }
+    },
+    {
+      "id": "record",
+      "ru": "запись",
+      "en": "record",
+      "note": "What a person writes and finds. A thing the notes are about is «объект»; its type is «вид».",
+      "do_not_write": { "ru": ["сущност", "класс объект"], "en": ["\\bentit(y|ies)\\b"] }
+    },
+    {
+      "id": "plain",
+      "ru": "",
+      "en": "",
+      "note": "Plain words, not jargon: «Каталист», «поставщик», «проверка», «ссылка», «черновик», «обмен», «расхождение», «поделиться».",
+      "do_not_write": {
+        "ru": [
+          "ассистент",
+          "(?<![\\p{L}])бот(?:а|у|ом|е|ы|ов|ам|ами|ах)?(?![\\p{L}])",
+          "вендор",
+          "верификац",
+          "(?<![\\p{L}])линк",
+          "драфт",
+          "(?<![\\p{L}])синк",
+          "конфликт",
+          "расшар"
+        ],
+        "en": []
+      }
     }
   ]
 }

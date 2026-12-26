@@ -1,6 +1,7 @@
 // «Документы и поиск» (G25; спецификация приложения для Windows: папку документов и смысловой поиск «можно задать и
 // выключить потом в Настройках»): папка документов, смысловой поиск и распознавание сканов. Пишет те же ключи
 // amemo.toml, что мастер и команды; заданное окружением службы не меняется и так и подписано.
+import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -8,6 +9,9 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { Check } from "../../ui/Check";
+import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
+import { useFolderPicker } from "../../ui/pickFolder";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
 import { Row, Switch } from "./Row";
@@ -40,6 +44,9 @@ export function ocrLanguageName(code: string, uiLang: string): string {
   return code;
 }
 
+/** Байты — в мегабайтах для строки «Скачано 120 из 250 МБ». */
+const MB = (bytes: number | undefined) => Math.round((bytes ?? 0) / 1048576);
+
 export function DocumentSettings() {
   const { t, i18n } = useTranslation();
   const langName = (code: string) => ocrLanguageName(code, i18n.language);
@@ -48,7 +55,17 @@ export function DocumentSettings() {
     queryKey: KEY,
     queryFn: async () => data(await api.GET("/settings/documents")),
     // пока модель считает вектора, строка поиска обновляется сама
-    refetchInterval: (query) => (query.state.data?.search.state === "loading" ? 5_000 : false),
+    // пока модель считает вектора, строка поиска обновляется сама; пока качается модель — полоса раз в секунду
+    refetchInterval: (query) => {
+      const s = query.state.data?.search;
+      if (s?.download && ["downloading", "preparing"].includes(s.download.state)) return 1_000;
+      return s?.state === "loading" ? 5_000 : false;
+    },
+  });
+  // «Скачать» модель поиска (G25b): только по нажатию; служба качает в фоне и отдаёт, сколько уже скачано
+  const download = useMutation({
+    mutationFn: async () => data(await api.POST("/settings/documents/model")),
+    onSuccess: (fresh) => qc.setQueryData(KEY, fresh),
   });
   const save = useMutation({
     mutationFn: async (body: Change) => data(await api.PUT("/settings/documents", { body: body as never })),
@@ -57,6 +74,7 @@ export function DocumentSettings() {
     onError: () => void qc.invalidateQueries({ queryKey: KEY }),
   });
   const [path, setPath] = useState("");
+  const picker = useFolderPicker();
   const shown = view.data?.docs.path ?? "";
   useEffect(() => setPath(shown), [shown]);
   if (view.error)
@@ -110,6 +128,12 @@ export function DocumentSettings() {
             : t("docset.search_preparing")
           : t("docset.search_cannot", { why: t(`docset.why.${search.why ?? "failed"}`) });
   const searchHint = search.locked ? `${env} · ${searchState}` : searchState;
+  const got = search.download;
+  const busy = !!got && (got.state === "downloading" || got.state === "preparing");
+  const fetchable =
+    !search.locked &&
+    search.state === "unavailable" &&
+    (search.why === "no_model" || search.why === "other_model");
   const ocrHint = v.ocr.locked
     ? env
     : v.ocr.working.length
@@ -123,23 +147,40 @@ export function DocumentSettings() {
         info={t("docset.docs_info")}
         hint={v.docs.locked ? env : v.docs.path && !v.docs.exists ? t("docset.docs_missing") : undefined}
       >
-        <input
-          className="fld"
-          aria-label={t("docset.docs")}
-          value={path}
-          placeholder={t("docset.docs_none")}
-          title={path || undefined}
-          spellCheck={false}
-          disabled={v.docs.locked || save.isPending}
-          onChange={(e) => setPath(e.target.value)}
-          onBlur={putDocs}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              putDocs();
-            }
-          }}
-        />
+        {/* the folder dialog of the desktop app, as for a project folder; a browser keeps the typed path */}
+        <span className="projbind__path">
+          <input
+            className="fld"
+            aria-label={t("docset.docs")}
+            value={path}
+            placeholder={t("docset.docs_none")}
+            title={path || undefined}
+            spellCheck={false}
+            disabled={v.docs.locked || save.isPending}
+            onChange={(e) => setPath(e.target.value)}
+            onBlur={putDocs}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                putDocs();
+              }
+            }}
+          />
+          {picker.available && !v.docs.locked && (
+            <IconButton
+              icon="folder"
+              label={t("crystals.project_folder_browse")}
+              isDisabled={picker.open || save.isPending}
+              onPress={async () => {
+                const picked = await picker.pick(path || shown);
+                if (!picked) return;
+                setPath(picked);
+                if (picked !== shown) save.mutate({ docs: picked });
+              }}
+            />
+          )}
+        </span>
+        {picker.failed && <span className="muted">{t("crystals.project_folder_typed")}</span>}
         {noFolder && (
           <span className="fielderr" role="alert">
             {t("docset.docs_not_found", { path: noFolder })}
@@ -154,6 +195,46 @@ export function DocumentSettings() {
           onChange={(on) => save.mutate({ semantic: on })}
         />
       </Row>
+      {(fetchable || busy || got?.state === "failed") && (
+        <Row
+          label={t("docset.model")}
+          hint={busy ? undefined : t("docset.model_size", { mb: MB(got?.total) })}
+        >
+          {busy && got ? (
+            <span className="docset__progress">
+              <progress
+                aria-label={t("docset.model")}
+                max={got.total || 1}
+                value={got.state === "preparing" ? got.total : got.bytes}
+              />
+              <span className="muted" role="status">
+                {got.state === "preparing"
+                  ? t("docset.search_preparing")
+                  : t("docset.model_progress", { done: MB(got.bytes), total: MB(got.total) })}
+              </span>
+            </span>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                isDisabled={download.isPending}
+                onPress={() => download.mutate()}
+              >
+                <Icon name="download" />
+                {t("docset.model_download")}
+              </Button>
+              {(got?.state === "failed" || download.isError) && (
+                <span className="fielderr" role="alert">
+                  {download.isError
+                    ? errorText(download.error, t("region.offline"))
+                    : t("docset.model_failed")}
+                </span>
+              )}
+            </>
+          )}
+        </Row>
+      )}
       <Row label={t("docset.ocr")} info={t("docset.ocr_info")} hint={ocrHint}>
         {v.ocr.locked ? (
           <span>{t(`docset.ocr_${v.ocr.mode === "tesseract" ? "on" : v.ocr.mode}`)}</span>

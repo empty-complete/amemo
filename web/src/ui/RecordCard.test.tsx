@@ -23,6 +23,14 @@ test("a card shows the title and the record's own text and opens the record", as
   expect(card.querySelector("time")).not.toBeNull();
 });
 
+test("a card of a news answer says what happened and who did it, beside the record's own text", async () => {
+  const event = "Decision · Boris · 2026-12-20";
+  await renderWithApp(<RecordCard refId={known} summary={{ label: "Hint", snippet: event, event }} />);
+  const card = await screen.findByRole("link", { name: /В-2 завышает влажность при обмерзании/ });
+  expect(card.querySelector(".reccard__event")?.textContent).toBe(event);
+  expect(card.querySelector(".reccard__text")?.textContent).not.toBe(event);
+});
+
 test("a missing record is a plain disabled card with the reason", async () => {
   await renderWithApp(
     <RecordCard refId="atm:0193b7c2-5e1a-7d40-9f2e-0000000fffff" summary={{ label: "Old note" }} />,

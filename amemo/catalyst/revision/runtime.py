@@ -24,9 +24,27 @@ def bind(conn, registry, owner, context, job):
     with registry.boundary(conn, owner, context):
         unreadable = unreadable_items(conn, report)
     incremental.dependencies(conn, report, selection, unreadable)
-    if mode == "incremental" and baseline:
+    # a full repeat continues a full revision that stopped before its last page; an incremental one takes an
+    # unfinished incremental revision, or any unfinished one without a completed baseline, otherwise the baseline
+    # (snapshot.unfinished)
+    from .snapshot import unfinished
+    resume = unfinished(conn, report)
+    source = resume or (baseline if mode == "incremental" else None)
+    if source:
         with registry.boundary(conn, owner, context):
-            incremental.reuse(conn, report, baseline)
+            incremental.reuse(conn, report, source)
+    # the checks without a model go first: their findings are stored before the first model call, so a revision
+    # stopped early still names the duplicates and broken links of the pages it did not reach (0080: a finding
+    # refers to its page of the snapshot, not to a reviewed unit)
+    with registry.boundary(conn, owner, context):
+        rest = [str(a) for (a,) in conn.execute(
+            "SELECT i.atom FROM catalyst_snapshot_item i WHERE i.report=%s AND NOT (i.atom=ANY(%s::uuid[])) "
+            "AND NOT EXISTS (SELECT FROM catalyst_revision_unit u WHERE u.report=i.report AND u.atom=i.atom) "
+            "ORDER BY i.atom", (report, unreadable))]
+        for unit, values in structural(conn, report, rest).items():
+            store(conn, report, unit, values, carry=False)
+        carry_declines(conn, report)
+    conn.execute("UPDATE catalyst_report SET structural_first=true WHERE id=%s", (report,))
 
 
 def unreadable_items(conn, report):

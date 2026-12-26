@@ -501,6 +501,34 @@
 }
 
 /* «Документы и поиск»: режим распознавания и языки — одной строкой, с переносом на узком экране */
+/* «Скачать» модель поиска: полоса и сколько скачано */
+.docset__progress {
+  display: grid;
+  gap: var(--s-3xs);
+  min-width: 0;
+}
+/* the same bar as the setup wizard (setup.css .st__progress): theme colours, not the browser's green */
+.docset__progress progress {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-tertiary);
+  appearance: none;
+}
+.docset__progress progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--surface-tertiary);
+}
+.docset__progress progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--press);
+}
+.docset__progress progress::-moz-progress-bar {
+  border-radius: 999px;
+  background: var(--press);
+}
 .docset__langs {
   display: flex;
   min-width: 0;

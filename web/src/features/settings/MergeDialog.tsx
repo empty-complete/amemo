@@ -27,7 +27,8 @@ export function MergeDialog({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const others = crystals.filter((c) => c.id !== from.id);
+  // a cloud crystal takes records only by publishing: it is no merge target
+  const others = crystals.filter((c) => c.id !== from.id && !c.remote);
   const [into, setInto] = useState(others.find((c) => c.main)?.id ?? others[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");

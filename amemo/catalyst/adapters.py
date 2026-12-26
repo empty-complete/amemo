@@ -142,6 +142,13 @@ def _answer(client, reply):
              for part in item["content"] if part.get("type") == "output_text"], usage.get("total_tokens"))
 
 
+def room(spec, instruction, inputs, parents):
+    """What a request on an API key leaves for the answer: its token bound minus the UTF-8 bytes of the input, the
+    instruction and the protocol. Under 16 nothing is sent (input_limit); jobs checks it before a step is sent."""
+    user = json.dumps({"inputs": inputs, "dependencies": parents}, ensure_ascii=False)
+    return spec.tokens - len(user.encode()) - len(instruction.encode()) - 256
+
+
 def text_response(spec, credentials, instruction, inputs, parents, attempt):
     # The registered adapter supplies a hard token bound and the corresponding
     # monetary upper bound. Reserve UTF-8 bytes plus protocol overhead for input.
@@ -150,7 +157,7 @@ def text_response(spec, credentials, instruction, inputs, parents, attempt):
     if spec.client not in PROVIDERS or not spec.tokens or spec.calls != 1 or spec.cost is None:
         raise Refused("adapter_unavailable")
     user = json.dumps({"inputs": inputs, "dependencies": parents}, ensure_ascii=False)
-    remaining = spec.tokens - len(user.encode()) - len(instruction.encode()) - 256
+    remaining = room(spec, instruction, inputs, parents)
     if remaining < 16:
         raise Refused("input_limit")
     host, path, headers, body = _request(spec, credentials, instruction, user, min(remaining, 4096))

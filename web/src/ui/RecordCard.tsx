@@ -18,7 +18,8 @@ import "./ui.css";
 import "./RecordCard.css";
 import { useKindVocab } from "../features/crystals/kindVocab";
 
-export type RecordSummary = { label?: string | null; snippet?: string | null };
+/** event — only on a card of a news answer: what happened, who did it and when, one muted line. */
+export type RecordSummary = { label?: string | null; snippet?: string | null; event?: string | null };
 
 type Payload = { kind?: string; label?: unknown; body?: unknown; summary_plain?: unknown };
 
@@ -67,6 +68,7 @@ export function RecordCard({ refId, summary }: { refId: string; summary?: Record
         <span className="reccard__title">{title}</span>
       </span>
       {text && <span className="reccard__text">{text}</span>}
+      {summary?.event && <span className="reccard__event">{summary.event}</span>}
       {view.data && (
         <span className="reccard__meta">
           <RelativeTime at={view.data.recorded_at} />

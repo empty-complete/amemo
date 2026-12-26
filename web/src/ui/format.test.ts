@@ -1,4 +1,4 @@
-import { agentName, formatSize, formatValue, unitLabel } from "./format";
+import { agentName, effortTitle, formatSize, formatValue, modelTitle, unitLabel } from "./format";
 
 test("значения словами", () => {
   expect(formatValue({ value_text: "±2", unit: "%" })).toBe("±2 %");
@@ -23,7 +23,7 @@ test("составные единицы UCUM словами", () => {
 
 test("размер и агент", () => {
   expect(formatSize(40666)).toMatch(/^39,7\sКБ$/);
-  expect(agentName("model:extractor")).toBe("extractor (модель)");
+  expect(agentName("model:extractor")).toBe("Extractor");
   expect(agentName("model:keeper")).toBe("Каталист");
   expect(agentName("model:keeper", "en")).toBe("Catalyst");
   expect(agentName("model:keeper", "ru", { uid: "u", name: "Анна" })).toBe("Каталист");
@@ -33,8 +33,18 @@ test("размер и агент", () => {
 test("агент и человек ревизии", () => {
   const anna = { uid: "0190b5a0-0000-7000-8000-000000000001", name: "Анна" };
   expect(agentName("person:anna", "ru", anna)).toBe("Анна");
-  expect(agentName("model:claude", "ru", anna)).toBe("claude · для Анна");
-  expect(agentName("model:claude", "en", anna)).toBe("claude · for Анна");
-  expect(agentName("model:claude", "ru", null)).toBe("claude (модель)");
+  expect(agentName("model:claude-code", "ru", anna)).toBe("Анна, Claude Code");
+  expect(agentName("model:claude-code", "ru", anna, "claude-opus-5-6", "xhigh")).toBe("Анна, Opus 5.6 XHigh");
+  expect(agentName("model:codex", "en", anna, "gpt-5.2-codex")).toBe("Анна, GPT-5.2 Codex");
+  expect(agentName("model:claude", "ru", null)).toBe("Claude");
   expect(agentName("person:anna", "ru", { uid: anna.uid, name: null })).toBe("anna");
+});
+
+test("model ids and efforts as people say them", () => {
+  expect(modelTitle("claude-opus-5-6")).toBe("Opus 5.6");
+  expect(modelTitle("claude-sonnet-5-6")).toBe("Sonnet 5.6");
+  expect(modelTitle("gpt-5.2-codex")).toBe("GPT-5.2 Codex");
+  expect(modelTitle("mistral-large")).toBe("mistral-large");
+  expect(effortTitle("xhigh")).toBe("XHigh");
+  expect(effortTitle("medium")).toBe("Medium");
 });

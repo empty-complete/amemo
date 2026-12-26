@@ -111,15 +111,67 @@ def preview(conn, registry, owner, body):
                     (selected["crystals"],),
                 )
             ]
-            return {
+            # pages already reviewed by an unfinished revision of this scope are not paid for again (runtime.bind);
+            # only when no page changed: a change also sends its neighbours to a model again, which cannot be counted
+            # here, and the «до» of the offer is never exceeded
+            left = count - resumable(conn, rid)
+            daily = jobs.resources.background_runs(settings)
+            out = {
                 "crystal_names": names,
                 "report": str(rid),
                 "scope": selected,
                 "atoms": count,
                 "mode": body["mode"],
-                "max_calls": count * 7,
-                "max_cost": count * 7 * max(c["cost"] for c in choices),
+                "max_calls": left * 7,
+                "max_cost": left * 7 * max(c["cost"] for c in choices),
             }
+            # more runs than a day of the subscription holds: about how many days («Около 6 дней»); only when every
+            # connection is a sign-in, the one kind of connection the runs of a day hold back (resources.available)
+            if daily and left * 7 > daily and all(c["client"] in jobs.resources.SIGNIN for c in choices):
+                out["days"] = -(-left * 7 // daily)
+            return out
+
+
+def unfinished(conn, report):
+    """The newest revision of the same scope, method and policy that ended before its end (a deadline, a stop, a
+    failure) and is newer than the completed baseline, whose reviewed pages a repeat takes. One rule per mode: a full
+    repeat continues only a full revision that stopped before its last page (a page of it has no unit); an
+    incremental one takes an unfinished incremental revision (its units already hold the baseline's pages), or any
+    unfinished one when there is no completed baseline. A comparison keeps using completed reports only."""
+    row = conn.execute(
+        "SELECT o.id FROM catalyst_report r JOIN catalyst_report o ON o.owner=r.owner AND o.scope_key=r.scope_key "
+        "AND o.epoch=r.epoch AND o.method=r.method AND o.id<>r.id JOIN catalyst_job j ON j.id=o.job "
+        "LEFT JOIN catalyst_report b ON b.id=r.baseline "
+        "WHERE r.id=%s AND j.state IN ('partial','failed','cancelled') "
+        "AND (b.id IS NULL OR o.created_at>b.created_at) "
+        "AND CASE WHEN r.mode='full' THEN o.mode='full' AND EXISTS (SELECT FROM catalyst_snapshot_item i "
+        "WHERE i.report=o.id AND NOT EXISTS (SELECT FROM catalyst_revision_unit u WHERE u.report=i.report "
+        "AND u.atom=i.atom)) ELSE b.id IS NULL OR o.mode='incremental' END "
+        "ORDER BY o.created_at DESC LIMIT 1",
+        (report,),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def resumable(conn, report):
+    """How many pages of a new revision an unfinished one already reviewed with the same input; 0 when a page of
+    either snapshot is missing in the other or has another input (runtime.bind then reads more than its own pages)."""
+    prior = unfinished(conn, report)
+    if prior is None:
+        return 0
+    if conn.execute(
+        "SELECT 1 FROM (SELECT atom,input_hash FROM catalyst_snapshot_item WHERE report=%s) n "
+        "FULL JOIN (SELECT atom,input_hash FROM catalyst_snapshot_item WHERE report=%s) o ON o.atom=n.atom "
+        "WHERE n.atom IS NULL OR o.atom IS NULL OR n.input_hash IS DISTINCT FROM o.input_hash LIMIT 1",
+        (report, prior),
+    ).fetchone():
+        return 0
+    return conn.execute(
+        "SELECT count(*) FROM catalyst_revision_unit u JOIN catalyst_snapshot_item o ON o.report=u.report "
+        "AND o.atom=u.atom JOIN catalyst_snapshot_item n ON n.report=%s AND n.atom=u.atom "
+        "AND n.input_hash=o.input_hash WHERE u.report=%s AND u.outcome IN ('reviewed','reused')",
+        (report, prior),
+    ).fetchone()[0]
 
 
 def readable(conn, owner):

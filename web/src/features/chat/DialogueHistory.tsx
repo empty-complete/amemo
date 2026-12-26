@@ -6,12 +6,13 @@ import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import type { components } from "../../api/schema";
+import { Check } from "../../ui/Check";
 import { useCrystalAttention } from "../../ui/crystal/signals";
 import { Fold } from "../../ui/Fold";
 import { langOf } from "../../ui/lang";
 import { Select } from "../../ui/Select";
 import { BrowserPanel, type Citation } from "./BrowserPanel";
-import { launchContext, type Source } from "./context";
+import { launchContext, previewEntries, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
 import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
@@ -52,18 +53,23 @@ function Sources({ items }: { items: Source[] }) {
     </ul>
   );
 }
+type RecordKind = NonNullable<components["schemas"]["DialogueOffer"]["record_kind"]>;
+
 function FindingCard({
   job,
   thread,
   item,
   index,
   refresh,
+  saving = true,
 }: {
   job: string;
   thread: string;
   item: Finding;
   index: number;
   refresh: () => void;
+  /** false: an answer of one model (a single step or one specialist), shown without saving */
+  saving?: boolean;
 }) {
   const { t } = useTranslation();
   const [offer, setOffer] = useState<components["schemas"]["DialogueOffer"] | null>(null);
@@ -71,15 +77,43 @@ function FindingCard({
   const [source, setSource] = useState(0);
   const [receipt, setReceipt] = useState<string | null>(null);
   const preview = useMutation({
-    mutationFn: async (mode: "edit" | "create") =>
+    mutationFn: async ({
+      mode,
+      links,
+      kind,
+    }: {
+      mode: "edit" | "create";
+      links?: string[];
+      kind?: RecordKind;
+    }) =>
       data(
         await api.POST("/catalyst/dialogue/{job}/proposal", {
           params: { path: { job } },
-          body: { mode, finding: index, source, text },
+          body: {
+            mode,
+            finding: index,
+            source,
+            text,
+            ...(links ? { links } : {}),
+            ...(kind ? { kind } : {}),
+          },
         }),
       ),
     onSuccess: setOffer,
   });
+  // a linked record left out: the offer is made again without it (the confirmation names that offer)
+  const toggleLink = (ref: string, keep: boolean) => {
+    if (!offer?.links) return;
+    const kept = offer.links.filter((l) => (l.ref === ref ? keep : l.kept)).map((l) => l.ref);
+    preview.mutate({ mode: offer.before ? "edit" : "create", links: kept, kind: offer.record_kind });
+  };
+  // a new record is a note or, where the crystal has the kind, a question: the offer is made again with it
+  const chooseKind = (kind: RecordKind) =>
+    preview.mutate({
+      mode: "create",
+      kind,
+      links: offer?.links?.filter((l) => l.kept).map((l) => l.ref),
+    });
   const confirm = useMutation({
     mutationFn: async () =>
       offer
@@ -113,10 +147,10 @@ function FindingCard({
       {action && <p className="muted">{t("dialogue.finding_next", { action })}</p>}
       <Sources items={item.evidence} />
       {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
-      {!item.unverified && !item.research && (
+      {saving && !item.unverified && !item.research && (
         <ResearchOffer thread={thread} topic={item.claim} finding={{ job, index }} onStart={refresh} />
       )}
-      {!item.unverified && !receipt && (
+      {saving && !item.unverified && !receipt && (
         <Fold summary={t("dialogue.actions")} level={4} className="cat-finding__actions">
           <div className="cat-finding__form">
             <textarea
@@ -149,7 +183,7 @@ function FindingCard({
                 size="sm"
                 variant="outline"
                 isDisabled={item.research || preview.isPending || item.evidence[source]?.field !== "body"}
-                onPress={() => preview.mutate("edit")}
+                onPress={() => preview.mutate({ mode: "edit" })}
               >
                 {t("dialogue.edit")}
               </Button>
@@ -157,30 +191,59 @@ function FindingCard({
                 size="sm"
                 variant="outline"
                 isDisabled={preview.isPending}
-                onPress={() => preview.mutate("create")}
+                onPress={() => preview.mutate({ mode: "create" })}
               >
                 {t("dialogue.create")}
               </Button>
             </div>
             {offer && (
               <div className="cat-finding__offer">
-                {(offerKind || offer.author) && (
-                  <p className="muted">
-                    {[
-                      offerKind,
-                      offer.author && stepName(t, offer.author),
-                      offer.author?.model,
-                      offer.dependencies.length
-                        ? t("dialogue.finding_basis", { count: offer.dependencies.length })
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
+                <p className="muted">
+                  {[
+                    offerKind,
+                    offer.author && stepName(t, offer.author),
+                    offer.author?.model,
+                    offer.destination_name,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                {offer.kinds && offer.kinds.length > 1 && (
+                  <Select
+                    label={t("dialogue.record_kind")}
+                    value={offer.record_kind ?? "note"}
+                    disabled={preview.isPending}
+                    onChange={(v) => chooseKind(v as RecordKind)}
+                  >
+                    {offer.kinds.map((k) => (
+                      <option key={k} value={k}>
+                        {t(`dialogue.record_kinds.${k}`)}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+                {offer.links && offer.links.length > 0 && (
+                  <ul className="cat-finding__links" aria-label={t("dialogue.finding_links")}>
+                    {offer.links.map((link) => (
+                      <li key={link.ref}>
+                        <Check
+                          checked={link.kept}
+                          disabled={preview.isPending}
+                          onChange={(keep) => toggleLink(link.ref, keep)}
+                        >
+                          {link.title || t("dialogue.record")}
+                        </Check>
+                      </li>
+                    ))}
+                  </ul>
                 )}
                 {offer.before && <del>{offer.before}</del>}
                 <ins>{offer.after}</ins>
-                <Button size="sm" isDisabled={confirm.isPending} onPress={() => confirm.mutate()}>
+                <Button
+                  size="sm"
+                  isDisabled={confirm.isPending || preview.isPending}
+                  onPress={() => confirm.mutate()}
+                >
                   {t("dialogue.confirm")}
                 </Button>
               </div>
@@ -228,12 +291,24 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
     job.steps.find(
       (s) =>
         s.state === "completed" &&
-        (s.role === "dialectician" || s.step === "specialist" || s.step === "ontologist"),
+        (s.role === "dialectician" ||
+          s.step === "specialist" ||
+          s.step === "answer" ||
+          s.step === "ontologist"),
     );
-  const result = last?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
+  // one model answered by itself (a single step or one specialist): its own checked quotes, no saving
+  const single = !reviewed && (last?.step === "answer" || last?.step === "specialist");
   // /ontology in plain words: the ontologist's proposal in the wizard's preview
   const proposal = job.steps.find((s) => s.step === "ontologist" && s.state === "completed")?.result as
     | OntologyAnswer
+    | undefined;
+  const result = last?.result as
+    | {
+        findings?: Finding[];
+        sources?: Source[];
+        read?: { name: string; pages: number; total: number; cut?: boolean }[];
+        cut?: number;
+      }
     | undefined;
   const cited = result?.findings?.some((f) => f.citations?.length);
   return (
@@ -288,16 +363,38 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
           ))}
       {proposal && <OntologyProposal answer={proposal} />}
       {result?.sources && <Sources items={result.sources} />}
+      {/* each file read in part, cut inside a page or without text: its name and how much the model got */}
+      {result?.read?.map(
+        (r, i) =>
+          (r.pages < r.total || r.total === 0 || r.cut) && (
+            <p key={JSON.stringify([i, r])} className="muted">
+              {[
+                r.name,
+                r.total === 0
+                  ? t("source.verdict.no_text")
+                  : r.pages < r.total
+                    ? t("dialogue.pages_read", { read: r.pages, total: r.total })
+                    : t("dialogue.pages_cut"),
+              ]
+                .filter(Boolean)
+                .join(": ")}
+            </p>
+          ),
+      )}
+      {!!result?.cut && <p className="muted">{t("dialogue.records_cut", { count: result.cut })}</p>}
       {result?.findings?.map((item, i) => (
         <FindingCard
           key={JSON.stringify([i, item])}
-          item={reviewed ? item : { ...item, unverified: true }}
+          item={reviewed || single ? item : { ...item, unverified: true }}
+          saving={!single}
           index={i}
           job={job.id}
           thread={thread}
           refresh={refresh}
         />
       ))}
+      {/* an answer of one model cannot be saved: the line says how to get one that can */}
+      {single && !!result?.findings?.length && <p className="muted">{t("dialogue.single_save")}</p>}
       <ResourceDecision job={job} refresh={refresh} />
     </>
   );
@@ -324,7 +421,9 @@ export function DialogueHistory({
     onSuccess: (result) =>
       launchContext(
         owner,
-        result.sources.map((source) => ({ kind: "source", source })),
+        previewEntries(result).map((entry) =>
+          entry.kind === "source" ? { ...entry, wholeAtom: undefined } : entry,
+        ),
       ),
   });
   const history = useQuery({

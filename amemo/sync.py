@@ -25,6 +25,7 @@ import http.client
 import json
 import logging
 import re
+import threading
 import uuid
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -223,9 +224,15 @@ def local_writes(conn: psycopg.Connection, remote: "Remote | None" = None) -> It
         with conn.transaction():
             conn.execute("SELECT set_config('amemo.sync', 'local', true)")
             yield
+        WAKE.set()                 # an own write waits for the exchange: the loop of the service goes soon
     finally:
         if token is not None:
             objects.TEAM_OBJECTS.reset(token)
+
+
+# an own write into a connected crystal wakes the exchange loop of the service (amemo/service/app.py), so a new
+# record goes out within seconds, not at the next 30-second turn (audit exchange-after-own-write)
+WAKE = threading.Event()
 
 
 @contextlib.contextmanager
@@ -491,6 +498,95 @@ def _order(docs: list[dict]) -> list[dict]:
                                        d.get("n") if isinstance(d.get("n"), int) else 0))
 
 
+class _Page:
+    """What one statement per kind knows about the rows a page names (the first read brings thousands of new
+    records): records of the crystal with these wire ids, ids taken in atom and atom_revision, revisions of the
+    crystal, log rows, own records with these ids. Kept up to date with what the page writes; dropped (ok = False)
+    when a savepoint rolls back, and then every question goes to the base as before."""
+
+    def __init__(self, conn, crystal, docs):
+        recs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "record"} - {None}
+        revs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "revision"} - {None}
+        # records a revision of the page names, also those made by an earlier page (a first read brings a record and
+        # its revision on different pages)
+        named = recs | ({_safe_uuid(d.get("record")) for d in docs if d.get("type") == "revision"} - {None})
+        logs = {(t, _safe_uuid(x.get("id"))) for d in docs if d.get("type") == "record"
+                for t in ("status_log", "folder_log") for x in (d.get(t) or []) if isinstance(x, dict)}
+        logs = {(t, i) for t, i in logs if i is not None}
+        self.ok = bool(recs)
+        self.new_records: set = set()
+        self.new_revs: dict = {}
+        self.new_ns: set = set()
+        self.absent: set = set()
+        self.atom_taken: set = set()
+        self.rev_crystal: set = set()
+        self.rev_taken: set = set()
+        self.logs: dict = {}
+        self.scope: set = set()           # existing records whose revisions the page read (see below)
+        self.own: dict = {}
+        self.waiting: set = set()
+        self.local: dict = {}             # wire id → local row of the crystal, for every record the page names
+        self.known_seq: dict = {}         # local row → its sync_known seq (None: a row without seq), until written
+        self.unknown: set = set()         # local rows with no sync_known row, until written
+        self.used_ns: set = set()         # (record, n) of every revision of these records
+        self.max_n: dict = {}             # record → its greatest n
+        if not self.ok:
+            return
+        ids = list(recs)
+        self.local = dict(conn.execute("SELECT coalesce(origin, id), id FROM atom WHERE crystal = %s "
+                                       "AND coalesce(origin, id) = ANY(%s)", (crystal, list(named))).fetchall())
+        found = set(self.local)
+        self.absent = recs - found
+        if self.local:
+            # what a record or revision of an existing record asks one by one, asked once: known refs and their
+            # positions, the revisions and numbers in use (the same answers, kept up to date as the page writes)
+            existing = list(self.local.values())
+            known = dict(conn.execute("SELECT ref, seq FROM sync_known WHERE ref = ANY(%s)", (existing,)).fetchall())
+            self.known_seq = known
+            self.unknown = set(existing) - set(known)
+            for atom, wire, local, n, origin_n, confirmed in conn.execute(
+                    "SELECT r.atom_id, coalesce(r.origin, r.id), r.id, r.n, coalesce(r.origin_n, r.n), "
+                    "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
+                    "FROM atom_revision r WHERE r.atom_id = ANY(%s)", (existing,)).fetchall():
+                self.new_revs[(atom, wire)] = local
+                self.used_ns.add((atom, n))
+                self.max_n[atom] = max(self.max_n.get(atom, 0), n)
+                if confirmed:
+                    self.new_ns.add((atom, origin_n))
+            self.scope = set(existing)
+        self.atom_taken = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s)", (ids,)).fetchall()}
+        from .versions.store import PERSONAL_CRYSTAL
+        # own records with these wire ids, at home (the rule of _Apply._pair, exchange-r4-6)
+        for mine, wire in conn.execute(
+                "SELECT a.id, w.w FROM unnest(%s::uuid[]) w(w) JOIN atom a ON a.id = w.w OR a.origin = w.w "
+                f"JOIN crystal cr ON cr.id = a.crystal WHERE {PERSONAL_CRYSTAL} ORDER BY a.id", (ids,)).fetchall():
+            self.own.setdefault(wire, []).append(mine)
+        self.waiting = {r[0] for r in conn.execute(
+            "SELECT wire FROM version_pair WHERE crystal = %s AND cloud IS NULL AND wire = ANY(%s)",
+            (crystal, ids)).fetchall()}
+        if revs:
+            self.rev_crystal = {r[0] for r in conn.execute(
+                "SELECT coalesce(r.origin, r.id) FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                "WHERE a.crystal = %s AND coalesce(r.origin, r.id) = ANY(%s)", (crystal, list(revs))).fetchall()}
+            self.rev_taken = {r[0] for r in conn.execute("SELECT id FROM atom_revision WHERE id = ANY(%s)",
+                                                         (list(revs),)).fetchall()}
+        for table in ("status_log", "folder_log"):
+            wanted = [i for t, i in logs if t == table]
+            if wanted:
+                have = dict(conn.execute(f"SELECT id, record_id FROM {table} WHERE id = ANY(%s)",
+                                         (wanted,)).fetchall())
+                self.logs.update({(table, i): have.get(i) for i in wanted})
+
+    def created(self, wire, local) -> None:
+        self.new_records.add(local)
+        self.local[wire] = local
+        self.absent.discard(wire)
+        self.atom_taken.add(local)
+
+    def drop(self) -> None:
+        self.ok = False
+
+
 class _Apply:
     """Применение документов одной порции в транзакции вызывающего (amemo.sync = 'apply')."""
 
@@ -509,6 +605,12 @@ class _Apply:
         from .sync_ids import Ids
         self.ids = Ids(conn, remote.id, remote.crystal)     # wire ids of the server ↔ local rows of this crystal
         self._fresh: dict[tuple, uuid.UUID] = {}
+        self._agent_cache: dict[tuple, str] = {}
+        self.page = _Page(conn, remote.crystal, docs)       # what one statement per page knows (first read)
+        for wire, local in self.page.local.items():
+            self.ids._records_in[wire] = local
+            self.ids._records_out[local] = wire
+        self.deferred: dict | None = None    # records to project at the end of the page's one savepoint
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
 
@@ -526,6 +628,12 @@ class _Apply:
         return local
 
     def _local_agent(self, server_agent, uid):
+        key = (server_agent, uid)
+        if key not in self._agent_cache:
+            self._agent_cache[key] = self._name_agent(server_agent, uid)
+        return self._agent_cache[key]
+
+    def _name_agent(self, server_agent, uid):
         local = server_agent
         if server_agent.startswith("person:"):
             own = self.conn.execute("SELECT agent FROM person WHERE uid = %s", (uid,)).fetchone() if uid else None
@@ -545,6 +653,7 @@ class _Apply:
         return local
 
     def person(self, d: dict) -> None:
+        self._agent_cache.clear()
         # only a person without a name, or one this crystal's server named, takes the server's name (privacy-9)
         self.conn.execute("INSERT INTO person (uid, name, named_by) VALUES (%(u)s, %(n)s, CASE WHEN %(n)s::text IS "
                           "NOT NULL THEN %(c)s::uuid END) ON CONFLICT (uid) DO UPDATE SET name = EXCLUDED.name, "
@@ -603,7 +712,11 @@ class _Apply:
         """A row of this crystal with this id that was moved in from a personal crystal (publish) and that the server
         never accepted goes back to that crystal (plan, part 2 (g)): the server already holds a record with this id,
         so the cloud row is inserted beside it. Its text and history stay as they were."""
-        if self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
+        page = self.page
+        if page.ok and local in page.known_seq:     # the page read sync_known of its records
+            return False
+        if not (page.ok and local in page.unknown) and \
+                self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
             return False
         source = self.conn.execute(
             "SELECT l.source FROM crystal_log l WHERE l.atom_id = %s AND l.action IN ('move', 'merge') "
@@ -640,13 +753,16 @@ class _Apply:
         (exchange-r4-6); the next settle joins them when it comes home. A pair waiting for another wire id is not
         filled with this row (exchange-r4-5): its answers belong to another record."""
         from .versions.store import PERSONAL_CRYSTAL
-        self.conn.execute(
-            "UPDATE version_pair p SET cloud = %(cloud)s FROM atom a JOIN crystal cr ON cr.id = a.crystal "
-            f"WHERE p.crystal = %(c)s AND p.wire = %(w)s AND p.cloud IS NULL AND a.id = p.mine AND {PERSONAL_CRYSTAL}",
-            {"cloud": cloud, "c": self.remote.crystal, "w": wire})
-        for (mine,) in self.conn.execute(
+        page = self.page
+        if not page.ok or wire in page.waiting:      # the page read which wire ids have a pair waiting here
+            self.conn.execute(
+                "UPDATE version_pair p SET cloud = %(cloud)s FROM atom a JOIN crystal cr ON cr.id = a.crystal "
+                f"WHERE p.crystal = %(c)s AND p.wire = %(w)s AND p.cloud IS NULL AND a.id = p.mine AND "
+                f"{PERSONAL_CRYSTAL}", {"cloud": cloud, "c": self.remote.crystal, "w": wire})
+        mines = [(x,) for x in page.own.get(wire, []) if x != cloud] if page.ok else self.conn.execute(
                 "SELECT a.id FROM atom a JOIN crystal cr ON cr.id = a.crystal WHERE (a.id = %(w)s OR a.origin = %(w)s) "
-                f"AND a.id <> %(cloud)s AND {PERSONAL_CRYSTAL} ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall():
+                f"AND a.id <> %(cloud)s AND {PERSONAL_CRYSTAL} ORDER BY a.id", {"w": wire, "cloud": cloud}).fetchall()
+        for (mine,) in mines:
             self.conn.execute(
                 "INSERT INTO version_pair (id, mine, crystal, wire, cloud, found) VALUES (%s, %s, %s, %s, %s, %s) "
                 "ON CONFLICT (mine, crystal) DO UPDATE SET cloud = EXCLUDED.cloud WHERE version_pair.cloud IS NULL "
@@ -654,22 +770,30 @@ class _Apply:
 
     def record(self, d: dict) -> None:
         wire = _uuid(d["id"], "record.id")
-        local = self.ids.record(wire)
+        page = self.page
+        local = None if page.ok and wire in page.absent else self.ids.record(wire)
         moved = local is not None and self._move_back(local)
         if moved:
             local = None
+            page.drop()                          # an own record moved home: what the page read is not true now
         if local is None:
-            local, origin = self.ids.new_record(wire)
+            local, origin = self.ids.new_record(wire, taken=(wire in page.atom_taken) if page.ok else None)
             self.conn.execute("INSERT INTO atom (id, kind, status, created_at, status_changed_at, folder, crystal, origin) "
                               "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
                               (local, d["kind"], d["status"], d["created_at"], d["status_changed_at"],
                                d.get("folder"), self.remote.crystal, origin))
+            page.created(wire, local)
             self._pair(wire, local, "publish" if moved else "id")
         else:
             # документ, пришедший с журнала раньше уже применённого (отложенный и применённый позже), не возвращает
             # прежние статус и папку. Порядок — по отметке журнала сервера; время сервера с часами устройства не
             # сравнивается (у устройства с часами впереди иначе не дошёл бы ни один статус сервера)
-            stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (local,)).fetchone()
+            if page.ok and local in page.known_seq:
+                stored = (page.known_seq[local],)
+            elif page.ok and local in page.unknown:
+                stored = None
+            else:
+                stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (local,)).fetchone()
             # позиция дальше отметки копии — из другого (прежнего) журнала: она ничего не упорядочивает
             if stored is not None and stored[0] is not None and stored[0] > (self.page_next or 0):
                 stored = None
@@ -697,8 +821,14 @@ class _Apply:
         when it is free; a row with that id that belongs to another record (an own record with the same history)
         does not swallow the cloud row: it gets a new id, and is recognised again by (record, value, time)."""
         wire = _uuid(s.get("id"), f"{table}.id")
-        row = self.conn.execute(f"SELECT record_id FROM {table} WHERE id = %s", (wire,)).fetchone()
+        page = self.page
+        if page.ok and local in page.new_records and (table, wire) in page.logs:
+            row = (page.logs[(table, wire)],) if page.logs[(table, wire)] is not None else None
+        else:
+            row = self.conn.execute(f"SELECT record_id FROM {table} WHERE id = %s", (wire,)).fetchone()
         if row is None:
+            if page.ok:
+                page.logs[(table, wire)] = local          # the caller writes it now
             return wire
         if row[0] == local:
             return None
@@ -711,6 +841,8 @@ class _Apply:
 
     def known(self, ref, kind: str) -> None:
         # позиция из прежнего журнала (дальше отметки этой порции) заменяется, а не берётся наибольшей
+        self.page.known_seq.pop(ref, None)         # written now: the page asks the base again
+        self.page.unknown.discard(ref)
         self.conn.execute("INSERT INTO sync_known (ref, remote, kind, seq) VALUES (%s, %s, %s, %s) "
                           "ON CONFLICT (ref) DO UPDATE SET confirmed = true, seq = CASE "
                           "WHEN sync_known.seq IS NULL OR sync_known.seq > %s THEN EXCLUDED.seq "
@@ -736,10 +868,15 @@ class _Apply:
         record_id = self.ids.record(d["record"])
         if record_id is None:
             raise SyncError(f"revision {wire}: its record {d['record']} is not here")
-        local = self.ids.revision(record_id, wire)
-        if local is None and self.conn.execute(
+        page = self.page
+        # a record made by this page has only the revisions this page wrote, and the revisions of an existing record
+        # the page names were read when the page began: what one statement per page read answers the questions below
+        # without a statement each (the same answers)
+        fast = page.ok and (record_id in page.new_records or record_id in page.scope)
+        local = page.new_revs.get((record_id, wire)) if fast else self.ids.revision(record_id, wire)
+        if local is None and (wire in page.rev_crystal if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
-                "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone():
+                "AND coalesce(r.origin, r.id) = %s", (self.remote.crystal, wire)).fetchone()):
             raise SyncError(f"the revision {wire} differs here: the batch is not applied")
         if local is not None:
             have = self.conn.execute("SELECT coalesce(origin_n, n), payload, content_hash, origin_hash, review_state "
@@ -753,9 +890,10 @@ class _Apply:
                 self.project(record_id)
             self._credit(d, local)
             self.known(local, "revision")
+            page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
             return
         # the server's number held by another revision the server confirmed: two histories — not applied
-        if self.conn.execute(
+        if ((record_id, d["n"]) in page.new_ns) if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN sync_known k ON k.ref = r.id AND k.confirmed "
                 "WHERE r.atom_id = %s AND coalesce(r.origin_n, r.n) = %s", (record_id, d["n"])).fetchone():
             raise SyncError(f"the record {d['record']} has another revision {d['n']} here: the batch is not applied")
@@ -763,12 +901,19 @@ class _Apply:
         # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
         # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас»
         n, origin_n = d["n"], None
-        if self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
-                             (record_id, d["n"])).fetchone():
-            n = self.conn.execute("SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s",
-                                  (record_id,)).fetchone()[0]
+        if ((record_id, d["n"]) in page.used_ns) if fast else self.conn.execute(
+                "SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s", (record_id, d["n"])).fetchone():
+            n = page.max_n[record_id] + 1 if fast else self.conn.execute(
+                "SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
             origin_n = d["n"]
-        local, origin = self.ids.fresh("atom_revision", wire)
+        local, origin = self.ids.fresh("atom_revision", wire,
+                                       taken=(wire in page.rev_taken) if fast else None)
+        page.new_revs[(record_id, wire)] = local
+        page.new_ns.add((record_id, d["n"]))             # coalesce(origin_n, n) of the revision written below
+        page.used_ns.add((record_id, n))
+        page.max_n[record_id] = max(page.max_n.get(record_id, 0), n)
+        page.rev_crystal.add(wire)
+        page.rev_taken.add(local)
         body = self.ids.body_in(d["payload"])
         content_hash = d["content_hash"] if body == d["payload"] else canon.content_hash(body)
         parents = d.get("parents")
@@ -809,11 +954,28 @@ class _Apply:
         self.project(record_id)
         self.known(local, "revision")
 
-    def project(self, record_id: uuid.UUID) -> None:
+    def project_all(self, record_ids: list) -> None:
+        """project(quick=True) of every record of a page at once: the same rows, read for all of them together
+        (records._refresh_many, search.refresh_records); a taken key fails the page as before."""
+        from . import search
+        records._refresh_many(self.conn, "atom", record_ids)
+        search.refresh_records(self.conn, "atom", record_ids)
+
+    def project(self, record_id: uuid.UUID, *, quick: bool = False) -> None:
         """Проекции записи из её текущей ревизии (ключ, вид, редакция, поиск). Ключ, который в кристалле занят
         неотправленной записью, снимается с неё (её тело не меняется; сервер её с этим ключом всё равно не примет);
-        занят записью, которую сервер знает, — порция не применяется."""
+        занят записью, которую сервер знает, — порция не применяется. Inside
+        the one savepoint of a page (deferred is a dict) the record is only noted and projected once at the end of
+        the page; quick — without a savepoint of its own: a taken key fails the page, which is then applied document
+        by document as before."""
         from . import search
+        if self.deferred is not None:
+            self.deferred[record_id] = None
+            return
+        if quick:
+            records._refresh(self.conn, "atom", record_id)
+            search.refresh_record(self.conn, "atom", record_id)
+            return
         for _ in range(2):
             try:
                 with self.conn.transaction():
@@ -1018,28 +1180,7 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         work = _Apply(conn, remote, [d for d, _ in everything])
         work.page_next = seq
         applied = 0
-        for d, pid in everything:
-            try:
-                _check_doc(d, remote, inside, objects_)
-                work.seq = seq_of[pid] if pid is not None else seq
-                with conn.transaction():
-                    getattr(work, d["type"])(d)
-                applied += 1
-                if pid is not None:
-                    conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
-            except APPLY_ERRORS as e:
-                work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
-                work.ids.forget()                    # and the local ids chosen there (exchange-13)
-                if d["type"] == "record":
-                    inside.discard(_safe_uuid(d.get("id")))
-                if d["type"] == "object":
-                    objects_.discard(_safe_uuid(d.get("id")))
-                reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e) or type(e).__name__
-                if pid is not None:
-                    conn.execute("UPDATE sync_parked SET reason = %s, attempts = attempts + 1 WHERE id = %s",
-                                 (reason[:2000], pid))
-                else:
-                    _park(conn, remote, d, reason, seq)
+        applied = _apply_docs(conn, remote, work, everything, seq, seq_of, inside, objects_)
         count = conn.execute("SELECT count(*) FROM sync_parked WHERE remote = %s", (remote.id,)).fetchone()[0]
         if count > PARKED_MAX:
             raise SyncError(f"{count} documents of the server could not be applied (more than {PARKED_MAX}): the "
@@ -1056,6 +1197,65 @@ def apply_batch(conn: psycopg.Connection, remote: Remote, batch: dict, *, retry_
         settle(conn, remote)
     remote.cursor = batch["next"]
     remote.cursor_mark = batch.get("mark") or remote.cursor_mark
+    return applied
+
+
+def _apply_docs(conn, remote: Remote, work: "_Apply", everything, seq, seq_of, inside, objects_) -> int:
+    """The documents of one page (apply_batch), each in its own savepoint; a document that cannot be applied is
+    parked. Return how many were applied.
+
+    A page of new documents (nothing parked among them) is tried first in one savepoint: almost always every
+    document applies, and one savepoint is one wait instead of one per document. Any failure rolls the whole try back
+    and the page is applied again document by document, as before, so what is parked is the same."""
+    if len(everything) > 1 and all(pid is None for _, pid in everything):
+        try:
+            # pipeline mode only for the page's one savepoint: a statement whose result is not read does not wait
+            # for its answer, and any error fails the whole try. The road document by document below runs without
+            # it, as before: there the answer of a statement must be read where it is written (records._refresh
+            # turns a taken key into RecordError, which _Apply.project answers by freeing an unsent holder)
+            with conn.pipeline(), conn.transaction():
+                # the projections of a record (key, kind, edition, search) once at the end of the page, not after
+                # each of its revisions, and without a savepoint of their own: any failure falls back as below
+                work.deferred = {}
+                for d, _ in everything:
+                    _check_doc(d, remote, inside, objects_)
+                    work.seq = seq
+                    getattr(work, d["type"])(d)
+                deferred, work.deferred = work.deferred, None
+                work.project_all(list(deferred))
+            return len(everything)
+        except APPLY_ERRORS:
+            work.deferred = None
+            work.agents.clear()
+            work._agent_cache.clear()
+            work._fresh.clear()
+            work.ids.forget()
+            work.page.drop()
+    applied = 0
+    for d, pid in everything:
+        try:
+            _check_doc(d, remote, inside, objects_)
+            work.seq = seq_of[pid] if pid is not None else seq
+            with conn.transaction():
+                getattr(work, d["type"])(d)
+            applied += 1
+            if pid is not None:
+                conn.execute("DELETE FROM sync_parked WHERE id = %s", (pid,))
+        except APPLY_ERRORS as e:
+            work.agents.clear()                  # агенты, вставленные в откаченной точке сохранения
+            work._agent_cache.clear()
+            work.page.drop()                     # what the page knew may name rows of the rolled back savepoint
+            work.ids.forget()                    # and the local ids chosen there (exchange-13)
+            if d["type"] == "record":
+                inside.discard(_safe_uuid(d.get("id")))
+            if d["type"] == "object":
+                objects_.discard(_safe_uuid(d.get("id")))
+            reason = getattr(getattr(e, "diag", None), "message_primary", None) or str(e) or type(e).__name__
+            if pid is not None:
+                conn.execute("UPDATE sync_parked SET reason = %s, attempts = attempts + 1 WHERE id = %s",
+                             (reason[:2000], pid))
+            else:
+                _park(conn, remote, d, reason, seq)
     return applied
 
 
@@ -1870,6 +2070,8 @@ def forward(conn: psycopg.Connection, remote: Remote, method: str, path: str, bo
         problem = answer.json() if answer.body else {}
         problem = problem if isinstance(problem, dict) else {}
         extra = ids.inward({k: v for k, v in problem.items() if k not in ("type", "title", "status", "code", "detail")})
+        if answer.status == 403:
+            extra["server"] = remote.name       # the refusal is the server's (a role there), not of this app
         raise SyncError(str(problem.get("detail") or err), state=err.state,
                         code=problem.get("code") or err.code, status=answer.status, extra=extra)
     result = ids.inward(answer.json())
@@ -2952,6 +3154,12 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     from .sync_ids import held
     start = [records.resolve(conn, ref)[1] for ref in refs]
     _refuse_paired_elsewhere(conn, remote.crystal, start)
+    there = sorted(held(conn, remote.crystal, set(start)), key=str)
+    if there:
+        # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
+        raise SyncError(f"the crystal {name} already has a version of {', '.join(f'atm:{a}' for a in there[:5])}: "
+                        "compare the versions and send yours instead of publishing", code="version_there",
+                        status=409)
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",

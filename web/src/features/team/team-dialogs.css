@@ -424,3 +424,49 @@
   color: var(--muted);
   cursor: default;
 }
+
+/* What leaves for the server, record by record (the publish window) */
+.teamout {
+  display: grid;
+  gap: var(--s-sm);
+  max-height: 40vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.teamout__item {
+  display: grid;
+  gap: var(--s-2xs);
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+}
+.teamout__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.teamout__fields {
+  display: grid;
+  gap: var(--s-2xs);
+  margin: 0;
+  font-size: var(--t-label);
+}
+.teamout__fields dt {
+  color: var(--muted);
+  font-size: var(--t-meta);
+}
+.teamout__fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.teamout__list ul {
+  margin: var(--s-2xs) 0 0;
+  padding-left: var(--s-md);
+  font-size: var(--t-label);
+}
+.teamout__url {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

@@ -1,4 +1,5 @@
-// Settings, Profile: «Имя» and «Мой id» (review of PR 230: C9, C10, C13, C14, M11, M12, M26, M28).
+// Settings, Profile: «Имя» (review of PR 230: C9, C10, C13, M11, M12). «Мой id» and «Личный ключ» —
+// identity/Identity.test.tsx.
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
@@ -83,68 +84,4 @@ test("with a token on a shared service the owner's person is not the reader's: b
     "Борис",
   );
   expect(db.person.name).toBe("anna");
-});
-
-test("«Это я на другой машине»: Enter only asks, the question names the current id, another person's id is refused", async () => {
-  asLocal();
-  const user = userEvent.setup();
-  const region = await profile();
-  const current = db.person.uid;
-  expect(await within(region).findByText(current)).toBeInTheDocument();
-  await user.click(within(region).getByRole("button", { name: "Это я на другой машине" }));
-  const form = within(region).getByRole("form", { name: "Это я на другой машине" });
-  const field = within(form).getByRole("textbox", { name: "id с другой машины" });
-  expect(field).toHaveFocus();
-  await user.type(field, "anna");
-  expect(within(form).getByRole("alert")).toHaveTextContent("Это не id");
-  await user.clear(field);
-  await user.type(field, "0193b000-0000-7000-8000-0000000000b0{Enter}{Enter}");
-  expect(within(form).getByText(new RegExp(`Сейчас: ${current}`))).toBeInTheDocument();
-  expect(db.person.uid).toBe(current);
-  await user.click(within(form).getByRole("button", { name: "Заменить id" }));
-  expect(await within(form).findByText("Этот id здесь принадлежит другому человеку.")).toBeInTheDocument();
-  const mine = "0193c111-0000-7000-8000-0000000000c1";
-  await user.clear(field);
-  await user.type(field, `${mine}{Enter}`);
-  await user.click(within(form).getByRole("button", { name: "Заменить id" }));
-  await vi.waitFor(() => expect(db.person.uid).toBe(mine));
-  expect(await within(region).findByText(mine)).toBeInTheDocument();
-  expect(within(region).getByText(/Готово: здесь вы тот же человек/)).toBeInTheDocument();
-});
-
-test("a cloud crystal that knows another id is named, with what to do", async () => {
-  asLocal();
-  server.use(
-    http.post("*/api/v1/identity/adopt", () =>
-      HttpResponse.json(
-        { type: "about:blank", title: "x", status: 409, code: "identity_remote", crystals: ["Проект"] },
-        { status: 409, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
-  );
-  const user = userEvent.setup();
-  const region = await profile();
-  await within(region).findByText(db.person.uid);
-  await user.click(within(region).getByRole("button", { name: "Это я на другой машине" }));
-  const form = within(region).getByRole("form", { name: "Это я на другой машине" });
-  await user.type(within(form).getByRole("textbox"), "0193c111-0000-7000-8000-0000000000c2{Enter}");
-  await user.click(within(form).getByRole("button", { name: "Заменить id" }));
-  expect(await within(form).findByRole("alert")).toHaveTextContent(
-    "Сначала отключите «Проект». Вернуться можно только по новому приглашению.",
-  );
-});
-
-test("an id that cannot be read says why and offers a retry", async () => {
-  asLocal();
-  server.use(
-    http.get("*/api/v1/identity", () =>
-      HttpResponse.json(
-        { type: "about:blank", title: "x", status: 503, code: "db_unavailable" },
-        { status: 503, headers: { "content-type": "application/problem+json" } },
-      ),
-    ),
-  );
-  const region = await profile();
-  const row = await within(region).findByRole("alert");
-  expect(within(row).getByRole("button", { name: "Повторить" })).toBeInTheDocument();
 });

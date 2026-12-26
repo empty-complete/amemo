@@ -1,8 +1,8 @@
 """Pin definition and style at admission; verify the live assignment at every execution boundary."""
 
-from dataclasses import asdict, replace
+from dataclasses import replace
 
-from .. import orchestrator, tariffs
+from .. import orchestrator
 
 from ..builtins import ROLES
 from ..dispatch import Connection, Refused, Step, StepType
@@ -15,20 +15,29 @@ def register(runtime):
     protocol = (
         "Use only the supplied data. Return JSON with a findings array. For each finding include "
         "kind, claim, status, limitations, alternative, action and evidence. A citation uses the exact "
-        "atom, revision, field, language, quote and absolute Unicode start and end offsets."
+        "atom, revision, field, language, quote and absolute Unicode start and end offsets.\n"
+        + orchestrator.PROTOCOL_FILES
     )
     runtime.register_step("team_specialist", StepType("analyst", protocol, frozenset(), original.handle))
     runtime.dynamic_connections["team_specialist"] = runtime.dynamic_connections["dialectician"]
 
     def resolve(conn, owner, context):
         snap = orchestrator.resolve(conn, owner, context, allow_empty=True)
-        choices = runtime.dynamic_connections["team_specialist"](conn)
-        snap["revision"].update(tariff=tariffs.VERSION, connections=[asdict(c) for c in choices])
-        return snap
+        # the role's own instructions come on top of the protocol: room for them is kept as for a long one
+        return orchestrator.fitted(conn, owner, snap, runtime.dynamic_connections["team_specialist"](conn),
+                                   [runtime.steps["team_specialist"].instruction + " " * ROLE_TEXT])
 
     runtime.register_dialogue_intent(
         "specialist", lambda snap: [Step("specialist", "team_specialist")], resolve=resolve
     )
+
+
+ROLE_TEXT = 4000    # bytes kept for the own instructions of a role (its prompt) on an API key
+
+# the roles of the comparison answer through compare; these built-in roles are inner steps of research and of the
+# ontology wizard and have no answer of their own to a person: «$» does not offer them
+COMPARING = frozenset({"catalyst", "dialectician", "reviewer"})
+INNER = frozenset({"researcher", "ontologist"})
 
 
 def filter_inputs(role, inputs):
@@ -66,9 +75,17 @@ def pin(conn, runtime, owner, context, intent, snap):
     }
     snap["team"] = dict(style=style, instructions=instructions)
     if intent == "specialist":
-        if len(ids) != 1 or ids[0] in ROLES:
+        if len(ids) != 1 or ids[0] in COMPARING:
             raise Refused("one_custom_role_required")
         key = ids[0]
+        if key in ROLES:
+            # a built-in role answers with its factory instructions on the connections of the team (no own binding)
+            if key in INNER or key not in registry.factory():
+                raise Refused("role_unavailable", 409)
+            role = {**registry.factory()[key], "sources": ["selection", "draft", "document"], "tools": []}
+            snap["team"].update(role=role, binding=None, tools=[])
+            snap["team"]["labels"] = {r: v["alias"] for r, v in registry.role_states(conn, owner).items() if v["alias"]}
+            return
         record = conn.execute(
             "SELECT archived,connection_id,definition,job_id,expires_at<=now(),read_selected FROM catalyst_role_state "
             "WHERE owner=%s AND role_id=%s FOR UPDATE",
@@ -106,7 +123,8 @@ def definition(step, kind, snap):
         candidates = [
             Connection(**c)
             for c in pool
-            if "|".join(c[k] or "" for k in ("id", "client", "model", "effort")) == team["binding"]
+            if team["binding"] is None
+            or "|".join(c[k] or "" for k in ("id", "client", "model", "effort")) == team["binding"]
         ]
         if candidates and role["effort"] != "inherit" and candidates[0].effort != role["effort"]:
             raise Refused("effort_unavailable", 409)
@@ -142,7 +160,7 @@ def check_roles(conn, owner, plan, snap, job=None):
         ).fetchone()
         if row and (row[0] or row[3] or (row[2] is not None and str(row[2]) != str(job))):
             raise Refused("role_unavailable", 409)
-        if "role" in snap.get("team", {}) and (
+        if "role" in snap.get("team", {}) and snap["team"]["binding"] is not None and (
             not row or row[1] != snap["team"]["binding"] or (snap["team"].get("tools") and not row[4])
         ):
             raise Refused("local_assignment_changed", 403)
