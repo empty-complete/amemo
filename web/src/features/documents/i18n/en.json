@@ -256,6 +256,11 @@
     },
     "selected_few": "{{count}} selected",
     "selected_many": "{{count}} selected",
+    "highlights": {
+      "count": "Highlights: {{count}}",
+      "failed": "Zotero gave no highlights.",
+      "record": "Record"
+    },
     "parts": {
       "pages": "Pages"
     }
