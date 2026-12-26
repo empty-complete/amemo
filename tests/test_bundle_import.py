@@ -798,9 +798,9 @@ def test_new_version_between_objects_and_write_gives_source_changed(pg, pg2, mon
 @pytest.fixture
 def pg3(request, pg):
     """Третья чистая схема на том же сервере — база, куда та же подборка вливается без сбоя (для сравнения)."""
-    from conftest import _schema
+    from conftest import third_schema
 
-    with _schema(request.node.callspec.params["pg"]) as conn:
+    with third_schema(request) as conn:
         yield conn
 
 
