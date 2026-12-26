@@ -136,3 +136,19 @@ def test_a_file_put_back_to_its_earlier_bytes_is_found_and_its_next_edit_is_seen
     make_pdf(file, [PAGE + "<p>Добавлены данные за март.</p>"])
     assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 1}
     assert pg.execute("SELECT max(n) FROM object_version WHERE object_id = %s", (v.object_id,)).fetchone()[0] == 3
+
+
+def test_find_binds_every_file_even_when_the_own_check_fails(pg, store, tmp_path, monkeypatch):
+    """witness-programs-5: an error of the own check after the first file ended «Найти» and «Указать» with an error."""
+    a = _add(pg, store, make_pdf(tmp_path / "old" / "a.pdf", ["<p>Первый отчёт об испытаниях.</p>"]))
+    b = _add(pg, store, make_pdf(tmp_path / "old" / "b.pdf", ["<p>Второй отчёт об испытаниях.</p>"]))
+    shutil.move(tmp_path / "old", tmp_path / "new")
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the own check failed")
+    monkeypatch.setattr(moved, "recheck", broken)
+    assert moved.find_folder(pg, store, tmp_path / "new", agent="person:ann") == (2, 2)
+    assert objects.file_state(pg, store, b.object_id, b.n) == "in_place"
+    shutil.move(tmp_path / "new" / "a.pdf", tmp_path / "a.pdf")
+    moved.bind(pg, store, a.object_id, a.n, tmp_path / "a.pdf", agent="person:ann")
+    assert objects.file_state(pg, store, a.object_id, a.n) == "in_place"

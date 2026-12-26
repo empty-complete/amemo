@@ -13,6 +13,7 @@
     отпечаток заново только у изменившихся. {"not_found": 3, "changed": 1}."""
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from datetime import datetime, timezone
@@ -22,6 +23,8 @@ import psycopg
 
 from . import cards, copies, held, objects, places, review, same_text
 from .ocfl_store import ObjectStore
+
+log = logging.getLogger(__name__)
 
 
 class MovedError(ValueError):
@@ -90,7 +93,16 @@ def bind(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
     if held._sha(Path(file)) != digest:
         raise MovedError("the file has other bytes", "other_file")
     _note(conn, object_id, n, Path(file), agent)
-    recheck(conn, store, digest, agent=agent)
+    _recheck_quietly(conn, store, digest, agent=agent)
+
+
+def _recheck_quietly(conn, store, digest: str, *, agent: str) -> None:
+    """The own check after a place is written (witness-programs-5): the place stays and the press answers, whatever
+    the check meets; its failure is written to the log."""
+    try:
+        recheck(conn, store, digest, agent=agent)
+    except Exception:                            # noqa: BLE001 — the file is bound; the check waits for the next one
+        log.warning("the own check after binding a file failed", exc_info=True)
 
 
 def _not_found(conn, store) -> list[tuple]:
@@ -129,7 +141,7 @@ def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
         file = held._search([Path(folder)], name or "", size or 0, digest)
         if file is not None:
             _note(conn, object_id, n, file, agent)
-            recheck(conn, store, digest, agent=agent)
+            _recheck_quietly(conn, store, digest, agent=agent)
             found += 1
     return found, len(missing)
 
