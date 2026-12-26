@@ -40,6 +40,7 @@ tags:
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
   - { name: cloud, description: "Access from cloud chats (amemo/service/http_cloud.py): OAuth for the MCP service of the person's local amemo" }
   - { name: sync, description: "Team crystal synchronisation (amemo/service/http_sync.py): the change log and push of a team server; on a member device, the sync and publish actions of a connected crystal" }
+  - { name: versions, description: "Versions of one record in several crystals (amemo/service/http_versions.py): the joined view, compare, merge, take, keep, own, send, undo and the summary of a crystal; actions only by a person on the member's own amemo" }
 
 paths:
   /catalyst/revision/preview:
@@ -1145,6 +1146,7 @@ paths:
         - { name: cursor, in: query, schema: { type: string } }
         - { $ref: "#/components/parameters/AuthorScope" }
         - { $ref: "#/components/parameters/Crystal" }
+        - { name: versions, in: query, schema: { type: string, enum: [newer, mine_newer, sets_only, look, kept, equal] }, description: "Only my records whose version in a cloud crystal (crystal names the cloud crystal) is in this summary row of GET /crystals/{id}/versions. crystal is required with versions (400 without it); next_cursor is the last record shown, so records that leave the row while paging shift nothing" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RecordList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -2187,6 +2189,9 @@ paths:
                 outcome: { type: string, enum: [confirmed, partial, refuted, uncertain], description: "Человек — confirmed или refuted; модель (только пункты semantic) — любой из четырёх с confidence" }
                 note: { type: string, description: "Скрытое в <private>…</private> вырезается до записи (предупреждения в ответе нет)" }
                 confidence: { type: number, minimum: 0, maximum: 1, description: "Уверенность модели; у решения модели обязательна" }
+                choices: { type: object, additionalProperties: true, description: "Accepting a divergence or a proposed version merges it with the main version (three texts: its base, the main one, the proposal). Where both changed the same place: {place path: own | cloud | both | {write: value}}; own is the main version, cloud the proposal. Without them such a place gives 409 merge_places with places and whole_removes, and nothing is written" }
+                whole: { type: boolean, description: "«Взять целиком»: the text of the proposal whole; key, provenance, confidence and the private mark stay those of the main version. The 409 merge_places answer names what leaves the main text (whole_removes)" }
+                shown: { type: object, required: [main, proposal], additionalProperties: false, description: "The ids of the two texts that were shown (main and proposal of the 409 answer or of the item view), and with choices the digest of the places of that 409 answer; required with choices and whole. If the texts moved since, 409 version_moved with the new places, digest, main and proposal, and nothing is written. Place paths end with ~ and a digest of the place. Without shown (an older client) accepting merges only when the main version is the one the item was asked with and no place is in dispute", properties: { main: { type: string, format: uuid }, proposal: { type: string, format: uuid }, digest: { type: string } } }
       responses:
         "200":
           description: OK
@@ -2199,7 +2204,28 @@ paths:
                   verification_id: { type: string, format: uuid }
                   status: { $ref: "#/components/schemas/Status" }
                   queued: { type: array, items: { type: string, format: uuid } }
+                  warnings: { type: array, items: { type: object }, description: "private_removed and secret_like in the text written in a place, as for an edit" }
         "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /review/items/{id}/withdraw:
+    post:
+      tags: [review]
+      operationId: withdrawReviewItem
+      summary: "Withdraw a proposed version that waits (a divergence item with details.proposal): the author — their own, an administrator — any; only a person. The item closes without a decision and the revision stays in the history as a point of its branch (declined). A record of a connected cloud crystal is withdrawn on the server"
+      parameters: [{ $ref: "#/components/parameters/ItemId" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, revision_id, state]
+                properties:
+                  id: { type: string, format: uuid }
+                  revision_id: { type: string, format: uuid }
+                  state: { type: string, const: withdrawn }
         default: { $ref: "#/components/responses/Problem" }
 
   /changesets/{id}/revert:
@@ -3265,7 +3291,7 @@ paths:
                 required: [id, summary, download]
                 properties:
                   id: { type: string }
-                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files), packs (имена), with_files, with_packs, selection, anthology" }
+                  summary: { type: object, description: "format, created_at, counts (у заметок Markdown — notes, objects, files; left_out — other versions of records left out: one version per record), packs (имена), with_files, with_packs, selection, anthology, warnings (when versions were left out)" }
                   download: { type: string }
                   report: { type: [string, "null"] }
         default: { $ref: "#/components/responses/Problem" }
@@ -3839,6 +3865,7 @@ paths:
                 action: { type: string, enum: [now, enable, disable, resend, resend_lost, adopt_ontology], description: "resend — send the refused records refs again (a new unit) and exchange; resend_lost — send again the revisions the server lost (only a person); adopt_ontology — after a stop on ontology_changed take the server's schema, unsent changes keep their own and go to the server's check (only a person)" }
                 confirm: { type: boolean, default: false }
                 move_to: { type: [string, "null"], format: uuid }
+                home: { type: boolean, default: true, description: "disable: records published from a personal crystal go back there with their whole history" }
                 refs: { type: array, items: { type: string }, minItems: 1, description: "resend: the refused records" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
@@ -3857,10 +3884,11 @@ paths:
           application/json:
             schema:
               type: object
-              required: [refs]
+              required: [refs, digest]
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
                 with_links: { type: boolean, default: false }
+                digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [name, published], properties: { name: { type: string }, published: { type: array, items: { type: string } } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3936,6 +3964,7 @@ paths:
               properties:
                 url: { type: string, description: "https://host[:port] of the team server" }
                 code: { type: string }
+                moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/RemotePreview" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3956,6 +3985,8 @@ paths:
                 url: { type: string }
                 code: { type: string }
                 label: { type: [string, "null"], description: "The name of the crystal here (1–80 characters); without it — the one /remotes/preview proposes" }
+                moved: { type: boolean, default: false, description: "The same server at a new address: connect the stopped copy of this crystal kept for another address (pulls before anything is sent)" }
+                rebuilt: { type: [boolean, "null"], description: "The answer to RemotePreview.rebuilt. true: the copy kept here stays readable as it is, and the pairs of own records and their answers move to the new crystal by record id; false: a new cloud crystal. Required when the preview names rebuilt — otherwise 409 rebuilt_question, before the code is spent" }
       responses:
         "201":
           description: Connected
@@ -4393,6 +4424,333 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
       responses:
         "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Problem" }
+
+  # --- Versions of one record (spec 2026-12-23-amemo-record-versions-design, plan decisions 6-10) ---
+  # The joined view (amemo/versions/view.py) is the only place that reads an own record and its version in a cloud
+  # crystal together; both rows go through the visibility rules, and a version the caller may not see is answered as
+  # if it did not exist. Every action is a person's click (session.person_only): an agent, a token, a cloud chat and a
+  # team server get 403 person_required; the routes are off on a team server (they are the member's own amemo), except
+  # reading the versions and answering a proposal. Nothing here raises a status or makes a review item.
+
+  /records/{ref}/versions:
+    get:
+      tags: [versions]
+      operationId: getRecordVersions
+      summary: "The screen «Версии»: lines (versions) and dots (revisions), newest first, paged. Lines: my version first, then the cloud versions this login may read, then the server branches of a cloud record (author and device). Dots: revisions of every line with their parents (a merge has two); long runs are folded by the service (folded > 0 on the dot that stands for them), and current dots, the shared revision, merges and sent dots are never folded. can[] says what the screen may offer at a dot (at most two); the service decides, the browser never guesses. A version the caller may not read is left out, and so is every hint of it. On a team server: the record's own revisions and its server branches"
+      parameters:
+        - { $ref: "#/components/parameters/Ref" }
+        - { name: at, in: query, schema: { type: string, format: uuid }, description: "The chosen dot (revision id): the page that holds it is returned and shown is set to it" }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionGraph" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/compare:
+    get:
+      tags: [versions]
+      operationId: compareRecordVersions
+      summary: "Differences between two dots in plain words: the service compares the version keys (references by their shared id, files by hash), so equal targets with different local ids are not a difference. Values are readable labels; the browser only marks words. same — both have the same text and properties"
+      parameters:
+        - { $ref: "#/components/parameters/Ref" }
+        - { name: from, in: query, required: true, schema: { type: string, format: uuid }, description: "Revision id" }
+        - { name: to, in: query, required: true, schema: { type: string, format: uuid }, description: "Revision id" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionCompare" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/merge/preview:
+    post:
+      tags: [versions]
+      operationId: previewVersionMerge
+      summary: "What merging my version with another would give, without writing: the base (the cloud text of my last answer, or the shared revision proven on this computer), both heads, how many places joined by themselves, and the places both sides changed after the base (nothing is preselected). Without a proven base sets are united and every other difference is a place. result is the merged body with my text in the open places. exposes names the chats and Catalyst that read my crystal but not the cloud one. 409 version_moved — a head is not the one given"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [with]
+              properties:
+                with: { type: string, format: uuid, description: "The revision to merge with (the head of another version or a dot of it)" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionMergePreview" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/draft/preview:
+    post:
+      tags: [versions]
+      operationId: previewDraftMerge
+      summary: "Merge an unsaved draft with the text saved since it was started, without writing: base is the revision the draft started from, mine is the draft, other is the current revision (heads {mine: base_revision, other: current}). Without choices it returns the places both changed and result.payload with the draft's text in the open places. With choices it needs the digest of the earlier preview, applies them and returns result.payload with the places that are left. 409 version_moved — the current revision moved since that digest; the screen asks again. It never writes: the screen saves result.payload by /submit with base_revision = heads.other. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_revision, payload]
+              properties:
+                base_revision: { type: string, format: uuid, description: "The revision the draft started from" }
+                payload: { type: object, additionalProperties: true, description: "The draft body, as it would be submitted" }
+                choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest of the earlier preview; required with choices" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionMergePreview" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/merge:
+    post:
+      tags: [versions]
+      operationId: mergeVersions
+      summary: "Merge another version into mine: one new revision of my record with two parents, in one transaction, with the answer «merge» (the shown cloud text becomes the base). Every place of the preview needs a choice (400 choice_missing). The status is never raised: the lower of mine and the other's, and no review item. My key, provenance, private mark and folder stay. 409 version_moved — a head moved meanwhile; nothing is written and the choices for unchanged places stay valid. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [with, heads, choices, digest]
+              properties:
+                with: { type: string, format: uuid }
+                heads: { $ref: "#/components/schemas/VersionHeads" }
+                choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest, also without choices: another one (a base moved by an answer since the preview) answers 409 version_moved and writes nothing" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/take:
+    post:
+      tags: [versions]
+      operationId: takeVersion
+      summary: "«Обновить мою» and «Взять эту»: a new revision of my record with the body of the chosen dot (a cloud head, a branch dot or an older dot of mine); my previous text stays a dot. Parents: my head and the taken dot. The answer «update» is stored when the dot is a cloud one. Status never raised, no review item; key, provenance, private mark and folder stay mine. A record outside the template check is refused (422 template_check). 409 version_moved — head is not my current revision. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, head]
+              properties:
+                revision: { type: string, format: uuid, description: "The dot to take" }
+                head: { type: string, format: uuid, description: "My current revision as shown" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/keep:
+    post:
+      tags: [versions]
+      operationId: keepMyVersion
+      summary: "«Оставить мою»: the shown cloud text becomes the base; my record is not touched and no revision is written. Afterwards only a dot on the versions icon tells of later cloud changes. 409 version_moved — the cloud head is not the one shown. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [with]
+              properties:
+                with: { type: string, format: uuid, description: "The cloud head that was shown" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/own:
+    post:
+      tags: [versions]
+      operationId: startOwnVersion
+      summary: "«Вести свою версию» (replaces «Сделать личную копию»): an own record in a personal crystal with the text of the chosen dot of a cloud record, paired with it at once (answer «own», the dot is the base); no audit item, the status is the lower of draft-for-a-person and the cloud one. A reader may do it; nothing leaves the computer and the server is not told. A repeat returns the own version already made (created false). 409 cloud_target — the target is a cloud crystal; 409 copy_kind_missing; 409 copy_file_missing. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                from: { type: string, format: uuid, description: "The dot to start from; the cloud head by default" }
+                crystal: { type: string, format: uuid, description: "Personal crystal; the main one by default" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/send/preview:
+    post:
+      tags: [versions]
+      operationId: previewSendVersion
+      summary: "What «Отправить мою версию» would send, without sending: exactly the body that would leave (amemo/outgoing.py builds both; no import path, vault name or origin fields), its digest, what changes for others against the cloud text, the tags new for the server, file names, mentions of personal records, and what blocks it (a private record, a <private> mark, a record about a person, a reader, no connection, an old server). Only the final text leaves; earlier revisions stay here. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [crystal]
+              properties:
+                crystal: { type: string, format: uuid, description: "The cloud crystal to send to" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionSendPreview" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/send:
+    post:
+      tags: [versions]
+      operationId: sendVersion
+      summary: "Send my version as a proposal: it always waits for a member's decision, whatever its base, and the main version does not change. Only with a connection: nothing is queued (409 needs_connection). The parent is the newest cloud revision whose content is in my text (the newest cloud text when nothing proves one). The click carries the digest of the preview (body, parent and files); another one is refused (409 digest_mismatch) and nothing leaves. 409 send_refused with reason nothing_new — accepting would change nothing; 409 send_unknown — the answer of the server was lost after the request may have arrived: the next exchange shows the proposal. 403 reader_cannot_send; 409 old_server — the server does not take proposals yet; 409 send_refused — a private record, a <private> mark or a record about a person. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [crystal, digest, head]
+              properties:
+                crystal: { type: string, format: uuid }
+                digest: { type: string, description: "VersionSendPreview.digest" }
+                head: { type: string, format: uuid, description: "My current revision as shown" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/different:
+    post:
+      tags: [versions]
+      operationId: markVersionsDifferent
+      summary: "«Это разные записи»: the pair is marked and stays marked (state 0, nothing shown) after reconnecting; no text changes. Undo with POST /versions/undo. Only a person"
+      parameters: [{ $ref: "#/components/parameters/Ref" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [crystal]
+              properties:
+                crystal: { type: string, format: uuid, description: "The cloud crystal of the other version" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/proposals/{id}/preview:
+    post:
+      tags: [versions]
+      operationId: previewProposal
+      summary: "A proposal waiting on the server (a review item): what accepting it would give. Accepting merges the proposal with the main version of now (base: the revision it was based on); places both changed are listed, nothing preselected. take_whole names what «Взять целиком» would remove from the current text. On a member's amemo the request goes to the server of the connected crystal (needs a connection)"
+      parameters:
+        - { $ref: "#/components/parameters/Ref" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "The review item of the proposal" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionMergePreview" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /records/{ref}/versions/proposals/{id}:
+    post:
+      tags: [versions]
+      operationId: answerProposal
+      summary: "Answer a proposal: accept — merge it with the main version of now (choices for every listed place; one call writes the merged revision and closes the item); take — «Взять целиком», the proposal's text replaces the current one, which stays a dot; branch — «Оставить веткой», the item closes and the text stays as a branch; withdraw — the author or an administrator takes it back. A member or administrator, a person; a reader and a model get 403. 409 version_moved — the main version moved since the preview. On a member's amemo the request goes to the server (needs a connection)"
+      parameters:
+        - { $ref: "#/components/parameters/Ref" }
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [answer]
+              properties:
+                answer: { type: string, enum: [accept, take, branch, withdraw] }
+                heads: { $ref: "#/components/schemas/VersionHeads" }
+                choices: { type: array, items: { $ref: "#/components/schemas/VersionChoice" } }
+                digest: { type: string, description: "VersionMergePreview.digest; required with choices" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/VersionActionResult" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /versions/undo:
+    post:
+      tags: [versions]
+      operationId: undoVersionAction
+      summary: "Undo one action about versions with one click, also a bulk action over thousands of records: its revisions are reverted like POST /changesets/{id}/revert (a record edited since is skipped and counted), its answers are marked undone (the earlier base holds again) and pairs it made are removed. Give changeset (actions that wrote revisions) or answer (keep, different, pairing). Only a person"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                changeset: { type: string, format: uuid }
+                answer: { type: string, format: uuid }
+                pairing: { type: string, format: uuid, description: "The id of a «Считать одной записью» run" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [undone, skipped]
+                properties:
+                  undone: { type: integer, minimum: 0 }
+                  skipped: { type: integer, minimum: 0, description: "Records edited since: not touched" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/versions:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: "A connected cloud crystal" }
+    get:
+      tags: [versions]
+      operationId: getCrystalVersions
+      summary: "The summary of a cloud crystal: how many of its records I already had, how many are the same, newer there, newer here, differ only in sets (tags and the like), need a look, were kept; exactly equal records written separately (equal, «Считать одной записью»); a bulk run in progress. stamp names this picture: an action carries it, and a record that moved since is skipped and counted. The counts are computed in one statement each, also for 20 000 records. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalVersions" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [versions]
+      operationId: applyCrystalVersions
+      summary: "One click for a whole crystal: update — «Обновить» the records I did not change; merge_sets — «Объединить» the records that differ only in sets; pair_equal — «Считать одной записью» for the exactly equal records written separately (no text changes); later — «Потом» closes the summary for good (it stays a line in Settings); stop — stop a running action, done stays done, the same action with the same stamp resumes. update and merge_sets write changesets of 200 like a tag rename and answer 202 with the run; records outside the template check, retired ones and records that moved since stamp are skipped and counted; no status is raised. One undo (POST /versions/undo with changeset) for the whole action. 409 stamp_stale — the summary changed so much that it must be read again. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [update, merge_sets, pair_equal, later, stop] }
+                stamp: { type: string, description: "CrystalVersions.stamp; required except for later and stop" }
+      responses:
+        "200": { description: Done, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalVersionsRun" } } } }
+        "202": { description: Running, content: { application/json: { schema: { $ref: "#/components/schemas/CrystalVersionsRun" } } } }
+        "409": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
 components:
@@ -5853,6 +6211,10 @@ components:
             allowed: { type: array, items: { type: string } }
             personal: { type: array, items: { type: string } }
             changed_at: { type: [string, "null"], format: date-time }
+        features:
+          type: array
+          items: { type: string }
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch"
     SyncDocument:
       type: object
       required: [type]
@@ -5874,6 +6236,7 @@ components:
         next: { type: integer }
         mark: { type: [string, "null"], format: uuid }
         more: { type: boolean }
+        last: { type: integer, description: "Where the server's journal ends in this snapshot (an optional field of amem.sync/1: an older client ignores it, an older server has none); a client shows how far its read is" }
         documents: { type: array, items: { $ref: "#/components/schemas/SyncDocument" } }
     SyncPush:
       type: object
@@ -5883,6 +6246,7 @@ components:
         format: { type: string, const: "amem.sync/1" }
         base: { type: string, format: uuid }
         crystal: { type: string, format: uuid }
+        installation: { type: string, pattern: "^sha256:[0-9a-f]{64}$", description: "A stable id of this computer for this server: a proposed version from the same computer stays one branch after it disconnects and joins again" }
         units:
           type: array
           minItems: 1
@@ -5894,7 +6258,7 @@ components:
             properties:
               id: { type: string, format: uuid }
               reason: { type: [string, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1 }, payload: { type: object } } } }
+              records: { type: array, items: { type: object, required: [id, revision, n, payload], additionalProperties: false, properties: { id: { type: string, format: uuid }, revision: { type: string, format: uuid }, n: { type: integer, minimum: 1, description: "With propose a hint only: the server gives the number" }, payload: { type: object }, base: { type: integer, minimum: 1, description: "An edit of a record the server knows, from this revision number (sending again after a restore)" }, propose: { type: boolean, const: true, description: "A proposed version (features: propose): it waits for a member's decision whatever its base; only a person" }, parent: { type: string, format: uuid, description: "With propose: the server's revision this version starts from" } } } }
               links: { type: array, items: { type: object, required: [id, rel, src, dst], properties: { id: { type: string, format: uuid }, rel: { type: string }, src: { type: string }, dst: { type: string } } } }
               objects: { type: array, items: { type: object, required: [id, kind], properties: { id: { type: string, format: uuid }, kind: { type: string, enum: [file, web, message] } } } }
     SyncPushed:
@@ -5912,7 +6276,7 @@ components:
               state: { type: string, enum: [accepted, rejected] }
               replayed: { type: boolean }
               report: { type: [object, "null"] }
-              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: string } } } }
+              records: { type: array, items: { type: object, required: [id, revision, status], properties: { id: { type: string }, revision: { type: string }, status: { type: [string, "null"] }, review_state: { type: string, enum: [none, pending, accepted, declined], description: "pending — the revision waits for a decision (a proposed version)" }, n: { type: [integer, "null"], description: "The number of the revision on the server" }, same: { type: string, enum: [main], description: "The proposed version equals the main one: nothing new was written, revision is the main revision" } } } }
     Connections:
       type: object
       required: [amemo_version, plugin_api, min_plugin_api, wizard_due, autostart, checked_at, programs]
@@ -6300,6 +6664,7 @@ components:
         parked_reasons: { type: array, items: { type: object, required: [reason, count], properties: { reason: { type: string }, count: { type: integer } } }, description: "The most frequent reasons documents were set aside" }
         needs_update: { type: boolean, description: "Documents were set aside because the server writes kinds or values this version of amemo does not know (for example a new link kind): update amemo, then they apply" }
         incomplete: { type: array, items: { type: string }, description: "Records of the copy that lack a document from the server (atm:<id>), up to 50" }
+        reading: { type: ["object", "null"], required: [done, of], properties: { done: { type: integer }, of: { type: integer } }, description: "A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
 
@@ -6317,6 +6682,7 @@ components:
         device: { type: boolean, description: "A device invitation: it adds this device to an existing member" }
         expires_at: { type: string, format: date-time }
         format: { type: string, description: "The exchange format of the server (amem.sync/1)" }
+        records: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "Up to 200 record ids of the crystal, no text: the device sees whether the crystal was rebuilt from a bundle of a crystal it keeps a copy of" }
         repeat: { type: boolean, description: "The code was used by this uid from this device and the answer did not arrive: POST /join with the same code, uid and device gives a new token" }
 
     RemotePreview:
@@ -6338,6 +6704,16 @@ components:
         repeat: { type: boolean, description: "The server saw this code used by this person from this device, and the answer did not arrive: connecting again gives a new token" }
         connected: { type: boolean, description: "This crystal is connected here already" }
         detached: { type: boolean, description: "This crystal is here with its exchange stopped (disconnected, access revoked, the server restored): connecting again resumes it with the copy kept" }
+        rebuilt:
+          type: object
+          description: "Another crystal id, but the address of a copy kept here or most of its record ids match one: «это тот же кристалл, созданный заново?» — /remotes needs the answer (rebuilt true or false). Absent when nothing matches"
+          required: [crystal, name, url, by, matched]
+          properties:
+            crystal: { type: string, format: uuid, description: "The crystal of the copy kept here" }
+            name: { type: string }
+            url: { type: string, description: "The address of that copy" }
+            by: { type: string, enum: [address, records] }
+            matched: { type: integer, description: "Record ids of the preview sample found in that copy" }
 
     CrystalSyncPlan:
       type: object
@@ -6352,6 +6728,9 @@ components:
         move_required: { type: boolean, description: "disable: records not sent must go to a personal crystal (move_to)" }
         copy_kept: { type: boolean, description: "disconnect: the copy stays here, readable" }
         blocked: { type: [string, "null"], enum: [in_flight, unsent_links, null], description: "in_flight — sent records wait for the answer; unsent_links — links of records on the server are not sent: exchange first" }
+        home: { type: integer, description: "disable: records published from a personal crystal that go back there with their history (to the crystal it was merged into, else the main one); they need no move_to" }
+        twins: { type: integer, description: "disable: records going home whose home crystal holds an imported copy of them; both texts stay there as two records" }
+        only_here: { type: integer, description: "disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here" }
 
     SyncRecordState:
       type: object
@@ -6371,6 +6750,26 @@ components:
         records: { type: array, items: { $ref: "#/components/schemas/PublishRecord" } }
         missing: { type: array, items: { $ref: "#/components/schemas/PublishRecord" }, description: "Personal records refs refer to that are not in refs" }
         chain: { type: array, items: { $ref: "#/components/schemas/PublishRecord" }, description: "Everything with_links takes besides refs" }
+        outgoing: { type: array, items: { $ref: "#/components/schemas/OutgoingRecord" }, description: "What would leave for the server, record by record (refs and the chain): the same function builds the sending" }
+        digest: { type: string, description: "The digest of the sending of refs alone; publish carries it" }
+        digest_with_links: { type: string, description: "The digest of the sending of refs with the chain" }
+
+    OutgoingRecord:
+      type: object
+      required: [record, revision, body, removed, refused, new_tags, files, links, mentions, mentions_total, references, digest]
+      properties:
+        record: { type: string }
+        revision: { type: [string, "null"], format: uuid }
+        body: { type: object, description: "The text that leaves: without import and origin fields of provenance" }
+        removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
+        refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
+        new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files it cites, exactly as they leave" }
+        links: { type: array, items: { type: object, required: [rel, target, label, note, qualifiers, confidence], properties: { rel: { type: string }, target: { type: string }, label: { type: string }, note: { type: [string, "null"] }, qualifiers: { type: [object, "null"] }, confidence: { type: [number, "null"] } } }, description: "The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest" }
+        mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50" }
+        mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
+        references: { type: array, items: { type: object, required: [ref, label], properties: { ref: { type: string }, label: { type: string } } }, description: "Structured references to personal records that do not leave with it" }
+        digest: { type: string }
 
     PublishRecord:
       type: object
@@ -6606,6 +7005,7 @@ components:
         crystal: { $ref: "#/components/schemas/CrystalRef" }
         part_of: { type: string, description: "Search only: this hit is a part of an applied split whose original is also a hit of this result (atm: ref). Set after scope and permissions; a parent outside the result is never named" }
         parts: { type: array, items: { type: string }, description: "Search only: hits of this result that are parts of this original (applied split), in rank order. Absent when no part is a hit; items stay a flat ranked list" }
+        other_version: { $ref: "#/components/schemas/OtherVersion" }
         score: { type: number }
         matches:
           type: array
@@ -6645,6 +7045,7 @@ components:
         credit: { $ref: "#/components/schemas/RevisionCredit" }
         author: { $ref: "#/components/schemas/AuthorClass" }
         crystal: { $ref: "#/components/schemas/CrystalRef" }
+        other_version: { $ref: "#/components/schemas/OtherVersion" }
 
     RecordList:
       type: object
@@ -6749,6 +7150,7 @@ components:
               agent: { type: string }
               by_person: { type: boolean }
         redirected_from: { type: string, description: "Only for an agent (amemo_get): the merged record that was asked for; the view is of the record it was merged into" }
+        versions: { $ref: "#/components/schemas/RecordVersions" }
 
     LinkEnd:
       type: object
@@ -6921,6 +7323,7 @@ components:
               ref: { type: string }
               why: { type: string, enum: [changed_later, retired, declined] }
         links: { type: integer, minimum: 0, description: "Сколько связей пакета выведено из оборота" }
+        reopened: { type: array, items: { type: string }, description: "Записи, где отменено принятие предложенной версии: она снова ждёт решения" }
 
     ChangesResult:
       type: object
@@ -8351,3 +8754,296 @@ components:
         can_edit: { type: boolean }
         changeset_id: { type: [string, "null"] }
         replayed: { type: boolean }
+
+    # --- Versions of one record (amemo/versions/view.py, amemo/service/http_versions.py) ---
+    VersionState:
+      type: string
+      enum: [same, newer, mine_newer, apart_clean, apart_same, retired, unknown, gone, own_retired, suggested_mine, suggested_other]
+      description: "The state of my version against another, first match wins (spec «Состояния»): same — equal version keys, nothing shown; newer — only the other changed after the base; mine_newer — only mine changed; apart_clean — both changed different places; apart_same — both changed the same places (places counts them); retired — the other was rejected, deprecated or superseded there; unknown — no shared past is proven, «Сравнить» only, never in a bulk action; gone — the cloud copy is gone (disconnected), synced_at tells when; own_retired — my record is retired, bulk actions skip it; suggested_mine — my sent version waits for a decision; suggested_other — another member proposes a version (members only). A pair marked «это разные» is not shown at all"
+
+    VersionConnection:
+      type: string
+      enum: [online, offline, stopped, disconnected, server]
+      description: "online — the exchange works; offline — no connection now (sending and deciding are off); stopped — the exchange stopped (data as of synced_at); disconnected — the crystal is no longer connected (data as of synced_at); server — this is the team server itself"
+
+    VersionPerson:
+      type: object
+      required: [name, others]
+      properties:
+        name: { type: [string, "null"], description: "Who made the change, in the nominative («Анна»); null with others" }
+        others: { type: boolean, description: "Several people changed it: the screen says «другие участники» / others" }
+        agent: { type: [string, "null"], description: "The agent id of the model that wrote the revision for this person, as in its changeset (model:claude-code); null when the person wrote it. A model with no known person: name null, agent set. A copy of a server record answers as the server does; null when the exchange did not bring the author agent, and for a caller who may not see the author" }
+        observed_model: { type: [string, "null"], description: "With agent: the model observed writing the revision, as in its RevisionCredit (the copy keeps the credit of a server revision); null when not known" }
+        effort: { type: [string, "null"], description: "With agent: the effort the model applied, as in its RevisionCredit; null when not known" }
+
+    OtherVersion:
+      type: object
+      description: "The small mark of a record that has another version the caller may read: only newer, apart and retired get a mark; same and kept versions none. Search: the row is the version that matched"
+      required: [ref, crystal, state]
+      properties:
+        ref: { type: string, description: "atm: reference of the other version" }
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
+        state: { type: string, enum: [newer, mine_newer, apart, retired] }
+
+    RecordVersions:
+      type: object
+      description: "What the strip of a record needs, with the record (RecordView.versions). The service computes state and rights. With several cloud crystals other is the most important one and total says how many versions there are. Absent when the record has no version the caller may read"
+      required: [total, other, dot, can]
+      properties:
+        total: { type: integer, minimum: 1, description: "Versions (lines) this login may read, mine included" }
+        other:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [ref, crystal, state, who, at, places, kept, synced_at, connection, head]
+              properties:
+                ref: { type: string, description: "atm: reference of the other version" }
+                crystal: { $ref: "#/components/schemas/CrystalRef" }
+                state: { $ref: "#/components/schemas/VersionState" }
+                who: { $ref: "#/components/schemas/VersionPerson" }
+                at: { type: [string, "null"], format: date-time, description: "When the other version last changed" }
+                places: { type: integer, minimum: 0, description: "apart_same: the places both changed" }
+                kept: { type: boolean, description: "The last answer was «Оставить мою»: the strip is not shown, only a dot (VersionsSummary.dot) when the cloud changed again" }
+                synced_at: { type: [string, "null"], format: date-time }
+                connection: { $ref: "#/components/schemas/VersionConnection" }
+                head: { type: string, format: uuid, description: "The other version's current revision: take, keep and merge carry it" }
+                mine: { type: boolean, description: "true when this record is the cloud version and other is mine («Это версия кристалла … У вас есть своя»)" }
+                proposal: { type: [string, "null"], format: uuid, description: "suggested_mine, suggested_other: the review item of the proposal" }
+                parts: { type: integer, minimum: 0, description: "My record was split: its parts do not follow the cloud" }
+        dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою»" }
+        exposes: { $ref: "#/components/schemas/VersionExposure" }
+        can:
+          type: object
+          required: [update, merge, keep, send, own, compare]
+          properties:
+            update: { type: boolean }
+            merge: { type: boolean }
+            keep: { type: boolean }
+            send: { type: boolean }
+            own: { type: boolean, description: "«Вести свою версию»: there is no own version yet" }
+            compare: { type: boolean }
+        send_off:
+          type: [string, "null"]
+          enum: [reader, offline, old_server, private, person, null]
+          description: "Why «Отправить» is off: reader — a reader of this crystal; offline — no connection; old_server — the server does not take proposals yet; private, person — a private record or a record about a person is never sent"
+
+    VersionExposure:
+      type: object
+      description: "Taking cloud text into my record lets these readers of my crystal read it although they cannot read the cloud crystal: the confirmation names them"
+      required: [chats, catalyst]
+      properties:
+        chats: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } } }
+        catalyst: { type: boolean }
+
+    VersionLine:
+      type: object
+      required: [id, ref, kind, crystal, who, other_device, head, state, base, synced_at, connection, answer, can]
+      properties:
+        id: { type: string, description: "Key of the line in this answer" }
+        ref: { type: [string, "null"], description: "atm: reference of the record of this line; null for a branch on the server" }
+        kind: { type: string, enum: [own, cloud, branch], description: "own — my version (always first); cloud — the main version of a cloud crystal; branch — a version on the server sent by a member, labelled by author and device" }
+        crystal: { oneOf: [{ $ref: "#/components/schemas/CrystalRef" }, { type: "null" }] }
+        who: { oneOf: [{ $ref: "#/components/schemas/VersionPerson" }, { type: "null" }], description: "branch: its author" }
+        other_device: { type: boolean, description: "A branch of mine sent from my other computer («Моя, другое устройство»)" }
+        head: { type: string, format: uuid }
+        state: { oneOf: [{ $ref: "#/components/schemas/VersionState" }, { type: "null" }], description: "Against my version; null on my own line" }
+        base: { type: [string, "null"], format: uuid, description: "The base revision of the comparison with mine" }
+        synced_at: { type: [string, "null"], format: date-time }
+        connection: { oneOf: [{ $ref: "#/components/schemas/VersionConnection" }, { type: "null" }] }
+        answer:
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [id, answer, at]
+              properties:
+                id: { type: string, format: uuid }
+                answer: { type: string, enum: [keep, update, merge, own, send, same] }
+                at: { type: string, format: date-time }
+        can: { type: array, items: { type: string, enum: [compare, send, different] } }
+
+    VersionNode:
+      type: object
+      required: [id, line, n, parents, at, who, current, shared, merge, sent, only_yours, kept, has_text, folded, can]
+      properties:
+        id: { type: string, format: uuid, description: "Revision id (local)" }
+        line: { type: string, description: "VersionLine.id" }
+        n: { type: integer, minimum: 1, description: "Number within its line: the screen says «Моя 5», «Лаборатория 5», never a bare number" }
+        parents: { type: array, items: { type: string, format: uuid }, description: "Two for a merge; a parent this login cannot read is left out" }
+        at: { type: string, format: date-time }
+        who: { $ref: "#/components/schemas/VersionPerson" }
+        current: { type: boolean }
+        shared: { type: boolean, description: "The shared revision: the versions went apart here" }
+        merge: { type: boolean }
+        sent: { type: boolean, description: "A text I sent to the server" }
+        only_yours: { type: boolean, description: "Exists only on this computer" }
+        kept: { type: boolean, description: "A cloud dot I answered «Оставить мою» to" }
+        has_text: { type: boolean, description: "false — the author kept the text of this revision" }
+        folded: { type: integer, minimum: 0, description: "This row stands for so many folded revisions («ещё 14 ревизий»)" }
+        proposal: { type: [string, "null"], format: uuid, description: "A proposal waiting on the server: its review item" }
+        can: { type: array, maxItems: 2, items: { type: string, enum: [take, merge, own, send, accept, branch, withdraw] } }
+
+    VersionGraph:
+      type: object
+      required: [shown, versions, nodes, next, shortened, server]
+      properties:
+        shown: { type: [string, "null"], format: uuid, description: "The chosen dot (at), or my current revision" }
+        versions: { type: array, items: { $ref: "#/components/schemas/VersionLine" } }
+        nodes: { type: array, items: { $ref: "#/components/schemas/VersionNode" }, description: "Newest first" }
+        next: { type: [string, "null"], description: "Cursor of the next page" }
+        shortened: { type: boolean, description: "A parent chain was too long or circular: the history is shortened" }
+        server: { type: string, enum: [ok, old], description: "old — the server does not support branches yet; comparing and merging here still work" }
+
+    VersionPoint:
+      type: object
+      required: [revision_id, ref, line, n, who, at]
+      properties:
+        revision_id: { type: string, format: uuid }
+        ref: { type: string }
+        line: { type: string, description: "Name of the line: «mine», or the crystal name, or the branch author" }
+        n: { type: integer }
+        who: { $ref: "#/components/schemas/VersionPerson" }
+        at: { type: string, format: date-time }
+
+    VersionValue:
+      type: object
+      required: [label]
+      properties:
+        label: { type: string }
+        ref: { type: [string, "null"], description: "atm: reference when the value is a record (in the reader's crystal)" }
+
+    VersionChange:
+      type: object
+      required: [field, slot, kind, from, to, added, removed]
+      properties:
+        field: { type: string, description: "Part of the body: label, text, tags, aliases, kind, properties, sources, …" }
+        slot: { type: [string, "null"], description: "Language slot or property key" }
+        kind: { type: string, enum: [text, set, value, refs, sources] }
+        from: { type: [string, "null"], description: "text, value: the readable value before" }
+        to: { type: [string, "null"] }
+        added: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
+        removed: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
+
+    VersionCompare:
+      type: object
+      required: [from, to, same, changes]
+      properties:
+        from: { $ref: "#/components/schemas/VersionPoint" }
+        to: { $ref: "#/components/schemas/VersionPoint" }
+        same: { type: boolean }
+        changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" } }
+
+    VersionHeads:
+      type: object
+      required: [mine, other]
+      properties:
+        mine: { type: string, format: uuid }
+        other: { type: string, format: uuid }
+
+    VersionChoice:
+      type: object
+      required: [id, take]
+      properties:
+        id: { type: string, description: "VersionPlace.id" }
+        take: { type: string, enum: [mine, other, both, text] }
+        text: { type: string, description: "take text: what the person wrote" }
+
+    VersionPlace:
+      type: object
+      required: [id, field, slot, part, base, mine, other, both_allowed]
+      properties:
+        id: { type: string }
+        field: { type: string }
+        slot: { type: [string, "null"] }
+        part: { type: [integer, "null"], description: "text: number of the line or block (from 1)" }
+        base: { type: [string, "null"] }
+        mine: { type: [string, "null"] }
+        other: { type: [string, "null"] }
+        both_allowed: { type: boolean, description: "«Оба по порядку» — text only" }
+
+    VersionMergePreview:
+      type: object
+      required: [base, heads, joined, places, result, status, exposes, digest]
+      properties:
+        digest: { type: string, description: "Of the three texts and the renames (merge.Merge.digest): the choices carry it back; another one answers 409 version_moved" }
+        base: { oneOf: [{ $ref: "#/components/schemas/VersionPoint" }, { type: "null" }], description: "null — no shared past proven" }
+        heads: { $ref: "#/components/schemas/VersionHeads" }
+        joined: { type: integer, minimum: 0, description: "Places joined by themselves" }
+        places: { type: array, items: { $ref: "#/components/schemas/VersionPlace" } }
+        result:
+          type: object
+          required: [payload, changes]
+          properties:
+            payload: { type: object, additionalProperties: true, description: "The merged body; open places carry my text" }
+            changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "Against my current text" }
+        status: { $ref: "#/components/schemas/Status" }
+        exposes: { $ref: "#/components/schemas/VersionExposure" }
+        take_whole: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "Proposals: what «Взять целиком» would remove from the current text" }
+
+    VersionSendPreview:
+      type: object
+      required: [crystal, digest, body, changes, new_tags, files, mentions, blocked]
+      properties:
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
+        digest: { type: string, description: "Digest of body: the send click carries it" }
+        body: { type: object, additionalProperties: true, description: "Exactly the body that leaves (amemo/outgoing.py)" }
+        changes: { type: array, items: { $ref: "#/components/schemas/VersionChange" }, description: "What accepting the version would change in the main text now: merge3(taken revision, main head, my text) against the main head, so another member's change my text never had is not listed as taken back" }
+        new_tags: { type: array, items: { type: string } }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time } } }, description: "The files that leave, as in the publish preview: the files the version cites go with it (their bytes first) and are under the digest" }
+        mentions: { type: array, items: { $ref: "#/components/schemas/VersionValue" }, description: "Personal records the text mentions" }
+        blocked:
+          type: [string, "null"]
+          enum: [reader, offline, old_server, private, person, nothing_new, file, null]
+          description: "Why sending is off: as RecordVersions.send_off; nothing_new — accepting would change nothing in the main text; file — the cloud crystal holds a cited file with other content"
+        only_yours: { type: integer, minimum: 0, description: "My revisions that stay here" }
+        parent_proven: { type: boolean, description: "true — the version names as its parent the newest cloud revision whose content is in my text; false — nothing proves one, it names the newest cloud text, and accepting it may take back changes made there since" }
+        places: { type: integer, minimum: 0, description: "Places the member who accepts it will choose in (both changed the same place)" }
+
+    VersionActionResult:
+      type: object
+      required: [ref, revision, changeset_id, answer, status]
+      properties:
+        ref: { type: string, description: "atm: reference of the record the action wrote or answered about" }
+        created: { type: boolean, description: "own: a new own version was made" }
+        revision: { type: [integer, "null"], description: "The new revision number; null when nothing was written (keep, different, send)" }
+        revision_id: { type: [string, "null"], format: uuid }
+        changeset_id: { type: [string, "null"], format: uuid, description: "Undo: POST /versions/undo with changeset" }
+        answer: { type: [string, "null"], format: uuid, description: "The stored answer; undo: POST /versions/undo with answer" }
+        status: { oneOf: [{ $ref: "#/components/schemas/Status" }, { type: "null" }], description: "My record's status after the action: never higher than before" }
+        proposal: { type: [string, "null"], format: uuid, description: "send: the review item of the proposal on the server" }
+
+    CrystalVersions:
+      type: object
+      required: [crystal, running, done, total, shared, counts, stamp, synced_at, later]
+      properties:
+        crystal: { $ref: "#/components/schemas/CrystalRef" }
+        running: { type: [string, "null"], enum: [update, merge_sets, pair_equal, null], description: "A bulk action in progress" }
+        done: { type: integer, minimum: 0 }
+        total: { type: integer, minimum: 0, description: "Records of the cloud crystal" }
+        shared: { type: integer, minimum: 0, description: "Of them I already had" }
+        counts:
+          type: object
+          required: [same, newer, mine_newer, sets_only, look, kept, equal]
+          properties:
+            same: { type: integer, minimum: 0 }
+            newer: { type: integer, minimum: 0, description: "«Новее в кристалле»: I did not change mine" }
+            mine_newer: { type: integer, minimum: 0 }
+            sets_only: { type: integer, minimum: 0, description: "«Разные только теги»: only tags and other sets differ" }
+            look: { type: integer, minimum: 0, description: "«Нужно посмотреть»: both changed texts, no proven base, or retired there" }
+            kept: { type: integer, minimum: 0 }
+            equal: { type: integer, minimum: 0, description: "«Точно такие же, но записаны отдельно»: unpaired records with equal version keys" }
+        stamp: { type: string }
+        synced_at: { type: [string, "null"], format: date-time }
+        later: { type: boolean, description: "«Потом» was pressed: the summary does not open by itself" }
+        last: { oneOf: [{ $ref: "#/components/schemas/CrystalVersionsRun" }, { type: "null" }], description: "The last finished action, for its undo" }
+
+    CrystalVersionsRun:
+      type: object
+      required: [action, state, done, skipped, total, changeset_id]
+      properties:
+        action: { type: string, enum: [update, merge_sets, pair_equal, later, stop] }
+        state: { type: string, enum: [running, stopped, done] }
+        done: { type: integer, minimum: 0 }
+        skipped: { type: integer, minimum: 0, description: "Moved since the stamp, retired, or outside the template check" }
+        total: { type: integer, minimum: 0 }
+        changeset_id: { type: [string, "null"], format: uuid, description: "Undo the whole action: POST /versions/undo with changeset (pair_equal: with pairing)" }
+        pairing: { type: [string, "null"], format: uuid }

@@ -10,6 +10,7 @@ import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
 import { filterSummaries } from "./handlers";
+import { recordVersions } from "./versions";
 
 export const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -78,7 +79,8 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     // прежняя ревизия: её тело, остальное — записи (как у службы)
     const n = Number(new URL(request.url).searchParams.get("revision") ?? v.revision);
     const crystal = crystalOf(String(params.ref));
-    if (n === v.revision) return HttpResponse.json({ ...v, crystal });
+    const versions = recordVersions(String(params.ref));
+    if (n === v.revision) return HttpResponse.json({ ...v, crystal, ...(versions ? { versions } : {}) });
     const old = db.revisions[String(params.ref)]?.[n];
     return old
       ? HttpResponse.json({ ...v, crystal, revision: n, payload: old })

@@ -81,6 +81,7 @@ def run_export(ctx, args) -> int:
     def text(done):
         counts = ", ".join(f"{k} {v}" for k, v in done["summary"]["counts"].items())
         line = f"Bundle written to {done['file']} ({counts})"
+        line += "".join(f"\nWarning: {w}" for w in done["summary"].get("warnings") or [])
         return line + (f"\nReport: {done['report_file']}" if done["report_file"] else "")
     ctx.emit(result, text)
     return 0

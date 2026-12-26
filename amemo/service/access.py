@@ -55,7 +55,7 @@ CLOUD = ("access from cloud chats (OAuth) is a feature of the person's local ame
 class Rule:
     role: int
     person: bool = False            # только сам человек, без X-Amemo-Agent
-    scope: str | None = None        # own_changeset, own_merge, own_merge_record
+    scope: str | None = None        # own_changeset, own_merge, own_merge_record, own_proposal
     why: str | None = None          # у OFF — почему выключено
 
 
@@ -84,6 +84,14 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/records/{{ref}}"): R, ("GET", f"{V}/records/{{ref}}/history"): R,
     ("GET", f"{V}/records/{{ref}}/links"): R, ("GET", f"{V}/records/{{ref}}/properties"): R,
     ("GET", f"{V}/records/{{ref}}/replacements"): R,
+    # версии записи на сервере: её ревизии и ветки участников — читателю; ответ на предложение (принять, взять
+    # целиком, оставить веткой, отозвать) — участнику-человеку; отозвать чужое может только администратор (обработчик)
+    ("GET", f"{V}/records/{{ref}}/versions"): R, ("GET", f"{V}/records/{{ref}}/versions/compare"): R,
+    ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}/preview"): _r(MEMBER, person=True),
+    ("POST", f"{V}/records/{{ref}}/versions/proposals/{{id}}"): _r(MEMBER, person=True),
+    # a draft merged with the text saved since («Продолжить», simple-9): writes nothing; on a team server for a
+    # member who may edit, as in the browser there
+    ("POST", f"{V}/records/{{ref}}/versions/draft/preview"): _r(MEMBER, person=True),
     ("GET", f"{V}/entities/{{ref}}/card"): R, ("GET", f"{V}/graph"): R, ("GET", f"{V}/graph/roles"): R,
     ("GET", f"{V}/graph/roles/bridge"): R, ("GET", f"{V}/changes"): R, ("GET", f"{V}/objects"): R,
     ("GET", f"{V}/objects/{{id}}"): R, ("GET", f"{V}/objects/{{id}}/versions/{{n}}/content"): R,
@@ -106,6 +114,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     # писать записи и связи, раскладывать по папкам, проверять черновики моделей
     ("POST", f"{V}/submit"): M, ("POST", f"{V}/records/move"): M, ("PATCH", f"{V}/records/{{ref}}/folder"): M,
     ("POST", f"{V}/objects"): M, ("POST", f"{V}/review/items/{{id}}/resolve"): M,
+    # отозвать предложенную версию: автор — свою, администратор — любую; только человек (спецификация версий записи)
+    ("POST", f"{V}/review/items/{{id}}/withdraw"): _r(MEMBER, person=True, scope="own_proposal"),
     # выключено: совет и отклонение Каталиста (на сервере команды Каталиста нет)
     ("GET", f"{V}/review/batch"): OWN, ("POST", f"{V}/review/batch"): OWN,
     ("POST", f"{V}/review/batch/{{id}}/undo"): OWN, ("POST", f"{V}/review/enqueue"): M,
@@ -212,6 +222,12 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,
+    # версии одной записи (спецификация 2026-12-23-amemo-record-versions-design): свою версию ведёт, обновляет,
+    # объединяет, отправляет и отменяет amemo участника — на сервере команды этих путей нет
+    **{("POST", f"{V}/records/{{ref}}/versions/{end}"): LOC
+       for end in ("merge/preview", "merge", "take", "keep", "own", "send/preview", "send", "different")},
+    ("POST", f"{V}/versions/undo"): LOC, ("GET", f"{V}/crystals/{{id}}/versions"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/versions"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/members"): LOC, ("PATCH", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/team/members/{{uid}}"): LOC, ("GET", f"{V}/crystals/{{id}}/team/invitations"): LOC,
     ("POST", f"{V}/crystals/{{id}}/team/invitations"): LOC,
@@ -410,6 +426,22 @@ def own_changeset(conn, principal: team.Principal, changeset_id) -> Refusal | No
     row = conn.execute("SELECT person FROM changeset WHERE id = %s", (cs,)).fetchone()
     if row is None or row[0] != principal.person:
         return Refusal(403, "forbidden", "a member reverts only their own batches; an administrator reverts any")
+    return None
+
+
+def own_proposal(conn, principal: team.Principal, item_id) -> Refusal | None:
+    """Отзыв предложенной версии: администратор — любую, участник — свою (details.person пункта — он сам). Чужая и
+    несуществующая участнику — один и тот же 403."""
+    if principal.role == "admin":
+        return None
+    try:
+        iid = uuid.UUID(str(item_id))
+    except ValueError:
+        return None                                   # неверный id разберёт обработчик (400)
+    row = conn.execute("SELECT details->>'person' FROM review_item WHERE id = %s AND reason = 'divergence' "
+                       "AND details->>'proposal' = 'true'", (iid,)).fetchone()
+    if row is None or row[0] != str(principal.person):
+        return Refusal(403, "forbidden", "a member withdraws only their own version; an administrator withdraws any")
     return None
 
 

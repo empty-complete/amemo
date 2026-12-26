@@ -43,6 +43,7 @@ import { writeLog } from "../mocks/handlers-d";
 import { server } from "../mocks/node";
 import { resetTeam } from "../mocks/team";
 import { teamWorkMock } from "../mocks/teamWork";
+import { resetVersions } from "../mocks/versions";
 
 // каждый ответ мока сверяется с контрактом; расхождение валит тест, в котором случилось
 const offContract: Promise<string[]>[] = [];
@@ -58,6 +59,7 @@ afterEach(async () => {
   resetRuns();
   teamWorkMock.reset();
   resetTeam();
+  resetVersions();
   writeLog.length = 0;
   expect(errors, "ответы моков не по контракту").toEqual([]);
 });

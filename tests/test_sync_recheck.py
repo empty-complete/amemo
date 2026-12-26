@@ -6,7 +6,7 @@ import uuid
 import pytest
 
 from amemo import sync
-from sync_support import doc
+from sync_support import doc, publish
 from conftest import app_connect
 
 pytest_plugins = ["test_team_service", "sync_support"]
@@ -181,7 +181,7 @@ def test_a_published_object_takes_no_versions_from_the_server(two):
     personal = records.commit(a.conn, [records.Item("atom", {**doc("С файлом"), "sources": [
         {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
          "quote": "Личный отчёт."}]})], agent=a.agent).revisions[0].record_id
-    sync.publish(a.conn, "team", [f"atm:{personal}"], with_links=False, agent=a.agent)
+    publish(a, [personal])
     remote = sync.get(a.conn, "team")
     batch = {"format": "amem.sync/1", "base": str(remote.base), "crystal": str(remote.crystal),
              "after": remote.cursor, "next": remote.cursor, "mark": str(remote.cursor_mark), "more": False,
@@ -351,7 +351,7 @@ def test_a_revision_the_server_lost_is_shown_and_sent_again_only_on_request(two)
     record_id = rid(a.write(doc("Было на сервере")))
     a.exchange()
     # ревизия, которую сервер знал до восстановления из копии: у сервера её больше нет
-    with sync.applying(a.conn):
+    with sync.applying(a.conn, a.crystal):
         lost = records.commit(a.conn, [records.Item("atom", doc("Потеряно сервером"), record_id, checkpoint=True)],
                               agent=a.agent).revisions[0].revision_id
         a.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
@@ -494,7 +494,7 @@ def test_a_revision_the_server_does_not_have_is_found_from_data_not_flags(two):
     a = two["a"]
     record_id = rid(a.write(doc("На сервере")))
     a.exchange()
-    with sync.applying(a.conn):                              # ревизия без всякой пометки: сервер о ней не знает
+    with sync.applying(a.conn, a.crystal):                              # ревизия без всякой пометки: сервер о ней не знает
         records.commit(a.conn, [records.Item("atom", doc("Только здесь"), record_id, checkpoint=True)],
                        agent=a.agent)
     a.exchange()
@@ -654,8 +654,15 @@ def test_a_record_at_the_last_revision_number_is_refused_on_every_write_path(two
     # решение очереди, которое пишет ревизию (принять расхождение после более новой правки)
     item = server.execute("SELECT id FROM review_item WHERE record_id = %s AND reason = 'divergence'",
                           (record_id,)).fetchone()[0]
-    taken = http.post(f"{V1}/review/items/{item}/resolve", json={"outcome": "confirmed"},
+    # an older client's plain accept: the main version moved after the item was asked — its known answer
+    asked = http.post(f"{V1}/review/items/{item}/resolve", json={"outcome": "confirmed"},
                       headers=auth(world, "member"))
+    assert asked.status_code == 409 and asked.json()["code"] == "version_moved", asked.text
+    asked = asked.json()
+    taken = http.post(f"{V1}/review/items/{item}/resolve", json={
+        "outcome": "confirmed", "choices": {asked["places"][0]["path"]: "cloud"},
+        "shown": {"main": asked["main"], "proposal": asked["proposal"], "digest": asked["digest"]}},
+        headers=auth(world, "member"))
     assert taken.status_code >= 400 and "revision_limit" in taken.text
     assert server.execute("SELECT max(n) FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0] == 4
     assert records  # путь подборок и переноса — через records.commit (test_every_revision_write_path_…)
@@ -692,7 +699,7 @@ def test_a_based_unit_takes_only_the_next_number_and_only_from_the_current_revis
 def _lost_revision(member, record_id, label, agent=None):
     """Ревизия, которую сервер знал до восстановления и потерял: в копии она есть, у сервера — нет."""
     from amemo import records
-    with sync.applying(member.conn):
+    with sync.applying(member.conn, member.crystal):
         lost = records.commit(member.conn, [records.Item("atom", doc(label), record_id, checkpoint=True)],
                               agent=agent or member.agent).revisions[0].revision_id
         member.conn.execute("INSERT INTO sync_known (ref, remote, kind, confirmed) SELECT %s, id, 'revision', false "
@@ -840,3 +847,93 @@ def test_a_stored_position_from_an_older_log_does_not_mask_a_change(two):
     records.set_status(server, "atom", record_id, "deprecated", agent="person:anna", reason="устарела")
     a.exchange()
     assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record_id,)).fetchone()[0] == "deprecated"
+
+
+# --- sync-1 (проверка PR 262): ушедшая единица не возвращается в unsent; ответ отмечает только свои ревизии ---
+
+def _push_does_not_connect(transport):
+    """Следующая попытка: GET /sync/state проходит, а push не находит имени сервера (запрос точно не ушёл)."""
+    real = transport.request
+
+    def request(method, path, **kw):
+        if path.endswith("/sync/push"):
+            raise sync.TransportError("the name of the server was not found", sent=False)
+        return real(method, path, **kw)
+
+    transport.request = request
+    return real
+
+
+def test_a_unit_sent_before_stays_sent_when_the_next_try_does_not_connect(two):
+    import psycopg
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Первый текст")))
+    a.transport.drop_answer = 1                              # сервер принял, ответ потерян
+    a.transport.rewrite = _no_pull
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    a.transport.rewrite = None
+    real = _push_does_not_connect(a.transport)
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    # первая попытка дошла до сервера: единица ждёт ответа, а не считается неотправленной
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("sent",)]
+    with pytest.raises(psycopg.errors.RaiseException, match="exchange first"):
+        a.write(records=[(record_id, 1, doc("Правка без связи"))])
+    a.transport.request = real
+    a.exchange()
+    assert sync.get(a.conn, "team").state == "in_sync"
+    a.write(records=[(record_id, 1, doc("Правка после ответа"))])      # теперь — через сервер
+    a.exchange()
+    assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Правка после ответа"
+    assert sync.summary(a.conn, a.crystal)["lost"] == 0
+
+
+def test_a_replayed_answer_marks_only_the_revisions_it_names(two):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Первый текст")))
+    a.transport.drop_answer = 1
+    a.transport.rewrite = _no_pull
+    with pytest.raises(sync.SyncError):
+        a.exchange()
+    a.transport.rewrite = None
+    # единица снова unsent, как её возвращал прежний код, и в неё легла правка, которой сервер не видел
+    a.conn.execute("UPDATE sync_outbox SET state = 'unsent'")
+    a.write(records=[(record_id, 1, doc("Правка, которой сервер не видел"))])
+    edited = a.conn.execute("SELECT id FROM atom_current WHERE atom_id = %s", (record_id,)).fetchone()[0]
+    a.exchange()                                             # сервер повторяет прежний ответ: ревизия первого текста
+    assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Первый текст"
+    assert a.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s AND confirmed", (edited,)).fetchone() is None
+    assert sync.lost_revisions(a.conn, sync.get(a.conn, "team")) == [(record_id, edited)]
+    assert sync.summary(a.conn, a.crystal)["lost"] == 1
+    assert sync.get(a.conn, "team").state == "partial"
+
+
+# --- sync-2 (проверка PR 262): 408 и ответ не JSON на push — временный сбой, а не отказ единице ---
+
+@pytest.mark.parametrize("answer", [
+    sync.Answer(408, json.dumps({"code": "body_timeout", "detail": "the body did not arrive in time"}).encode()),
+    sync.Answer(200, b"<html>proxy</html>"),
+], ids=["408", "not-json"])
+def test_a_slow_line_answer_keeps_the_unit_and_sends_it_again(two, answer):
+    a, server = two["a"], two["server"]
+    record_id = rid(a.write(doc("Медленная линия")))
+
+    def slow(method, path, got):
+        if method == "POST" and path.endswith("/sync/push"):
+            return answer
+        return got
+
+    a.transport.rewrite = slow
+    with pytest.raises(sync.SyncError) as exc:
+        a.exchange()
+    assert exc.value.state == "offline"
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("sent",)]
+    a.transport.rewrite = None
+    a.exchange()
+    assert a.conn.execute("SELECT state FROM sync_outbox").fetchall() == [("accepted",)]
+    assert server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
+                          (record_id,)).fetchone()[0] == "Медленная линия"
+    assert sync.get(a.conn, "team").state == "in_sync"
