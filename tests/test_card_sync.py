@@ -56,7 +56,7 @@ def _write(kb, store, docs, bib, crystal=None):
     result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@c", "kind": "document", "label": {"en": "x"},
                                                               "bib": bib})], agent=PERSON, crystal=crystal)
     assert result.state == "approved", result.report["issues"]
-    return uuid.UUID(result.records[0]["record_id"])
+    return uuid.UUID(str(result.records[0]["record_id"]))
 
 
 @pytest.fixture

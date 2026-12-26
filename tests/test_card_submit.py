@@ -15,7 +15,7 @@ def _card(kb, store, docs, bib=BIB, agent=PERSON) -> uuid.UUID:
     result = check.submit(kb, store, docs, [Proposal("atom", {"kind": "document", "label": {"ru": "x"}, "bib": bib})],
                           agent=agent)
     assert result.state == "approved", result.report["issues"]
-    return uuid.UUID(result.records[0]["record_id"])
+    return uuid.UUID(str(result.records[0]["record_id"]))
 
 
 def _now(kb, card):
