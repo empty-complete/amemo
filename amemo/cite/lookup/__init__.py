@@ -13,11 +13,13 @@ OpenLibrary, иначе название — поиск Crossref. DOI без о�
 /documents/lookup и работа lookup, которые начинаются только с нажатия «Искать»."""
 from __future__ import annotations
 
+import http.client
 import re
 import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Callable
 
@@ -40,15 +42,55 @@ class Offline(Exception):
     """Нет связи: адрес не найден, соединение оборвано, тайм-аут."""
 
 
+DEADLINE = 30.0                # секунд на весь ответ: TIMEOUT — только на одно чтение сокета
+
+
+class _Redirect(urllib.request.HTTPRedirectHandler):
+    """Переходы только на https и не больше пяти; тело ответа-перехода не читается: оно может быть бесконечным."""
+
+    max_redirections = 5
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            raise Offline(f"a redirect away from https: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        fp.read = lambda *args: b""      # the standard handler reads the whole body before it follows
+        return super().http_error_302(req, fp, code, msg, headers)
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
+OPENER = urllib.request.build_opener(_Redirect)
+
+
+def open_read(request, *, limit: int, seconds: float, timeout: float) -> tuple[int, bytes, str | None]:
+    """(статус, тело не длиннее limit, Content-Length): тело читается кусками против одного срока на весь ответ,
+    так что сервер, который шлёт по байту, не держит запрос часами. Срок вышел — Offline."""
+    deadline = time.monotonic() + seconds
+    with OPENER.open(request, timeout=timeout) as response:
+        chunks, size = [], 0
+        while size < limit:
+            if time.monotonic() > deadline:
+                raise Offline("the answer took too long")
+            part = response.read1(min(1 << 16, limit - size))
+            if not part:
+                break
+            chunks.append(part)
+            size += len(part)
+        return response.status, b"".join(chunks), response.headers.get("Content-Length")
+
+
 def http_get(url: str, headers: dict) -> tuple[int, bytes]:
     """GET без токенов и без адреса почты: (статус, тело). 4xx и 5xx — ответ, а не сбой; сбой сети — Offline."""
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return response.status, response.read(MAX_BODY)
+        status, body, _ = open_read(request, limit=MAX_BODY, seconds=DEADLINE, timeout=TIMEOUT)
+        return status, body
     except urllib.error.HTTPError as e:
         return e.code, b""
-    except (OSError, ValueError) as e:                      # URLError, тайм-аут, обрыв
+    except (OSError, ValueError, http.client.HTTPException) as e:    # URLError, тайм-аут, обрыв
         raise Offline(str(getattr(e, "reason", None) or e)) from None
 
 
@@ -80,8 +122,11 @@ PACER = Pacer()
 
 # --- кому уйдёт карточка ---
 
+_UNSTORABLE = re.compile("[\x00\ud800-\udfff]")      # jsonb PostgreSQL не примет NUL и одинокую половину пары
+
+
 def _text(value) -> str:
-    return " ".join(str(value).split()) if isinstance(value, (str, int, float)) else ""
+    return " ".join(_UNSTORABLE.sub("", str(value)).split()) if isinstance(value, (str, int, float)) else ""
 
 
 def route(bib: dict) -> tuple[str, str] | None:
@@ -182,7 +227,7 @@ def clean(raw: dict) -> dict:
     issued = _date(raw.get("issued")) or _date(raw.get("published-print")) or _date(raw.get("published-online"))
     if issued:
         out["issued"] = issued
-    doi = cards.doi(raw.get("DOI"))
+    doi = cards.doi(_text(raw.get("DOI")))
     if doi:
         out["DOI"] = doi
     isbn = [v for v in (raw.get("ISBN") if isinstance(raw.get("ISBN"), list) else [raw.get("ISBN")]) if _text(v)]
@@ -202,14 +247,15 @@ def flags(raw: dict) -> dict:
     out: dict = {}
     for update in raw.get("updated-by") or []:
         if isinstance(update, dict) and _text(update.get("type")).lower() == "retraction":
-            out["retracted"] = cards.doi(update.get("DOI")) or ""
+            out["retracted"] = cards.doi(_text(update.get("DOI"))) or ""
             break
     related = []
     relation = raw.get("relation") if isinstance(raw.get("relation"), dict) else {}
     for rel in ("is-preprint-of", "has-preprint"):
         for item in relation.get(rel) or []:
-            if isinstance(item, dict) and _text(item.get("id-type")).lower() == "doi" and cards.doi(item.get("id")):
-                related.append({"rel": rel, "DOI": cards.doi(item.get("id"))})
+            if isinstance(item, dict) and _text(item.get("id-type")).lower() == "doi" \
+                    and cards.doi(_text(item.get("id"))):
+                related.append({"rel": rel, "DOI": cards.doi(_text(item.get("id")))})
     if related:
         out["related"] = related
     return out
@@ -261,6 +307,15 @@ def latin(csl: dict) -> bool:
 def as_container(csl: dict, pages: int | None) -> bool:
     """doi.org ответил книгой, сборником или журналом для файла в несколько страниц (5.6, пункт 5)."""
     return csl.get("type") in CONTAINERS and pages is not None and 0 < pages <= SHORT_FILE
+
+
+def _same_work(bib: dict, csl: dict) -> bool:
+    """The answer is the card's own work, not its container: the card is already a book or journal, or its own title
+    is the answer's title. The first page alone does not decide: a chapter often prints the title of its book."""
+    if bib.get("type") in CONTAINERS:
+        return True
+    found = score(csl.get("title"), _text(bib.get("title")))
+    return found is not None and found >= SURE and len(_norm(_text(bib.get("title")))) >= len(_norm(csl["title"])) // 2
 
 
 def container_changes(csl: dict) -> dict:
@@ -345,7 +400,7 @@ def look(bib: dict, *, first_page: str | None, pages: int | None, title_by: str 
         if not csl.get("title"):
             continue
         one = {"csl": csl, "line": line(csl), **flags(raw)}
-        if to == "doi" and as_container(csl, pages):
+        if to == "doi" and as_container(csl, pages) and not _same_work(bib, csl):
             one["as"] = "container"
         found.append(one)
     if not found:
@@ -353,4 +408,8 @@ def look(bib: dict, *, first_page: str | None, pages: int | None, title_by: str 
     against = first_page
     if not against and cards.rank(title_by) == 0:          # без первой страницы — название, которое набрал человек
         against = _text(bib.get("title"))
-    return {"state": "found", "to": to, "candidates": compare(found, against)}
+    candidates = compare(found, against)
+    for c in candidates:
+        if c.get("as") == "container":
+            c["sure"] = False              # the line is the book or journal of the document: never one press
+    return {"state": "found", "to": to, "candidates": candidates}

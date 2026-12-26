@@ -131,7 +131,8 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   });
 
   if (types.isPending || (isCard && card.isPending)) return <RegionState state="loading" />;
-  const failed = types.error ?? card.error;
+  // the Zotero button asks under the same key: its refusal says nothing about a record that has no card yet
+  const failed = types.error ?? (isCard ? card.error : null);
   if (failed)
     return (
       <RegionState
