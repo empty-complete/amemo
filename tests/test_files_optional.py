@@ -200,3 +200,21 @@ def test_a_version_without_bytes_and_without_its_size_is_refused(two):
                          "versions": [{"n": 1, "digest": digest, "stored": False}]}]}
     got = http.post(f"{V1}/sync/push", json=body(server, unit), headers=auth(world, "member"))
     assert got.status_code == 400 and got.json()["code"] == "bad_request"
+
+
+def test_a_record_without_its_file_leaves_a_file_sent_before_the_update_with_every_member(two):
+    """A file sent to a server of 0.1.0a18 has no row of sync_file. Another member's record without the file, under
+    another object id and the same digest, does not mark it as never sent (reading copies-send-3)."""
+    a, b, server, http, world = two["a"], two["b"], two["server"], two["http"], two["world"]
+    record, version = cite(a)
+    publish(a, record)
+    a.exchange()
+    server.execute("DELETE FROM sync_file WHERE digest = %s", (version.digest,))      # as 0.1.0a18 left it
+    mine, same = cite(b, "мой протокол.md")
+    assert same.digest == version.digest and same.object_id != version.object_id
+    publish(b, mine, files={same.digest: False})
+    b.exchange()
+    assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (mine,)).fetchone() == (1,)
+    assert server.execute("SELECT count(*) FROM sync_file WHERE digest = %s", (version.digest,)).fetchone() == (0,)
+    got = http.get(f"{V1}/sync/objects/{version.digest}", headers=auth(world, "reader"))
+    assert got.status_code == 200 and got.content == TEXT.encode("utf-8")
