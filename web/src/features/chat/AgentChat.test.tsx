@@ -467,6 +467,7 @@ test("deep revision previews a bare command and submits only the confirmed snaps
         mode: "full",
         max_calls: 21,
         max_cost: 42,
+        days: 6,
       });
     }),
     http.post("/api/v1/catalyst/dialogue", async ({ request }) => {
@@ -497,6 +498,8 @@ test("deep revision previews a bare command and submits only the confirmed snaps
   expect(previews).toEqual([{ scope: null, sources: [], language: "en", mode: "full" }]);
   expect(starts).toHaveLength(0);
   expect(screen.getByText("Library")).toBeVisible();
+  // more runs than a day of the subscription holds: the estimate says the days
+  expect(screen.getByText("About 6 days")).toBeVisible();
   await user.click(confirm);
   await waitFor(() => expect(starts).toHaveLength(1));
   expect(starts[0]).toMatchObject({

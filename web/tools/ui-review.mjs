@@ -4154,6 +4154,178 @@ const scenes = {
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
   },
 
+  // 80. Каталист отвечает тем, что предлагает: «что нового» карточками и пустой ответ одной строкой; предложение
+  // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; ответ одной модели по файлу,
+  // прочитанному не целиком; оценка ревизии в днях.
+  async "80-catalyst-offer"(page) {
+    const hits = await (
+      await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
+    ).json();
+    const real = hits.items
+      .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+      .slice(0, 2)
+      .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref }));
+    if (real.length < 2) throw new Error("образец: мало записей о точке росы");
+    const day = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
+    const turn = (n, question, answer, sources) => ({
+      id: `0193b7c2-0000-7000-8000-00000000f4${n}0`,
+      thread: QUESTION_THREAD,
+      task: "ask",
+      created_at: day(0.01 * n),
+      question,
+      answer,
+      sources,
+      statistics: null,
+      grouping: null,
+      followups: [],
+    });
+    const turns = [
+      turn(
+        1,
+        "Что нового по теме точки росы?",
+        "Две новости о точке росы: одна новая запись и один закрытый вопрос.",
+        [
+          { ...real[0], snippet: `${t("dialogue.record_kinds.note")} · Борис Ким · ${day(1).slice(0, 10)}` },
+          { ...real[1], snippet: `Вопрос закрыт · Вера Петрова · ${day(2).slice(0, 10)}` },
+        ],
+      ),
+      turn(2, "Что нового по теме мачты?", "Нового нет.", []),
+    ];
+    const atom = real[0].ref.slice(4);
+    const source = {
+      atom,
+      crystal: "0193b7c2-0000-7000-8000-0000000000c1",
+      number: 1,
+      field: "body",
+      language: "ru",
+      start: 0,
+      end: 18,
+      quote: "Точка росы зависит",
+    };
+    const finding = {
+      kind: "hypothesis",
+      claim: "Точку росы считают по температуре и влажности воздуха.",
+      status: "supported",
+      alternative: "",
+      limitations: "",
+      action: "",
+      evidence: [source],
+      unverified: false,
+    };
+    const completed = (step) => ({ ...step, result: { findings: [finding] } });
+    const offerItem = dialogueJob(4, "completed", [
+      completed(dialogueStep(1, "dialectician", "completed", null)),
+      completed(dialogueStep(1, "reviewer", "completed", null)),
+    ]);
+    const answer = {
+      ...dialogueStep(1, "catalyst", "completed", null),
+      step: "answer",
+      result: { findings: [finding], read: [{ name: "Паспорт датчика.pdf", pages: 12, total: 80 }] },
+    };
+    const answerItem = {
+      message: "Что в паспорте о точке росы?",
+      job: {
+        id: "0193b7c2-0000-7000-8000-00000000f150",
+        state: "completed",
+        version: 2,
+        steps: [answer],
+        proposal: null,
+      },
+    };
+    let kind = "note";
+    await page.route(
+      (url) => /\/api\/v1\/catalyst\/dialogue\/[^/]+\/proposal$/.test(url.pathname),
+      (route) => {
+        const body = route.request().postDataJSON();
+        kind = body.kind ?? kind;
+        const kept = body.links ?? real.map((r) => r.ref);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "0193b7c2-0000-7000-8000-00000000f401",
+            fingerprint: `fp-${kind}-${kept.length}`,
+            before: "",
+            after: finding.claim,
+            destination: "0193b7c2-0000-7000-8000-0000000000c2",
+            destination_name: "Входящие",
+            dependencies: kept,
+            links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
+            kinds: ["note", "question"],
+            record_kind: kind,
+          }),
+        });
+      },
+    );
+    const panel = await catalystChat(page, { items: [offerItem, answerItem], turns });
+    const cards = panel.locator(".reccards").first();
+    await cards.locator(".reccard__title").first().waitFor();
+    await cards.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-news", { cards: await box(cards) });
+    const none = panel.locator(".chat-turn").filter({ hasText: "Нового нет." }).last();
+    await none.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-news-none", { turn: await box(none) });
+    // the line of pages read of a file read in part
+    const read = panel.getByText(
+      t("dialogue.pages_read").replace("{{read}}", "12").replace("{{total}}", "80"),
+    );
+    await read.waitFor();
+    await read.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-pages-read", { line: await box(read) });
+    // the offer of a reviewed finding
+    const card = panel.locator(".cat-finding").first();
+    await card.locator(".uifold__trigger").first().click();
+    await card.getByRole("button", { name: t("dialogue.create") }).click();
+    const offer = card.locator(".cat-finding__offer");
+    await offer.getByText("Входящие").waitFor();
+    await offer.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-offer", { offer: await box(offer) });
+    await offer.getByText(real[1].label).click();
+    await page.waitForTimeout(400);
+    await offer.getByRole("button", { name: new RegExp(t("dialogue.record_kind")) }).click();
+    await page.getByRole("option", { name: t("dialogue.record_kinds.question") }).click();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-offer-question", { offer: await box(offer) });
+    // a deep revision of an ordinary crystal: more runs than a day holds, said in days
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/revision/preview"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            crystal_names: ["Образец"],
+            report: "0193b7c2-0000-7000-8000-00000000f501",
+            scope: { crystals: ["0193b7c2-0000-7000-8000-0000000000c1"] },
+            atoms: 1155,
+            mode: "incremental",
+            max_calls: 8085,
+            max_cost: 0,
+            days: 6,
+          }),
+        }),
+    );
+    const field = panel.getByRole("textbox").last();
+    await field.fill("/deep_revision");
+    await field.press("Enter");
+    const days = panel.getByText(t("dialogue.revision_days_many").replace("{{count}}", "6"));
+    await days.waitFor();
+    await days.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-revision-days", { line: await box(days) });
+    // a record chosen by [[ is a chip with its title, never its id (the service answers the mention list)
+    await field.fill("");
+    await field.fill("Что пишут о [[точка");
+    const choice = panel.locator("button.chat-chip").first();
+    await choice.waitFor();
+    await choice.click();
+    const chips = panel.getByRole("region", { name: t("dialogue.context") });
+    await chips.locator("li").first().waitFor();
+    const chip = await chips.locator("li").first().textContent();
+    if (/[0-9a-f]{8}-[0-9a-f]{4}-/.test(chip ?? "")) throw new Error(`id in a chip: ${chip}`);
+    await shot(page, "80-catalyst-chips", { chips: await box(chips) });
+  },
+
   // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
   // пустое и без связи; форма отклонения пустая, с ошибкой и заполненная; страница отклонения; заменённая запись
   // с цепочкой; закрытый вопрос; виды записей у администратора, у участника и подтверждение выключения.
@@ -4805,7 +4977,10 @@ const MEMORY = {
 
 /** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
  * с одним отчётом. Возвращает панель. */
-async function catalystChat(page, { reports = false, stopped = false, waiting = false, items = null } = {}) {
+async function catalystChat(
+  page,
+  { reports = false, stopped = false, waiting = false, items = null, turns = [] } = {},
+) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const agent = (slot, source) => ({
     slot,
@@ -4834,7 +5009,9 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
   const now = new Date().toISOString();
-  const threads = items ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
+  // turns — ответы чата в той же беседе (новости карточками)
+  const own = !!items || turns.length > 0;
+  const threads = own ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
   // a later route wins over an earlier one: called again on the same page, the new history is shown
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
@@ -4842,12 +5019,12 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
-    (route) => route.fulfill(json({ thread: items ? QUESTION_THREAD : null, turns: [] })),
+    (route) => route.fulfill(json({ thread: own ? QUESTION_THREAD : null, turns })),
   );
-  if (items) {
+  if (own) {
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
-      (route) => route.fulfill(json({ items })),
+      (route) => route.fulfill(json({ items: items ?? [] })),
     );
   }
   if (reports) {

@@ -830,7 +830,7 @@ def _answer(conn, agent, env, payload, task, owner, search_provider, complete, s
         reply = ask("The application shows news_events next to your answer as cards: records that other people and "
                     "their models changed in the owner's crystals since the owner last marked the news as read, "
                     "newest first; each snippet says what happened, who did it and when. Say in one or two sentences "
-                    "what most of it is about, citing the cards as [1], [2] in list order. Do not list them again. "
+                    "what most of it is about. Do not cite or list them: every one of them is shown as a card. "
                     "Reading the news does not mark it as read.")
         return reply, sources, None, None
     if task == "statistics":

@@ -39,7 +39,7 @@ def client(serve, tmp_path, monkeypatch):
         "elif 'news_events' in payload:\n"
         " assert [e['label'] for e in payload['news_events']]==['Import: Boris decided']\n"
         " assert payload['news_events'][0]['snippet'].startswith('Decision')\n"
-        " answer='Boris made one decision [1].'\n"
+        " answer='Boris made one decision.'\n"
         "elif 'search_results' in payload:\n"
         " assert len(payload['search_results'])==1 and 'widget' in payload['search_results'][0]['label']\n"
         " answer = 'Found your widget [1].'\n"
@@ -668,7 +668,7 @@ def test_catalyst_answers_what_is_new_over_http_and_never_moves_the_read_mark(cl
     reply = client.post(SLOT, json={**msg, "client_key": str(uuid.uuid4()), "thread": empty.json()["thread"]})
     assert reply.status_code == 200, reply.text
     turn = reply.json()
-    assert turn["answer"] == "Boris made one decision [1]."
+    assert turn["answer"] == "Boris made one decision."
     assert [s["label"] for s in turn["sources"]] == ["Import: Boris decided"]
     after = api.crystal_news(pg, main, owner="person:ann", agent="person:ann")
     assert (after["unread"], after["mark"]) == (before["unread"], before["mark"])
