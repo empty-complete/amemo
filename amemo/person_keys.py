@@ -239,15 +239,29 @@ def _bind_people(conn, uid, id_, state: str) -> None:
         hook(conn, uid, id_)
 
 
-def _close_tokens(conn, uid, key: str | None = None, *, actor=None) -> int:
-    """Токены человека с этим ключом (или все токены этого ключа) — отозваны и closed."""
+def _close_tokens(conn, uid, key: str | None = None, *, actor=None, keep=None) -> int:
+    """Токены человека с этим ключом и все, что от них пошли (устройства по их приглашениям, токены для AI), —
+    отозваны и closed; их неиспользованные коды удаляются (team._drop_issued). keep — токен самого запроса: компьютер,
+    вошедший по ссылке с потерянного, себя не закрывает (токен с самим ключом закрывается всегда)."""
+    from . import team
+
     if key is None:
         return 0
+    ids = [r[0] for r in conn.execute("SELECT id FROM access_token WHERE person = %s AND key = %s "
+                                      "AND revoked_at IS NULL", (uid, key)).fetchall()]
+    grown = ids
+    while grown:
+        grown = [r[0] for r in conn.execute(
+            "SELECT t.id FROM access_token t JOIN invitation i ON i.id = t.invitation WHERE i.by_token = ANY(%s) "
+            "AND t.revoked_at IS NULL AND NOT t.id = ANY(%s)", (grown, ids)).fetchall() if r[0] != keep]
+        ids += grown
+    if not ids:
+        return 0
     rows = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s, closed = true "
-                        "WHERE person = %s AND key = %s AND revoked_at IS NULL RETURNING id",
-                        (actor, uid, key)).fetchall()
+                        "WHERE id = ANY(%s) AND revoked_at IS NULL RETURNING id", (actor, ids)).fetchall()
     for (tid,) in rows:
         _log(conn, "token_revoke", actor=actor, person=uid, detail={"token": str(tid), "closed": True, "by": "key"})
+    team._drop_issued(conn, ids, {uid})
     return len(rows)
 
 
@@ -325,7 +339,7 @@ def present(conn, uid: uuid.UUID, proof: dict, how: str, *, crystal: uuid.UUID, 
     return state
 
 
-def apply_cancel(conn, uid: uuid.UUID, envelope: dict, *, actor=None) -> bool:
+def apply_cancel(conn, uid: uuid.UUID, envelope: dict, *, actor=None, keep=None) -> bool:
     """Отзыв ключа компьютера: действует с меньшего из подписанного at и сейчас; токены этого ключа закрываются.
     Уже отозванный — как есть. True — отзыв новый."""
     claim = checked(conn, envelope, "cancel")
@@ -348,7 +362,7 @@ def apply_cancel(conn, uid: uuid.UUID, envelope: dict, *, actor=None) -> bool:
         conn.execute("UPDATE computer_key SET cancel_signed = %s, cancel_sig = %s, cancelled = %s "
                      "WHERE id = %s AND key = %s", (envelope["signed"], keys.unb64url(envelope["sig"]), when,
                                                     id_, key))
-    _close_tokens(conn, uid, key, actor=actor)
+    _close_tokens(conn, uid, key, actor=actor, keep=keep)
     _log(conn, "key_cancel", actor=actor, person=uid, detail={"id": id_, "key": key})
     return True
 
@@ -434,7 +448,8 @@ def put(conn, principal, body: Any, *, crystal: uuid.UUID) -> dict:
                 continue
             try:
                 if what == "cancel":
-                    results[i] = "kept" if apply_cancel(conn, uid, env, actor=uid) else "same"
+                    results[i] = "kept" if apply_cancel(conn, uid, env, actor=uid,
+                                                         keep=principal.token_id) else "same"
                 elif what == "person":
                     if claim.get("uid") != str(uid) or checked(conn, env, "person") is None:
                         continue

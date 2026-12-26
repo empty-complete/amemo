@@ -323,3 +323,19 @@ def test_a_forged_computer_statement_beside_a_genuine_one_is_not_stored(kb, worl
     body = {"statements": [person, genuine, forged], "public": {**victim.public(), **attacker.public()}}
     person_keys.put(kb, principal(kb, boris), body, crystal=sync_docs.team_crystal(kb))
     assert not person_keys.vouched(kb, victim.id, k.id())
+
+
+def test_closing_a_key_closes_what_came_from_its_token(kb, world):
+    """keys-7: токен закрытого ключа не оставляет ни токена для AI, взятого им, ни неиспользованного кода устройства."""
+    anna, who = world["member"], Who(32)
+    put(kb, anna, who)
+    mine = uuid.UUID(anna["token_id"])
+    ai = team.agent_token(kb, uuid.UUID(anna["uid"]), "helper", token=mine)
+    code = team._invite(kb, role=None, member=uuid.UUID(anna["uid"]), expires=timedelta(hours=24),
+                        actor=uuid.UUID(anna["uid"]), by_token=mine)
+    with kb.transaction():
+        person_keys._close_tokens(kb, uuid.UUID(anna["uid"]), who.computer(0).id(), actor=None)
+    revoked, closed = kb.execute("SELECT revoked_at IS NOT NULL, closed FROM access_token WHERE id = %s",
+                                 (uuid.UUID(ai["token_id"]),)).fetchone()
+    assert revoked and closed
+    assert kb.execute("SELECT 1 FROM invitation WHERE id = %s", (uuid.UUID(code["id"]),)).fetchone() is None
