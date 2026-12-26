@@ -113,12 +113,19 @@ def find(conn, crystal, card) -> uuid.UUID | None:
     return None
 
 
+def _private(conn, card: uuid.UUID) -> bool:
+    return conn.execute("SELECT 1 FROM atom_current WHERE atom_id = %s AND payload->'scope'->>'visibility' = "
+                        "'private'", (card,)).fetchone() is not None
+
+
 def meet(conn, crystal, card, cloud=None) -> uuid.UUID | None:
     """Пара своей карточки с карточкой кристалла: названной (cloud — id ответа card_exists, уже в местной копии) или
     найденной по ключам. Человек сказал «Это разные» — пары нет. Вернуть id облачной карточки или None."""
     from .versions import store
 
     crystal, card = uuid.UUID(str(crystal)), uuid.UUID(str(card))
+    if cloud is None and _private(conn, card):
+        return None                 # a private card is not published: no pair found by keys (export-lists-5)
     other = uuid.UUID(str(cloud)) if cloud is not None else find(conn, crystal, card)
     if other is None:
         return None
@@ -172,7 +179,7 @@ def _key(payload: dict | None) -> str:
 
 def rows(conn, crystal) -> list[dict]:
     """Пары карточек облачного кристалла (своя карточка дома, облачная — в копии), не помеченные «разные», живые с
-    обеих сторон: pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify). Основа — новейший текст
+    обеих сторон, своя не закрыта (scope.visibility private: её не шлёт ни «Отправить», ни подсчёт; export-lists-5): pair, mine, cloud, cloud_n, own, cloud_body, base и what (classify). Основа — новейший текст
     облачной карточки, который был и текстом своей (в виде для отправки): публикация, «Отправить», «Обновить»; иначе
     общего текста не было (две карточки встретились) и основы нет."""
     from .versions import store
@@ -183,6 +190,7 @@ def rows(conn, crystal) -> list[dict]:
         "JOIN atom c ON c.id = p.cloud AND c.crystal = p.crystal JOIN atom_current cc ON cc.atom_id = p.cloud "
         "WHERE p.crystal = %s AND p.different IS NULL AND o.crystal <> p.crystal AND o.kind = 'document' "
         "AND oc.payload ? 'bib' AND cc.payload ? 'bib' AND NOT o.status = ANY(%s) AND NOT c.status = ANY(%s) "
+        "AND coalesce(oc.payload->'scope'->>'visibility', '') <> 'private' "
         "ORDER BY p.id", (crystal, list(store.RETIRED), list(store.RETIRED))).fetchall()
     if not found:
         return []

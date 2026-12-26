@@ -97,6 +97,18 @@ def test_p10_15_the_same_work_from_two_computers_becomes_one_pair(kb, store, doc
     assert other != theirs
 
 
+def test_export_lists_5_a_private_own_card_is_neither_counted_sent_nor_met(kb, store, docs, cloud_crystal):
+    from versions_support import twin, write
+    private = {"scope": {"visibility": "private"}}
+    mine = write(kb, card({**BIB, "volume": "12"}, **private))
+    twin(kb, mine, cloud_crystal, card())
+    assert card_sync.rows(kb, cloud_crystal) == []
+    theirs = _write(kb, store, docs, {**BIB, "DOI": "10.1234/snow", "title": "Snow"}, crystal=cloud_crystal)
+    closed = write(kb, card({**BIB, "DOI": "10.1234/snow", "title": "Snow"}, **private))
+    assert card_sync.find(kb, cloud_crystal, closed) == theirs
+    assert card_sync.meet(kb, cloud_crystal, closed) is None
+
+
 # --- два компьютера и облачный кристалл (CI: сервер и два участника) ---
 
 def _card_and_note(member, title="Wind loads on facades"):
