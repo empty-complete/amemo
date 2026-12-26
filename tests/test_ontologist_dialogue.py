@@ -75,3 +75,46 @@ def test_an_answer_that_is_not_a_schema_stores_nothing(serve, pg, answer):
     assert step["result"] == {"crystal": home, "invalid": True}
     assert ontology.state(pg, home) == before
     assert pg.execute("SELECT count(*) FROM ontology_preview").fetchone()[0] == previews
+
+
+def test_a_proposal_for_a_large_crystal_fits_a_step_answer(monkeypatch):
+    """The preview lists every revision of the crystal; the stored answer must not, or 1,600 revisions refuse it."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from amemo.catalyst import ontologist, scope
+    from amemo.ontology import changes
+
+    home = str(uuid4())
+    doc = {"id": "ontology", "version": "1.0.0", "concepts": [], "templates": []}
+    monkeypatch.setattr(ontologist, "_current", lambda conn, crystal: ({}, doc))
+    monkeypatch.setattr(ontologist.artifact, "verify", lambda lock, raw: None)
+    monkeypatch.setattr(scope, "current_step", lambda: SimpleNamespace(owner="owner"))
+    monkeypatch.setattr(changes, "preview_for_ontologist", lambda conn, crystal, request, owner: {
+        "preview": str(uuid4()), "diff": {"added": ["concept.kind.sample"], "removed": [], "changed": []},
+        "conflicts": [], "revisions": [str(uuid4()) for _ in range(2000)]})
+    result = ontologist.propose(None, "owner", {"inputs": {"crystal": home}}, PROPOSAL)
+    assert result["preview"]["preview"] and len(json.dumps(result)) <= 64000
+
+
+def test_ontology_in_words_on_a_cloud_crystal_is_refused_before_the_model(monkeypatch):
+    """The server changes the schema of a cloud crystal: a plain refusal at once, not a run held as scope_changed."""
+    from types import SimpleNamespace
+    from uuid import UUID, uuid4
+
+    from amemo import visibility
+    from amemo.catalyst import ontologist
+    from amemo.catalyst.dispatch import Refused
+
+    home = str(uuid4())
+    monkeypatch.setattr(visibility, "current", lambda: frozenset({UUID(home)}))
+    monkeypatch.setattr(visibility, "current_atoms", lambda: None)
+
+    class Conn:
+        def execute(self, sql, args=()):
+            return SimpleNamespace(fetchone=lambda: (1,) if "FROM remote" in sql else None)
+
+    context = {"scope": {"crystals": [home], "atoms": None}, "message": "Образцы для опытов", "sources": []}
+    with pytest.raises(Refused) as refused:
+        ontologist.resolve(Conn(), "owner", context, connections=lambda conn: [])
+    assert refused.value.code == "cloud_ontology"

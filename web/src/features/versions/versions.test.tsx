@@ -365,6 +365,14 @@ test("records the server refused: one line with the number, «Показать»
   expect(writes()).toEqual([]);
 });
 
+test("«Показать» of the summary closes the windows over the page it opens", async () => {
+  const user = userEvent.setup();
+  const onLeave = vi.fn();
+  await renderWithApp(<CrystalSummary crystal={LAB} place="connect" onLeave={onLeave} />);
+  await user.click(await screen.findByRole("link", { name: V.summary.show }));
+  expect(onLeave).toHaveBeenCalledTimes(1);
+});
+
 test("in the crystal row the summary is one line with «Открыть»", async () => {
   const user = userEvent.setup();
   await renderWithApp(<CrystalSummary crystal={LAB} place="row" />);
