@@ -153,6 +153,10 @@ class IdConn(Conn):
     """Also answers sync_ids: a revision and a record of this crystal whose wire ids differ from the local ones."""
 
     def execute(self, sql, params=()):
+        if "FROM version_pair" in sql:                 # held(): no copy of another crystal's record here
+            return types.SimpleNamespace(fetchall=lambda: [])
+        if "crystal <> %s" in sql:                     # no reference to another crystal
+            return types.SimpleNamespace(fetchone=lambda: None)
         if "a.origin IS NOT NULL" in sql:
             pairs = [(LOCAL_BASE, WIRE_BASE), (LOCAL_REF, WIRE_REF)]
             wanted = set(params["ids"])
@@ -236,3 +240,27 @@ def test_a_beat_the_server_does_not_know_makes_the_reader_read_again():
     reader.send = send
     reader._beat()
     assert killed == [1]
+
+
+PERSONAL = "99999999-9999-7999-8999-999999999999"     # a record of the personal crystal: no copy in the cloud one
+
+
+class CrystalConn(IdConn):
+    """Also answers held() (nothing held) and the question whether a reference is a row of another crystal."""
+
+    def execute(self, sql, params=()):
+        if "crystal <> %s" in sql:
+            refs, crystal = params
+            return types.SimpleNamespace(fetchone=lambda: (1,) if PERSONAL in refs and crystal == CRYSTAL else None)
+        return super().execute(sql, params)
+
+
+def test_a_private_id_never_goes_into_a_shared_text():
+    """net-16-rest: a reference to a record outside the cloud crystal left as the id of this computer."""
+    relay = _relay(CrystalConn(ROW))
+    reader, _ = _reader(relay)
+    out = relay.ids(reader, {"value": [f"atm:{LOCAL_REF}"], "share": {"base": LOCAL_BASE}}, inward=False)
+    assert out == {"value": [f"atm:{WIRE_REF}"], "share": {"base": WIRE_BASE}}
+    with pytest.raises(live.Refused) as e:
+        relay.ids(reader, {"value": [f"atm:{PERSONAL}"]}, inward=False)
+    assert (e.value.status, e.value.code) == (422, "personal_reference")

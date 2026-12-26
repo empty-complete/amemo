@@ -54,7 +54,10 @@ export interface Together {
   apart: string | null;
   ask: (() => void) | null;
   answer: (yes: boolean) => void;
-  save: (payload: Record<string, unknown>) => Promise<"saved" | "same" | "moved" | "failed">;
+  save: (
+    payload: Record<string, unknown>,
+    links?: { src: string; dst: string; rel: string }[],
+  ) => Promise<"saved" | "same" | "moved" | "failed">;
   leave: () => void;
   refused: string | null;
   /** A draft of a shared text left on this computer: «Есть незаписанный текст». */
@@ -255,7 +258,11 @@ export function useTogether(i: TogetherInput): Together {
     });
   };
 
-  const save = async (payload: Record<string, unknown>) => {
+  // the [[links]] of the text go with it, resolved by name here, as in a plain save: the text holds names only
+  const save = async (
+    payload: Record<string, unknown>,
+    links: { src: string; dst: string; rel: string }[] = [],
+  ) => {
     const inst = current.current;
     if (!inst || !key.current) return "failed" as const;
     const frozen = await inst.freeze();
@@ -270,6 +277,7 @@ export function useTogether(i: TogetherInput): Together {
             together: { room: key.current.room, version: frozen.json.version },
           },
         ],
+        links: links as never,
       },
     });
     if (error) return response.status === 409 ? ("moved" as const) : ("failed" as const);
@@ -344,6 +352,7 @@ export function TogetherBar({ together }: { together: Together }) {
         <span>{line}</span>
         {refused === "private" && <span className="muted">{t("live.private")}</span>}
         {refused === "too_large" && <span className="muted">{t("live.too_long")}</span>}
+        {refused === "id" && <span className="muted">{t("live.link_by_name")}</span>}
         {shared.left.length > 0 && <Left left={shared.left} />}
       </div>
     );
