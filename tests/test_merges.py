@@ -243,3 +243,20 @@ def test_e2_choosing_the_retired_record_for_two_values_of_one_key_keeps_both():
     assert c["retired"] == [_v(3.6, 20), _v(3.7, 20)]
     done = merges.plan(a, b, "atm:a", "atm:b", {c["field"]: "retired"})
     assert done["body"]["content"]["values"] == [_v(3.6, 20), _v(3.7, 20)]
+
+
+def test_two_cards_conflict_once_per_field_with_value_latin_form_and_origin():
+    a = {"kind": "document", "label": {"ru": "Метеостанции"}, "bib": {"type": "book", "title": "Метеостанции"},
+         "bib_en": {"title": "Meteostantsii"}, "bib_by": {"title": "person"}}
+    b = {"kind": "document", "label": {"ru": "Метеостанции"}, "bib": {"type": "book", "title": "Метеостанции мира",
+                                                                       "publisher": "Гидрометеоиздат"},
+         "bib_en": {"title": "Meteostantsii mira"}, "bib_by": {"title": "crossref", "publisher": "crossref"}}
+    p = merges.plan(a, b, "atm:a", "atm:b")
+    assert [c["field"] for c in p["conflicts"]] == ["bib.title"]
+    assert p["conflicts"][0]["retired"] == {"bib": "Метеостанции мира", "bib_en": "Meteostantsii mira",
+                                            "bib_by": "crossref"}
+    assert p["body"]["bib"] == {"type": "book", "title": "Метеостанции", "publisher": "Гидрометеоиздат"}
+    assert p["body"]["bib_by"] == {"title": "person", "publisher": "crossref"}
+    chosen = merges.plan(a, b, "atm:a", "atm:b", {"bib.title": "retired"})["body"]
+    assert (chosen["bib"]["title"], chosen["bib_en"]["title"], chosen["bib_by"]["title"]) == \
+        ("Метеостанции мира", "Meteostantsii mira", "crossref")
