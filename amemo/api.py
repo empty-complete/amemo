@@ -2012,8 +2012,9 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
         raise BadRequest("everywhere: true or false")
     if name is not None:
         name = _str(name, "name").strip()
-        if not name or len(name) > identity.NAME_MAX or not name.isprintable():
+        if not name or len(name) > identity.NAME_MAX:
             raise BadRequest(f"name: 1 to {identity.NAME_MAX} printable characters are required")
+        team._plain(name)
     seen = remote.preview(conn, url, code, agent=agent, moved=moved)
     if seen["connected"]:
         raise remote.RemoteError(f"the crystal {seen['crystal']['name']!r} is connected here already",

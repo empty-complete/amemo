@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from amemo import cards, db
+from amemo import cards, db, places
 from amemo.embed import EmbeddingProvider
 from samples import make_docs
 
@@ -29,6 +29,8 @@ def migrations_before(tmp_path, monkeypatch):
             patch.setattr(db, "SQL_DIR", old)
             if first_new_migration[:4] <= "0071":        # no card_key yet: a release of that time wrote no card keys
                 patch.setattr(cards, "refresh_keys", lambda *_args: None)
+            if first_new_migration[:4] <= "0070":        # nor a table of the places of files
+                patch.setattr(places, "note", lambda *_args, **_kw: None)
             yield [path.name for path in migrations if path.name >= first_new_migration]
 
     return prefix

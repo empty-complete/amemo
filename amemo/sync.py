@@ -2207,7 +2207,7 @@ def _fair_name(name) -> str | None:
     невидимых и управляющих знаков, names.plain); иначе его нет: ни в Профиль, ни в память о сервере."""
     from . import identity, names
 
-    if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX or not name.isprintable():
+    if not isinstance(name, str) or not name.strip() or len(name) > identity.NAME_MAX:
         return None
     try:
         names.plain(name)

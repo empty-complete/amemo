@@ -255,3 +255,6 @@ def test_the_own_name_with_a_hidden_character_is_refused_at_home(local):  # noqa
     refused = local.patch(f"{V1}/identity", json={"name": "Ан\u200dна"}, headers=PERSON)
     assert refused.status_code == 400 and refused.json()["code"] == "hidden_character"
     assert "U+" not in refused.json()["detail"]
+    joined = "Анна \U0001f469\u200d\U0001f4bb"             # an emoji made of two: its joiner is honest
+    kept = local.patch(f"{V1}/identity", json={"name": joined}, headers=PERSON)
+    assert kept.status_code == 200 and kept.json()["name"] == joined
