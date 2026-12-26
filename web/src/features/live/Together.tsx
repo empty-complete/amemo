@@ -291,7 +291,9 @@ export function useTogether(i: TogetherInput): Together {
       // the document stays empty until room.open brings the room with the draft merged in: a letter typed here first
       // would come twice
       setShared(inst);
-      void inst.enter("resume");
+      // a draft with nothing unsent is an older copy of the room's own text: a live room is joined, so it is never
+      // merged in again (read-10 live-asks-keys-0); no room, and the join falls back to room.resume with the draft
+      void inst.enter(d.dirty === false ? "join" : "resume");
     });
   };
 

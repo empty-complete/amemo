@@ -251,6 +251,8 @@ export class SharedText {
     if (mode === "join") {
       const join = await this.o.post({
         type: "room.join",
+        // the record: the own service holds the room to this tab (open_elsewhere), as for room.resume
+        record: this.o.record,
         room: this.o.room,
         key: this.o.key,
         client: this.doc.clientID,

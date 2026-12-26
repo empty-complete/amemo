@@ -445,3 +445,54 @@ it("a saver whose screen is in another language writes the room's slot and keeps
     payload: { body: { ru: "строка и ещё", en: "line" } },
   });
 });
+
+/** A kept draft offered by the own service, and the messages «Продолжить» sends. */
+async function goOnWith(draft: Record<string, unknown>, answer?: (body: Record<string, unknown>) => unknown) {
+  server.use(http.get("*/api/v1/live/drafts/:ref", () => HttpResponse.json(draft)));
+  vi.spyOn(liveStream, "onRoom").mockImplementation(() => () => {});
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const sent: Record<string, unknown>[] = [];
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) => {
+    sent.push(body);
+    return (answer?.(body) as never) ?? { ok: true, status: 200, json: { room: "R", key: "K" } };
+  });
+  const hook = renderHook(() =>
+    useTogether({
+      crystal: "c",
+      record: "atm:r",
+      base: { id: "rev5", n: 5 },
+      slot: "ru",
+      enabled: true,
+      draft: () => ({ body: { ru: "строка" } }),
+    }),
+  );
+  await waitFor(() => expect(hook.result.current.unsaved).not.toBeNull());
+  act(() => hook.result.current.goOn());
+  await waitFor(() => expect(sent.length).toBeGreaterThan(0));
+  return { ...hook, sent };
+}
+
+const kept = (dirty: boolean) => ({
+  ref: "r",
+  room: "R",
+  key: "K",
+  base: { id: "rev5", n: 5 },
+  payload: { body: { ru: "строка" } },
+  slot: "ru",
+  dirty,
+});
+
+it("«Продолжить» with nothing unsent joins the live room, never merges its old copy in (read-10 live-asks-keys-0)", async () => {
+  const { sent } = await goOnWith(kept(false));
+  expect(sent[0]).toMatchObject({ type: "room.join", room: "R", key: "K", record: "r" });
+  expect(sent.some((b) => b.type === "room.resume" || "share" in b)).toBe(false);
+});
+
+it("«Продолжить» with unsent letters brings them by room.resume (read-10 live-asks-keys-0)", async () => {
+  const { sent } = await goOnWith(kept(true));
+  expect(sent[0]).toMatchObject({
+    type: "room.resume",
+    key: "K",
+    share: { payload: { body: { ru: "строка" } } },
+  });
+});
