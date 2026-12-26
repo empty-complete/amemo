@@ -91,12 +91,12 @@ def scenario_2(world):
             o = other(b, ym)
             check(o and o["state"] == "apart_same" and o["places"] == 1, "one line changed by both is not one place",
                   strip(b, ym))
-            # the merge names the preview it was chosen in (its digest, PR 253): without it — version_moved;
+            # the merge names the text the preview showed (result.digest): without it — version_moved;
             # with it and no choice for the open place — choice_missing; nothing is written either way
             shown = versions.merge_preview(b, ym)
             asked = {"with": o["head"], "heads": shown["heads"], "choices": []}
             for body, status, code in ((asked, 409, "version_moved"),
-                                       (asked | {"digest": shown["digest"]}, 400, "choice_missing")):
+                                       (asked | {"digest": shown["result"]["digest"]}, 400, "choice_missing")):
                 try:
                     b.post(f"/api/v1/records/{ym}/versions/merge", body)
                     check(False, "a merge without a choice for the open place was written", body)

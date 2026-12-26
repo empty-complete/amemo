@@ -243,12 +243,20 @@ def merge_preview(m: Member, ref: str, with_: str | None = None) -> dict:
     return m.post(f"/api/v1/records/{ref}/versions/merge/preview", {"with": with_ or o["head"]})
 
 
+def chosen(m: Member, path: str, preview: dict, choose, **asked) -> dict:
+    """What the click carries: the choices, both heads and the digest of the text shown with these choices. With a
+    place to choose the page asks the preview a second time, with the choices and the digest of the places."""
+    choices = [{"id": p["id"], "take": choose(p)} for p in preview["places"]]
+    if choices:
+        preview = m.post(path, {**asked, "choices": choices, "digest": preview["digest"]})
+    return {"heads": preview["heads"], "choices": choices, "digest": preview["result"]["digest"]}
+
+
 def merge(m: Member, ref: str, choose=lambda place: "mine", with_: str | None = None) -> tuple[dict, dict]:
     preview = merge_preview(m, ref, with_)
-    choices = [{"id": p["id"], "take": choose(p)} for p in preview["places"]]
-    body = {"with": with_ or preview["heads"]["other"], "heads": preview["heads"], "choices": choices,
-            "digest": preview["digest"]}
-    done = m.post(f"/api/v1/records/{ref}/versions/merge", body)
+    other_head = with_ or preview["heads"]["other"]
+    body = chosen(m, f"/api/v1/records/{ref}/versions/merge/preview", preview, choose, **{"with": other_head})
+    done = m.post(f"/api/v1/records/{ref}/versions/merge", {"with": other_head, **body})
     clicked(m, ref, done.get("ref"))
     return preview, done
 
@@ -277,9 +285,8 @@ def send(m: Member, ref: str) -> dict:
 def answer_proposal(m: Member, ref: str, item: str, answer: str, choose=lambda place: "mine") -> dict:
     body: dict = {"answer": answer}
     if answer == "accept":
-        preview = m.post(f"/api/v1/records/{ref}/versions/proposals/{item}/preview")
-        body |= {"heads": preview["heads"], "digest": preview["digest"],
-                 "choices": [{"id": p["id"], "take": choose(p)} for p in preview["places"]]}
+        path = f"/api/v1/records/{ref}/versions/proposals/{item}/preview"
+        body |= chosen(m, path, m.post(path), choose)
     done = m.post(f"/api/v1/records/{ref}/versions/proposals/{item}", body)
     clicked(m, ref)
     return done
