@@ -1,0 +1,188 @@
+// One text for two people in the browser (spec «Сейчас», «Общий текст», «Черновик и разрывы»): two SharedText over a
+// fake room that passes changes on as the server does; a break keeps every letter; Ctrl+Z undoes only own changes.
+import { EditorState } from "@codemirror/state";
+import { describe, expect, it } from "vitest";
+import * as Y from "yjs";
+import { PRIVATE, SharedText } from "./collab";
+import samples from "./liveSamples.json";
+import type { RoomAnswer } from "./stream";
+
+const ok = (json: Record<string, unknown> | null = null): RoomAnswer => ({ ok: true, status: 200, json });
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+
+/** The room of the server, in short: one Y.Doc; a change is applied and passed on to the others. */
+class FakeRoom {
+  doc = new Y.Doc();
+  editors: SharedText[] = [];
+  down = new Set<SharedText>();
+  refuse: string | null = null;
+  version = 0;
+
+  add(): SharedText {
+    const e: SharedText = new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "room-1",
+      key: "k",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: { body: { ru: "" } }, slot: "ru" }),
+      post: async (body) => this.post(e, body),
+    });
+    this.editors.push(e);
+    return e;
+  }
+
+  async post(from: SharedText, body: Record<string, unknown>): Promise<RoomAnswer> {
+    if (this.down.has(from)) return { ok: false, status: 0, json: null, code: "offline" };
+    if (body.type === "room.join") {
+      from.receive("room.open", {
+        update: b64(Y.encodeStateAsUpdate(this.doc)),
+        version: this.version,
+        you: 1,
+      });
+      return ok();
+    }
+    if (body.type === "room.change") {
+      if (this.refuse) return { ok: false, status: 422, json: null, code: this.refuse };
+      const update = Uint8Array.from(atob(String(body.update)), (c) => c.charCodeAt(0));
+      Y.applyUpdate(this.doc, update);
+      this.version += 1;
+      for (const e of this.editors)
+        if (e !== from && !this.down.has(e))
+          e.receive("room.change", { update: body.update, version: this.version });
+      return ok();
+    }
+    if (body.type === "room.freeze") return ok({ version: this.version });
+    return ok();
+  }
+}
+
+const type = (e: SharedText, at: number, text: string) => e.text.insert(at, text);
+
+describe("SharedText", () => {
+  it("two editors write one text, each sees the other's letters", async () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    const b = room.add();
+    await a.enter("join");
+    await b.enter("join");
+    type(a, 0, "Привет");
+    await a.flush();
+    type(b, b.text.length, ", мир");
+    await b.flush();
+    expect(a.text.toString()).toBe("Привет, мир");
+    expect(b.text.toString()).toBe("Привет, мир");
+    expect(room.doc.getText("body").toString()).toBe("Привет, мир");
+  });
+
+  it("the shared samples come out the same on both sides", async () => {
+    for (const s of samples.samples as unknown as {
+      name: string;
+      start: string;
+      edits: [number, number, string][];
+    }[]) {
+      const room = new FakeRoom();
+      room.doc.getText("body").insert(0, s.start ?? "");
+      const a = room.add();
+      const b = room.add();
+      await a.enter("join");
+      await b.enter("join");
+      for (const [i, [at, del, ins]] of (s.edits ?? []).entries()) {
+        const e = i % 2 ? b : a;
+        const len = e.text.length;
+        const from = Math.min(at, len);
+        if (del) e.text.delete(from, Math.min(del, len - from));
+        if (ins) e.text.insert(from, ins);
+        await e.flush();
+      }
+      expect(a.text.toString(), s.name).toBe(b.text.toString());
+    }
+  });
+
+  it("a break keeps every letter: what was typed offline goes after the room opens again", async () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    const b = room.add();
+    await a.enter("join");
+    await b.enter("join");
+    room.down.add(a);
+    type(a, 0, "буквы без связи");
+    expect(await a.flush()).toBe(false);
+    expect(a.state).toBe("offline");
+    expect(a.dirty).toBe(true);
+    type(b, 0, "Б: ");
+    await b.flush();
+    room.down.delete(a);
+    await a.enter("join");
+    await new Promise((r) => setTimeout(r, 10));
+    await a.flush();
+    expect(a.dirty).toBe(false);
+    expect(b.text.toString()).toBe(a.text.toString());
+    expect(a.text.toString()).toContain("буквы без связи");
+    expect(a.text.toString()).toContain("Б: ");
+  });
+
+  it("a refused change stays on this screen and is reported", async () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    const seen: string[] = [];
+    a.o.onRefused = (c) => seen.push(c);
+    await a.enter("join");
+    room.refuse = "too_large";
+    type(a, 0, "длинно");
+    expect(await a.flush()).toBe(false);
+    expect(seen).toEqual(["too_large"]);
+    expect(a.text.toString()).toBe("длинно");
+    expect(a.dirty).toBe(true);
+  });
+
+  it("Ctrl+Z undoes only own changes", async () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    const b = room.add();
+    await a.enter("join");
+    await b.enter("join");
+    type(a, 0, "моё");
+    await a.flush();
+    a.undo.stopCapturing();
+    type(b, b.text.length, " чужое");
+    await b.flush();
+    a.undo.undo();
+    expect(a.text.toString()).toBe(" чужое");
+  });
+
+  it("freezing sends everything first, then gives the version of the room", async () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    await a.enter("join");
+    type(a, 0, "текст");
+    const f = await a.freeze();
+    expect(f.ok).toBe(true);
+    expect(f.json?.version).toBe(room.version);
+    expect(room.doc.getText("body").toString()).toBe("текст");
+  });
+
+  it("freezing offline answers offline and keeps the text", async () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    await a.enter("join");
+    room.down.add(a);
+    type(a, 0, "текст");
+    const f = await a.freeze();
+    expect(f.ok).toBe(false);
+    expect(a.text.toString()).toBe("текст");
+  });
+
+  it("the editor does not take a private mark into a shared text", () => {
+    const room = new FakeRoom();
+    const a = room.add();
+    const seen: string[] = [];
+    a.o.onRefused = (c) => seen.push(c);
+    const state = EditorState.create({ doc: "", extensions: a.extension() });
+    const after = state.update({ changes: { from: 0, insert: "a < Private >b" } }).state;
+    expect(after.doc.toString()).toBe("");
+    expect(seen).toEqual(["private"]);
+    expect(PRIVATE.test("</ private>")).toBe(true);
+    expect(PRIVATE.test("privately")).toBe(false);
+  });
+});

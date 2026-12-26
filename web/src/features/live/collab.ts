@@ -1,0 +1,236 @@
+// One text for two people in the browser (spec «Сейчас», «Общий текст», «Общий редактор»): the text of the record
+// is a Yjs document bound to the CodeMirror editor by y-codemirror.next; the changes go to the room through the
+// channel (POST /api/v1/live, room.change), the others' come back through its stream. Loaded only when a shared text
+// opens (a lazy chunk).
+//
+// No letter is lost: a change stays in `pending` until the server took it; after a break the whole room state comes
+// with room.open and the pending changes go again (Yjs takes a change twice without harm). The room gone (404),
+// the text goes to room.resume and is merged on the server, never put in place of the room's.
+import { EditorState, type Extension } from "@codemirror/state";
+import { keymap } from "@codemirror/view";
+import { yCollab, yUndoManagerKeymap } from "y-codemirror.next";
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as Y from "yjs";
+import type { RoomAnswer } from "./stream";
+
+/** The private mark, as amemo/private.py marks it: any case, spaces inside the brackets. */
+export const PRIVATE = /<\s*\/?\s*private\s*>/i;
+
+const REMOTE = Symbol("remote");
+const FLUSH = 60; // ms: typing goes in small batches
+const AWARE = 100; // ms between two cursor messages
+
+export type SharedState = "joining" | "open" | "offline" | "closed";
+
+export interface RoomPerson {
+  uid: string;
+  name: string | null;
+  n: number;
+  color: number;
+}
+
+export interface SharedOptions {
+  crystal: string;
+  record: string;
+  room: string;
+  key: string;
+  me: { name: string; color: string; colorLight: string };
+  /** The message to the server (liveStream.room). */
+  post: (body: Record<string, unknown>) => Promise<RoomAnswer>;
+  /** The draft to merge when the room is gone: its body and base. */
+  share: () => { base: string; payload: Record<string, unknown>; slot: string };
+  onChange?: () => void;
+  /** A change refused for a private mark or the length: the text stays on this screen. */
+  onRefused?: (code: string) => void;
+  /** The room was made again from this text: build the editor again from the room (join). */
+  onRebuild?: () => void;
+}
+
+const b64 = (u: Uint8Array) => {
+  let s = "";
+  for (const c of u) s += String.fromCharCode(c);
+  return btoa(s);
+};
+const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+export class SharedText {
+  readonly doc = new Y.Doc();
+  readonly text = this.doc.getText("body");
+  readonly awareness = new Awareness(this.doc);
+  readonly undo = new Y.UndoManager(this.text);
+  state: SharedState = "joining";
+  version = 0;
+  people: RoomPerson[] = [];
+  held: Record<string, number | null> = {};
+  left: { field: string; revision?: number | null; by?: string | null }[] = [];
+  you: number | null = null;
+  saved: { revision: number; at: number } | null = null;
+  private pending: Uint8Array[] = [];
+  private rebuild = false;
+  private flushing = false;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private awareTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(readonly o: SharedOptions) {
+    this.doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin === REMOTE) return;
+      this.pending.push(update);
+      this.schedule();
+      o.onChange?.();
+    });
+    this.awareness.setLocalStateField("user", o.me);
+    this.awareness.on("update", (_: unknown, origin: unknown) => {
+      if (origin === REMOTE || this.awareTimer) return;
+      this.awareTimer = setTimeout(() => {
+        this.awareTimer = null;
+        if (this.state !== "open") return;
+        const state = b64(encodeAwarenessUpdate(this.awareness, [this.doc.clientID]));
+        void o.post({ type: "room.aware", room: o.room, state });
+      }, AWARE);
+    });
+  }
+
+  /** The editor's extension: the shared text, the others' cursors, Ctrl+Z of own changes only, no private mark. */
+  extension(): Extension {
+    return [
+      yCollab(this.text, this.awareness, { undoManager: this.undo }),
+      keymap.of(yUndoManagerKeymap),
+      EditorState.transactionFilter.of((tr) => {
+        if (!tr.docChanged || !PRIVATE.test(tr.newDoc.toString())) return tr;
+        this.o.onRefused?.("private");
+        return [];
+      }),
+    ];
+  }
+
+  /** Into the room. A new editor (a fresh document) resumes: its text is merged on the server, or makes the room
+   * again with the same key. The same editor back after a short break joins: the room sends its whole state and the
+   * unsent changes go again. The room gone meanwhile: the text resumes and the editor is built again from the room
+   * (onRebuild, «Текст собран заново») — a document with letters the room never saw cannot take the room's state. */
+  async enter(mode: "join" | "resume"): Promise<void> {
+    this.state = "joining";
+    this.o.onChange?.();
+    if (mode === "join") {
+      const join = await this.o.post({
+        type: "room.join",
+        room: this.o.room,
+        key: this.o.key,
+        client: this.doc.clientID,
+      });
+      if (join.ok) return;
+      if (join.code !== "no_room" && join.status !== 404) return this.fail(join);
+      this.rebuild = true;
+    }
+    const share = { ...this.o.share(), payload: this.payload(this.o.share()), client: this.doc.clientID };
+    const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });
+    if (!back.ok) return this.fail(back);
+    if (this.rebuild) {
+      this.pending = [];
+      this.state = "closed";
+      this.o.onRebuild?.();
+    }
+  }
+
+  private fail(a: RoomAnswer) {
+    this.state = a.status === 0 || a.status >= 500 ? "offline" : "closed";
+    this.o.onChange?.();
+  }
+
+  /** The body of the draft with the live text in its slot. */
+  payload(share: { payload: Record<string, unknown>; slot: string }) {
+    const body = { ...((share.payload.body as Record<string, string> | undefined) ?? {}) };
+    body[share.slot] = this.text.toString();
+    return { ...share.payload, body };
+  }
+
+  /** An event of the stream for this room. */
+  receive(event: string, data: Record<string, unknown>) {
+    if (this.rebuild) return; // this editor is built again from the room
+    if (event === "room.open") {
+      if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
+      this.state = "open";
+      this.version = Number(data.version ?? 0);
+      this.people = (data.people as RoomPerson[] | undefined) ?? [];
+      this.held = (data.held as Record<string, number | null> | undefined) ?? {};
+      this.left = (data.left as SharedText["left"] | undefined) ?? [];
+      this.you = typeof data.you === "number" ? data.you : null;
+      this.schedule(0); // what was typed during the break goes again
+    } else if (event === "room.change" || event === "room.revision") {
+      if (typeof data.update === "string") Y.applyUpdate(this.doc, unb64(data.update), REMOTE);
+      this.version = Number(data.version ?? this.version);
+      if (event === "room.revision")
+        this.left = ((data.left as string[] | undefined) ?? []).map((field) => ({
+          field,
+          revision: data.revision as number,
+        }));
+    } else if (event === "room.aware") {
+      if (typeof data.state === "string") applyAwarenessUpdate(this.awareness, unb64(data.state), REMOTE);
+    } else if (event === "room.people") {
+      this.people = (data.people as RoomPerson[] | undefined) ?? this.people;
+      this.held = (data.held as Record<string, number | null> | undefined) ?? this.held;
+    } else if (event === "room.saved") {
+      this.saved = { revision: Number(data.revision), at: Date.now() };
+      this.left = [];
+    } else return;
+    this.o.onChange?.();
+  }
+
+  private schedule(delay = FLUSH) {
+    if (this.timer) return;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.flush();
+    }, delay);
+  }
+
+  /** Send what the server has not taken yet; kept on any failure (no letter is lost). */
+  async flush(): Promise<boolean> {
+    if (this.flushing || !this.pending.length || this.state !== "open") return !this.pending.length;
+    this.flushing = true;
+    const batch = this.pending.slice();
+    const update = Y.mergeUpdates(batch);
+    try {
+      const a = await this.o.post({ type: "room.change", room: this.o.room, update: b64(update) });
+      if (a.ok) {
+        this.pending.splice(0, batch.length);
+        return true;
+      }
+      if (a.code === "private_mark" || a.code === "too_large") this.o.onRefused?.(a.code);
+      else if (a.status === 0 || a.status >= 500 || a.code === "not_in_room" || a.status === 404) {
+        this.state = "offline";
+        this.o.onChange?.();
+      }
+      return false;
+    } finally {
+      this.flushing = false;
+      if (this.pending.length > batch.length && this.state === "open") this.schedule();
+    }
+  }
+
+  /** Unsent changes: the draft keeps them as «dirty». */
+  get dirty() {
+    return this.pending.length > 0;
+  }
+
+  /** Step 1 of saving: everything sent, then the version frozen on the server. */
+  async freeze(): Promise<RoomAnswer> {
+    await this.flush();
+    if (this.pending.length)
+      return { ok: false, status: 0, json: null, code: this.state === "open" ? "behind" : "offline" };
+    return this.o.post({ type: "room.freeze", room: this.o.room });
+  }
+
+  /** The whole document, for the draft of this computer. */
+  stateB64() {
+    return b64(Y.encodeStateAsUpdate(this.doc));
+  }
+
+  leave() {
+    if (this.state === "open") void this.o.post({ type: "room.leave", room: this.o.room });
+    this.state = "closed";
+    if (this.timer) clearTimeout(this.timer);
+    if (this.awareTimer) clearTimeout(this.awareTimer);
+    this.awareness.destroy();
+    this.doc.destroy();
+  }
+}
