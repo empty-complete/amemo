@@ -9,7 +9,7 @@ import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
-import { RecordMark } from "./marks";
+import { RecordMark, recordTip } from "./marks";
 import { RawDetails } from "./RawDetails";
 import { type Remote, useRemoteOf, writeGate } from "./state";
 import { readable, teamError } from "./words";
@@ -82,7 +82,7 @@ export function RecordSyncBanner({
           <RecordMark rec={rec} />
           <span>
             {rec.state !== "rejected"
-              ? t(`team.record.${rec.state}_tip`)
+              ? recordTip(t, rec)
               : rec.reason && !readable(rec.reason)
                 ? t("team.record.rejected_plain")
                 : t("team.record.rejected_text", {

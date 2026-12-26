@@ -236,6 +236,9 @@ def test_a_file_that_could_not_be_read_is_named_and_goes_with_the_next_record_th
                                    (record,)).fetchone()
     assert state == "accepted" and reason["issues"][0]["code"] == "file_left_here"
     assert "протокол.md" in reason["issues"][0]["message"]
+    # reading copies-files-4: the author is told, in the list and on the page of the record
+    [mark] = [r for r in sync.record_states(a.conn, a.crystal) if r["ref"] == f"atm:{record}"]
+    assert (mark["state"], mark["reason"]) == ("file_left", "протокол.md")
     (a.docs / "протокол.md").write_text(TEXT, encoding="utf-8")
     second = records.commit(a.conn, [records.Item("atom", {**doc("Опора, второй акт"), "sources": [
         {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
@@ -246,6 +249,9 @@ def test_a_file_that_could_not_be_read_is_named_and_goes_with_the_next_record_th
                           (version.digest,)).fetchone() == (True,)
     got = http.get(f"{V1}/sync/objects/{version.digest}", headers=auth(world, "reader"))
     assert got.status_code == 200 and got.content == TEXT.encode("utf-8")
+    a.conn.execute("INSERT INTO cloud_file (remote, digest, stored) SELECT id, %s, true FROM remote WHERE name = %s "
+                   "ON CONFLICT (remote, digest) DO UPDATE SET stored = true", (version.digest, a.name))
+    assert f"atm:{record}" not in {r["ref"] for r in sync.record_states(a.conn, a.crystal)}   # the server holds it
 
 
 def test_the_files_of_a_unit_are_read_one_at_a_time_just_before_each_sending(two, monkeypatch):

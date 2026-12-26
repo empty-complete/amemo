@@ -55,12 +55,14 @@ const RECORD: Record<SyncRecord["state"], [IconName, "wait" | "bad" | "quiet"]> 
   rejected: ["cross", "bad"],
   diverged: ["merge", "bad"],
   lost: ["warn", "bad"],
+  file_left: ["file", "wait"],
 };
 
 /** The tooltip sentence of a record state. */
 export function recordTip(t: (k: string, o?: Record<string, unknown>) => string, rec: SyncRecord): string {
   if (rec.state === "rejected")
     return t("team.record.rejected_tip", { reason: rec.reason || t("team.record.rejected_no_reason") });
+  if (rec.state === "file_left") return t("team.record.file_left_tip", { files: rec.reason ?? "" });
   return t(`team.record.${rec.state}_tip`);
 }
 

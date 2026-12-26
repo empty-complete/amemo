@@ -5898,7 +5898,7 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has). Off on a team server */
+        /** Records of a connected crystal that are not ordinary: unsent, sent (no answer yet), rejected (with the server's reason), diverged (with the open divergence item), lost (a revision the server no longer has), file_left (accepted without a file chosen to go, which could not be read; until the server holds it). Off on a team server */
         get: operations["listCrystalSyncRecords"];
         put?: never;
         post?: never;
@@ -9639,8 +9639,8 @@ export interface components {
             ref: string;
             label: string;
             /** @enum {string} */
-            state: "unsent" | "sent" | "rejected" | "diverged" | "lost";
-            /** @description rejected: the server's reason */
+            state: "unsent" | "sent" | "rejected" | "diverged" | "lost" | "file_left";
+            /** @description rejected: the server's reason; file_left: the names of the files that could not be read and did not go */
             reason: string | null;
             /**
              * Format: uuid
