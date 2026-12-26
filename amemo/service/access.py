@@ -335,6 +335,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/zotero/pick"): OWN, ("POST", f"{V}/zotero/read"): OWN,
     ("POST", f"{V}/zotero/read-files"): OWN, ("POST", f"{V}/zotero/send/preview"): OWN,
     ("POST", f"{V}/zotero/send"): OWN, ("POST", f"{V}/zotero/send/files"): OWN,
+    # выделения (литература 9.5, lit-36): выбор человека его amemo, инструментам программ не отдаются
+    ("GET", f"{V}/documents/{{id:uuid}}/highlights"): OWN, ("POST", f"{V}/highlights/{{id}}/record"): OWN,
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы

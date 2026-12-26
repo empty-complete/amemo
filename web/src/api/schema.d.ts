@@ -761,6 +761,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{id}/highlights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The highlights of a card or a file: saved in the PDF itself and, with the box «Заметки и выделения», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server */
+        get: operations["documentHighlights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/highlights/{id}/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «В запись»: a record with the file, the page of the file, the printed page and the quote; the comment becomes its text. A highlight used before answers its record (created false). The record does not follow later changes of the highlight. 404 not_found; 409 highlight_no_file (the file of a Zotero highlight is not read yet); 422 highlight_refused. Only the person of the app */
+        post: operations["highlightToRecord"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{id}/atoms": {
         parameters: {
             query?: never;
@@ -4761,7 +4795,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background; 409 not_accepted. Only a person */
+        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person */
         post: operations["connectAsked"];
         delete?: never;
         options?: never;
@@ -8266,6 +8300,20 @@ export interface components {
             /** @description Zotero запомнил разрешение: видна «Передать файлы» */
             remember: boolean;
         };
+        Highlights: {
+            failed: boolean;
+            highlights: {
+                id: string;
+                text: string;
+                page: number | null;
+                page_label: string | null;
+                comment: string | null;
+                color: string | null;
+                author: string | null;
+                record: string | null;
+                can: boolean;
+            }[];
+        };
         ZoteroSettings: {
             enabled: boolean;
             picked: string[];
@@ -8793,6 +8841,17 @@ export interface components {
                 /** Format: date */
                 at: string | null;
                 gone: boolean;
+                /** @description The crystal that named the id of this card («по словам: …») */
+                by?: string | null;
+                /** @description signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date */
+                others?: {
+                    name: string | null;
+                    about: string | null;
+                    /** Format: date */
+                    at: string | null;
+                    gone: boolean;
+                    by: string | null;
+                }[];
             };
             /** @description «Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here */
             claim: null | {
@@ -13287,6 +13346,55 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentHighlights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Highlights"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    highlightToRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        record: string;
+                        created: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentAtoms: {
         parameters: {
             query?: {
@@ -14290,6 +14398,8 @@ export interface operations {
                     enabled?: boolean;
                     picked?: string[];
                     whole?: boolean;
+                    /** @description the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
+                    notes?: boolean;
                 };
             };
         };
@@ -21171,7 +21281,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    keep?: "full" | "brief";
+                };
+            };
+        };
         responses: {
             /** @description Connected */
             201: {

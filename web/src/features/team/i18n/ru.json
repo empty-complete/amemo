@@ -201,7 +201,8 @@
       "invite_too_many": "Удалите лишнее приглашение.",
       "ai_too_many": "Отзовите лишний токен.",
       "together": "Вместе с ним:",
-      "computers_there": "Компьютеры — в Профиле"
+      "computers_there": "Компьютеры — в Профиле",
+      "cards_outside": "Чужие визитки: {{n}}"
     },
     "error": {
       "bad_address": "Адрес не подходит. Пример: https://team.example.org",

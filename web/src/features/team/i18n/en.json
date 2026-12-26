@@ -201,7 +201,8 @@
       "invite_too_many": "Delete an invitation you do not need.",
       "ai_too_many": "Revoke a token you do not use.",
       "together": "Together with it:",
-      "computers_there": "Computers are in Profile"
+      "computers_there": "Computers are in Profile",
+      "cards_outside": "Cards from outside: {{n}}"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",

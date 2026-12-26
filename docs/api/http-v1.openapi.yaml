@@ -608,6 +608,24 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocumentGraph"}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/{id}/highlights:
+    get:
+      tags: [maintenance]
+      operationId: documentHighlights
+      summary: "The highlights of a card or a file: saved in the PDF itself and, with the box «Заметки и выделения», those of Zotero; the same highlight is one row (page of the file and text up to spaces and hyphens), its comment and colour from Zotero. record — the record made from it (no button then); can — «В запись» works (a file and a page). failed — «Zotero не отдал выделения.». Nothing asks Zotero. No tool of a program reads highlights. Only the person of the app; off on a team server"
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Highlights" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /highlights/{id}/record:
+    post:
+      tags: [maintenance]
+      operationId: highlightToRecord
+      summary: "«В запись»: a record with the file, the page of the file, the printed page and the quote; the comment becomes its text. A highlight used before answers its record (created false). The record does not follow later changes of the highlight. 404 not_found; 409 highlight_no_file (the file of a Zotero highlight is not read yet); 422 highlight_refused. Only the person of the app"
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "maxLength": 200}}]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [record, created], properties: { record: { type: string }, created: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /documents/{id}/atoms:
     get:
       summary: Read current distinct visible citing atoms
@@ -1176,6 +1194,7 @@ paths:
                 enabled: { type: boolean }
                 picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
                 whole: { type: boolean }
+                notes: { type: boolean, description: "the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -5117,8 +5136,9 @@ paths:
     post:
       tags: [team]
       operationId: connectAsked
-      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background; 409 not_accepted. Only a person"
+      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] } } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal], properties: { name: { type: string }, crystal: { type: object }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -8781,6 +8801,28 @@ components:
         not_sent: { type: integer }
         not_linked: { type: integer }
         remember: { type: boolean, description: "Zotero запомнил разрешение: видна «Передать файлы»" }
+    Highlights:
+      type: object
+      additionalProperties: false
+      required: [highlights, failed]
+      properties:
+        failed: { type: boolean }
+        highlights:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, text, page, page_label, comment, color, author, record, can]
+            properties:
+              id: { type: string }
+              text: { type: string }
+              page: { type: [integer, "null"] }
+              page_label: { type: [string, "null"] }
+              comment: { type: [string, "null"] }
+              color: { type: [string, "null"] }
+              author: { type: [string, "null"] }
+              record: { type: [string, "null"] }
+              can: { type: boolean }
     ZoteroSettings:
       type: object
       required: [enabled, picked, whole, notes, read_at, groups, job]
@@ -9320,6 +9362,19 @@ components:
                     about: { type: [string, "null"] }
                     at: { type: [string, "null"], format: date }
                     gone: { type: boolean }
+                    by: { type: [string, "null"], description: "The crystal that named the id of this card («по словам: …»)" }
+                    others:
+                      type: array
+                      description: "signatures-3: cards of other ids of this person, each named by its crystal; they never replace the card by date"
+                      items:
+                        type: object
+                        required: [name, about, at, gone, by]
+                        properties:
+                          name: { type: [string, "null"] }
+                          about: { type: [string, "null"] }
+                          at: { type: [string, "null"], format: date }
+                          gone: { type: boolean }
+                          by: { type: [string, "null"] }
             claim:
               description: "«Says: before K7QF …» from the signed was of this person's card; check only when the old id is known or named here and its old card is here"
               oneOf:

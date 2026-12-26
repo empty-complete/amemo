@@ -363,3 +363,21 @@ fieldset.docs-filters__set {
   justify-content: flex-end;
   gap: var(--s-xs);
 }
+
+/* «Выделения» (lit-36) */
+.highlights__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.highlights__row {
+  display: grid;
+  gap: 0.25rem;
+}
+.highlights__row blockquote {
+  margin: 0;
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--border, currentColor);
+}

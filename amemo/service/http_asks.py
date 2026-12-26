@@ -82,9 +82,13 @@ async def mine_connect(request: Request) -> JSONResponse:
     from .. import api, sync
     from .http_sync import _first_exchange
     agent = request.state.agent
+    raw = await request.body()
+    keep = (await _body(request)).get("keep", "full") if raw else "full"
     made = await _call(request, lambda conn: asks.mine_connect(
         conn, request.path_params["aid"], agent=agent,
-        connect=lambda url, code: api.remote_connect(conn, agent=agent, url=url, code=code)))
+        connect=lambda url, code: api.remote_connect(conn, agent=agent, url=url, code=code, keep=keep)))
+    if keep == "brief":                              # «кратко»: no copy, no first exchange
+        return JSONResponse(made, status_code=201)
     sync.BUSY.add(made["name"])
     threading.Thread(target=_first_exchange, args=(request.app, made["name"]), daemon=True,
                      name=f"amemo-first-exchange-{made['name']}").start()
