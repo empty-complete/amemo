@@ -271,14 +271,15 @@ def preview(conn, crystal, request, *, owner, network=True):
         if "ancestor" in request:
             base_pin, base_raw = _past(conn, crystal, request["ancestor"])
             base = artifact.verify(encode(base_pin), base_raw)
-        elif request.get("builtin") in JOINING and current["lock"]["ontology"] != {
-            **current["lock"]["ontology"],
-            "id": request["builtin"],
-            "source": {"kind": "builtin"},
-        }:
-            # a built-in pack of kinds joins the crystal's own definitions; the plain core is the ancestor. The same
-            # built-in pack of another release replaces its earlier words instead of conflicting with them
-            base = {"concepts": [], "templates": []}
+        elif request.get("builtin") in JOINING:
+            # a built-in pack of kinds joins the crystal's own definitions. Its own codes found in the crystal are
+            # the ancestor, so the same pack of a later release replaces its earlier words instead of conflicting
+            target, source, rel = artifact.BUILTIN_KINDS[request["builtin"]]
+            mine = {("kind", target), ("kind", source), ("rel", rel)}
+            base = {
+                "concepts": [c for c in old["concepts"] if (c["scheme"], c["code"]) in mine],
+                "templates": [t for t in old["templates"] if t["code"] == source],
+            }
         if base is not None:
             merged, conflicts = merge(base, old, doc)
             if not conflicts and index(merged) != index(doc):

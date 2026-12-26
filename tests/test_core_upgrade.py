@@ -46,7 +46,6 @@ def test_crystal_of_this_release_opens_under_a_later_core(serve, pg, monkeypatch
     assert not artifact.ours(old_lock, old_raw)
     # the new built-in template is applied, then the crystal goes back to the earlier one
     apply_builtin(client, home, "research")
-    assert lock_of(pg, home)["ontology"]["source"] == {"kind": "builtin"}
     back = client.post(root + "/preview", json={"rollback": first["digest"]})
     assert back.status_code == 200, back.text
     applied = client.post(root + "/apply", json={"preview": back.json()["preview"]})

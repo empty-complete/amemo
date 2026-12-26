@@ -28,6 +28,10 @@ async function write(page: Page, payload: Record<string, unknown>, crystal?: str
   return (await res.json()).records[0].ref as string;
 }
 
+// a retry runs on the same service: names of its own
+const LAB = `Лаборатория ${Date.now().toString(36)}`;
+const MAST = `Мачта метеостанции ${Date.now().toString(36)}`;
+
 const words = (label: string) => ({ label: { ru: label }, summary_plain: { ru: label } });
 
 test("an open question is answered by a new decision and by a picked one", async ({ page }, testInfo) => {
@@ -82,7 +86,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await owner(page);
   const made = await page.request.post("/api/v1/crystals", {
     headers: { Origin: new URL(page.url()).origin },
-    data: { name: "Лаборатория" },
+    data: { name: LAB },
   });
   expect(made.ok(), await made.text()).toBe(true);
   const lab = (await made.json()).id as string;
@@ -94,7 +98,7 @@ test("a crystal with «Исследование» shows its own kinds and asks f
     .click();
   const settings = page.getByRole("dialog", { name: "Настройки" });
   await settings.getByRole("button", { name: "Кристаллы", exact: true }).click();
-  const row = settings.locator(".cryrow__item").filter({ hasText: "Лаборатория" });
+  const row = settings.locator(".cryrow__item").filter({ hasText: LAB });
   await row.getByRole("button", { name: "Онтология кристалла" }).click();
   const wizard = settings.getByRole("region", { name: "Онтология кристалла" });
   await chooseValue(page, selectButton(wizard, "Источник онтологии"), "research");
@@ -118,6 +122,8 @@ test("a crystal with «Исследование» shows its own kinds and asks f
   await expect(picker).toBeVisible();
   await picker.getByRole("combobox").fill("Клей держит");
   await page.getByRole("option", { name: "Клей держит на морозе" }).click();
+  // the list stays open on the field after a pick, as in «О чём»: a person closes it
+  await page.keyboard.press("Escape");
   await page.getByRole("textbox", { name: "Заголовок" }).fill("Опыт при −20 °C");
   await page.screenshot({ path: testInfo.outputPath("ru-experiment-link.png") });
   const sent = submitted(page);
@@ -143,7 +149,7 @@ test("a deviation departs from a file: «Было» is the document", async ({ p
   ).json();
   const file = files.items[0] as { id: string; original_name?: string };
   expect(file).toBeTruthy();
-  const about = await write(page, { kind: "note", ...words("Мачта метеостанции") });
+  const about = await write(page, { kind: "note", ...words(MAST) });
   const id = file.id.replace(/^obj:/, "");
   await page.goto(`./object/${id}`);
   await page.getByRole("button", { name: "Записать отклонение" }).click();
@@ -154,10 +160,10 @@ test("a deviation departs from a file: «Было» is the document", async ({ p
   await page.getByLabel("Не прошло", { exact: true }).fill("Чертёж не учёл слабый грунт.");
   await page.getByLabel("Решили", { exact: true }).fill("Ставим мачту на бетонное основание.");
   await page.getByLabel("К чему относится", { exact: true }).fill("Мачта метео");
-  await page.getByRole("option", { name: "Мачта метеостанции" }).click();
+  await page.getByRole("option", { name: MAST }).click();
   await page.screenshot({ path: testInfo.outputPath("ru-deviation-from-file.png") });
   const sent = submitted(page);
-  await page.getByRole("button", { name: "Запомнить" }).click();
+  await page.getByRole("main").getByRole("button", { name: "Запомнить" }).click();
   const reply = await sent;
   expect(reply.status(), await reply.text()).toBe(200);
   const body = reply.request().postDataJSON();
