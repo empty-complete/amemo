@@ -401,10 +401,12 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def _copy_files(conn, store, rows: list[dict], dst: Path) -> None:
+def _copy_files(conn, store, rows: list[dict], dst: Path) -> list[str]:
     """Файлы версий объектов — по digest: копия в хранилище или файл на месте (objects.locate); сверяется с digest
-    базы."""
+    базы. Файла здесь нет — версия идёт без файла (импорт это принимает), и она в ответе: «имя vN» (рецензия lost-5).
+    Несовпадение digest и сбой хранилища по-прежнему отказ."""
     dst.mkdir(parents=True)
+    missing: list[str] = []
     for o in rows:
         if o["kind"] != "file":
             continue
@@ -415,11 +417,16 @@ def _copy_files(conn, store, rows: list[dict], dst: Path) -> None:
                 continue
             try:
                 shutil.copyfile(objects.locate(conn, store, o["id"], v["n"]), target)
+            except objects.NotHere:
+                missing.append(f"{o.get('original_name') or 'obj:' + str(o['id'])} v{v['n']}")
+                target.unlink(missing_ok=True)
+                continue
             except (StoreError, objects.ObjectError, OSError) as e:
                 raise BundleError(f"obj:{o['id']} version {v['n']}: the file is not copied from the store: "
                                   f"{_reason(e)}") from e
             if _sha256(target) != hexdigest:
                 raise BundleError(f"obj:{o['id']} version {v['n']}: the copy in the store does not match the digest of the base")
+    return missing
 
 
 def _copy_packs(conn, pack_rows: list[dict], dst: Path) -> None:
@@ -675,8 +682,7 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
         for name, rows in zip(PARTS + DERIVED_PARTS, (atom_rows, link_rows, object_rows, source_rows,
                                                       concept_rows, split_rows, molecule_rows)):
             _write_jsonl(work / name, rows)
-        if with_files:
-            _copy_files(conn, store, object_rows, work / "objects" / "sha256")
+        missing = _copy_files(conn, store, object_rows, work / "objects" / "sha256") if with_files else []
         if with_packs:
             _copy_packs(conn, pack_rows, work / "packs")
         manifest = {"format": FORMAT, "created_at": datetime.now(timezone.utc).isoformat(), "base_id": base_id[0],
@@ -708,9 +714,14 @@ def _export(conn: psycopg.Connection, *, store, folder: Path, selection: Selecti
     finally:
         if work.exists():
             shutil.rmtree(work)
+    warnings = []
     if left_out:
-        manifest = {**manifest, "warnings": [f"{left_out} other versions of records in the bundle (the same record in "
-                                             "another crystal) are left out: a bundle holds one version per record"]}
+        warnings.append(f"{left_out} other versions of records in the bundle (the same record in another crystal) "
+                        "are left out: a bundle holds one version per record")
+    if missing:
+        warnings.append(f"{len(missing)} files are not here and are left out: {', '.join(missing)}")
+    if warnings:
+        manifest = {**manifest, "warnings": warnings}
     return manifest
 
 

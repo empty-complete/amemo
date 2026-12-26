@@ -131,6 +131,9 @@ def check(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, batch
           agent: str, soft_quotes: bool = False) -> dict[str, list[SourceCheck]]:
     """Уровень 2 над разобранной пачкой: замечания — в report, итоги — по меткам записей. StoreError — наружу.
     docs None — папка документов не настроена: источник с path — source_unresolved (спецификация 4, разд. 2)."""
+    if store.docs is None and docs is not None:
+        # хранилище без папки документов (прежний вызов библиотеки): файл на месте читается из той папки, что дана
+        store = ObjectStore(store.root, docs)
     run = _Level2(conn, store, docs, report, agent)
     run.soft_quotes = soft_quotes
     results: dict[str, list[SourceCheck]] = {}
@@ -285,7 +288,9 @@ class _Level2:
                 raise
             except Exception as e:                     # сбой разбора файла (PyMuPDF, openpyxl …) — не ошибка данных
                 log.exception("%s: text extraction failed for %s v%s", where, src["object"], src["object_version"])
-                raise _ExtractError(f"{type(e).__name__}: {e}") from e
+                # у OSError в тексте полный путь файла человека: агенту — только причина; путь — в журнале службы
+                why = (e.strerror or "the file is not readable") if isinstance(e, OSError) else str(e)
+                raise _ExtractError(f"{type(e).__name__}: {why}") from e
             doc = sources.DocText.of(got.pages, got.ocr, got.image) if got.pages is not None else None
             self.texts[key] = (doc, got.ocr_unavailable)
         return self.texts[key]

@@ -113,6 +113,14 @@ def as_page(value) -> int | None:
 def safe_join(root: Path, rel: str) -> Path | None:
     """Путь внутри root или None, если rel выводит наружу (../, абсолютный путь, сам root, ссылка наружу).
     Может вернуть и папку — вызывающий проверяет is_file()."""
+    # путь с диском или корнем (C:\x, \\host\share\x, //host/share/x) уводит наружу ещё до resolve(): resolve()
+    # на Windows уже обратился бы к чужому хосту — такой путь не трогается вовсе
+    try:
+        native = Path(rel)
+    except (TypeError, ValueError):
+        return None
+    if native.drive or native.root:
+        return None
     root = root.resolve()
     try:
         p = (root / rel).resolve()

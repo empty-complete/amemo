@@ -680,8 +680,18 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
             path = _staged(state_dir, digest, person)
             if not path.is_file():
                 return "file_missing", used
+            head = store.head(object_id)
+            if object_id in created and head >= n:
+                return "object_conflict", used          # the store already holds this number for an unknown object
             conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                          "VALUES (%s, 'file', %s, %s, %s, now())", (object_id, n, digest, path.stat().st_size))
+            if object_id in created:
+                # a record that cites version 2 of a file whose version 1 never left the person's computer: the store
+                # keeps versions in a row, so the same file stands under the missing numbers (stored once, no row
+                # names them) and version n follows (review paths-4)
+                for gap in range(head + 1, n):
+                    store.add_version(object_id, gap, path, o.get("original_name") or "file", digest, user=agent,
+                                      message=f"amemo sync: obj:{object_id}, place of version {gap}")
             store.add_version(object_id, n, path, o.get("original_name") or "file", digest, user=agent,
                               message=f"amemo sync: obj:{object_id}")
             used.append(path)

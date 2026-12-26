@@ -95,7 +95,7 @@ def test_snapshot_without_a_store_root_keeps_the_file_in_place_outside(pgdb, tmp
         db.prepare(conn)
         version = objects.ingest(conn, store, docs, MD, agent=AGENT)
     assert no_copies(store)
-    snap = backup.snapshot(src, store.root, tmp_path / "snap", now=NOW)
+    snap = backup.snapshot(src, store.root, tmp_path / "snap", now=NOW, docs=docs)
     assert snap["objects"]["file_versions"] == []
     assert [(v["object"], v["n"]) for v in snap["objects"]["outside"]] == [(str(version.object_id), 1)]
     report = backup.restore(snap["path"], dst, objects_root=tmp_path / "restored")
@@ -111,8 +111,8 @@ def test_snapshot_with_one_copy_and_one_file_in_place(pgdb, tmp_path, docs):
     store = ObjectStore(tmp_path / "objects", docs)
     with db.connect(src) as conn:
         version = objects.ingest(conn, store, docs, MD, agent=AGENT)
-    snap = backup.snapshot(src, store.root, tmp_path / "snap", now=NOW)
-    assert len(snap["objects"]["file_versions"]) == 1
+    snap = backup.snapshot(src, store.root, tmp_path / "snap", now=NOW, docs=docs)
+    assert len(snap["objects"]["file_versions"]) == 1 and snap["objects"]["missing"] == []
     assert [v["object"] for v in snap["objects"]["outside"]] == [str(version.object_id)]
     backup.restore(snap["path"], dst, objects_root=tmp_path / "restored")
     restored = ObjectStore(tmp_path / "restored", docs)

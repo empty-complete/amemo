@@ -35,6 +35,8 @@ def register(sub, shared) -> None:
     p.add_argument("--dsn", help="PostgreSQL connection string (saved to amemo.toml if the file is new)")
     p.add_argument("--ocr", metavar="LANGUAGES",
                    help="download and enable Tesseract languages for scanned PDFs (comma-separated, e.g. rus,eng)")
+    p.add_argument("--new-store", action="store_true",
+                   help="start a new empty file store although copies of the base are not found (they are lost)")
 
     p = add(sub, shared, "serve", "Start the HTTP service and web interface.", run_serve)
     p.add_argument("--host", help="bind address (AMEMO_HOST, default 127.0.0.1)")
@@ -78,20 +80,23 @@ def _save_dsn(ctx, dsn: str) -> str | None:
     return str(path)
 
 
-def prepare(ctx) -> tuple[list[str], dict, Path]:
+def prepare(ctx, *, new_store: bool = False) -> tuple[list[str], dict, Path]:
     """Миграции и словари базы, корень хранилища, папка состояния (общая часть amemo init и amemo setup):
-    применённые миграции, сводка базы и корень хранилища."""
-    from ... import api, db
+    применённые миграции, сводка базы и корень хранилища. Корня нет — он создаётся, если копий у базы не было
+    (objects.had_copies: файлы на месте — не копии); иначе это неподключённый том — отказ, пока человек не выберет
+    new_store (amemo init --new-store): копии и правда потеряны."""
+    from ... import api, db, objects
     from ...ocfl_store import StoreError
 
     conn = ctx.connect(ready=False)
     applied = db.prepare(conn)
     store = ctx.store()
     root = Path(store.root)
-    files = conn.execute("SELECT count(*) FROM object_version WHERE digest IS NOT NULL").fetchone()[0]
-    if not (root / api.STORE_MARK).is_file() and files:
-        raise CliError(f"the file store is not connected: {root} has no OCFL root, but the base knows files: {files}",
-                       exit=ENV, code="store_unavailable")
+    if not (root / api.STORE_MARK).is_file() and not new_store and objects.had_copies(conn, store):
+        lost = objects.not_here(conn, store)
+        raise CliError(f"the file store is not connected: {root} has no OCFL root, and {lost} file versions are "
+                       "found neither as a copy nor in the documents folder — mount the data volume; if the copies "
+                       "are really gone, run amemo init --new-store", exit=ENV, code="store_unavailable")
     try:
         store.init(create=True)
     except StoreError as e:
@@ -105,7 +110,7 @@ def run_init(ctx, args) -> int:
 
     if args.dsn:
         ctx._settings = settings_.load(ctx.env, dsn=args.dsn)
-    applied, base, root = prepare(ctx)
+    applied, base, root = prepare(ctx, new_store=bool(getattr(args, "new_store", False)))
     saved = _save_dsn(ctx, args.dsn) if args.dsn and not ctx.env.get("AMEMO_DSN", "").strip() else None
     if args.dsn and saved is None:
         why = ("AMEMO_DSN is set" if ctx.env.get("AMEMO_DSN", "").strip()
@@ -348,14 +353,16 @@ def run_doctor(ctx, args) -> int:
             else:
                 check("base_id", "fail", "the crystal has no ID — run amemo init")
         root = Path(settings.data)
-        files = None
-        if ready:
-            files = conn.execute("SELECT count(*) FROM object_version WHERE digest IS NOT NULL").fetchone()[0]
+        lost = 0
+        if ready and not (root / api.STORE_MARK).is_file():
+            from ... import objects
+            lost = objects.not_here(conn, ctx.store())
         if (root / api.STORE_MARK).is_file():
             check("file_store", "ok", portable.shown(root))
-        elif files:
-            check("file_store", "fail", f"{portable.shown(root)}: missing OCFL root for {files} tracked files — mount the data volume "
-                                       "or restore the store")
+        elif lost:
+            check("file_store", "fail", f"{portable.shown(root)}: missing OCFL root, and {lost} file versions are found "
+                                       "nowhere — mount the data volume or restore the store; if the copies are "
+                                       "gone, amemo init --new-store")
         else:
             check("file_store", "warn", f"{portable.shown(root)}: amemo init or the first file write will create the OCFL root")
         if ready:

@@ -14,7 +14,8 @@ PERSON = "person:ann"
 def without_file(kb, store, docs) -> tuple[str, objects.Version]:
     """Запись, чей файл ушёл до сверки: ни копии, ни файла на месте, ни прочитанного текста."""
     version = objects.ingest(kb, store, docs, MD, agent=PERSON)
-    (docs / MD).unlink()
+    objects.init_store(kb, store)            # корень, как после amemo init: без него ушедший файл читается как
+    (docs / MD).unlink()                     # неподключённый том (had_copies) и ответ — 503, не 404
     result = api.submit(kb, store, docs, agent=PERSON, proposals=batch(fact(sources=[
         {"object": version.ref, "object_version": 1, "digest": version.digest,
          "selectors": [{"type": "heading", "value": "Кронштейн"}], "quote": QUOTE}]))["proposals"])
