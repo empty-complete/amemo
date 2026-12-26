@@ -32,7 +32,7 @@ test("the proposal is the wizard's preview; only «Применить» applies 
   server.use(
     http.post(`*/api/v1/crystals/${CRYSTAL}/ontology/apply`, async ({ request }) => {
       applied.push(await request.json());
-      return HttpResponse.json({ generation: 2, digest: "b".repeat(64), materialized: true });
+      return HttpResponse.json({ generation: 2, digest: "b".repeat(64), lock: {}, materialized: true });
     }),
   );
   await renderWithApp(<OntologyProposal answer={{ crystal: CRYSTAL, preview: preview as never }} />);

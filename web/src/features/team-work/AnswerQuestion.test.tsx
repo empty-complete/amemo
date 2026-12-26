@@ -41,12 +41,12 @@ test("«Выбрать решение»: отказ после окна отме
       return HttpResponse.json(
         {
           type: "about:blank",
-          title: "Conflict",
-          status: 409,
-          code: "needs_connection",
+          title: "Unprocessable",
+          status: 422,
+          code: "invalid",
           detail: "no connection",
         },
-        { status: 409 },
+        { status: 422, headers: { "content-type": "application/problem+json" } },
       );
     }),
   );

@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ontology, type Preview } from "../../api/queries/ontology";
 import { OntologyImpact } from "../crystals/OntologyImpact";
+import "./dialogue-i18n/CatalystTexts";
 
 export type OntologyAnswer = { crystal: string; invalid?: true; preview?: Preview };
 
