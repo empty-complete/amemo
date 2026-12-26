@@ -136,6 +136,26 @@ def test_an_unsent_batch_is_reverted_at_home(member_app, two):
     assert undone.status_code == 200, undone.text
 
 
+def test_an_unsent_batch_undone_at_home_never_leaves(member_app, two):
+    # review-train-1 [sync]: the next exchange sent the withdrawn records and brought them back live
+    from amemo import records
+    a, server = two["a"], two["server"]
+    a.transport.cut = True
+    queued = a.write(doc("Уже в очереди"))
+    sync.queue_units(a.conn, sync.get(a.conn, a.name))          # a unit waits before the undo
+    fresh = a.write(doc("Ещё не в очереди"))
+    for made in (queued, fresh):
+        undone = member_app.post(f"{V1}/changesets/{made['changeset_id']}/revert", json={}, headers=PERSON)
+        assert undone.status_code == 200, undone.text
+    a.transport.cut = False
+    a.exchange()
+    for made in (queued, fresh):
+        record = rid(made)
+        assert server.execute("SELECT 1 FROM atom WHERE id = %s", (record,)).fetchone() is None
+        assert a.conn.execute("SELECT status FROM atom WHERE id = %s", (record,)).fetchone()[0] == records.REVERTED_STATUS
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'unsent'").fetchone()[0] == 0
+
+
 def test_a_link_the_server_has_is_not_withdrawn_and_says_why(two):
     a, server = two["a"], two["server"]
     # both records and their link in one batch: the link is made here, and the test fails if it is not
