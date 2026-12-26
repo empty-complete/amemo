@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from amemo import api, db, identity, sync, team
+from amemo import api, db, identity, person_keys, sync, team
 from amemo.ids import uuid7
 from amemo.ocfl_store import ObjectStore
 
@@ -131,6 +131,9 @@ def two(server_, world, kb, pg2, pg3, tmp_path, monkeypatch):
     b = connect(kb, http, pg3, tmp_path, "bella")
     by_conn = {id(a.conn): a.transport, id(b.conn): b.transport}
     monkeypatch.setattr(sync, "transport_for", lambda conn, name: by_conn[id(conn)])
+    # no folder of keys: a service started by another test of this process leaves its own in the module, and the first
+    # exchange would make a key there and sign
+    monkeypatch.setattr(person_keys, "HOME", [None])
     return {"server": kb, "http": http, "a": a, "b": b, "world": world}
 
 
