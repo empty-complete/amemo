@@ -246,8 +246,11 @@ class Guard:
                                              "a file for a push is sent as application/octet-stream")
             elif (media or _has_body(headers)) and media != "application/json":
                 # The document handler checks its binary body after authenticating the owner.
-                if not (method == "POST" and path.startswith("/api/v1/documents/") and
-                        access.route_of(scope["app"], scope)[0] == ("POST", "/api/v1/documents/{id:uuid}/attachments")):
+                # A dropped file comes to documents/add as application/octet-stream (http_add.add_endpoint).
+                route = access.route_of(scope["app"], scope)[0] if method == "POST" and path.startswith(
+                    "/api/v1/documents/") else None
+                if not (route == ("POST", "/api/v1/documents/{id:uuid}/attachments") or (
+                        route == ("POST", "/api/v1/documents/add") and media == "application/octet-stream")):
                     return problems.response(415, "unsupported_media_type",
                                              "writing accepts only application/json, not "
                                              f"{media or 'a body without a type'}")

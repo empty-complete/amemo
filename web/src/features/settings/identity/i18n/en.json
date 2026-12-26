@@ -93,6 +93,11 @@
     "key_was_open": "The key was open",
     "stolen": "The old one was stolen",
     "tomorrow": "Tomorrow",
-    "too_many": "Revoke one you do not use"
+    "too_many": "Revoke one you do not use",
+    "add": "Add computer",
+    "add_title": "Link for the second computer",
+    "link_line": "The link is like a password, valid for a day.",
+    "no_link": "{{crystal}}: no connection",
+    "link_copied": "Link copied"
   }
 }

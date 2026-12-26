@@ -16,7 +16,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import records
+from . import records, visibility
 from .cite import citekeys
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -57,9 +57,10 @@ def _with_tag(conn, tag: str) -> list[uuid.UUID]:
 
 def _card_row(conn, atom_id) -> tuple | None:
     """(id, bib, статус) действующей карточки или None."""
+    # a card hidden from the call (a private card, another crystal) is not a card here: its text never reaches a list
     row = conn.execute("SELECT a.id, c.payload, a.status FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s)",
-                       (atom_id, list(RETIRED))).fetchone()
+                       "WHERE a.id = %s AND a.kind = 'document' AND c.payload ? 'bib' AND a.status <> ALL(%s) "
+                       f"AND {visibility.sql('a')}", (atom_id, list(RETIRED))).fetchone()
     return row if row and isinstance(row[1].get("bib"), dict) else None
 
 
@@ -74,7 +75,8 @@ def _file_card(conn, object_id) -> uuid.UUID | None:
     rows = conn.execute(
         "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
-        "AND s.object_id = %s AND s.quote IS NULL LIMIT 2", (list(RETIRED), object_id)).fetchall()
+        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} LIMIT 2",
+        (list(RETIRED), object_id)).fetchall()
     return rows[0][0] if len(rows) == 1 else None
 
 
@@ -130,6 +132,7 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
     return out
 
 
+ADDED_WAIT = 60.0               # секунд списка по стилю человека без работы (инструмент): дольше — «Стиль не подошёл.»
 SYNC_MAX = 300                  # карточек: больше — работа со «Стоп» в отдельном процессе (amemo/cite/worker.py)
 KIND = "list"
 
@@ -157,11 +160,18 @@ def make(conn, *, style: str | None = None, order: str = "cited", language: str 
     _check(order, language)
     missing: list[str] = []
     cards = collect(conn, missing=missing, **source)
-    chosen = style or styles.last(conn)
-    if state is not None and len(cards) > SYNC_MAX:
+    chosen = styles.ALIASES.get(style or styles.last(conn), style or styles.last(conn))
+    added = next((c for c in styles.choices(conn) if c["id"] == chosen and c["origin"] == "added"), None)
+    # a person's style prints in its own process with «Стоп» (8.7): someone else's file does not hold the service
+    if state is not None and (len(cards) > SYNC_MAX or added):
         return {"job": start_job(conn, chosen, order=order, language=language, latin=latin, by=by, source=source,
                                  total=len(cards)), "missing": missing}
-    out = styles.render(cards, chosen, order=order, lang=language, latin=latin, conn=conn)
+    if added:
+        from .cite import worker
+        out = worker.run_now({"cards": cards, "style": chosen, "order": order, "language": language,
+                              "latin": latin, "added": styles.source_of(conn, chosen)}, timeout=ADDED_WAIT)
+    else:
+        out = styles.render(cards, chosen, order=order, lang=language, latin=latin, conn=conn)
     if use:
         styles.use(conn, out["style"])
     return finish(out, order=order, language=language, missing=missing)
@@ -194,9 +204,8 @@ def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: s
 
 def _added(conn, style: str) -> dict | None:
     from .cite import styles
-    for row in styles._rows(conn):
-        if row[0] == style and row[1] == "added" and row[4]:
-            return {"id": style, "body": row[4], "sorts": styles._sorts(row[4])}
+    if any(c["id"] == style and c["origin"] == "added" for c in styles.choices(conn)):
+        return styles.source_of(conn, style)
     return None
 
 
@@ -221,10 +230,13 @@ def _step(conn, ctx, params: dict, cursor) -> tuple[object, object]:
         return _failed(conn, token, began, value if state == "failed" else "style_broken")
     try:
         cards = collect(conn, **params["source"])
+        added = _added(conn, params["style"])
     except ListError as e:                      # папку или тег убрали, пока работа стояла
         return _failed(conn, token, began, e.code)
+    except Exception as e:                      # noqa: BLE001 — стиль убрали или у зависимого нет родителя
+        return _failed(conn, token, began, getattr(e, "code", "style_broken"))
     payload = {"cards": cards, "style": params["style"], "order": params["order"], "language": params["language"],
-               "latin": params.get("latin", False), "added": _added(conn, params["style"])}
+               "latin": params.get("latin", False), "added": added}
     worker.start(folder, token, payload)
     conn.execute("UPDATE doc_job SET total = %s, done = 0 WHERE params->>'token' = %s", (len(cards), token))
     return {"began": began + 1}, doc_jobs.WAIT

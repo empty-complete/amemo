@@ -26,7 +26,8 @@
       "save": "Save",
       "from_text": "From text",
       "latex": "For LaTeX",
-      "stop": "Stop"
+      "stop": "Stop",
+      "styles": "Styles…"
     },
     "incomplete_year": "Incomplete: no year",
     "incomplete": "Incomplete",

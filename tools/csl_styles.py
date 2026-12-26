@@ -3,6 +3,9 @@
 
   python tools/csl_styles.py           скачать файлы и сверить их с суммами ниже
   python tools/csl_styles.py --check   только сверить файлы пакета (без сети)
+  python tools/csl_styles.py --index <папка>   собрать указатель amemo/packs/csl/index.json (литература 8.7, lit-25)
+      из распакованного архива того же коммита (codeload.github.com/citation-style-language/styles/tar.gz/<COMMIT>):
+      имя, название, дата, родитель зависимого стиля и прежние имена (renamed-styles.json). Без сети.
 
 Один запрос на файл, только raw.githubusercontent.com. Новый коммит — новые суммы здесь и строка в NOTICE.txt.
 """
@@ -57,7 +60,43 @@ def fetch(name: str) -> bytes:
     return data
 
 
+INDEX = STYLES.parent / "index.json"
+CSL_NS = "{http://purl.org/net/xbiblio/csl}"
+
+
+def _meta(path: Path) -> tuple[str, str, str]:
+    """(название, дата, родитель) файла стиля: разбор без сети и без сущностей."""
+    from lxml import etree
+    parser = etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False)
+    info = etree.parse(str(path), parser).getroot().find(f"{CSL_NS}info")
+    title = (info.findtext(f"{CSL_NS}title") or "").strip() if info is not None else ""
+    updated = (info.findtext(f"{CSL_NS}updated") or "")[:10] if info is not None else ""
+    parent = ""
+    for link in (info.findall(f"{CSL_NS}link") if info is not None else []):
+        if link.get("rel") == "independent-parent":
+            parent = (link.get("href") or "").rstrip("/").rsplit("/", 1)[-1]
+    return title, updated, parent
+
+
+def index(root: Path) -> dict:
+    """Указатель: styles — [имя, название, дата, родитель или ""] по имени; renamed — прежнее имя → нынешнее."""
+    import json
+    rows = []
+    for path in sorted(root.glob("*.csl")) + sorted((root / "dependent").glob("*.csl")):
+        title, updated, parent = _meta(path)
+        rows.append([path.stem, title, updated, parent])
+    renamed_file = root / "renamed-styles.json"
+    renamed = json.loads(renamed_file.read_text(encoding="utf-8")) if renamed_file.is_file() else {}
+    return {"commit": COMMIT, "styles": sorted(rows), "renamed": dict(sorted(renamed.items()))}
+
+
 def main(argv: list[str]) -> int:
+    if "--index" in argv:
+        import json
+        built = index(Path(argv[argv.index("--index") + 1]))
+        INDEX.write_text(json.dumps(built, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        print(f"{len(built['styles'])} styles, {len(built['renamed'])} old names → {INDEX}")
+        return 0
     if "--check" not in argv:
         STYLES.mkdir(parents=True, exist_ok=True)
         for name, want in FILES.items():

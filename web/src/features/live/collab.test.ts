@@ -3,7 +3,7 @@
 import { EditorState } from "@codemirror/state";
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
-import { endOf, PRIVATE, SharedText } from "./collab";
+import { addedIds, endOf, PRIVATE, SharedText } from "./collab";
 import samples from "./liveSamples.json";
 import type { RoomAnswer } from "./stream";
 
@@ -238,5 +238,36 @@ describe("SharedText", () => {
     expect(endOf({ status: 409, code: "base_unknown" })).toBe("record_closed");
     expect(endOf({ status: 401, code: "unauthorized" })).toBe("closed");
     expect(endOf({ status: 403, code: "bad_key" })).toBe("closed");
+  });
+});
+
+describe("ids in a shared text", () => {
+  const SERVER = "atm:11111111-1111-7111-8111-111111111111";
+  const MINE = "atm:22222222-2222-7222-8222-222222222222";
+
+  it("an id typed or pasted here does not go in; the room's ids and [[links]] do, and nothing is rewritten", async () => {
+    const { ySyncAnnotation } = await import("y-codemirror.next");
+    const room = new FakeRoom();
+    const a = room.add();
+    const seen: string[] = [];
+    a.o.onRefused = (c) => seen.push(c);
+    const state = EditorState.create({ doc: `см. ${SERVER}`, extensions: a.extension() });
+    const pasted = state.update({ changes: { from: state.doc.length, insert: ` и ${MINE}` } }).state;
+    expect(pasted.doc.toString()).toBe(`см. ${SERVER}`);
+    expect(seen).toEqual(["id"]);
+    const linked = state.update({ changes: { from: 0, insert: "[[Мачта]] " } }).state;
+    expect(linked.doc.toString()).toBe(`[[Мачта]] см. ${SERVER}`);
+    const moved = state.update({ changes: { from: 0, to: 4, insert: "" } }).state; // the room's id itself is kept
+    expect(moved.doc.toString()).toBe(SERVER);
+    const remote = state.update({
+      changes: { from: state.doc.length, insert: ` ${MINE}` },
+      annotations: [ySyncAnnotation.of({} as never)],
+    }).state;
+    expect(remote.doc.toString()).toBe(`см. ${SERVER} ${MINE}`); // a change of the room: as it came
+  });
+
+  it("addedIds counts an id once more as added", () => {
+    expect(addedIds(`${SERVER}`, `${SERVER} ${SERVER}`)).toEqual([SERVER]);
+    expect(addedIds(`${SERVER} x`, `x ${SERVER}`)).toEqual([]);
   });
 });

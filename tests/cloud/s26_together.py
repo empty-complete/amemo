@@ -10,7 +10,7 @@ import os
 import time
 
 from live import check, step, wait
-from s23_room import Stream, _call, _edit
+from s23_room import SHORT, Stream, _call, _edit
 
 
 def _times() -> dict[str, float]:
@@ -29,7 +29,7 @@ def run(world):
     anna, boris = team.members
     server = world.server
     with step("a record of the cloud crystal; both edit it; a room from Anna's yes"):
-        anna.write("Через разрывы", crystal=anna.team_id, kind="note", body={"ru": "Начало."})
+        anna.write("Через разрывы", crystal=anna.team_id, kind="note", body={"ru": "Начало."}, **SHORT)
         anna.exchange()
         boris.exchange()
         record, base = server.sql("SELECT r.atom_id, r.id FROM atom_current r WHERE "
@@ -40,7 +40,7 @@ def run(world):
         b.post({"type": "editing", "record": record, "on": True})
         b.post({"type": "ask", "record": record})
         wait("Anna is asked", lambda: a.last("ask"), timeout=5, every=0.1)
-        share = {"base": base, "payload": {"kind": "note", "label": {"ru": "Через разрывы"},
+        share = {"base": base, "payload": {"kind": "note", **SHORT, "label": {"ru": "Через разрывы"},
                                            "body": {"ru": "Начало."}}, "slot": "ru", "client": 31}
         room = a.post({"type": "answer", "record": record, "to": b.conn, "yes": True, "share": share})
         b.post({"type": "room.join", "room": room["room"], "key": room["key"], "client": 32})

@@ -18,7 +18,8 @@ def _auth(world, role):
 
 
 def _payload(text: str, label: str = "Мачта") -> dict:
-    return {"kind": "note", "label": {"ru": label}, "body": {"ru": text}, "basis": "author"}
+    return {"kind": "note", "label": {"ru": label}, "summary_plain": {"ru": "Проверка общего текста."},
+            "body": {"ru": text}, "basis": "author"}
 
 
 class Editor:

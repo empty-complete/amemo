@@ -174,14 +174,15 @@ def extract_text(file: Path, suffix: str | None = None, *, only: tuple[int, ...]
 
 
 def _some_pages(doc, only: tuple[int, ...]) -> Extracted:
-    """Страницы only открытого PDF (-1 — последняя), без распознавания: скан среди них остаётся страницей без текста,
-    её дочитает полное чтение, когда страница понадобится."""
+    """Страницы only открытого PDF (-1 — последняя), без распознавания: скан среди них не считается прочитанным (его
+    нет в numbers), его дочитает полное чтение, когда страница понадобится. Все — сканы: pages пуст, numbers ()."""
     total = len(doc)
     numbers = sorted({total if n == -1 else n for n in only if 1 <= (total if n == -1 else n) <= total})
     if not numbers:
         return Extracted(None)
-    pages = [doc[n - 1].get_text() for n in numbers]
-    return Extracted(pages, numbers=tuple(numbers), total=total)
+    texts = {n: doc[n - 1].get_text() for n in numbers}
+    numbers = [n for n in numbers if not (len(texts[n].strip()) < MIN_CHARS_PER_PAGE and doc[n - 1].get_images())]
+    return Extracted([texts[n] for n in numbers], numbers=tuple(numbers), total=total)
 
 
 def _ocr(doc, pages: list[str], scans: list[int]) -> tuple[set[int], set[int]]:

@@ -94,7 +94,7 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
     body = shown.json()
     assert body["card"]["about"] == "lab.example.org" and body["card"]["gone"] is False
     assert body["crystals"] == [{"remote": remote, "crystal": "Лаборатория", "want": True, "result": None,
-                                 "older": False}]
+                                 "older": False, "crystal_id": None}]
     signed = kb.execute("SELECT signed FROM people_card WHERE id = %s", (body["id"],)).fetchone()[0]
     assert '"what":"card"' in signed and "uid" not in signed and remote not in signed
     gone = person.post(f"{V1}/people/me/remove").json()
@@ -230,8 +230,8 @@ def test_the_exchange_reads_cards_only_from_a_server_with_people_and_keeps_them(
     assert kb.execute("SELECT people_after FROM remote WHERE id = %s", (rid,)).fetchone()[0] == 7
     people_net.exchange(kb, remote, server, {**old, "features": ["keys", "people"]})
     assert len(server.calls) == 1                                   # список не вырос: читать нечего
-    row = next(r for r in people.listing(kb, None)["met"] if r["who"] == anna.id)
-    assert row["met"] == [{"crystal": "Лаборатория", "host": None}]
+    listed = people.listing(kb, None)                               # её id здесь никому не принадлежит
+    assert [r["who"] for r in listed["not_met"]] == [anna.id] and listed["not_met_count"] == 1
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"
     kb.execute("DELETE FROM remote WHERE id = %s", (rid,))
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"

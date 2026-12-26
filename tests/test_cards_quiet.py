@@ -24,7 +24,7 @@ BOT = "model:bot"
 def written(kb, store, docs, body, agent=PERSON, **kw) -> dict:
     result = check.submit(kb, store, docs, [Proposal("atom", body)], agent=agent, **kw)
     assert result.state == "approved", result.report["issues"]
-    return result.records[0]
+    return {**result.records[0], "ref": f"atm:{result.records[0]['record_id']}"}
 
 
 def committed(kb, payload, agent=PERSON) -> str:

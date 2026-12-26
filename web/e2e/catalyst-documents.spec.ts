@@ -1,7 +1,9 @@
 import { expect, test } from "@playwright/test";
 import records from "../src/mocks/fixtures/records-b.json" with { type: "json" };
 
-test("the document count opens the same twelve visible atoms in the list and the graph", async ({ page }) => {
+test("the document count of the source opens the same twelve visible atoms in the list and the graph", async ({
+  page,
+}) => {
   const record = records["atm:0193b7c2-5e1a-7d40-9f2e-00000000000b"];
   const docId = record.sources[0]?.object;
   if (!docId) throw Error("Expected a cited fixture document");
@@ -41,19 +43,17 @@ test("the document count opens the same twelve visible atoms in the list and the
     };
   }, docId);
   await page.goto("./atom/" + record.ref);
-  await page.getByRole("tab", { name: "Документы" }).click();
-  const panel = page.getByRole("tabpanel", { name: "Документы" });
-  await panel.getByRole("button", { name: "12 атомов" }).click();
-  await expect(panel.getByRole("link", { name: /^Visible / })).toHaveCount(12);
-  await panel.getByRole("button", { name: "Граф" }).click();
-  await expect(panel.locator("circle[data-atom]")).toHaveCount(12);
-  await expect(panel.locator("line")).toHaveCount(10);
-  await expect(panel.getByLabel("Выбрать новую редакцию")).toHaveCount(0);
+  // the side panel «Документы» is gone (lit-17b): the same count opens from «Управление документом» of the source
   await page.getByRole("tab", { name: "Источник", exact: true }).click();
   await page.getByRole("button", { name: "Управление документом", exact: true }).click();
   const source = page.getByRole("complementary", { name: "Источник" });
-  await expect(source.getByRole("button", { name: "12 атомов" })).toBeVisible();
+  await source.getByRole("button", { name: "12 атомов" }).click();
+  await expect(source.getByRole("link", { name: /^Visible / })).toHaveCount(12);
   await expect(
     source.getByRole("link", { name: "Сохранить копию" }).and(page.locator('a[href$="/versions/2/content"]')),
   ).toHaveAttribute("href", new RegExp(docId + "/versions/2/content"));
+  await source.getByRole("button", { name: "Граф" }).click();
+  await expect(source.locator("circle[data-atom]")).toHaveCount(12);
+  await expect(source.locator("line")).toHaveCount(10);
+  await expect(page.getByRole("tab", { name: "Документы" })).toHaveCount(0);
 });

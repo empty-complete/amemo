@@ -140,3 +140,31 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
+
+/* «Не встречались: N» · «Очистить» · «Получать»; «Передавать визитки между кристаллами» · «Включить» (net-13) */
+.people__groupbar,
+.people__pass {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+}
+.people__claim {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* «Показать визитку» в окне подключения */
+.people__connect {
+  display: grid;
+  gap: 6px;
+}
+.people__nothere {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
