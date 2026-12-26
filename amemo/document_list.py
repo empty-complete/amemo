@@ -68,7 +68,9 @@ STATE = """CASE
 RECORDS = """(SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id
   JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%(retired)s) AND ca.id IS DISTINCT FROM d.card AND {cited}
   AND NOT (ca.kind = 'document' AND cr.payload ? 'bib')
-  AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND cs.edition_id = d.card)))"""
+  AND ((d.object IS NOT NULL AND cs.object_id = d.object) OR (d.card IS NOT NULL AND (cs.edition_id = d.card
+    OR cs.edition_id IN (SELECT ml.src_atom FROM link ml WHERE ml.rel = 'merged_into' AND ml.dst_atom = d.card
+      AND ml.retired_at IS NULL)))))"""
 
 # Строки двух родов. Карточка и старая запись document: объект — первый собственный источник-файл.
 ROWS = """
@@ -297,8 +299,9 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
             "SELECT count(DISTINCT cr.atom_id) FROM source cs JOIN atom_current cr ON cr.id = cs.atom_revision_id "
             "JOIN atom ca ON ca.id = cr.atom_id WHERE ca.status <> ALL(%s) AND NOT (ca.id = ANY(%s)) "
             "AND NOT (ca.kind = 'document' AND cr.payload ? 'bib') "
-            "AND (cs.object_id = ANY(%s) OR cs.edition_id = ANY(%s))",
-            (RETIRED, cards_, objects_, cards_)).fetchone()[0]
+            "AND (cs.object_id = ANY(%s) OR cs.edition_id = ANY(%s) OR cs.edition_id IN (SELECT ml.src_atom FROM "
+            "link ml WHERE ml.rel = 'merged_into' AND ml.dst_atom = ANY(%s) AND ml.retired_at IS NULL))",
+            (RETIRED, cards_, objects_, cards_, cards_)).fetchone()[0]
         if cited:
             raise Cited(cited)
         at = conn.execute("SELECT now()").fetchone()[0]
