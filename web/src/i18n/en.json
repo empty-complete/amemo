@@ -2446,8 +2446,8 @@
     "merge": "Merge",
     "different": "Different",
     "later": "Later",
-    "after_merge": "Merge: one record with both texts; you can undo it.",
-    "after_different": "Different — the pair is not proposed again.",
+    "after_merge": "You can undo it.",
+    "after_different": "The pair is not proposed again.",
     "done_merged": "The records are merged.",
     "done_different": "Noted: these are different records.",
     "already": "Already here",
@@ -2483,7 +2483,6 @@
       "confidence": "confidence",
       "derived_from": "derived from"
     },
-    "after_later": "Later: the item stays in the queue.",
     "clear_title": "Clear duplicates",
     "clear_head_one": "{{count}} clear duplicate pair",
     "clear_head_other": "{{count}} clear duplicate pairs",
