@@ -36,7 +36,7 @@ export default ({ t, open, shot }) => ({
     await page.locator(".rows input[type=checkbox]").first().check();
     await page
       .getByRole("toolbar")
-      .getByRole("button", { name: t("refs.do.list"), exact: true })
+      .getByRole("button", { name: t("refs.title"), exact: true })
       .click();
     const dialog = page.getByRole("dialog", { name: t("refs.title") });
     await dialog.locator(".refs__line").first().waitFor();

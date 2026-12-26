@@ -11,7 +11,7 @@ const noText = (value) => {
   return value;
 };
 
-export default ({ t, open, shot }) => ({
+export default ({ t, open, shot, find }) => ({
   async "lit10-only-in-file"(page) {
     await page.route(
       (url) => url.pathname.startsWith("/api/v1/"),
@@ -23,11 +23,10 @@ export default ({ t, open, shot }) => ({
         return route.fulfill({ response, json: noText(JSON.parse(text)) });
       },
     );
-    // records open at /atom/: a miss fails the scene instead of taking a picture of the list
-    await open(page, "/ui/records");
-    await page.locator("a[href*='/atom/']").first().click();
+    // a record with a quote from a file of the sample: the first of the list may have no source at all
+    await open(page, `/ui/atom/${await find("Ниже −40 °C показания Т-1")}`);
     const panel = page.locator(".srcpanel").first();
-    await panel.waitFor({ timeout: 5000 });
+    await panel.getByRole("button", { name: t("docs.file.do.keep") }).waitFor({ timeout: 10_000 });
     await panel.scrollIntoViewIfNeeded();
     await shot(page, "lit10-only-in-file");
   },

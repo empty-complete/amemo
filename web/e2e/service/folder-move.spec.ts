@@ -88,8 +88,12 @@ test("перенос ветки мышью и с клавиатуры сохра
     await expect.poll(readFolder).toBe(`${source}/Листы`);
     await row("Астралит").press("Shift+F10");
     await page.getByRole("menuitem", { name: "Перенести…" }).press("Enter");
-    await dialog.getByRole("button", { name: /Куда перенести$/ }).press("Enter");
-    await page.getByRole("listbox").waitFor();
+    // a key pressed in the very moment the window opens can be lost: pressed again until the list is there
+    const again = dialog.getByRole("button", { name: /Куда перенести$/ });
+    await expect(async () => {
+      if (!(await page.getByRole("listbox").isVisible())) await again.press("Enter", { timeout: 1000 });
+      await expect(page.getByRole("listbox")).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 10_000 });
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter");
     await dialog.getByRole("button", { name: "Перенести", exact: true }).press("Enter");

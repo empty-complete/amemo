@@ -1,5 +1,5 @@
 // lit-11. The text around a quote in the source panel: about 300 characters on each side, quieter than the quote.
-export default ({ open, shot }) => ({
+export default ({ open, shot, find }) => ({
   async "lit11-around"(page) {
     await page.route(
       (url) => /\/api\/v1\/objects\/[^/]+\/around$/.test(url.pathname),
@@ -14,11 +14,10 @@ export default ({ open, shot }) => ({
           },
         }),
     );
-    // records open at /atom/: a miss fails the scene instead of taking a picture of the list
-    await open(page, "/ui/records");
-    await page.locator("a[href*='/atom/']").first().click();
+    // a record with a quote from a file of the sample: the first of the list may have no source at all
+    await open(page, `/ui/atom/${await find("Ниже −40 °C показания Т-1")}`);
     const panel = page.locator(".srcpanel").first();
-    await panel.waitFor({ timeout: 5000 });
+    await panel.locator(".srcpanel__around").first().waitFor({ timeout: 10_000 });
     await panel.scrollIntoViewIfNeeded();
     await shot(page, "lit11-around");
   },

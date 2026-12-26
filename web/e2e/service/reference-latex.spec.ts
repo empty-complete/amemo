@@ -61,7 +61,10 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   await dialog.getByRole("radio", { name: "По порядку" }).locator(label).click();
   await expect(dialog.getByRole("radio", { name: "По порядку" })).toBeChecked();
   await dialog.getByRole("button", { name: "Скопировать" }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^\[1\] А\.Н\. Колмогоров/);
+  // the browser writes the clipboard after the press returns
+  await expect
+    .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+    .toMatch(/^\[1\] А\.Н\. Колмогоров/);
 
   const saved = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Сохранить" }).click();

@@ -11,7 +11,8 @@ async function pickAuthor(page: import("@playwright/test").Page, name: string) {
 }
 
 // The author scope (All / Mine / Agents / Keeper) on the real service and sample filters by current writer. Hidden records and
-// their links are neither drawn, picked nor reached from the keyboard; visible nodes keep their exact All positions.
+// their links are neither drawn, picked nor reached from the keyboard; every record keeps its place in the layout, and
+// the frame fits what is shown.
 // Needs the e2e build (VITE_E2E_HANDLE=1) for window.__amemoMap: screen geometry of the real canvas.
 
 type Node = components["schemas"]["GraphNode"];
@@ -40,6 +41,27 @@ async function screens(page: Page, ids: string[]) {
 
 async function hidden(page: Page) {
   return page.evaluate(() => (window as unknown as { __amemoMap: Handle }).__amemoMap.hidden().sort());
+}
+
+/** Places in the layout itself, whatever the camera shows. */
+async function places(page: Page, ids: string[]) {
+  return page.evaluate(
+    (list) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(list),
+    ids,
+  );
+}
+
+function samePlaces(
+  now: Record<string, { x: number; y: number }>,
+  before: Record<string, { x: number; y: number }>,
+  ids: string[],
+) {
+  for (const id of ids) {
+    const [a, b] = [now[id], before[id]];
+    if (!a || !b) throw new Error(`Missing place for ${id}`);
+    expect(Math.abs(a.x - b.x)).toBeLessThan(0.5);
+    expect(Math.abs(a.y - b.y)).toBeLessThan(0.5);
+  }
 }
 
 async function settle(page: Page, ids: string[]) {
@@ -72,10 +94,9 @@ for (const scheme of ["light", "dark"] as const) {
     const map = page.getByRole("application");
     await expect(map.locator("canvas").first()).toBeVisible();
     await handle(page);
-    const all = await settle(
-      page,
-      nodes.map((n) => n.ref),
-    );
+    const ids = nodes.map((n) => n.ref);
+    await settle(page, ids);
+    const layout = await places(page, ids);
     const ownerLinks = await (await page.request.get("/api/v1/graph", { params: { limit: "all" } })).json();
     const own = new Set(ownerIds);
     const linksMine = (ownerLinks.edges as { src: string; dst: string }[]).filter(
@@ -87,12 +108,9 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(page).toHaveURL(/author=mine/);
     expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
     await expect(map).toHaveAccessibleName(new RegExp(`${owner.length} .*${linksMine} `));
-    // visible nodes stay exactly where they were in All
-    const mine = await screens(page, ownerIds);
-    for (const id of ownerIds) {
-      expect(Math.abs((mine[id]?.x ?? 0) - (all[id]?.x ?? 0))).toBeLessThan(0.5);
-      expect(Math.abs((mine[id]?.y ?? 0) - (all[id]?.y ?? 0))).toBeLessThan(0.5);
-    }
+    // every record stays where it was in All; the frame fits the ones shown, so the points are read again
+    const all = await settle(page, ids);
+    samePlaces(await places(page, ids), layout, ids);
 
     // pointer: a hidden node is not pickable, a visible one is. Screen points are viewport coordinates.
     const box = await map.locator("canvas").first().boundingBox();
@@ -164,12 +182,8 @@ for (const scheme of ["light", "dark"] as const) {
       expect(labels.has(heading ?? "")).toBe(true);
     }
 
-    // Arrow navigation can pan the camera to a neighbour; changing the author scope keeps that view.
+    // Arrow navigation can pan the camera to a neighbour; another author scope fits its own records again.
     await map.press("Escape");
-    const beforeSwitch = await settle(
-      page,
-      nodes.map((n) => n.ref),
-    );
     await pickAuthor(page, "AI");
     await expect(page).toHaveURL(/author=agents/);
     expect(await hidden(page)).toEqual(
@@ -180,16 +194,12 @@ for (const scheme of ["light", "dark"] as const) {
     );
     await pickAuthor(page, "Все");
     expect(await hidden(page)).toEqual([]);
-    const back = await screens(
-      page,
-      nodes.map((n) => n.ref),
-    );
-    for (const n of nodes) {
-      const current = back[n.ref];
-      const previous = beforeSwitch[n.ref];
-      if (!current || !previous) throw new Error(`Missing screen position for ${n.ref}`);
-      expect(Math.abs(current.x - previous.x)).toBeLessThan(0.5);
-      expect(Math.abs(current.y - previous.y)).toBeLessThan(0.5);
+    const back = await settle(page, ids);
+    samePlaces(await places(page, ids), layout, ids);
+    for (const id of ids) {
+      const p = back[id];
+      if (!p) throw new Error(`Missing screen position for ${id}`);
+      expect(p.x > box.x && p.y > box.y && p.x < box.x + box.width && p.y < box.y + box.height).toBe(true);
     }
   });
 }

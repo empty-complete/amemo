@@ -858,7 +858,14 @@ async function sharedRoom(page, { left = [], revoked = false } = {}) {
   await page.locator("h1").first().waitFor();
   await page.keyboard.press("ControlOrMeta+e");
   const strip = page.locator(".recsync.together").first();
-  await strip.getByRole("button", { name: t("live.together") }).click();
+  const yes = strip.getByRole("button", { name: t("live.together") });
+  await yes.click();
+  // a stream asked for just before the answer brings the question once more: it is answered too, and only then the
+  // name on the strip is the one of the room and not of the question
+  for (let i = 0; i < 50 && !(opened && (await yes.count()) === 0); i++) {
+    if (await yes.count()) await yes.click({ timeout: 1000 }).catch(() => {});
+    await page.waitForTimeout(300);
+  }
   await strip.getByText("Борис Петров").waitFor({ timeout: 15_000 });
   await page.waitForTimeout(300);
   return { strip };
@@ -3903,7 +3910,7 @@ const scenes = {
     const unproven = { record: stripVersions("unknown"), graph: "unproven", noBase: true };
     await fakeVersions(page, ref, unproven);
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}`, 600);
-    await page.locator(".vpane__acts").waitFor();
+    await page.locator(".vpane__acts").first().waitFor();
     await shot(page, "63-versions-unproven-compare");
     await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions&at=${VREV(13)}&step=merge`, 600);
     await page.locator(".vmerge").waitFor();

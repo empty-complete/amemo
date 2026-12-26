@@ -68,11 +68,10 @@ export default ({ open, shot, team, find, t }) => ({
         return route.fulfill({ response, json: body });
       },
     );
-    // records open at /atom/: a miss fails the scene instead of taking a picture of the list
-    await open(page, "/ui/records");
-    await page.locator("a[href*='/atom/']").first().click();
+    // a record with a quote from a file of the sample: the first of the list may have no source at all
+    await open(page, `/ui/atom/${await find("Ниже −40 °C показания Т-1")}`);
     const witness = page.locator('[data-testid="witness"]').first();
-    await witness.waitFor({ timeout: 5000 });
+    await witness.waitFor({ timeout: 10_000 });
     await witness.scrollIntoViewIfNeeded();
     await shot(page, "lit31-source-checked");
   },
