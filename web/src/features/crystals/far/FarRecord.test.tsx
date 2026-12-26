@@ -42,6 +42,30 @@ test("a record just read has no strip; a kept one without connection says the da
   expect(await screen.findByText("от 21 декабря · Нет связи")).toBeInTheDocument();
 });
 
+test("the page shows the text of the record once, its sources and its files", async () => {
+  const D = `sha256:${"ab".repeat(32)}`;
+  const note = shown("fresh");
+  note.page = {
+    payload: {
+      kind: "note",
+      label: { ru: "Нож из стекла" },
+      summary_plain: { ru: "Нож из стекла" },
+      body: { ru: "Режет хлеб и не тупится." },
+    },
+    sources: [{ object: "x", object_name: "Каталог ножей.pdf" }],
+    attachments: [{ object: "obj:y", object_version: 1, digest: D, label: "чертёж.png" }],
+  } as never;
+  server.use(record(note));
+  await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);
+  expect(await screen.findByText("Режет хлеб и не тупится.")).toBeInTheDocument();
+  expect(screen.getAllByText("Нож из стекла")).toHaveLength(1);
+  expect(screen.getByText("Каталог ножей.pdf")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "чертёж.png" })).toHaveAttribute(
+    "href",
+    `/api/v1/crystals/${ID}/far/objects/${encodeURIComponent(D)}`,
+  );
+});
+
 test("gone, closed and never opened say so", async () => {
   server.use(record(shown("gone")));
   const a = await renderWithApp(<FarRecord crystal={ID} wire={WIRE} />);

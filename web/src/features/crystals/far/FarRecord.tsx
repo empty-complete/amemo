@@ -9,6 +9,8 @@ import { useTranslation } from "react-i18next";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 import { RegionState } from "../../../ui/RegionState";
+import { Body } from "../../record/Body";
+import { type Content, RecordContent } from "../../record/Content";
 import { farApi } from "./api";
 import "./i18n/load";
 import "./far.css";
@@ -38,18 +40,40 @@ function plain(v: unknown, lang: string): string {
 function text(
   page: Record<string, unknown> | null | undefined,
   lang: string,
-): { label: string; lines: string[]; tags: string[] } {
+): {
+  label: string;
+  lines: string[];
+  body: string;
+  content: Content | null;
+  tags: string[];
+  sources: string[];
+  files: { digest: string; label: string }[];
+} {
   const payload = (page?.payload ?? {}) as Record<string, unknown>;
+  const label = plain(payload.label, lang);
   const str = (v: unknown) => {
     const got = plain(v, lang);
-    return got.trim() ? [got] : [];
+    // a note keeps its title in summary_plain too: it is shown once, as the heading
+    return got.trim() && got.trim() !== label.trim() ? [got] : [];
   };
+  const list = (v: unknown) =>
+    (Array.isArray(v) ? v : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
   return {
-    label: plain(payload.label, lang),
-    lines: [...str(payload.summary_plain), ...str(payload.description), ...str(payload.text)],
+    label,
+    lines: [...str(payload.summary_plain), ...str(payload.description)],
+    body: plain(payload.body, lang),
+    content: (payload.content as Content | null | undefined) ?? null,
     tags: Array.isArray(payload.tags) ? payload.tags.filter((t): t is string => typeof t === "string") : [],
+    sources: list(page?.sources)
+      .map((s) => String(s.object_name ?? s.quote ?? ""))
+      .filter(Boolean),
+    files: list(page?.attachments)
+      .filter((a) => typeof a.digest === "string")
+      .map((a) => ({ digest: String(a.digest), label: String(a.label ?? a.digest) })),
   };
 }
+
+const search = (label: string) => ({ to: "/search" as const, search: { q: label } });
 
 export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) {
   const { t, i18n } = useTranslation();
@@ -129,7 +153,37 @@ export function FarRecord({ crystal, wire }: { crystal: string; wire: string }) 
               {line}
             </p>
           ))}
+          {body.body.trim() && <Body text={body.body} target={search} />}
+          <RecordContent content={body.content} />
           {body.tags.length > 0 && <p className="far__tags">{body.tags.map((tag) => `#${tag}`).join(" ")}</p>}
+          {body.sources.length > 0 && (
+            <section aria-label={t("record.sources")}>
+              <h2>{t("record.sources")}</h2>
+              <ul>
+                {body.sources.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {body.files.length > 0 && (
+            <section aria-label={t("record.attachments")}>
+              <h2>{t("record.attachments")}</h2>
+              <ul>
+                {body.files.map((f) => (
+                  // a file of the server, asked by this click and not kept here (far/objects)
+                  <li key={f.digest}>
+                    <a
+                      href={`/api/v1/crystals/${crystal}/far/objects/${encodeURIComponent(f.digest)}`}
+                      download
+                    >
+                      {f.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <div className="far__actions">
             {rec.own ? (
               <Link to="/atom/$ref" params={{ ref: rec.own }}>
