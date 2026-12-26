@@ -184,14 +184,10 @@ def entry_fields(bib: dict, paths: list[str] | None = None) -> tuple[str, list[t
 
 def write(cards: list[dict], *, paths: dict[str, list[str]] | None = None) -> str:
     """Файл .bib: cards — [{id, bib, key}] (как reference_list.collect), paths — {id: [путь]} только с «С путями»."""
-    taken: set[str] = set()
     out = []
-    for card in cards:
-        bib = card.get("bib") or {}
-        key = card.get("key") if citekeys.valid(card.get("key")) else None
-        key = key if key and key not in taken else citekeys.make(bib, taken)
-        taken.add(key)
-        entry, fields = entry_fields(bib, (paths or {}).get(card.get("id")))
+    for card, names in citekeys.names_of(cards):
+        entry, fields = entry_fields(card.get("bib") or {}, (paths or {}).get(card.get("id")))
         body = ",\n".join(f"  {name} = {value if name == 'month' else '{' + value + '}'}" for name, value in fields)
-        out.append(f"@{entry}{{{key},\n{body}\n}}\n" if body else f"@{entry}{{{key}\n}}\n")
+        for key in names:           # the same entry under each other name the article may cite (files-lists-6)
+            out.append(f"@{entry}{{{key},\n{body}\n}}\n" if body else f"@{entry}{{{key}\n}}\n")
     return "\n".join(out)
