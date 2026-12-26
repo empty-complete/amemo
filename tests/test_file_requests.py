@@ -32,7 +32,8 @@ def test_the_client_name_comes_from_the_journal_of_connections(tmp_path):
 
 
 def _cite(kb, store, docs, path, agent=BOT):
-    source = {"path": str(path), "page": 1, "quote": "Кронштейн крепится к закладной"}
+    source = {"path": str(path), "selectors": [{"type": "page", "value": "1"}],
+              "quote": "Кронштейн крепится к закладной"}
     return check.submit(kb, store, docs, [Proposal("atom", fact(sources=[source]))], agent=agent)
 
 

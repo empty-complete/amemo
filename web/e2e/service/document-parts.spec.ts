@@ -6,14 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
-/** A PDF of `n` pages, each with one line of text, and a title in its properties. */
+/** A PDF of `n` pages, each with one line of text, and a title in its properties and in large letters on page 1:
+ * step 1 takes the largest text of the first page for the title (lit-20), and the properties are weaker. */
 function pdf(n: number, title: string): Buffer {
   const objs: string[] = [];
   const font = 3 + 2 * n;
   const kids = Array.from({ length: n }, (_, i) => `${3 + 2 * i} 0 R`).join(" ");
   objs.push("<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Kids[${kids}]/Count ${n}>>`);
   for (let i = 0; i < n; i++) {
-    const text = `BT /F1 12 Tf 20 100 Td (Report on wind loads, file page ${i + 1}) Tj ET`;
+    const head = i === 0 ? `BT /F1 16 Tf 20 150 Td (${title}) Tj ET\n` : "";
+    const text = `${head}BT /F1 12 Tf 20 100 Td (Report on wind loads, file page ${i + 1}) Tj ET`;
     objs.push(
       `<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents ${4 + 2 * i} 0 R/Resources<</Font<</F1 ${font} 0 R>>>>>>`,
       `<</Length ${text.length}>>stream\n${text}\nendstream`,

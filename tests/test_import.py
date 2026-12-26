@@ -1,0 +1,189 @@
+"""Импорт списков (литература 8.2, lit-27): П5.3 (импорт), П8.1, П8.5, П8.6, П8.31; файл из чужой программы — данные
+(предел размера и времени, ни одна команда не исполняется, ни один путь не открывается, сломанная запись названа);
+та же запись второй раз — ничего; импорт отменяется одним действием. Тесты с базой идут только в CI."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from amemo import card_proposals, exchange
+from amemo.cite import bibtex, names
+from test_service_write import PERSON
+
+pytest_plugins = ["test_service_write"]
+
+SAMPLES = Path(__file__).parent / "fixtures" / "references"
+
+
+# --- без базы: чтение файла
+
+
+def test_p8_1_samples_of_four_programs_read_right_in_five_encodings():
+    """Zotero, Mendeley (.bib), EndNote, Scopus (.ris) и Zotero (.json): UTF-8 с меткой и без, UTF-16, Windows-1251;
+    Windows-1252 — латинские записи. «Müller» остаётся «Müller», кириллица — кириллицей."""
+    for sample in sorted(SAMPLES.iterdir()):
+        text = sample.read_text("utf-8")
+        chunks = re.split(r"\r?\n\r?\n", text) if sample.suffix != ".json" else []
+        latin = next((c for c in chunks if "Müller" in c), None)
+        cases = [(text.encode("utf-8-sig"), "UTF-8"), (text.encode(), "UTF-8"), (text.encode("utf-16"), "UTF-16"),
+                 (text.replace("Müller", "Muller").replace('M{\\"{u}}ller', "Muller").encode("cp1251"),
+                  "Windows-1251")]
+        if latin:
+            cases.append((latin.encode("cp1252"), "Windows-1252"))
+        for data, encoding in cases:
+            got = exchange.parse(data, sample.name)
+            assert got["encoding"] == encoding, (sample.name, encoding)
+            assert got["unread"] == [], (sample.name, encoding)
+            first = got["entries"][0]["bib"]
+            assert first["title"] == "Thermal bridges in glass facades"
+            assert first["DOI"] == "10.1016/j.example.2019.01.002"
+            if encoding != "Windows-1251":
+                assert first["author"][0]["family"] == "Müller", (sample.name, encoding)
+            if encoding != "Windows-1252":
+                book = got["entries"][1]["bib"]
+                assert book["title"] == "Стекло в строительстве" and book["author"][0]["family"] == "Иванов"
+                assert book["type"] == "book" and book["language"] == "ru"
+
+
+def test_p8_6_names_without_a_comma_whose_other_words_are_initials_have_the_first_word_as_family():
+    assert names.person("Иванов И. И.") == {"family": "Иванов", "given": "И. И."}
+    assert names.person("Иванов И.И.") == {"family": "Иванов", "given": "И. И."}
+    assert names.person("Иванов И. И.", braced=True) == {"family": "Иванов", "given": "И. И."}
+    assert names.person("Ivanov, Ivan") == {"family": "Ivanov", "given": "Ivan"}
+    assert names.person("Hans Müller") == {"family": "Müller", "given": "Hans"}
+    assert names.person("I. Ivanov") == {"family": "Ivanov", "given": "I."}
+    assert names.person("van der Berg, Jan") == {"family": "Berg", "non-dropping-particle": "van der",
+                                                 "given": "Jan"}
+    assert names.person("World Health Organization", braced=True) == {"literal": "World Health Organization"}
+
+
+def test_p8_5_notes_and_keywords_stay_out_of_the_card():
+    """N1 и annote в карточку не идут, KW и keywords ждут предложением «Теги»; в bib.keyword их нет."""
+    for sample in ("zotero.bib", "endnote.ris", "zotero.json"):
+        entries = exchange.parse((SAMPLES / sample).read_bytes(), sample)["entries"]
+        assert entries[0]["tags"] == ["facade", "glass"]
+        for entry in entries:
+            text = json.dumps(entry["bib"], ensure_ascii=False)
+            assert "keyword" not in entry["bib"] and "note" not in entry["bib"] and "annote" not in entry["bib"]
+            assert "заметки" not in text and "private note" not in text
+
+
+def test_a_file_from_outside_is_data_size_time_macros_paths():
+    """Предел размера и времени; @string не раздувает значение; \\input и \\write18 ничего не делают; путь списка
+    только записан, файл не открывается и не проверяется."""
+    with pytest.raises(exchange.ExchangeError) as e:
+        exchange.parse(b"@misc{a, title={x}}" + b" " * exchange.MAX_BYTES, "big.bib")
+    assert e.value.code == "import_too_large"
+    many = "".join(f"@misc{{k{i}, title={{T{i}}}}}\n" for i in range(600)).encode()
+    with pytest.raises(exchange.ExchangeError) as e:
+        exchange.parse(many, "slow.bib", seconds=-1)
+    assert e.value.code == "import_slow"
+    bomb = "@string{a = \"xxxxxxxxxxxxxxxx\"}\n" + "".join(
+        f"@string{{{chr(98 + i)} = {chr(97 + i)} # {chr(97 + i)} # {chr(97 + i)} # {chr(97 + i)}}}\n"
+        for i in range(10)) + "@misc{boom, title = k}\n@misc{fine, title = {Fine}}\n"
+    got = bibtex.read(bomb)
+    assert [e["key"] for e in got["entries"]] == ["fine"]
+    assert {u["reason"] for u in got["unread"]} == {"too_long"}
+    evil = r"@misc{e, title = {A \input{/etc/passwd} B \immediate\write18{touch x} C}, file = {/nowhere/x.pdf}}"
+    entry = bibtex.read(evil)["entries"][0]
+    assert "\\" not in entry["bib"]["title"] and "passwd" not in entry["bib"]["title"]   # no command is left
+    assert entry["files"] == ["/nowhere/x.pdf"]          # named, never opened: the path does not exist
+
+
+def test_a_broken_entry_is_named_by_its_line_and_the_others_are_read():
+    text = "@article{ok1, title={One}}\n\n@article{bad, title={Two\n\n@book{ok2, title={Three}}\n"
+    got = exchange.parse(text.encode(), "list.bib")
+    assert [e["key"] for e in got["entries"]] == ["ok1", "ok2"]
+    assert got["unread"] == [{"line": 3, "reason": "broken"}]
+    ris = "TY  - JOUR\nTI  - One\nER  - \nTY  - JOUR\nTI  - No end\nTY  - BOOK\nTI  - Three\nER  - \n"
+    got = exchange.parse(ris.encode(), "list.ris")
+    assert [e["bib"]["title"] for e in got["entries"]] == ["One", "Three"]
+    assert got["unread"] == [{"line": 4, "reason": "broken"}]
+
+
+# --- с базой (CI)
+
+
+ARTICLE = ("@article{muller2019,\n  author = {M{\\\"u}ller, Hans},\n  title = {Thermal bridges in glass facades},\n"
+           "  journal = {Building and Environment},\n  year = {2019},\n  doi = {10.1016/j.example.2019.01.002},\n"
+           "  keywords = {facade, glass}\n}\n")
+BOOK = "@book{ivanov2015,\n  author = {{Иванов И. И.}},\n  title = {{Стекло в строительстве}},\n  year = {2015}\n}\n"
+
+
+def _cards(kb) -> dict:
+    rows = kb.execute("SELECT a.id, r.payload FROM atom a JOIN atom_current r ON r.atom_id = a.id WHERE "
+                      "a.kind = 'document' AND a.status NOT IN ('rejected', 'deprecated', 'superseded')").fetchall()
+    return {p["bib"].get("title"): (atom, p) for atom, p in rows}
+
+
+def test_p5_3_the_main_road_preview_writes_nothing_import_gives_cards_with_labels_and_again_nothing(kb, store, docs):
+    data = (ARTICLE + "\n" + BOOK).encode()
+    seen = exchange.inspect(kb, data, "list.bib")
+    assert (seen["entries"], seen["new"], seen["known"]) == (2, 2, 0)
+    assert seen["first"][0]["title"] == "Thermal bridges in glass facades" and seen["first"][0]["year"] == 2019
+    assert _cards(kb) == {} and kb.execute("SELECT count(*) FROM bib_import").fetchone()[0] == 0
+    done = exchange.run(kb, store, docs, data, "list.bib", agent=PERSON)
+    assert (done["added"], done["known"]) == (2, 0)
+    cards_ = _cards(kb)
+    atom, article = cards_["Thermal bridges in glass facades"]
+    assert article["bib"]["author"] == [{"family": "Müller", "given": "Hans"}]
+    assert article["bib_by"]["title"] == "import" and "keyword" not in article["bib"]
+    assert kb.execute("SELECT key FROM cite_key WHERE atom_id = %s AND main", (atom,)).fetchone()[0] == "muller2019"
+    assert cards_["Стекло в строительстве"][1]["bib"]["author"] == [{"family": "Иванов", "given": "И. И."}]
+    assert exchange.inspect(kb, data, "list.bib")["known"] == 2
+    again = exchange.run(kb, store, docs, data, "list.bib", agent=PERSON)
+    assert (again["added"], again["proposals"], again["known"]) == (0, 0, 2)
+    assert len(_cards(kb)) == 2
+
+
+def test_p5_3_a_known_work_keeps_the_person_s_fields_fills_empty_ones_and_offers_the_rest(kb, store, docs):
+    from test_service_write import written
+    mine = {"type": "article-journal", "title": "Thermal bridges in glass facades",
+            "DOI": "10.1016/j.example.2019.01.002", "container-title": "Моё название журнала"}
+    card = written(kb, store, docs, {"ref": "@c", "kind": "document", "label": {"en": "x"}, "bib": mine},
+                   agent=PERSON).records[0]["record_id"]
+    done = exchange.run(kb, store, docs, ARTICLE.encode(), "list.bib", agent=PERSON)
+    assert (done["added"], done["known"]) == (0, 1)
+    payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
+    assert payload["bib"]["container-title"] == "Моё название журнала"          # the person's field stays
+    assert payload["bib"]["author"] == [{"family": "Müller", "given": "Hans"}]   # an empty field is filled
+    offers = dict(kb.execute("SELECT origin, fields FROM card_proposal WHERE atom_id = %s AND state = 'open' "
+                             "AND NOT fields ? 'tags'", (card,)).fetchall())
+    assert offers["import"]["container-title"]["value"] == "Building and Environment"
+
+
+def test_p8_5_tags_of_an_import_wait_until_accept(kb, store, docs):
+    exchange.run(kb, store, docs, ARTICLE.encode(), "list.bib", agent=PERSON)
+    atom, card = _cards(kb)["Thermal bridges in glass facades"]
+    assert not card.get("tags")
+    pid, fields = kb.execute("SELECT id, fields FROM card_proposal WHERE atom_id = %s AND fields ? 'tags'",
+                             (atom,)).fetchone()
+    assert fields == {"tags": ["facade", "glass"]}
+    card_proposals.accept(kb, store, [{"id": str(pid)}], agent=PERSON)
+    assert kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()[0]["tags"] == [
+        "facade", "glass"]
+
+
+def test_p8_31_isbn_recognises_only_a_book(kb, store, docs):
+    chapters = ("@incollection{c1, title={Chapter one}, booktitle={Handbook}, isbn={978-5-00000-000-2}, year=2015}\n"
+                "@incollection{c2, title={Chapter two}, booktitle={Handbook}, isbn={978-5-00000-000-2}, year=2015}\n")
+    assert exchange.run(kb, store, docs, chapters.encode(), "c.bib", agent=PERSON)["added"] == 2
+    book = "@book{b, title={Handbook}, isbn={978-5-00000-000-2}, year=2015}\n"
+    assert exchange.run(kb, store, docs, book.encode(), "b.bib", agent=PERSON)["added"] == 1
+    assert len(_cards(kb)) == 3
+
+
+def test_an_import_is_undone_as_one(kb, store, docs):
+    from test_service_write import written
+    card = written(kb, store, docs, {"ref": "@c", "kind": "document", "label": {"en": "x"}, "bib": {
+        "type": "article-journal", "title": "Thermal bridges in glass facades",
+        "DOI": "10.1016/j.example.2019.01.002"}}, agent=PERSON).records[0]["record_id"]
+    done = exchange.run(kb, store, docs, (ARTICLE + BOOK).encode(), "list.bib", agent=PERSON)
+    assert (done["added"], done["known"]) == (1, 1)
+    exchange.undo(kb, done["id"], agent=PERSON)
+    assert set(_cards(kb)) == {"Thermal bridges in glass facades"}
+    payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()[0]
+    assert "author" not in payload["bib"]                                        # the filled field went back
+    assert kb.execute("SELECT count(*) FROM card_proposal WHERE state = 'open'").fetchone()[0] == 0
+    assert exchange.run(kb, store, docs, BOOK.encode(), "list.bib", agent=PERSON)["added"] == 1
