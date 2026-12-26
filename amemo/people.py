@@ -914,9 +914,11 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     return mine(conn, uid, name)
 
 
-def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, today: date | None = None) -> dict:
+def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, today: date | None = None,
+               opener: dict | None = None) -> dict:
     """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека, если секрет открыт
-    (иначе здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me); галочки сняты."""
+    или введён (opener), иначе здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки
+    сняты. repairs-net-4: a server that kept the card (`held`) gets the removal again, now with a revocation."""
     from . import keyfile, keys
 
     today = today or _utc_today()
@@ -930,13 +932,14 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
         conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(
             {**draft, "about": row[1] or draft.get("about", ""), "where": []}), uid))
         person = (keyfile.read(state) or {}).get("person") or {}
-        if person.get("state") == "open":
-            pair = keys.derive(keyfile.opened(state, None), "identity")
+        if person.get("state") == "open" or opener is not None:
+            pair = keys.derive(keyfile.opened(state, opener), "identity")
             envelope = sign_own(pair, kid, n=next_n(today, _former_n(conn, kid, today)), today=today, gone=True)
             keep_card(conn, envelope, pair.public(), judge_card(envelope, pair.public(), today=today)[1])
         else:
             threshold(conn, kid, today=today)
-        conn.execute("UPDATE people_there SET want = false, result = 'remove' WHERE id = %s AND want", (kid,))
+        conn.execute("UPDATE people_there SET want = false, result = 'remove' WHERE id = %s "
+                     "AND (want OR result = 'held')", (kid,))
     return mine(conn, uid, name)
 
 
