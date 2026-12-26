@@ -165,3 +165,42 @@ def test_the_server_keeps_the_owners_statement_and_refuses_another(kb):
         about.moved_put(kb, statement(owner, crystal=crystal), actor=uid)       # the same n again
     assert e.value.code == "moved_old"
     assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'moved_put'").fetchone()[0] == 1
+
+
+# --- read-6 live-moved-1: «Перейти» connects, in both cases of net-17 ---
+
+@pytest.mark.parametrize("state", ["in_sync", "offline"])
+def test_go_there_previews_and_connects_the_same_row_at_the_new_address(kb, monkeypatch, state):
+    from amemo import api, remote, sync
+    from test_service_write import PERSON
+    owner = _pair()
+    lab, rid = _connected(kb, owner.id())
+    env = statement(owner, crystal=lab)
+    key = "moved" if state == "in_sync" else "moved_seen"
+    kb.execute("UPDATE remote SET token = 'old-token-secret' WHERE crystal = %s", (lab,))
+    kb.execute("UPDATE remote SET sync_state = %s, about = about || jsonb_build_object(%s::text, %s::jsonb) "
+               "WHERE crystal = %s", (state, key, __import__("json").dumps(env), lab))
+    assert about.moved(kb, lab)["url"] == "https://new.example.org"
+    unsent = kb.execute("SELECT count(*) FROM sync_outbox WHERE remote = %s AND state = 'unsent'", (rid,)).fetchone()[0]
+    crystal = {"id": str(lab), "name": "lab"}
+
+    def server(method, url, **kw):
+        assert url.startswith("https://new.example.org/")          # the old address is never asked
+        assert "old-token-secret" not in str(kw)                    # nor its token sent to the new one
+        if url.endswith("/join/preview"):
+            return {"crystal": crystal, "role": "member", "device": False, "expires_at": "2099-12-31T00:00:00Z",
+                    "format": sync.FORMAT}
+        assert url.endswith("/join")
+        return {"crystal": crystal, "token": "new", "token_id": None,
+                "member": {"uid": str(uuid.uuid4()), "role": "member", "name": "Anna"}}
+    monkeypatch.setattr(remote, "_request", server)
+    monkeypatch.setattr(sync, "attach", lambda conn, name, **kw: None)
+    with pytest.raises(remote.RemoteError):                          # without «Перейти» it stays refused
+        api.remote_preview(kb, agent=PERSON, url="https://new.example.org", code="c" * 64)
+    seen = api.remote_preview(kb, agent=PERSON, url="https://new.example.org", code="c" * 64, moved=True)
+    assert seen["connected"] is False and seen["detached"] is True
+    api.remote_connect(kb, agent=PERSON, url="https://new.example.org", code="c" * 64, moved=True)
+    assert kb.execute("SELECT id, url, token FROM remote WHERE crystal = %s", (lab,)).fetchone() == \
+        (rid, "https://new.example.org", "new")
+    assert kb.execute("SELECT count(*) FROM sync_outbox WHERE remote = %s AND state = 'unsent'",
+                      (rid,)).fetchone()[0] == unsent
