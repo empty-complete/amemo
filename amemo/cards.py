@@ -45,6 +45,17 @@ def designated() -> frozenset[str]:
     return frozenset(t["csl"] for t in types() if t.get("designation"))
 
 
+_TAG = re.compile(r"^(?![^\s:]+:).+$")                   # the rule of tags in the model (amemo_v1.yaml)
+
+
+def tag(value) -> str | None:
+    """A tag from another program as the record keeps it (cards-zotero-3): trimmed, without a leading «#», a «:» in
+    its first word as «/» («status:read» → «status/read»); one the rule still refuses — None."""
+    text = str(value or "").strip().lstrip("#").strip()
+    text = re.sub(r"^\S+", lambda m: m.group(0).replace(":", "/"), text)
+    return text if text and _TAG.match(text) else None
+
+
 def is_card(kind: str | None, payload: dict | None) -> bool:
     """Запись вида document с блоком bib."""
     return kind == "document" and isinstance(payload, dict) and isinstance(payload.get("bib"), dict)
