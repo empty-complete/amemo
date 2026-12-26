@@ -1,6 +1,6 @@
 // One confirmation for a destructive action of the team section: it says what happens, once.
 import { Button } from "@heroui/react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
@@ -15,10 +15,13 @@ export function Confirm({
   action,
   onClose,
   run,
+  children,
 }: {
   title: string;
   text: string;
   extra?: string;
+  /** More of the dialog under the text: a box such as «Вошли за 7 дней». */
+  children?: ReactNode;
   /** The words of the confirm button. */
   action: string;
   onClose: () => void;
@@ -53,6 +56,7 @@ export function Confirm({
             {text}
           </p>
           {extra && <p className="teamdlg__note">{extra}</p>}
+          {children}
           {failure && (
             <p className="crymerge__error" role="alert">
               {failure}
