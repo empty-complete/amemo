@@ -154,6 +154,12 @@
         "join_key": "joined by key",
         "admit": "members let in",
         "name_change": "name changed",
+        "about_change": "page changed",
+        "link_create": "link created",
+        "link_close": "link closed",
+        "neighbour_add": "neighbour added",
+        "neighbour_remove": "neighbour removed",
+        "owner_change": "new owner",
         "pass_on_change": "who invites",
         "token_agent": "token for AI"
       },

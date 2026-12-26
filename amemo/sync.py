@@ -1400,6 +1400,7 @@ def _state(conn, remote: Remote, transport: Transport, *, adopt: bool = False) -
             team_kinds.from_state(conn, remote.crystal, state["kinds"])
     if remote.crystal is not None:
         remember_features(conn, remote.crystal, state)
+        _follow_about(conn, remote, state, transport)
         from . import team_state
         team_state.remember(conn, remote.crystal, state)
     return state
@@ -1409,6 +1410,27 @@ def cloud_names(conn: psycopg.Connection) -> dict:
     """The cloud crystals here: id → name (the box of the mark names them)."""
     from .versions import store as vstore
     return vstore.cloud_crystals(conn)
+
+
+def _follow_about(conn, remote: Remote, state: dict, transport: Transport) -> None:
+    """The page of the crystal (net-8): read again only when the hash in the state changed, and only from a server
+    that names the feature about; a failure leaves the kept page as it is."""
+    want = state.get("about")
+    if "about" not in (state.get("features") or []) or not isinstance(want, str):
+        return
+    row = conn.execute("SELECT about->>'hash' FROM remote WHERE id = %s", (remote.id,)).fetchone()
+    if row is not None and row[0] == want:
+        return
+    try:
+        answer = transport.request("GET", "/api/v1/about")
+    except TransportError:
+        return
+    if answer.status != 200:
+        return
+    page = answer.json()
+    if isinstance(page, dict):
+        from . import about
+        about.store(conn, remote.crystal, page)
 
 
 def server_has(conn: psycopg.Connection, crystal, feature: str) -> bool:
@@ -2827,8 +2849,12 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
 def mirror(conn: psycopg.Connection, remote_id) -> None:
     """The crystal row of a copy names the cloud crystal it follows (0059): it travels in a backup, the remote row
     with its token does not — after a restore the copy is guarded and can be connected again (remote.adopt)."""
-    conn.execute("UPDATE crystal c SET mirror = jsonb_build_object('url', r.url, 'base', r.base, 'name', "
-                 "r.crystal_name) FROM remote r WHERE r.id = %s AND c.id = r.crystal", (remote_id,))
+    # own keys are added to the former ones (net-8): owner and moved_n of others stay; left is taken away as before;
+    # owner changes only to a new known value, an empty one never erases it
+    conn.execute("UPDATE crystal c SET mirror = (coalesce(c.mirror, '{}'::jsonb) - 'left') || jsonb_build_object("
+                 "'url', r.url, 'base', r.base, 'name', r.crystal_name) || CASE WHEN r.about->'owner'->>'uid' "
+                 "IS NOT NULL THEN jsonb_build_object('owner', r.about->'owner'->>'uid') ELSE '{}'::jsonb END "
+                 "FROM remote r WHERE r.id = %s AND c.id = r.crystal", (remote_id,))
 
 
 def _unsent(conn, remote: Remote) -> tuple[list[uuid.UUID], list[uuid.UUID]]:

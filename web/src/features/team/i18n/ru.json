@@ -154,6 +154,12 @@
         "join_key": "вход по ключу",
         "admit": "участники впущены",
         "name_change": "новое имя",
+        "about_change": "страница изменена",
+        "link_create": "ссылка создана",
+        "link_close": "ссылка закрыта",
+        "neighbour_add": "сосед добавлен",
+        "neighbour_remove": "сосед убран",
+        "owner_change": "новый владелец",
         "pass_on_change": "кто приглашает",
         "token_agent": "токен для AI"
       },

@@ -27,7 +27,7 @@ FORMAT = "amem.sync/1"
 # merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
-FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "same")
+FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "same", "about", "neighbours")
 SYNC_LOCK = 0x616D656D00000007          # ключ pg_advisory_xact_lock журнала: «amemo» + 7 (0036_crystal_sync.sql)
 LIMIT_DEFAULT, LIMIT_MAX = 500, 1000   # строк журнала в порции
 LOG_TAIL = 50                           # строк журналов статуса и папок в документе записи
@@ -93,7 +93,8 @@ def state(conn: psycopg.Connection, role: str | None, name: str | None = None) -
     from .ontology import exchange
     return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
             "mark": str(mark) if mark else None, "role": role, "name": name,
-            "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES), **_team_state(conn, role)}
+            "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES), **_team_state(conn, role),
+            **_about_state(conn)}
 
 
 def _team_state(conn: psycopg.Connection, role: str | None) -> dict:
@@ -296,6 +297,13 @@ def _object_rows(conn, ids: list) -> list[dict]:
 def _folder_rows(conn, paths: list[str]) -> list[dict]:
     rows = conn.execute("SELECT path, created_at FROM folder WHERE path = ANY(%s) ORDER BY path", (paths,)).fetchall()
     return [{"type": "folder", "path": r[0], "created_at": _iso(r[1])} for r in rows]
+
+
+def _about_state(conn) -> dict:
+    """«about»: 16 characters of the hash of the crystal page (net-8); changed — the client reads the page again."""
+    from . import about
+    found = about.state_hash(conn)
+    return {"about": found} if found else {}
 
 
 def _record_rows(conn, ids: list) -> list[dict]:

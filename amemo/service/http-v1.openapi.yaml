@@ -4103,6 +4103,207 @@ paths:
                   invitations_deleted: { type: integer }
         default: { $ref: "#/components/responses/Problem" }
 
+
+  /about:
+    get:
+      tags: [team]
+      operationId: getAbout
+      summary: "The page of the crystal for a reader or member (net-8): what it is about, topics with counts, the exact number of records (counted at most once an hour), the owner and the neighbours (not for an agent token)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: putAbout
+      summary: "«Изменить»: what it is about (up to 500 characters) and the chosen topics (up to 20). An administrator, a person"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { about: { type: [string, "null"], maxLength: 500 }, topics: { type: array, maxItems: 20, items: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /about/links:
+    get:
+      tags: [team]
+      operationId: listAboutLinks
+      summary: "Links to the page; the code is never shown again. An administrator, a person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AboutLink" } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [team]
+      operationId: createAboutLink
+      summary: "«Создать ссылку»: the code is in this answer only (up to 20 open links, 429 too_many). An administrator, a person"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { label: { type: [string, "null"], maxLength: 80 } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [id, code], properties: { id: { type: string, format: uuid }, code: { type: string }, label: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /about/links/{lid}:
+    delete:
+      tags: [team]
+      operationId: closeAboutLink
+      summary: "«Закрыть»: the link shows nothing from now on. An administrator, a person"
+      parameters: [{ name: lid, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Closed }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /about/look:
+    post:
+      tags: [team]
+      operationId: lookAbout
+      security: [{}]
+      summary: "On a team server: the page a person with the link sees, or 404 — the same answer for no link, a wrong one and a closed one (rate-limited per address). In the own amemo: the page behind a pasted link https://<address>/about#<code>, read through remote.outside() (only a person)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [link], properties: { link: { type: string } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPublic" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /about/owner:
+    put:
+      tags: [team]
+      operationId: putAboutOwner
+      summary: "«Назначить владельцем»: an acting administrator becomes the owner (409 not_admin otherwise). An administrator, a person"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [uid], properties: { uid: { type: string, format: uuid } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /neighbours:
+    get:
+      tags: [team]
+      operationId: listNeighbours
+      summary: "Neighbours of the crystal with their links: an introduction only, the server never asks them. A reader or member, a person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Neighbour" } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [team]
+      operationId: addNeighbour
+      summary: "«Добавить»: a neighbour from the page its link showed (up to 50). An administrator, a person"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [link, crystal, url], properties: { link: { type: string }, crystal: { type: string, format: uuid }, url: { type: string }, name: { type: [string, "null"] }, about: { type: [string, "null"] }, topics: { type: array, items: { type: string } }, records: { type: [integer, "null"] } } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Neighbour" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /neighbours/{nid}:
+    delete:
+      tags: [team]
+      operationId: removeNeighbour
+      summary: "«Убрать». An administrator, a person"
+      parameters: [{ name: nid, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/about:
+    get:
+      tags: [sync]
+      operationId: getCrystalAbout
+      summary: "The page of a crystal as kept here (remote.about, or built from the copy when the server has no about); fresh=1 asks the server (a click) and keeps the answer — no_connection or closed when it cannot. Only a person. Off on a team server"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: fresh, in: query, required: false, schema: { type: string, enum: ["1"] } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [sync]
+      operationId: putCrystalAbout
+      summary: "PUT /about of the server of the connected crystal; the new page is kept here. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { about: { type: [string, "null"] }, topics: { type: array, items: { type: string } } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/about/links:
+    get:
+      tags: [sync]
+      operationId: listCrystalAboutLinks
+      summary: "GET /about/links of the server of the connected crystal. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AboutLink" } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [sync]
+      operationId: createCrystalAboutLink
+      summary: "POST /about/links of the server: the code is in this answer only. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { label: { type: [string, "null"] } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { type: object, required: [id, code], properties: { id: { type: string, format: uuid }, code: { type: string }, label: { type: [string, "null"] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/about/links/{lid}:
+    delete:
+      tags: [sync]
+      operationId: closeCrystalAboutLink
+      summary: "DELETE /about/links/{lid} of the server. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: lid, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Closed }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/about/owner:
+    put:
+      tags: [sync]
+      operationId: putCrystalAboutOwner
+      summary: "PUT /about/owner of the server. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [uid], properties: { uid: { type: string, format: uuid } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPage" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/neighbours:
+    post:
+      tags: [sync]
+      operationId: addCrystalNeighbour
+      summary: "POST /neighbours of the server. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [link, crystal, url], properties: { link: { type: string }, crystal: { type: string, format: uuid }, url: { type: string }, name: { type: [string, "null"] }, about: { type: [string, "null"] }, topics: { type: array, items: { type: string } }, records: { type: [integer, "null"] } } } } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Neighbour" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/neighbours/{nid}:
+    delete:
+      tags: [sync]
+      operationId: removeCrystalNeighbour
+      summary: "DELETE /neighbours/{nid} of the server. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: nid, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/neighbours/{nid}/look:
+    post:
+      tags: [sync]
+      operationId: lookCrystalNeighbour
+      summary: "The page of a neighbour as a person with its link sees it: its own server is asked directly (remote.outside()); nothing is kept. Only a person"
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }, { name: nid, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AboutPublic" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
   /team/settings:
     get:
       tags: [team]
@@ -6691,6 +6892,75 @@ components:
               from: { type: string }
               to: { type: string }
         definitions: { type: object, additionalProperties: true }
+
+    AboutTopic:
+      type: object
+      required: [name, n]
+      properties:
+        name: { type: string }
+        tag: { type: string }
+        folder: { type: string }
+        n: { type: integer }
+
+    AboutPage:
+      type: object
+      description: "The page of a crystal (net-8)"
+      required: [crystal, about, topics, records]
+      properties:
+        crystal: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
+        about: { type: [string, "null"] }
+        chosen: { type: array, items: { type: string } }
+        topics: { type: array, items: { $ref: "#/components/schemas/AboutTopic" } }
+        records: { type: integer }
+        counted_at: { type: [string, "null"] }
+        owner: { oneOf: [{ type: "null" }, { type: object, required: [uid, name], properties: { uid: { type: string }, name: { type: [string, "null"] }, id: { type: [string, "null"] } } }] }
+        moved: { type: ["object", "null"] }
+        hash: { type: [string, "null"] }
+        neighbours: { type: array, items: { $ref: "#/components/schemas/Neighbour" } }
+        role: { type: [string, "null"], description: "Own amemo: the role here" }
+        url: { type: [string, "null"], description: "Own amemo: the address of the server (a link is <url>/about#<code>)" }
+        kept: { type: boolean, description: "Own amemo: the page as kept here" }
+        fetched_at: { type: [string, "null"] }
+        no_connection: { type: boolean }
+        closed: { type: boolean }
+
+    AboutPublic:
+      type: object
+      description: "The page a person with the link sees: only the chosen topics, the number rounded to two digits"
+      required: [crystal, topics, records]
+      properties:
+        crystal: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: string } } }
+        about: { type: [string, "null"] }
+        topics: { type: array, items: { type: string } }
+        records: { type: integer }
+        moved: { type: ["object", "null"] }
+        features: { type: array, items: { type: string } }
+        key_sets: { type: array, items: { type: string } }
+        url: { type: string }
+        link: { type: string }
+
+    AboutLink:
+      type: object
+      required: [id, label, created_at, closed_at]
+      properties:
+        id: { type: string, format: uuid }
+        label: { type: [string, "null"] }
+        created_at: { type: string }
+        closed_at: { type: [string, "null"] }
+
+    Neighbour:
+      type: object
+      required: [id, crystal, url, link]
+      properties:
+        id: { type: string, format: uuid }
+        crystal: { type: string }
+        url: { type: string }
+        link: { type: string }
+        name: { type: [string, "null"] }
+        about: { type: [string, "null"] }
+        topics: { type: array, items: { type: string } }
+        records: { type: [integer, "null"] }
+
     SyncState:
       type: object
       required: [format, base, crystal, last, mark, role]
@@ -6716,6 +6986,7 @@ components:
           items: { type: string }
           description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»)"
         pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
+        about: { type: string, description: "16 characters of the hash of the crystal page (feature about, net-8)" }
         team:
           type: object
           description: "Administrator only: the last person who joined by a member's invitation (the point «Новый участник»)"

@@ -154,6 +154,13 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
     ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
     ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
+    # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8): читает любой участник и токен агента;
+    # меняет администратор-человек; страница за ссылкой — без входа, под общим пределом
+    ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
+    ("POST", f"{V}/about/links"): A, ("DELETE", f"{V}/about/links/{{lid}}"): A, ("PUT", f"{V}/about/owner"): A,
+    ("POST", f"{V}/about/look"): PUBLIC, ("GET", "/about"): PUBLIC,
+    ("GET", f"{V}/neighbours"): _r(READER, person=True), ("POST", f"{V}/neighbours"): A,
+    ("DELETE", f"{V}/neighbours/{{nid}}"): A,
     ("GET", f"{V}/team/log"): A, ("GET", f"{V}/team/authors"): A, ("PUT", f"{V}/team/me"): _r(READER, person=True),
     # выключено: Каталист и обслуживание
     ("POST", f"{V}/catalyst/revision/preview"): CAT, ("GET", f"{V}/catalyst/reports"): CAT,
@@ -243,6 +250,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/crystals/{{id}}/team/authors"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/me"): LOC,
     ("POST", f"{V}/crystals/{{id}}/team/tokens"): LOC, ("POST", f"{V}/crystals/{{id}}/team/tokens/revoke"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/settings"): LOC, ("PUT", f"{V}/crystals/{{id}}/team/settings"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/about"): LOC, ("PUT", f"{V}/crystals/{{id}}/about"): LOC,
+    ("GET", f"{V}/crystals/{{id}}/about/links"): LOC, ("POST", f"{V}/crystals/{{id}}/about/links"): LOC,
+    ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
     # выключено: подтверждение привязки проекта — дело человека своего устройства, в его приложении
     ("GET", f"{V}/projects"): DEV, ("POST", f"{V}/projects/decide"): DEV, ("POST", f"{V}/projects/bind"): DEV,
     ("POST", f"{V}/projects/unbind"): DEV,

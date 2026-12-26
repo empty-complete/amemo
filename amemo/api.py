@@ -2163,6 +2163,87 @@ def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str
         raise
 
 
+ABOUT_PATHS = {("PUT", "about"), ("GET", "about/links"), ("POST", "about/links"), ("DELETE", "about/links/"),
+               ("PUT", "about/owner"), ("POST", "neighbours"), ("DELETE", "neighbours/")}
+
+
+def crystal_about_forward(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None):
+    """An administrator's change of the page of a connected crystal (net-8): the same path of its server, with the
+    token of this computer; the server decides the rights. A changed page is kept here at once."""
+    from . import about, sync
+
+    _person_crystals(agent, "changes the page of a crystal")
+    head, tail = path, ""
+    for named in ("about/links/", "neighbours/"):
+        if path.startswith(named):
+            head, tail = named[:-1], path[len(named):]
+    if (method, f"{head}/" if tail else head) not in ABOUT_PATHS:
+        raise BadRequest(f"{method} {path}: not a route of the crystal page")
+    if tail:
+        try:
+            tail = str(uuid.UUID(tail))
+        except ValueError:
+            raise BadRequest(f"{method} {path}: the id must be a UUID") from None
+    remote = _remote_of(conn, crystal_id)
+    target = f"/api/v1/{head}" + (f"/{tail}" if tail else "")
+    out = sync.forward(conn, remote, method, target, body, agent=agent)
+    if method == "PUT" and isinstance(out, dict) and "hash" in out:
+        about.store(conn, remote.crystal, out)
+    return out
+
+
+def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> dict:
+    """«Обновить»: the page of a connected crystal from its server, kept in remote.about. A server without about —
+    the page built from the copy; no connection — the kept page with no_connection."""
+    from . import about, sync
+
+    _person_crystals(agent, "reads the page of a crystal")
+    remote = _remote_of(conn, crystal_id)
+    if not sync.server_has(conn, remote.crystal, "about"):
+        return about.kept(conn, remote.crystal)
+    try:
+        page = sync.forward(conn, remote, "GET", "/api/v1/about", None, agent=agent)
+    except sync.SyncError as e:
+        if e.status in (401, 403) or e.state == "revoked":
+            return {**about.kept(conn, remote.crystal), "closed": True}
+        return {**about.kept(conn, remote.crystal), "no_connection": True}
+    kept = about.store(conn, remote.crystal, page)
+    return {**kept, "role": remote.role, "url": remote.url, "kept": False}
+
+
+def _about_link(link) -> tuple[str, str]:
+    """https://<address>/about#<code> → (the address, the code)."""
+    from urllib.parse import urlsplit
+    if not isinstance(link, str) or len(link) > 400 or "#" not in link:
+        raise BadRequest("link: https://<address>/about#<code> is required")
+    url, code = link.split("#", 1)
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.netloc or parts.path.rstrip("/") not in ("/about", ""):
+        raise BadRequest("link: https://<address>/about#<code> is required")
+    return f"https://{parts.netloc}", code
+
+
+def about_look(link) -> dict:
+    """The page behind a pasted crystal link, read through remote.outside(): https only, no token, small answers."""
+    from . import remote as remote_
+    base, code = _about_link(link)
+    page = remote_.outside("POST", f"{base}/api/v1/about/look", {"link": code})
+    if not isinstance(page, dict):
+        raise BadRequest("the server did not answer with a page")
+    return {**page, "url": base, "link": link}
+
+
+def about_neighbour_look(conn: psycopg.Connection, crystal_id, neighbour_id, *, agent: str) -> dict:
+    """The page of a neighbour as a person with its link sees it: the neighbour's own server is asked directly; the
+    server that introduced it is asked only for the list of neighbours. Nothing is kept."""
+    _person_crystals(agent, "looks at a neighbour")
+    stored = conn.execute("SELECT r.about FROM remote r WHERE r.crystal = %s", (uuid.UUID(str(crystal_id)),)).fetchone()
+    for n in ((stored or [None])[0] or {}).get("neighbours") or []:
+        if n.get("id") == str(neighbour_id):
+            return about_look(n["link"] if "#" in n["link"] else f"{n['url']}/about#{n['link']}")
+    raise BadRequest("no such neighbour on the kept page: refresh the page first")
+
+
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
                     digest=None, store: ObjectStore | None = None, mark=True) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
