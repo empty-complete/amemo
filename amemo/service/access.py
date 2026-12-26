@@ -254,6 +254,11 @@ HTTP: dict[tuple[str, str], Rule] = {
     # личный ключ (net-5, amemo/service/http_identity.py): секрет есть только в своём amemo — на сервере этих путей нет
     **{("POST", f"{V}/identity/{end}"): LOC
        for end in ("window", "make", "save", "saved", "words", "words/check", "enter", "new")},
+    # «Люди» (net-4, amemo/service/http_people.py): решения человека о других живут только в своём amemo
+    ("GET", f"{V}/people"): LOC, ("GET", f"{V}/people/{{who}}"): LOC, ("PATCH", f"{V}/people/{{who}}"): LOC,
+    ("DELETE", f"{V}/people/{{who}}"): LOC, ("POST", f"{V}/people/{{who}}/return"): LOC,
+    ("POST", f"{V}/people/{{who}}/one"): LOC, ("DELETE", f"{V}/people/{{who}}/one"): LOC,
+    ("POST", f"{V}/people/{{who}}/apart"): LOC,
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
     ("POST", f"{V}/settings/documents/model"): DEV,

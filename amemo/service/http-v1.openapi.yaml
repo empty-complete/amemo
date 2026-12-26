@@ -1191,6 +1191,132 @@ paths:
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
 
+  /people:
+    get:
+      tags: [session]
+      operationId: listPeople
+      summary: "«People»: the own row, «Met» (people who wrote in a cloud crystal of this base) and how many were removed; q searches the name and «My name for them»; group=removed lists the removed too. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: group, in: query, schema: { type: string, enum: [removed] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PeopleList" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/{who}:
+    parameters:
+      - { name: who, in: path, required: true, schema: { type: string }, description: "A person id of 43 characters or a uid" }
+    get:
+      tags: [session]
+      operationId: getPerson
+      summary: "The page of one person: name, number among equal names, «My name for them», «Met», ids, a similar name. Only the person of the app; off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PersonPage" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    patch:
+      tags: [session]
+      operationId: namePerson
+      summary: "«My name for them»: stays on this computer; null or empty clears it. Records and their names do not change. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label: { type: [string, "null"], maxLength: 80 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PersonPage" } } } }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [session]
+      operationId: removePerson
+      summary: "«Remove»: only a mark here; records, the names at them and signatures do not change. Only the person of the app; off on a team server"
+      responses:
+        "204": { description: Removed }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/{who}/return:
+    parameters:
+      - { name: who, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [session]
+      operationId: returnPerson
+      summary: "«Return» a removed person. Only the person of the app; off on a team server"
+      responses:
+        "204": { description: Returned }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/{who}/one:
+    parameters:
+      - { name: who, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [session]
+      operationId: samePerson
+      summary: "«Same person as…»: two people become one row here, only for this person. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [with]
+              properties:
+                with: { type: string }
+      responses:
+        "204": { description: Joined }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [session]
+      operationId: separatePerson
+      summary: "«Separate»: the person leaves the shared row. Only the person of the app; off on a team server"
+      responses:
+        "204": { description: Separated }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /people/{who}/apart:
+    parameters:
+      - { name: who, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [session]
+      operationId: apartPerson
+      summary: "«Different people»: the «Similar name» line between these two is gone. Only the person of the app; off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from]
+              properties:
+                from: { type: string }
+      responses:
+        "204": { description: Apart }
+        "400": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
   /search:
     get:
       tags: [read]
@@ -7179,6 +7305,79 @@ components:
       properties:
         uid: { type: string, format: uuid }
         name: { type: [string, "null"] }
+        num: { type: [integer, "null"], description: "Only in the own app, to the person: the number among equal names here, above 1 («Анна (2)»)" }
+        label: { type: [string, "null"], description: "Only in the own app, to the person: «My name for them»" }
+
+    PersonMet:
+      type: object
+      required: [crystal, host]
+      properties:
+        crystal: { type: string }
+        host: { type: [string, "null"], description: "Only when two crystals here have the same name" }
+
+    PersonRow:
+      type: object
+      description: "One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…»"
+      required: [who, name, num, label, met, removed, also]
+      properties:
+        who: { type: string }
+        name: { type: [string, "null"] }
+        num: { type: [integer, "null"] }
+        label: { type: [string, "null"] }
+        met: { type: array, items: { $ref: "#/components/schemas/PersonMet" } }
+        removed: { type: boolean }
+        also:
+          type: array
+          items:
+            type: object
+            required: [who, name, num, label]
+            properties:
+              who: { type: string }
+              name: { type: [string, "null"] }
+              num: { type: [integer, "null"] }
+              label: { type: [string, "null"] }
+
+    PeopleList:
+      type: object
+      required: [me, met, met_count, removed]
+      properties:
+        me: { oneOf: [{ $ref: "#/components/schemas/PersonRow" }, { type: "null" }] }
+        met: { type: array, items: { $ref: "#/components/schemas/PersonRow" } }
+        met_count: { type: integer }
+        removed: { type: integer }
+        removed_rows: { type: array, items: { $ref: "#/components/schemas/PersonRow" } }
+
+    PersonPage:
+      allOf:
+        - { $ref: "#/components/schemas/PersonRow" }
+        - type: object
+          required: [me, ids, like, same_id, card]
+          properties:
+            me: { type: boolean }
+            ids:
+              type: array
+              items:
+                type: object
+                required: [id, now, by]
+                properties:
+                  id: { type: string }
+                  now: { type: boolean }
+                  by: { type: [string, "null"] }
+                  until: { type: string, format: date }
+            like:
+              oneOf:
+                - type: "null"
+                - type: object
+                  required: [who, name, num, crystal, why, since]
+                  properties:
+                    who: { type: string }
+                    name: { type: [string, "null"] }
+                    num: { type: [integer, "null"] }
+                    crystal: { type: [string, "null"] }
+                    why: { type: string, enum: [name] }
+                    since: { type: [string, "null"], format: date }
+            same_id: { type: "null", description: "Comes with the ids of people (net-6)" }
+            card: { type: "null", description: "Comes with business cards (net-12)" }
 
     Identity:
       type: object

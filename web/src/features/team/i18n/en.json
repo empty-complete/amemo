@@ -85,6 +85,7 @@
       }
     },
     "section": {
+      "people": "People",
       "members": "Members",
       "joined": "since {{date}}",
       "as_author_one": "author of {{count}} imported record",

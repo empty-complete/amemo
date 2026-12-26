@@ -85,6 +85,7 @@
       }
     },
     "section": {
+      "people": "Люди",
       "members": "Участники",
       "joined": "с {{date}}",
       "as_author_one": "автор {{count}} перенесённой записи",

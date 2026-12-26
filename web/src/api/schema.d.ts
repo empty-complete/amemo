@@ -1058,6 +1058,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «People»: the own row, «Met» (people who wrote in a cloud crystal of this base) and how many were removed; q searches the name and «My name for them»; group=removed lists the removed too. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        get: operations["listPeople"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{who}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        /** The page of one person: name, number among equal names, «My name for them», «Met», ids, a similar name. Only the person of the app; off on a team server */
+        get: operations["getPerson"];
+        put?: never;
+        post?: never;
+        /** «Remove»: only a mark here; records, the names at them and signatures do not change. Only the person of the app; off on a team server */
+        delete: operations["removePerson"];
+        options?: never;
+        head?: never;
+        /** «My name for them»: stays on this computer; null or empty clears it. Records and their names do not change. Only the person of the app; off on a team server */
+        patch: operations["namePerson"];
+        trace?: never;
+    };
+    "/people/{who}/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Return» a removed person. Only the person of the app; off on a team server */
+        post: operations["returnPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{who}/one": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Same person as…»: two people become one row here, only for this person. Only the person of the app; off on a team server */
+        post: operations["samePerson"];
+        /** «Separate»: the person leaves the shared row. Only the person of the app; off on a team server */
+        delete: operations["separatePerson"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/{who}/apart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Different people»: the «Similar name» line between these two is gone. Only the person of the app; off on a team server */
+        post: operations["apartPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search": {
         parameters: {
             query?: never;
@@ -6217,6 +6314,61 @@ export interface components {
             /** Format: uuid */
             uid: string;
             name: string | null;
+            /** @description Only in the own app, to the person: the number among equal names here, above 1 («Анна (2)») */
+            num?: number | null;
+            /** @description Only in the own app, to the person: «My name for them» */
+            label?: string | null;
+        };
+        PersonMet: {
+            crystal: string;
+            /** @description Only when two crystals here have the same name */
+            host: string | null;
+        };
+        /** @description One row of «People» (amemo.people): one person here. num — the number among equal names, only above 1; label — «My name for them»; also — the people joined into this row by «Same person as…» */
+        PersonRow: {
+            who: string;
+            name: string | null;
+            num: number | null;
+            label: string | null;
+            met: components["schemas"]["PersonMet"][];
+            removed: boolean;
+            also: {
+                who: string;
+                name: string | null;
+                num: number | null;
+                label: string | null;
+            }[];
+        };
+        PeopleList: {
+            me: components["schemas"]["PersonRow"] | null;
+            met: components["schemas"]["PersonRow"][];
+            met_count: number;
+            removed: number;
+            removed_rows?: components["schemas"]["PersonRow"][];
+        };
+        PersonPage: components["schemas"]["PersonRow"] & {
+            me: boolean;
+            ids: {
+                id: string;
+                now: boolean;
+                by: string | null;
+                /** Format: date */
+                until?: string;
+            }[];
+            like: null | {
+                who: string;
+                name: string | null;
+                num: number | null;
+                crystal: string | null;
+                /** @enum {string} */
+                why: "name";
+                /** Format: date */
+                since: string | null;
+            };
+            /** @description Comes with the ids of people (net-6) */
+            same_id: null;
+            /** @description Comes with business cards (net-12) */
+            card: null;
         };
         /** @description The person of this service (amemo.identity): the permanent id shared by every crystal of this person, the display name and the local agent */
         Identity: {
@@ -11135,6 +11287,224 @@ export interface operations {
             409: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
             503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listPeople: {
+        parameters: {
+            query?: {
+                q?: string;
+                group?: "removed";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PeopleList"];
+                };
+            };
+            403: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    removePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    namePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A person id of 43 characters or a uid */
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    label: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonPage"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    returnPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Returned */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    samePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    with: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Joined */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    separatePerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Separated */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    apartPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                who: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    from: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Apart */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            404: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
