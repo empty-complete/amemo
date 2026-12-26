@@ -237,8 +237,10 @@ def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
         skipped += got["skipped"]
         if got["written"] or got["proposal"]:
             done.append(card)
-    if (job.get("total") or 0) > 1 and not refused:
-        close(conn, job_id)                 # «Принять» on a set: its row leaves the bar (documents-pages-3)
+    # «Принять» on a set that has ended: its row leaves the bar (documents-pages-3); a stopped set keeps «Продолжить»
+    # for the cards not asked yet (documents-lookup-2)
+    if (job.get("total") or 0) > 1 and job["state"] in ("done", "failed") and not refused:
+        close(conn, job_id)
     return {"written": written, "proposals": proposals, "skipped": skipped, "cards": done, "refused": refused}
 
 
