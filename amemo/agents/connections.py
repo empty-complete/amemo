@@ -93,7 +93,8 @@ class Row:
     plugin_api: int | None = None
     amemo_version: str = __version__
     last_seen: str | None = None
-    actions: list[str] = field(default_factory=list)   # connect | fix | update_plugin | plugin_zip | switch_plugin | check | disconnect
+    # connect | fix | update_plugin | plugin_zip | switch_plugin | check | disconnect
+    actions: list[str] = field(default_factory=list)
     reason: str | None = None
     conflict: dict | None = None                 # two_servers: {theirs, ours} — both texts for the confirmation
     paste: str | None = None                     # manual_entry: the entry the person adds to the file by hand
