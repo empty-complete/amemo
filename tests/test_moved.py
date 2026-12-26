@@ -63,3 +63,15 @@ def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):
     assert client.post(url, json={"ticket": ticket}).json() == {"state": "in_place"}
     got = client.post(url, json={"ticket": ticket})
     assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"
+
+
+def test_a_known_file_renamed_onto_another_path_is_not_a_new_version_of_it(pg, store, tmp_path):
+    a = _add(pg, store, make_pdf(tmp_path / "work" / "a.pdf", ["<p>Отчёт А об испытаниях.</p>"]))
+    b = _add(pg, store, make_pdf(tmp_path / "work" / "b.pdf", ["<p>Отчёт Б о других испытаниях.</p>"]))
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    shutil.move(tmp_path / "work" / "a.pdf", tmp_path / "docs" / "a.pdf")
+    shutil.move(tmp_path / "work" / "b.pdf", tmp_path / "work" / "a.pdf")
+    assert moved.check_all(pg, store, agent="person:ann") == {"not_found": 0, "changed": 0}
+    assert pg.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (a.object_id,)).fetchone()[0] == 1
+    assert objects.locate(pg, store, b.object_id, b.n) == tmp_path / "work" / "a.pdf"
+    assert objects.locate(pg, store, a.object_id, a.n) == tmp_path / "docs" / "a.pdf"
