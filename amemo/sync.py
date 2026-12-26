@@ -1930,8 +1930,9 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
         # the same rule as the preview (sync_ids.held): a link leaves only when the crystal holds its other end — a
         # row of the crystal or a record whose version is there; a link to a personal record never leaves
         there = held(conn, remote.crystal, {r[3] for r in fresh})
+        stay = links_home(conn, remote.crystal)          # left at home by a publishing: never by themselves
         for link_id, cs, agent, dst in fresh:
-            if link_id not in taken and dst in there:
+            if link_id not in taken and dst in there and link_id not in stay:
                 items.setdefault((agent, cs), {"records": [], "revisions": [], "links": []})["links"].append(link_id)
         new = []
         all_links = [link for u in items.values() for link in u["links"]]
@@ -3864,10 +3865,37 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         if differs:
             raise SyncError(f"what would leave differs from the preview ({differs}): look at it again before "
                             "sending", code=outgoing.MOVED, status=409)
+        # the links left out stay at home for good (read-9 asks-second-0): when the crystal holds their other end
+        # later, queue_units does not send them without a click; a later publishing that takes them drops them here
+        _keep_links_home(conn, remote.crystal, add={i for i, _ in live} - set(links), drop=set(links))
     from .versions import family
     family.settle(conn, chosen)
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")],
             "documents": [f"atm:{c}" for c in copies]}
+
+
+def _links_home_key(crystal) -> str:
+    return f"links_home:{crystal}"
+
+
+def links_home(conn, crystal) -> set[uuid.UUID]:
+    """The live links of the crystal that a publishing left at home: their other end was not there (net-2)."""
+    row = conn.execute("SELECT value FROM meta WHERE key = %s", (_links_home_key(crystal),)).fetchone()
+    value = row[0] if row is not None and isinstance(row[0], list) else []
+    return {u for u in (_safe_uuid(v) for v in value if isinstance(v, str)) if u is not None}
+
+
+def _keep_links_home(conn, crystal, *, add: set, drop: set) -> None:
+    """The row links_home:<crystal>: add and drop ids; an id whose link was retired or whose record went home goes."""
+    ids = (links_home(conn, crystal) - drop) | add
+    ids = sorted(str(r[0]) for r in conn.execute(
+        "SELECT l.id FROM link l JOIN atom a ON a.id = l.src_atom WHERE l.id = ANY(%s) AND a.crystal = %s "
+        "AND l.retired_at IS NULL", (sorted(ids), crystal)).fetchall())
+    if ids:
+        conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = "
+                     "EXCLUDED.value", (_links_home_key(crystal), Jsonb(ids)))
+    else:
+        conn.execute("DELETE FROM meta WHERE key = %s", (_links_home_key(crystal),))
 
 
 def take_back(conn: psycopg.Connection, name: str, digest: str, *, store=None,
@@ -4255,6 +4283,13 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
                                  files=files)
     alone = [i for i in leaving["items"]
              if i["record"] in set(start) or (i.get("document") and i["record"] in docs_alone)]
+    # the links that stay at home (asks-second-0): their other end neither leaves nor is there; publish keeps them
+    # out for good, so the window names them. chain — only the chain has their record
+    live = conn.execute("SELECT DISTINCT src_atom, dst_atom FROM link WHERE src_atom = ANY(%s) AND retired_at IS NULL "
+                        "ORDER BY src_atom, dst_atom", (sorted(chain, key=str),)).fetchall()
+    ends = held(conn, remote.crystal, {dst for _, dst in live})
+    home = [(src, dst) for src, dst in live if dst not in chain and dst not in docs_chain and dst not in ends]
+    home_labels = _labels(conn, [dst for _, dst in home])
     server = conn.execute("SELECT value FROM meta WHERE key = %s",
                           (f"versions_features:{remote.crystal}",)).fetchone()
     there_labels = _labels(conn, there)
@@ -4264,6 +4299,8 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
                            "stays": i["stays"], "chain": i["record"] not in docs_alone}
                           for i in leaving["items"] if i.get("document")],
             "already_there": [{"ref": f"atm:{d}", "label": doc_labels.get(d, "")} for d in sorted(met, key=str)],
+            "home_links": [{"ref": f"atm:{src}", "target": f"atm:{dst}", "label": home_labels.get(dst, ""),
+                            "chain": src not in set(start)} for src, dst in home],
             "server_cards": ("cards" in server[0]) if server else None,
             # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить файл»
             "server_files": server_has(conn, remote.crystal, "files_optional"),

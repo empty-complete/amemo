@@ -117,6 +117,13 @@ function Publish({
       : effective === "chain"
         ? (p?.documents ?? [])
         : (p?.documents ?? []).filter((d) => !d.chain);
+  // links whose other end stays where it is: they stay at home for good, the window names them
+  const homeLinks =
+    effective === "hand" && hand.size
+      ? (check.data?.home_links ?? [])
+      : effective === "chain"
+        ? (p?.home_links ?? [])
+        : (p?.home_links ?? []).filter((l) => !l.chain);
   const refused = outgoing.some((o) => o.refused.length > 0);
   const ready =
     going.length > 0 &&
@@ -218,6 +225,19 @@ function Publish({
                 <span>{t("team.publish.final")}</span>
               </p>
               <Outgoing items={outgoing.filter((o) => !o.document)} />
+              {homeLinks.length > 0 && (
+                <>
+                  <p className="teamdlg__note">{t("team.publish.home_links", { count: homeLinks.length })}</p>
+                  <ul
+                    className="teampub__chain"
+                    aria-label={t("team.publish.home_links", { count: homeLinks.length })}
+                  >
+                    {homeLinks.map((l) => (
+                      <li key={`${l.ref} ${l.target}`}>{l.label || l.target}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
               <PublishFiles
                 shown={!!p.server_files}
                 items={

@@ -482,6 +482,31 @@ test("publish of a record without personal references goes straight to the confi
   expect(within(dialog).getByText(/увидят 1 запись/)).toBeInTheDocument();
 });
 
+test("publish: a link whose other end stays where it is is named in the confirmation", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  server.use(
+    http.post("/api/v1/crystals/:id/publish/preview", () =>
+      HttpResponse.json({
+        name: "meteo",
+        records: [{ ref: A3, label: "Погрешность", kind: "document", person: false }],
+        missing: [],
+        chain: [],
+        outgoing: [],
+        digest: "sha256:a3",
+        digest_with_links: "sha256:links:a3",
+        home_links: [{ ref: A3, target: "atm:c1", label: "Насос из кристалла «Склад»", chain: false }],
+      }),
+    ),
+  );
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(ru.team.publish.none);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
+  const kept = within(dialog).getByRole("list", { name: "Связи останутся у вас: 1" });
+  expect(within(kept).getByText("Насос из кристалла «Склад»")).toBeInTheDocument();
+});
+
 test("publish: the confirmation lists exactly what leaves, then the digest of it goes", async () => {
   const user = userEvent.setup();
   connectTeam();

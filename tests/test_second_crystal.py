@@ -144,6 +144,33 @@ def test_a_record_linked_to_a_record_of_another_cloud_crystal_is_published_and_t
                           (y,)).fetchone()[0] == 1
 
 
+def test_a_link_left_at_home_by_publishing_never_leaves_later_by_itself(two):
+    # read-9 asks-second-0: the window names the link, and when the crystal holds its other end later, the exchange
+    # does not send it (its note) without a click
+    from amemo import crystals
+    from amemo.sync_ids import held
+    from sync_support import doc, publish
+    from versions_support import cloud_crystal
+
+    b = two["b"]
+    first = cloud_crystal(b.conn, "first", agent=b.agent)
+    c = _id(b.write(doc("Запись первого кристалла"), crystal=None))
+    crystals.move(b.conn, first, [f"atm:{c}"], agent=b.agent)
+    y = _id(b.write(doc("Ссылается на запись первого", ref="@y"),
+                    links=[{"rel": "see_also", "src": "@y", "dst": f"atm:{c}", "note": "только мне"}], crystal=None))
+    preview = sync.publish_preview(b.conn, b.name, [f"atm:{y}"])
+    assert [(x["ref"], x["target"], x["chain"]) for x in preview["home_links"]] == [(f"atm:{y}", f"atm:{c}", False)]
+    publish(b, [y])
+    link = b.conn.execute("SELECT id FROM link WHERE src_atom = %s AND retired_at IS NULL", (y,)).fetchone()[0]
+    assert sync.links_home(b.conn, b.crystal) == {link}
+    r = _id(b.write(doc("Та же запись в кристалле B")))
+    with sync.local_writes(b.conn):
+        b.conn.execute("UPDATE atom SET origin = %s WHERE id = %s", (c, r))
+    assert c in held(b.conn, b.crystal, [c])                   # the crystal holds the other end now
+    sync.queue_units(b.conn, sync.get(b.conn, b.name))
+    assert b.conn.execute("SELECT count(*) FROM sync_outbox WHERE %s = ANY(links)", (link,)).fetchone()[0] == 0
+
+
 def test_after_the_own_version_went_into_a_second_crystal_the_first_row_may_get_one_again(pg, monkeypatch):
     # read-8 import-second-7: the sleeping pair was taken for the own version of the first row
     from amemo import crystals, db

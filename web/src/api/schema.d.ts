@@ -9717,6 +9717,13 @@ export interface components {
                 ref: string;
                 label: string;
             }[];
+            /** @description Live links of the records whose other end neither leaves nor is in the crystal (a record of another cloud crystal): «Связи останутся у вас: N». They stay at home for good; a later exchange does not send them. ref — the record of the link, target — its other end, chain — only the chain has the record */
+            home_links?: {
+                ref: string;
+                target: string;
+                label: string;
+                chain: boolean;
+            }[];
         };
         OutgoingRecord: {
             record: string;

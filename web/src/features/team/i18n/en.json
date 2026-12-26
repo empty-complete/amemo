@@ -33,6 +33,7 @@
     "disconnected": "The crystal “{{name}}” is disconnected.",
     "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {
+      "home_links": "Links stay with you: {{count}}",
       "mark": "Mark: also in crystal “{{crystal}}”",
       "there": "Already in the crystal: {{count}}",
       "send_version": "Send version",
