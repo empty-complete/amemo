@@ -31,9 +31,7 @@ it("keeps the first version and the Unicode offsets of the second equal phrase",
   writeDraft(owner, key, "C");
   source.number = 4;
   showContext(owner, []);
-  expect(draft(key).entries).toEqual([
-    { kind: "source", source: { ...source, number: 3 } },
-  ]);
+  expect(draft(key).entries).toEqual([{ kind: "source", source: { ...source, number: 3 } }]);
   expect(draft(draftKey(ownerKey("other", "owner"), "t")).entries).toBeNull();
   expect(freezeContext([source])[0]).not.toBe(source);
 });

@@ -9,13 +9,7 @@ import type { Turn } from "./api";
 import "./i18n/load";
 
 type Stats = NonNullable<Turn["statistics"]>;
-const ROWS = [
-  "atoms",
-  "objects",
-  "links",
-  "review_open",
-  "pending_proposals",
-] as const;
+const ROWS = ["atoms", "objects", "links", "review_open", "pending_proposals"] as const;
 const TARGET = {
   atoms: { to: "/records" },
   objects: { to: "/base" },
@@ -32,10 +26,8 @@ function RunReview() {
   const act = useMaintenanceActions();
   const s = m.data;
   if (!s) return null;
-  if (!s.catalyst_verifies)
-    return <VerifyOffer className="verifyoffer--chat" />;
-  if (act.run.isSuccess)
-    return <span className="muted">{t("keeper.run_started")}</span>;
+  if (!s.catalyst_verifies) return <VerifyOffer className="verifyoffer--chat" />;
+  if (act.run.isSuccess) return <span className="muted">{t("keeper.run_started")}</span>;
   return (
     <button
       type="button"
@@ -67,10 +59,7 @@ export function StatsCard({ stats }: { stats: Stats }) {
               </dt>
               <dd>
                 {target ? (
-                  <Link
-                    className="keeper-counts__link"
-                    {...(target as { to: "/review" })}
-                  >
+                  <Link className="keeper-counts__link" {...(target as { to: "/review" })}>
                     {count}
                   </Link>
                 ) : (

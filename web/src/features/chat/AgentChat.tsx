@@ -25,13 +25,7 @@ import {
   useThreads,
 } from "./api";
 import type { ComposerHandle } from "./Composer";
-import {
-  bindNewThread,
-  draft,
-  draftKey,
-  ownerKey,
-  updateDraft,
-} from "./context";
+import { bindNewThread, draft, draftKey, ownerKey, updateDraft } from "./context";
 import { DialogueComposer } from "./DialogueComposer";
 import { DialogueHistory } from "./DialogueHistory";
 import { GroupingProposal } from "./GroupingProposal";
@@ -49,9 +43,7 @@ import "./i18n/load";
 import "./chat.css";
 
 // пары дубликатов с окном объединения грузятся, только когда Каталист их нашёл (бюджет size-limit)
-const DuplicatePairs = lazy(() =>
-  import("./DuplicatePairs").then((m) => ({ default: m.DuplicatePairs })),
-);
+const DuplicatePairs = lazy(() => import("./DuplicatePairs").then((m) => ({ default: m.DuplicatePairs })));
 
 type Ask = { id: string; text: string; task: Task; thread: string | null };
 type History = { thread: unknown; turns: Turn[] };
@@ -60,9 +52,9 @@ type History = { thread: unknown; turns: Turn[] };
  * предложения — плашка в тексте (render.ts), карточкой она не повторяется. */
 function cardsOf(turn: Turn) {
   const all = citedAll(turn.answer);
-  const picked = (
-    all.length ? listed(turn.answer) : turn.sources.map((_, i) => i)
-  ).flatMap((i) => (turn.sources[i] ? [turn.sources[i]] : []));
+  const picked = (all.length ? listed(turn.answer) : turn.sources.map((_, i) => i)).flatMap((i) =>
+    turn.sources[i] ? [turn.sources[i]] : [],
+  );
   return picked.map((s) => ({
     ref: s.ref,
     summary: { label: s.label, snippet: s.snippet },
@@ -150,11 +142,7 @@ function Chips({
     <ul className="chat-chips" aria-label={label}>
       {items.map((item) => (
         <li key={item.key}>
-          <button
-            type="button"
-            className="chat-chip"
-            onClick={() => onPick(item.text, item.task)}
-          >
+          <button type="button" className="chat-chip" onClick={() => onPick(item.text, item.task)}>
             {item.text}
           </button>
         </li>
@@ -218,16 +206,12 @@ function Conversation({
           },
         }),
       ),
-    onSettled: () =>
-      qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["chat-agents", ...scope] }),
     onSuccess: (turn, ask) => {
       qc.setQueryData<History>(keyOf(turn.thread), (old) => ({
         thread: null,
         ...old,
-        turns: [
-          ...(old?.turns ?? []).filter((row) => row.id !== turn.id),
-          turn,
-        ].slice(-40),
+        turns: [...(old?.turns ?? []).filter((row) => row.id !== turn.id), turn].slice(-40),
       }));
       void qc.invalidateQueries({ queryKey: threadsKey });
       setLast(null);
@@ -258,9 +242,7 @@ function Conversation({
       old
         ? {
             ...old,
-            turns: old.turns.map((row) =>
-              row.id === updated.id ? updated : row,
-            ),
+            turns: old.turns.map((row) => (row.id === updated.id ? updated : row)),
           }
         : old,
     );
@@ -269,11 +251,7 @@ function Conversation({
   // empty: no legacy turns and no Catalyst requests in this thread. A thread started by a Catalyst request has no
   // legacy turns, yet it is a conversation; a thread whose turns a policy change hid is empty again.
   const [dialogueItems, setDialogueItems] = useState<number | null>(null);
-  const empty =
-    !turns.length &&
-    !send.isPending &&
-    !failed &&
-    (!thread || dialogueItems === 0);
+  const empty = !turns.length && !send.isPending && !failed && (!thread || dialogueItems === 0);
   const starters = useStarters(scope, empty && !!history.data);
   const n = turns.length;
   // новый ответ читается с начала: переписка прокручивается к последнему вопросу; во время ответа — вниз
@@ -282,11 +260,7 @@ function Conversation({
     if (!el || !(n || send.isPending)) return;
     const turn = send.isPending
       ? null
-      : [
-          ...el.querySelectorAll<HTMLElement>(
-            ".chat-turns > .chat-turn:not(.chat-turn--pending)",
-          ),
-        ].at(-1);
+      : [...el.querySelectorAll<HTMLElement>(".chat-turns > .chat-turn:not(.chat-turn--pending)")].at(-1);
     el.scrollTop = turn ? turn.offsetTop - 4 : el.scrollHeight;
   }, [n, send.isPending]);
   const scrollKey = draftKey(owner, thread);
@@ -316,23 +290,13 @@ function Conversation({
   });
   return (
     <>
-      <div
-        className="chat-log"
-        ref={log}
-        role="log"
-        aria-label={t("chat.conversation")}
-        aria-live="polite"
-      >
+      <div className="chat-log" ref={log} role="log" aria-label={t("chat.conversation")} aria-live="polite">
         {history.isPending && <p role="status">{t("chat.loading")}</p>}
         {empty && history.data && (
           <div className="chat-start">
             <CatalystHero withPass />
             <p className="chat-greeting">{t("chat.greeting")}</p>
-            <Chips
-              label={t("chat.suggestions")}
-              items={firsts}
-              onPick={submit}
-            />
+            <Chips label={t("chat.suggestions")} items={firsts} onPick={submit} />
             <PassButton disabled={!agent.available || passBlocked} />
           </div>
         )}
@@ -347,11 +311,7 @@ function Conversation({
               onRetry={() => submit(turn.question, turn.task)}
             />
           ))}
-          <DialogueHistory
-            owner={owner}
-            thread={thread}
-            onItems={setDialogueItems}
-          />
+          <DialogueHistory owner={owner} thread={thread} onItems={setDialogueItems} />
           <PendingDecisions scope={scope} thread={thread} />
         </ol>
         {send.isPending && (
@@ -365,13 +325,7 @@ function Conversation({
             <p className="chat-q">{failed.text}</p>
           </div>
         )}
-        {!send.isPending && (
-          <Chips
-            label={t("chat.followups")}
-            items={followups}
-            onPick={submit}
-          />
-        )}
+        {!send.isPending && <Chips label={t("chat.followups")} items={followups} onPick={submit} />}
       </div>
       {error && (
         <div className="chat-error" role="alert">
@@ -383,11 +337,7 @@ function Conversation({
               : errorText(error, t("chat.offline"))}
           </p>
           {send.error && last && (
-            <button
-              type="button"
-              className="chat-textbtn"
-              onClick={() => send.mutate(last)}
-            >
+            <button type="button" className="chat-textbtn" onClick={() => send.mutate(last)}>
               {t("chat.retry_send")}
             </button>
           )}
@@ -398,11 +348,7 @@ function Conversation({
           {t(`maintenance.reason.${reasonBase(agent.reason ?? "")}`, {
             defaultValue: t("chat.offline"),
           })}{" "}
-          <button
-            type="button"
-            className="chat-textbtn"
-            onClick={() => settingsWindow.open("keeper")}
-          >
+          <button type="button" className="chat-textbtn" onClick={() => settingsWindow.open("keeper")}>
             {t("keeper.settings_link")}
           </button>
         </p>
@@ -441,11 +387,7 @@ function Disconnected({
   const [items, setItems] = useState<number | null>(null);
   return (
     <>
-      <div
-        className="chat-log chat-empty"
-        role="log"
-        aria-label={t("chat.conversation")}
-      >
+      <div className="chat-log chat-empty" role="log" aria-label={t("chat.conversation")}>
         {items ? <CatalystHero size="small" /> : <CatalystHero />}
         <p>{t("chat.empty")}</p>
         <ol className="chat-turns">
@@ -462,11 +404,7 @@ function Disconnected({
           legacyReady={false}
           contextOnly
         />
-        <Button
-          variant="secondary"
-          size="sm"
-          onPress={() => settingsWindow.open("keeper")}
-        >
+        <Button variant="secondary" size="sm" onPress={() => settingsWindow.open("keeper")}>
           {t("chat.connect")}
         </Button>
       </div>
@@ -491,11 +429,7 @@ export function AgentChat({
   const { query, scope, owner, session } = useConnections();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (
-      document.activeElement?.matches(
-        ".sidebar__keeper, [aria-controls=agent-chat-panel]",
-      )
-    )
+    if (document.activeElement?.matches(".sidebar__keeper, [aria-controls=agent-chat-panel]"))
       heading.current?.focus({ preventScroll: true });
   }, []);
   const selected = keeperOf(query.data);
@@ -515,8 +449,7 @@ export function AgentChat({
   const open =
     choice?.owner === ownerId
       ? choice.id
-      : (saved === null && (!!unsent.text || !!unsent.entries?.length)) ||
-          list.some((t) => t.id === saved)
+      : (saved === null && (!!unsent.text || !!unsent.entries?.length)) || list.some((t) => t.id === saved)
         ? saved
         : undefined;
   const current = open === undefined ? (list[0]?.id ?? null) : open;
@@ -543,16 +476,8 @@ export function AgentChat({
           </h2>
           {selected && (
             <p className="chat-model">
-              {mark && (
-                <ProviderMark
-                  id={mark}
-                  size={20}
-                  className="provmark--inline"
-                />
-              )}
-              <span>
-                {[selected.model, effort].filter(Boolean).join(" · ")}
-              </span>
+              {mark && <ProviderMark id={mark} size={20} className="provmark--inline" />}
+              <span>{[selected.model, effort].filter(Boolean).join(" · ")}</span>
             </p>
           )}
         </div>
@@ -589,22 +514,12 @@ export function AgentChat({
               onPress={onLayout}
             />
           )}
-          {onClose && (
-            <IconButton
-              icon="cross"
-              label={t("chat.close")}
-              onPress={onClose}
-            />
-          )}
+          {onClose && <IconButton icon="cross" label={t("chat.close")} onPress={onClose} />}
         </div>
       </header>
       {view !== "chat" && (
         <div className="chat-subhead">
-          <IconButton
-            icon="back"
-            label={t("chat.back")}
-            onPress={() => setView("chat")}
-          />
+          <IconButton icon="back" label={t("chat.back")} onPress={() => setView("chat")} />
           <h3>{view === "threads" ? t("chat.threads") : t("chat.help")}</h3>
         </div>
       )}
@@ -621,11 +536,7 @@ export function AgentChat({
       ) : query.error ? (
         <div className="chat-error" role="alert">
           <p>{errorText(query.error, t("chat.offline"))}</p>
-          <button
-            type="button"
-            className="chat-textbtn"
-            onClick={() => void query.refetch()}
-          >
+          <button type="button" className="chat-textbtn" onClick={() => void query.refetch()}>
             {t("chat.retry_send")}
           </button>
         </div>

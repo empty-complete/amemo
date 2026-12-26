@@ -52,20 +52,11 @@ export function ContextChips({
               <button
                 type="button"
                 aria-pressed={!!item.pinned}
-                onClick={() =>
-                  change(
-                    entries.map((x, j) =>
-                      j === i ? { ...x, pinned: !x.pinned } : x,
-                    ),
-                  )
-                }
+                onClick={() => change(entries.map((x, j) => (j === i ? { ...x, pinned: !x.pinned } : x)))}
               >
                 {t("dialogue.pin")}
               </button>
-              <button
-                type="button"
-                onClick={() => change(entries.filter((_, j) => j !== i))}
-              >
+              <button type="button" onClick={() => change(entries.filter((_, j) => j !== i))}>
                 {t("dialogue.remove")}
               </button>
             </li>

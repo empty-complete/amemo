@@ -1,14 +1,7 @@
 import { Button, Dropdown, Label } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
@@ -37,21 +30,10 @@ import { PublishDialog } from "../team/lazy";
 import { RecordSyncBanner, useRecordTeam } from "../team/RecordSync";
 import { publishTargets, writeGate } from "../team/state";
 import { mayDeviate, useKindsOf } from "../team-work/allowed";
-import {
-  PARTED,
-  RecordParts,
-  ReplacementChain,
-  SupersededBar,
-} from "../team-work/RecordParts";
+import { PARTED, RecordParts, ReplacementChain, SupersededBar } from "../team-work/RecordParts";
 import { draftKey, dropDraft, loadDraft, saveDraft } from "../write/drafts";
 import { MoveDialog } from "../write/MoveDialog";
-import {
-  type Draft,
-  type FieldIssues,
-  fromPayload,
-  type Template,
-  toProposal,
-} from "../write/proposal";
+import { type Draft, type FieldIssues, fromPayload, type Template, toProposal } from "../write/proposal";
 import { RecordEditor } from "../write/RecordEditor";
 import { namesThing } from "../write/SameNameHint";
 import { usePending } from "../write/submitQueue";
@@ -68,13 +50,7 @@ import { MentionsWidget, PropertyView } from "./PropertyView";
 import { SidePanel } from "./SidePanel";
 import { distinctSummary } from "./summary";
 import { TitleProposal } from "./TitleProposal";
-import {
-  AttachmentsWidget,
-  HistoryWidget,
-  LinksWidget,
-  SimilarWidget,
-  SourcesWidget,
-} from "./Widgets";
+import { AttachmentsWidget, HistoryWidget, LinksWidget, SimilarWidget, SourcesWidget } from "./Widgets";
 import "./record.css";
 
 const SourceView = lazy(() => import("./SourceView"));
@@ -89,11 +65,7 @@ function useWikiRefs(body: string): Record<string, string> {
   const qc = useQueryClient();
   const labels = useMemo(
     () => [
-      ...new Set(
-        [...body.matchAll(/\[\[([^\]\n|]+)/g)]
-          .map((m) => (m[1] ?? "").trim())
-          .filter(Boolean),
-      ),
+      ...new Set([...body.matchAll(/\[\[([^\]\n|]+)/g)].map((m) => (m[1] ?? "").trim()).filter(Boolean)),
     ],
     [body],
   );
@@ -105,12 +77,8 @@ function useWikiRefs(body: string): Record<string, string> {
       const out: Record<string, string> = {};
       for (const l of labels) {
         const key = l.toLowerCase();
-        const items =
-          (await qc.fetchQuery(q.pick("atom", l)).catch(() => ({ items: [] })))
-            .items ?? [];
-        const hit = items.find(
-          (h) => (h.label ?? "").trim().toLowerCase() === key,
-        );
+        const items = (await qc.fetchQuery(q.pick("atom", l)).catch(() => ({ items: [] }))).items ?? [];
+        const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === key);
         if (hit) out[key] = hit.ref;
       }
       return out;
@@ -154,19 +122,12 @@ function DraftConflict({
 }) {
   const { t } = useTranslation();
   const base = view.payload as Record<string, unknown>;
-  const changes = fieldDiff(
-    base,
-    toProposal(draft, template, { recordId: view.ref, base }).proposal.payload,
-  );
+  const changes = fieldDiff(base, toProposal(draft, template, { recordId: view.ref, base }).proposal.payload);
   return (
     <section className="widget" aria-label={t("record.draft_conflict")}>
       <h2>{t("record.draft_conflict")}</h2>
       <p>{t("record.draft_conflict_help", { n: view.revision })}</p>
-      {changes.length ? (
-        <DiffFields changes={changes} />
-      ) : (
-        <p>{t("record.same_versions")}</p>
-      )}
+      {changes.length ? <DiffFields changes={changes} /> : <p>{t("record.same_versions")}</p>}
       <div className="hist__acts">
         <Button onPress={resume}>{t("record.resume_draft")}</Button>
         <Button variant="outline" onPress={discard}>
@@ -188,9 +149,7 @@ export function copyLines(
   return [
     made.created ? "" : t("team.record.copy_existing"),
     made.kind_changed ? t("team.record.copy_as_note") : "",
-    made.created && made.status === "needs_review"
-      ? t("team.record.copy_review")
-      : "",
+    made.created && made.status === "needs_review" ? t("team.record.copy_review") : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -214,9 +173,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const queued = queue
     .flatMap((x) => x.body.proposals)
     .find((pr) => pr.record_id === uuid && pr.target === saved.target);
-  const view = queued
-    ? { ...saved, payload: queued.payload as View["payload"] }
-    : saved;
+  const view = queued ? { ...saved, payload: queued.payload as View["payload"] } : saved;
   const p = view.payload as unknown as Payload;
   const vocab = useQuery(q.vocab("kind", view.crystal?.id));
   const links = useQuery(q.links(view.ref));
@@ -231,14 +188,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // модели статус не меняет (подтверждают проверкой)
   // a team crystal: a reader writes nothing; without the server, a record the server knows does not change
   const team = useRecordTeam(saved.ref, saved.crystal?.id);
-  const person =
-    !!session.data?.can_write &&
-    session.data.agent.startsWith("person:") &&
-    !team.read;
+  const person = !!session.data?.can_write && session.data.agent.startsWith("person:") && !team.read;
   const blocked = !!team.change;
-  const own =
-    person &&
-    session.data?.agent === (view.credit ? view.credit.writer : view.agent);
+  const own = person && session.data?.agent === (view.credit ? view.credit.writer : view.agent);
   const [editing, setEditing] = useState(false);
   const [note, setNote] = useState(() => takeCopyNote(saved.ref));
   const [moving, setMoving] = useState(false);
@@ -248,15 +200,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const canCrystal = person && crystals.length > 1 && !!view.crystal;
   // «Объединить с…»: человек, действующая запись вида, который называет вещь (дубликаты)
   const [merging, setMerging] = useState(false);
-  const kindEntry = (
-    vocab.data as
-      { code: string; naming?: string; family?: string }[] | undefined
-  )?.find(
+  const kindEntry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
     (e) => e.code === String((view.payload as { kind?: string }).kind ?? ""),
   );
-  const live = ["draft", "needs_review", "auto_verified", "verified"].includes(
-    view.status,
-  );
+  const live = ["draft", "needs_review", "auto_verified", "verified"].includes(view.status);
   const canMerge = person && live && namesThing(kindEntry);
   const allowedHere = useKindsOf(view.crystal?.id);
   // «Записать отклонение»: эта запись становится тем, что «было»; отклонение пишется в её кристалл
@@ -269,15 +216,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   });
   // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
   const [publishing, setPublishing] = useState(false);
-  const canPublish =
-    person && !team.remote && publishTargets(crystals as never).length > 0;
+  const canPublish = person && !team.remote && publishTargets(crystals as never).length > 0;
   // «Сделать личную копию» (G16): запись облачного кристалла, человек приложения; копия — в основном кристалле
   // только действующая запись: отклонённую, устаревшую или заменённую не копируют (C8)
   const canCopy =
-    !!session.data?.can_write &&
-    !!session.data?.agent.startsWith("person:") &&
-    !!team.remote &&
-    live;
+    !!session.data?.can_write && !!session.data?.agent.startsWith("person:") && !!team.remote && live;
   const personalCopy = async () => {
     try {
       const made = data(
@@ -324,10 +267,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [person, blocked]);
   const { copy, message } = useCopy(t("record.copy_failed"));
-  const doc = useMemo(
-    () => recordToDocument(p, view.about, view.sources as never, lang),
-    [p, view, lang],
-  );
+  const doc = useMemo(() => recordToDocument(p, view.about, view.sources as never, lang), [p, view, lang]);
   const kind = p.kind ?? "";
   const label = pickText(p.label, lang);
   const main = p.content?.values?.[0];
@@ -339,8 +279,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     (l: string): WikiTarget => {
       const key = l.trim().toLowerCase();
       const hit =
-        links.data?.find((x) => x.other.label.trim().toLowerCase() === key)
-          ?.other.ref ??
+        links.data?.find((x) => x.other.label.trim().toLowerCase() === key)?.other.ref ??
         view.about?.find((a) => a.label.trim().toLowerCase() === key)?.ref ??
         wiki[key];
       return hit ? recordPath(hit) : { to: "/search", search: { q: l } };
@@ -350,38 +289,19 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const setMode = (m: RecordMode) =>
     navigate({
       to: ".",
-      search: (s: object) =>
-        ({ ...s, view: m === "human" ? undefined : m }) as never,
+      search: (s: object) => ({ ...s, view: m === "human" ? undefined : m }) as never,
       replace: true,
     });
 
-  const pending = view.open_items.find(
-    (i) => i.state === "queued" || i.state === "claimed",
-  );
-  const summary = distinctSummary(
-    pickText(p.label, lang),
-    pickText(p.summary_plain ?? p.description, lang),
-  );
+  const pending = view.open_items.find((i) => i.state === "queued" || i.state === "claimed");
+  const summary = distinctSummary(pickText(p.label, lang), pickText(p.summary_plain ?? p.description, lang));
   const body = pickText(p.body, lang);
   const scopeKey = ownerKey(session.data?.base, session.data?.agent);
-  const field: Source["field"] = body
-    ? "body"
-    : pickText(p.summary_plain, lang)
-      ? "summary_plain"
-      : "label";
+  const field: Source["field"] = body ? "body" : pickText(p.summary_plain, lang) ? "summary_plain" : "label";
   const slot = slotOf(p[field], lang);
   const text = pickText(p[field], lang);
-  const [picked, setPicked] = useState<{ key: string; entry: Entry } | null>(
-    null,
-  );
-  const contextKey = JSON.stringify([
-    view.ref,
-    view.revision,
-    editing,
-    text,
-    slot,
-    scopeKey,
-  ]);
+  const [picked, setPicked] = useState<{ key: string; entry: Entry } | null>(null);
+  const contextKey = JSON.stringify([view.ref, view.revision, editing, text, slot, scopeKey]);
   const noteSource = useMemo(
     () =>
       slot && view.crystal
@@ -439,23 +359,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               },
             },
           ];
-  }, [
-    session.data?.owner,
-    noteSource,
-    picked,
-    contextKey,
-    text,
-    queued,
-    label,
-  ]);
+  }, [session.data?.owner, noteSource, picked, contextKey, text, queued, label]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
   return (
     <div className="recpage">
       <article
-        className={
-          view.status === "superseded" ? "note note--superseded" : "note"
-        }
+        className={view.status === "superseded" ? "note note--superseded" : "note"}
         aria-labelledby="rec-title"
       >
         <div className="note__bar">
@@ -486,12 +396,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               <Icon name="code" />
             </Button>
             <Dropdown>
-              <Button
-                isIconOnly
-                size="sm"
-                variant="ghost"
-                aria-label={t("record.more")}
-              >
+              <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
                 <Icon name="more" />
               </Button>
               <Dropdown.Popover>
@@ -512,8 +417,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                           related: view.ref,
                         } as never,
                       });
-                    if (key === "agent")
-                      setMode(mode === "agent" ? "human" : "agent");
+                    if (key === "agent") setMode(mode === "agent" ? "human" : "agent");
                     if (key === "ref") copy(view.ref, t("record.copied"));
                     if (key === "md") copy(doc, t("record.copied"));
                     if (key === "move") setMoving(true);
@@ -530,11 +434,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   }}
                 >
                   <Dropdown.Item id="agent" textValue={t("record.mode_agent")}>
-                    <Label>
-                      {mode === "agent"
-                        ? t("record.mode_human")
-                        : t("record.mode_agent")}
-                    </Label>
+                    <Label>{mode === "agent" ? t("record.mode_human") : t("record.mode_agent")}</Label>
                   </Dropdown.Item>
                   <Dropdown.Item id="ref" textValue={t("record.copy_ref")}>
                     <Label>{t("record.copy_ref")}</Label>
@@ -548,34 +448,22 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     </Dropdown.Item>
                   )}
                   {canDeviate && (
-                    <Dropdown.Item
-                      id="deviation"
-                      textValue={t("teamwork.deviation.menu")}
-                    >
+                    <Dropdown.Item id="deviation" textValue={t("teamwork.deviation.menu")}>
                       <Label>{t("teamwork.deviation.menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {canPublish && (
-                    <Dropdown.Item
-                      id="publish"
-                      textValue={t("team.publish.menu")}
-                    >
+                    <Dropdown.Item id="publish" textValue={t("team.publish.menu")}>
                       <Label>{t("team.publish.menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {canCopy && (
-                    <Dropdown.Item
-                      id="personal-copy"
-                      textValue={t("team.record.copy_menu")}
-                    >
+                    <Dropdown.Item id="personal-copy" textValue={t("team.record.copy_menu")}>
                       <Label>{t("team.record.copy_menu")}</Label>
                     </Dropdown.Item>
                   )}
                   {canCrystal && (
-                    <Dropdown.Item
-                      id="crystal"
-                      textValue={t("crystals.move_menu")}
-                    >
+                    <Dropdown.Item id="crystal" textValue={t("crystals.move_menu")}>
                       <Label>{t("crystals.move_menu")}</Label>
                     </Dropdown.Item>
                   )}
@@ -585,18 +473,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     </Dropdown.Item>
                   )}
                   {owner && (
-                    <Dropdown.Item
-                      id="split"
-                      textValue={t("derived.menu_split")}
-                    >
+                    <Dropdown.Item id="split" textValue={t("derived.menu_split")}>
                       <Label>{t("derived.menu_split")}</Label>
                     </Dropdown.Item>
                   )}
                   {owner && (
-                    <Dropdown.Item
-                      id="group"
-                      textValue={t("derived.menu_group")}
-                    >
+                    <Dropdown.Item id="group" textValue={t("derived.menu_group")}>
                       <Label>{t("derived.menu_group")}</Label>
                     </Dropdown.Item>
                   )}
@@ -615,11 +497,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             </Dropdown>
           </span>
         </div>
-        <span
-          role="status"
-          aria-live="polite"
-          className={note ? "note__status" : "sr-only"}
-        >
+        <span role="status" aria-live="polite" className={note ? "note__status" : "sr-only"}>
           {note || message}
         </span>
         {view.crystal && (
@@ -637,9 +515,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         {editing && templates.data ? (
           <>
             {!own && (
-              <p className="muted note__foreign">
-                {t("edit.foreign", { who: creditName(view.credit, t) })}
-              </p>
+              <p className="muted note__foreign">{t("edit.foreign", { who: creditName(view.credit, t) })}</p>
             )}
             {conflict ? (
               <DraftConflict
@@ -673,15 +549,10 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 // «About» and the linked records: a [[label]] of a later edit keeps the record it links to now
                 labels={knownLabels(links.data)}
                 // the links may answer after the editor opened (an edit address, a restored draft): saving waits
-                waitLabels={async () =>
-                  knownLabels(await qc.ensureQueryData(q.links(view.ref)))
-                }
+                waitLabels={async () => knownLabels(await qc.ensureQueryData(q.links(view.ref)))}
                 onBodySelection={(value, from, to) => {
                   const range = selectionRange(value, from, to);
-                  pick(
-                    range,
-                    range && (queued || value !== body) ? range.quote : "",
-                  );
+                  pick(range, range && (queued || value !== body) ? range.quote : "");
                 }}
                 recordId={view.ref}
                 base={view.payload as never}
@@ -708,11 +579,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           </>
         ) : (
           <>
-            <MergedBar
-              merge={view.merge}
-              person={person}
-              recordRef={view.ref}
-            />
+            <MergedBar merge={view.merge} person={person} recordRef={view.ref} />
             <DistinctMarks marks={view.distinct} person={person} />
             <SupersededBar view={view} />
             <h1 id="rec-title" className="title">
@@ -738,37 +605,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               <AgentView view={view} />
             ) : (
               <>
-                <Properties
-                  view={view}
-                  kindLabel={kindLabel(vocab.data, kind, lang)}
-                  partsShown
-                />
-                {main && kind === "parameter" && (
-                  <p className="bigvalue">{valueLine(main, lang)}</p>
-                )}
+                <Properties view={view} kindLabel={kindLabel(vocab.data, kind, lang)} partsShown />
+                {main && kind === "parameter" && <p className="bigvalue">{valueLine(main, lang)}</p>}
                 <RecordContent content={p.content as Content | undefined} />
-                <RecordParts
-                  view={view}
-                  target={target}
-                  onSelection={onBodySelection}
-                />
-                {PARTED.has(kind) &&
-                (kind === "deviation" || body) ? null : body ? (
-                  <Body
-                    text={body}
-                    target={target}
-                    onSelection={onBodySelection}
-                  />
+                <RecordParts view={view} target={target} onSelection={onBodySelection} />
+                {PARTED.has(kind) && (kind === "deviation" || body) ? null : body ? (
+                  <Body text={body} target={target} onSelection={onBodySelection} />
                 ) : (
                   !summary && <p className="muted">{t("record.no_body")}</p>
                 )}
                 <PropertyView recordRef={view.ref} />
                 <div className="widgets">
-                  <SourcesWidget
-                    sources={view.sources}
-                    active={active}
-                    onActive={setActive}
-                  />
+                  <SourcesWidget sources={view.sources} active={active} onActive={setActive} />
                   <AttachmentsWidget
                     files={view.attachments ?? []}
                     onAttach={
@@ -789,14 +637,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   <LinksWidget recordRef={view.ref} />
                   <MentionsWidget recordRef={view.ref} />
                   <KindWidget recordRef={view.ref} />
-                  <DerivedWidget
-                    recordRef={view.ref}
-                    dialog={derived}
-                    onDialog={setDerived}
-                  />
-                  {(view.status === "superseded" || kind === "deviation") && (
-                    <ReplacementChain view={view} />
-                  )}
+                  <DerivedWidget recordRef={view.ref} dialog={derived} onDialog={setDerived} />
+                  {(view.status === "superseded" || kind === "deviation") && <ReplacementChain view={view} />}
                   <HistoryWidget recordRef={saved.ref} view={saved} />
                   <SimilarWidget recordRef={view.ref} />
                 </div>
@@ -818,8 +660,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               kind={kind}
               onClose={() => setMerging(false)}
               onMerged={(done) => {
-                if (done.survivor !== view.ref)
-                  navigate(recordPath(done.survivor));
+                if (done.survivor !== view.ref) navigate(recordPath(done.survivor));
               }}
             />
           </Suspense>

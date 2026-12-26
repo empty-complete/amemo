@@ -36,10 +36,7 @@ function Sources({ items }: { items: Source[] }) {
   const { t } = useTranslation();
   if (!items.length) return null;
   return (
-    <ul
-      className="cat-finding__sources"
-      aria-label={t("dialogue.finding_sources")}
-    >
+    <ul className="cat-finding__sources" aria-label={t("dialogue.finding_sources")}>
       {items.map((src) => (
         <li key={JSON.stringify(src)}>
           <Link
@@ -72,20 +69,12 @@ function FindingCard({
   saving?: boolean;
 }) {
   const { t } = useTranslation();
-  const [offer, setOffer] = useState<
-    components["schemas"]["DialogueOffer"] | null
-  >(null);
+  const [offer, setOffer] = useState<components["schemas"]["DialogueOffer"] | null>(null);
   const [text, setText] = useState(item.claim);
   const [source, setSource] = useState(0);
   const [receipt, setReceipt] = useState<string | null>(null);
   const preview = useMutation({
-    mutationFn: async ({
-      mode,
-      links,
-    }: {
-      mode: "edit" | "create";
-      links?: string[];
-    }) =>
+    mutationFn: async ({ mode, links }: { mode: "edit" | "create"; links?: string[] }) =>
       data(
         await api.POST("/catalyst/dialogue/{job}/proposal", {
           params: { path: { job } },
@@ -103,9 +92,7 @@ function FindingCard({
   // a linked record left out: the offer is made again without it (the confirmation names that offer)
   const toggleLink = (ref: string, keep: boolean) => {
     if (!offer?.links) return;
-    const kept = offer.links
-      .filter((l) => (l.ref === ref ? keep : l.kept))
-      .map((l) => l.ref);
+    const kept = offer.links.filter((l) => (l.ref === ref ? keep : l.kept)).map((l) => l.ref);
     preview.mutate({ mode: preview.variables?.mode ?? "create", links: kept });
   };
   const confirm = useMutation({
@@ -133,43 +120,23 @@ function FindingCard({
   useCrystalAttention(!!offer);
   // the conclusion and its state in one line: «Гипотеза · предварительно»
   const kind = codeWord(t, "finding_kind", item.kind);
-  const status = item.unverified
-    ? t("dialogue.insufficient")
-    : codeWord(t, "finding_status", item.status);
+  const status = item.unverified ? t("dialogue.insufficient") : codeWord(t, "finding_status", item.status);
   const action = codeWord(t, "finding_action", item.action);
-  const offerKind =
-    offer && t(`dialogue.job_kind.${offer.kind}`, { defaultValue: "" });
+  const offerKind = offer && t(`dialogue.job_kind.${offer.kind}`, { defaultValue: "" });
   return (
     <section className="cat-finding">
       <p className="cat-finding__claim">{item.claim}</p>
-      {(kind || status) && (
-        <p className="cat-finding__state">
-          {[kind, status].filter(Boolean).join(" · ")}
-        </p>
-      )}
+      {(kind || status) && <p className="cat-finding__state">{[kind, status].filter(Boolean).join(" · ")}</p>}
       {item.alternative && <p className="muted">{item.alternative}</p>}
       {item.limitations && <p className="muted">{item.limitations}</p>}
-      {action && (
-        <p className="muted">{t("dialogue.finding_next", { action })}</p>
-      )}
+      {action && <p className="muted">{t("dialogue.finding_next", { action })}</p>}
       <Sources items={item.evidence} />
-      {item.citations && item.citations.length > 0 && (
-        <BrowserPanel items={item.citations} />
-      )}
+      {item.citations && item.citations.length > 0 && <BrowserPanel items={item.citations} />}
       {saving && !item.unverified && !item.research && (
-        <ResearchOffer
-          thread={thread}
-          topic={item.claim}
-          finding={{ job, index }}
-          onStart={refresh}
-        />
+        <ResearchOffer thread={thread} topic={item.claim} finding={{ job, index }} onStart={refresh} />
       )}
       {saving && !item.unverified && !receipt && (
-        <Fold
-          summary={t("dialogue.actions")}
-          level={4}
-          className="cat-finding__actions"
-        >
+        <Fold summary={t("dialogue.actions")} level={4} className="cat-finding__actions">
           <div className="cat-finding__form">
             <textarea
               className="fld"
@@ -200,11 +167,7 @@ function FindingCard({
               <Button
                 size="sm"
                 variant="outline"
-                isDisabled={
-                  item.research ||
-                  preview.isPending ||
-                  item.evidence[source]?.field !== "body"
-                }
+                isDisabled={item.research || preview.isPending || item.evidence[source]?.field !== "body"}
                 onPress={() => preview.mutate({ mode: "edit" })}
               >
                 {t("dialogue.edit")}
@@ -231,10 +194,7 @@ function FindingCard({
                     .join(" · ")}
                 </p>
                 {offer.links && offer.links.length > 0 && (
-                  <ul
-                    className="cat-finding__links"
-                    aria-label={t("dialogue.finding_links")}
-                  >
+                  <ul className="cat-finding__links" aria-label={t("dialogue.finding_links")}>
                     {offer.links.map((link) => (
                       <li key={link.ref}>
                         <Check
@@ -250,11 +210,7 @@ function FindingCard({
                 )}
                 {offer.before && <del>{offer.before}</del>}
                 <ins>{offer.after}</ins>
-                <Button
-                  size="sm"
-                  isDisabled={confirm.isPending}
-                  onPress={() => confirm.mutate()}
-                >
+                <Button size="sm" isDisabled={confirm.isPending} onPress={() => confirm.mutate()}>
                   {t("dialogue.confirm")}
                 </Button>
               </div>
@@ -277,9 +233,7 @@ type JobStep = DialogueJob["steps"][number];
  *  finished it. Nothing while a later attempt runs or while the key question (or the wait) is open: it says why. */
 function refusals(job: DialogueJob): { shown: JobStep; done?: JobStep }[] {
   const out: { shown: JobStep; done?: JobStep }[] = [];
-  for (const name of new Set(
-    job.steps.filter((s) => s.reason).map((s) => s.step),
-  )) {
+  for (const name of new Set(job.steps.filter((s) => s.reason).map((s) => s.step))) {
     const attempts = job.steps.filter((s) => s.step === name);
     const refused = attempts.filter((s) => s.reason);
     const [first] = refused;
@@ -294,32 +248,20 @@ function refusals(job: DialogueJob): { shown: JobStep; done?: JobStep }[] {
   return out;
 }
 
-export function Result({
-  job,
-  thread,
-  refresh,
-}: {
-  job: DialogueJob;
-  thread: string;
-  refresh: () => void;
-}) {
+export function Result({ job, thread, refresh }: { job: DialogueJob; thread: string; refresh: () => void }) {
   const { t } = useTranslation();
   const reviewed = job.steps.find(
-    (s) =>
-      s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
+    (s) => s.state === "completed" && (s.role === "reviewer" || s.step === "open"),
   );
   const last =
     reviewed ??
     job.steps.find(
       (s) =>
         s.state === "completed" &&
-        (s.role === "dialectician" ||
-          s.step === "specialist" ||
-          s.step === "answer"),
+        (s.role === "dialectician" || s.step === "specialist" || s.step === "answer"),
     );
   // one model answered by itself (a single step or one specialist): its own checked quotes, no saving
-  const single =
-    !reviewed && (last?.step === "answer" || last?.step === "specialist");
+  const single = !reviewed && (last?.step === "answer" || last?.step === "specialist");
   const result = last?.result as
     | {
         findings?: Finding[];
@@ -348,16 +290,10 @@ export function Result({
         if (done) {
           // the step was tried again and finished: one quiet note
           const same =
-            done.connection.client === shown.connection.client &&
-            done.connection.id === shown.connection.id;
+            done.connection.client === shown.connection.client && done.connection.id === shown.connection.id;
           return (
             <p key={shown.attempt_id} className="muted">
-              {stepName(t, shown)} ·{" "}
-              {t(
-                same
-                  ? "dialogue.attempt_repeated"
-                  : "dialogue.attempt_replaced",
-              )}
+              {stepName(t, shown)} · {t(same ? "dialogue.attempt_repeated" : "dialogue.attempt_replaced")}
             </p>
           );
         }
@@ -384,9 +320,7 @@ export function Result({
           .map((s) => (
             <BrowserPanel
               key={s.attempt_id}
-              items={
-                (s.result as { bibliography?: Citation[] })?.bibliography ?? []
-              }
+              items={(s.result as { bibliography?: Citation[] })?.bibliography ?? []}
             />
           ))}
       {result?.sources && <Sources items={result.sources} />}
@@ -454,19 +388,14 @@ export function DialogueHistory({
         }),
       ),
     refetchInterval: (query) =>
-      query.state.data?.items.some((i) =>
-        ["queued", "running"].includes(i.job.state),
-      )
-        ? 1000
-        : 5000,
+      query.state.data?.items.some((i) => ["queued", "running"].includes(i.job.state)) ? 1000 : 5000,
   });
   const count = thread ? (history.data?.items.length ?? null) : 0;
   useEffect(() => onItems?.(count), [onItems, count]);
   // a chat deleted meanwhile (another window): a plain sentence, the way out is «Новый чат» in the header
   if (history.error instanceof ApiError && history.error.code === "no_thread")
     return <li className="chat-note">{t("chat.errors.no_thread")}</li>;
-  if (history.error)
-    return <li role="alert">{errorText(history.error, t("chat.offline"))}</li>;
+  if (history.error) return <li role="alert">{errorText(history.error, t("chat.offline"))}</li>;
   return (
     <>
       {history.data?.items.map((item) => (
@@ -474,16 +403,11 @@ export function DialogueHistory({
           {item.stale_atoms && !item.message ? (
             <>
               <p>{t("dialogue.stale")}</p>
-              <button
-                type="button"
-                onClick={() => refreshSources.mutate(item.stale_atoms ?? [])}
-              >
+              <button type="button" onClick={() => refreshSources.mutate(item.stale_atoms ?? [])}>
                 {t("dialogue.reselect")}
               </button>
               {refreshSources.error && (
-                <p role="alert">
-                  {errorText(refreshSources.error, t("chat.offline"))}
-                </p>
+                <p role="alert">{errorText(refreshSources.error, t("chat.offline"))}</p>
               )}
             </>
           ) : (
@@ -505,11 +429,7 @@ export function DialogueHistory({
                 />
               ) : (
                 <article className="cat-ui cat-card cat-result">
-                  <Result
-                    job={item.job}
-                    thread={thread ?? ""}
-                    refresh={() => void history.refetch()}
-                  />
+                  <Result job={item.job} thread={thread ?? ""} refresh={() => void history.refetch()} />
                 </article>
               )}
               {/* the answer stays (a person often edits a note because of it), with one line below it; a job that
@@ -518,29 +438,17 @@ export function DialogueHistory({
                 (ANSWERED.includes(item.job.state) ? (
                   <p className="muted">
                     {t("dialogue.stale_after")}{" "}
-                    <button
-                      type="button"
-                      onClick={() =>
-                        refreshSources.mutate(item.stale_atoms ?? [])
-                      }
-                    >
+                    <button type="button" onClick={() => refreshSources.mutate(item.stale_atoms ?? [])}>
                       {t("dialogue.reselect")}
                     </button>
                   </p>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      refreshSources.mutate(item.stale_atoms ?? [])
-                    }
-                  >
+                  <button type="button" onClick={() => refreshSources.mutate(item.stale_atoms ?? [])}>
                     {t("dialogue.reselect")}
                   </button>
                 ))}
               {item.stale_atoms && refreshSources.error && (
-                <p role="alert">
-                  {errorText(refreshSources.error, t("chat.offline"))}
-                </p>
+                <p role="alert">{errorText(refreshSources.error, t("chat.offline"))}</p>
               )}
             </>
           )}

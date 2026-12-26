@@ -40,21 +40,13 @@ test("пара из ответа Каталиста: обе записи, при
       ]}
     />,
   );
-  expect(
-    await screen.findByRole("list", { name: "Пары дубликатов" }),
-  ).toBeInTheDocument();
-  expect(
-    screen.getAllByRole("link", { name: "Пальчиковский В.В." }),
-  ).toHaveLength(2);
+  expect(await screen.findByRole("list", { name: "Пары дубликатов" })).toBeInTheDocument();
+  expect(screen.getAllByRole("link", { name: "Пальчиковский В.В." })).toHaveLength(2);
   expect(screen.getByText(/Одно название/)).toBeInTheDocument();
-  expect(
-    screen.getByRole("button", { name: "Объединить" }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Объединить" })).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Сравнить" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Это разные" }));
-  expect(
-    await screen.findByText("Запомнено: это разные записи."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
   expect(sent).toEqual([{ a: A, b: B, review_item: ITEM }]);
 });
 
@@ -117,9 +109,7 @@ test("a decided pair shows its outcome from the server, with no actions, and a m
   );
   expect(await screen.findByText("Записи объединены.")).toBeInTheDocument();
   expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
-  expect(
-    screen.getByText("Модель считает, что это разные: Отец и сын."),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Модель считает, что это разные: Отец и сын.")).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Объединить" })).toHaveLength(1);
 });
 
@@ -157,10 +147,7 @@ function Panel() {
   const [state, setState] = useState<ServerState>("open");
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setState(state === "open" ? "different" : "open")}
-      >
+      <button type="button" onClick={() => setState(state === "open" ? "different" : "open")}>
         server
       </button>
       <DuplicatePairs
@@ -189,14 +176,10 @@ test("a card follows the server again after a merge is undone while the chat sta
   const user = userEvent.setup();
   await renderWithApp(<Panel />);
   await user.click(await screen.findByRole("button", { name: "Это разные" }));
-  expect(
-    await screen.findByText("Запомнено: это разные записи."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Запомнено: это разные записи.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "server" })); // история перечитана: разные
   expect(screen.getByText("Запомнено: это разные записи.")).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "server" })); // отметку сняли на странице записи
-  expect(
-    await screen.findByRole("button", { name: "Это разные" }),
-  ).toBeInTheDocument();
+  expect(await screen.findByRole("button", { name: "Это разные" })).toBeInTheDocument();
   expect(screen.queryByText("Запомнено: это разные записи.")).toBeNull();
 });

@@ -69,13 +69,7 @@ export function Composer({
           }
         }}
       />
-      <IconButton
-        icon="sendUp"
-        label={t("chat.send")}
-        type="submit"
-        isDisabled={!ready}
-        placement="top"
-      />
+      <IconButton icon="sendUp" label={t("chat.send")} type="submit" isDisabled={!ready} placement="top" />
     </form>
   );
 }

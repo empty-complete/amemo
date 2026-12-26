@@ -19,13 +19,7 @@ export function mentionAt(text: string) {
     start: text.length - (hit[2]?.length ?? 0) - prefix.length,
   };
 }
-export function findMentions(
-  kind: string,
-  q: string,
-  offset: number,
-  crystal?: string,
-  tag?: string,
-) {
+export function findMentions(kind: string, q: string, offset: number, crystal?: string, tag?: string) {
   return api
     .GET("/catalyst/dialogue/mentions", {
       params: {

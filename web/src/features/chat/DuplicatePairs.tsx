@@ -7,11 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
-import {
-  createdAt,
-  markDistinct,
-  refreshAfterMerge,
-} from "../../api/queries/duplicates";
+import { createdAt, markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
 import type { components } from "../../api/schema";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
@@ -20,9 +16,7 @@ import { kindLabel } from "../records/RecordList";
 import "../review/duplicate.css";
 import "./i18n/load";
 
-type Pair = NonNullable<
-  components["schemas"]["ChatTurn"]["duplicates"]
->[number];
+type Pair = NonNullable<components["schemas"]["ChatTurn"]["duplicates"]>[number];
 
 function PairCard({ pair }: { pair: Pair }) {
   const { t, i18n } = useTranslation();
@@ -67,12 +61,7 @@ function PairCard({ pair }: { pair: Pair }) {
         <Link to="/atom/$ref" params={{ ref: s.ref }} className="chatdup__name">
           {s.label}
         </Link>
-        {at && (
-          <span className="muted">
-            {" "}
-            · {formatDate(at, i18n.language, true)}
-          </span>
-        )}
+        {at && <span className="muted"> · {formatDate(at, i18n.language, true)}</span>}
       </span>
     );
   };
@@ -84,13 +73,10 @@ function PairCard({ pair }: { pair: Pair }) {
         {side(pair.b)}
       </div>
       <span className="muted">
-        {kindLabel(vocab.data, pair.a.kind, i18n.language)} ·{" "}
-        {t(`dup.rule.${pair.rule}`)}
+        {kindLabel(vocab.data, pair.a.kind, i18n.language)} · {t(`dup.rule.${pair.rule}`)}
       </span>
       {pair.claim && pair.state === "open" && (
-        <span className="muted">
-          {t("dup.claim", { reason: pair.claim.reason })}
-        </span>
+        <span className="muted">{t("dup.claim", { reason: pair.claim.reason })}</span>
       )}
       {outcome ? (
         <p className="clearpairs__head" role="status">
@@ -99,30 +85,16 @@ function PairCard({ pair }: { pair: Pair }) {
         </p>
       ) : (
         <fieldset className="clearpairs__acts chatdup__acts" aria-label={names}>
-          <Button
-            size="sm"
-            className="pillbtn"
-            isDisabled={busy}
-            onPress={() => setMerging(true)}
-          >
+          <Button size="sm" className="pillbtn" isDisabled={busy} onPress={() => setMerging(true)}>
             <Icon name="merge" />
             {t("dup.merge")}
           </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            isDisabled={busy}
-            onPress={different}
-          >
+          <Button size="sm" variant="ghost" isDisabled={busy} onPress={different}>
             <Icon name="cross" />
             {t("dup.different")}
           </Button>
           {pair.item && (
-            <Link
-              to="/review/$itemId"
-              params={{ itemId: pair.item }}
-              className="navlink"
-            >
+            <Link to="/review/$itemId" params={{ itemId: pair.item }} className="navlink">
               {t("dup.clear_open")}
             </Link>
           )}

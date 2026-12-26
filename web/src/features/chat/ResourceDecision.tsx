@@ -21,26 +21,18 @@ export function stepName(
   t: (key: string, o?: Record<string, unknown>) => string,
   s: { role: string; label?: string },
 ) {
-  return s.label && s.label !== s.role
-    ? s.label
-    : t(`search.writerRole.${s.role}`, { defaultValue: s.role });
+  return s.label && s.label !== s.role ? s.label : t(`search.writerRole.${s.role}`, { defaultValue: s.role });
 }
 
 /** The focus moves only when it was not taken elsewhere: still in the answered block, or lost to the page body. */
 function lost(box: Element | null) {
   const active = document.activeElement;
-  return (
-    !active ||
-    active === document.body ||
-    !active.isConnected ||
-    !!box?.contains(active)
-  );
+  return !active || active === document.body || !active.isConnected || !!box?.contains(active);
 }
 
 function focusOn(target: Element | null | undefined) {
   if (!(target instanceof HTMLElement)) return;
-  if (!target.matches("button, a, input, select, textarea, [tabindex]"))
-    target.tabIndex = -1;
+  if (!target.matches("button, a, input, select, textarea, [tabindex]")) target.tabIndex = -1;
   target.focus();
 }
 
@@ -106,9 +98,7 @@ export function ResourceDecision({
   // After an answer from the keyboard the focus stays in the turn: on the block with its new state, or on the turn's
   // state line when the block is gone.
   const box = useRef<HTMLFieldSetElement>(null);
-  const answered = useRef<{ version: number; around: Element | null } | null>(
-    null,
-  );
+  const answered = useRef<{ version: number; around: Element | null } | null>(null);
   const afterRef = useRef(after);
   afterRef.current = after;
   useEffect(() => {
@@ -135,16 +125,13 @@ export function ResourceDecision({
     [],
   );
   const p = job.proposal;
-  const waiting =
-    job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
+  const waiting = job.state === "waiting_budget" && p?.waiting ? p.waiting : null;
   // a job the service holds (its inputs or connections changed) can always be stopped
   const held = !p && !TERMINAL.includes(job.state) ? (job.held ?? null) : null;
   // a queued job without the desktop app's session waits for the app: it says so, and it can be stopped
   const asleep = job.state === "queued" && job.session === false;
   if (job.state !== "waiting_user" && !waiting && !held && !asleep) return null;
-  const interrupted = job.steps.filter(
-    (step) => step.reason === "unconfirmed_dispatch",
-  );
+  const interrupted = job.steps.filter((step) => step.reason === "unconfirmed_dispatch");
   // the key is offered while it can still change something: not after the person already chose it for this job
   const paid = (p?.clients ?? []).length > 0 && job.switch !== "paid";
   const actions: Action[] = !p
@@ -161,10 +148,7 @@ export function ResourceDecision({
     .map((c) => t(`dialogue.resource.via_${c}`, { defaultValue: c }))
     .join(", ");
   const soon = !p?.retry || p.retry * 1000 <= Math.max(now, Date.now());
-  const at =
-    p?.retry && !soon
-      ? when(t, i18n.language, p.retry, Math.max(now, Date.now()))
-      : "";
+  const at = p?.retry && !soon ? when(t, i18n.language, p.retry, Math.max(now, Date.now())) : "";
   // the wait says what it waits for: a sign-in, a client that does not answer, amemo's runs or the subscription
   const kind = {
     waiting_signin: "signin",
@@ -234,17 +218,12 @@ export function ResourceDecision({
             if (decide.isPending) return;
             answered.current = {
               version: job.version,
-              around:
-                box.current?.closest("section, article, li") ??
-                box.current?.parentElement ??
-                null,
+              around: box.current?.closest("section, article, li") ?? box.current?.parentElement ?? null,
             };
             decide.mutate({ action, version: job.version });
           };
           const label = t(
-            p && action !== "cancel"
-              ? `dialogue.resource.switch_${action}`
-              : "dialogue.resource.cancel",
+            p && action !== "cancel" ? `dialogue.resource.switch_${action}` : "dialogue.resource.cancel",
           );
           if (action === "cancel" && actions.length > 1)
             return (
@@ -261,13 +240,7 @@ export function ResourceDecision({
             <Button
               key={action}
               size="sm"
-              variant={
-                action === "wait"
-                  ? "secondary"
-                  : action === "confirm"
-                    ? "outline"
-                    : "ghost"
-              }
+              variant={action === "wait" ? "secondary" : action === "confirm" ? "outline" : "ghost"}
               aria-disabled={decide.isPending || undefined}
               onPress={press}
             >

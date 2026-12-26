@@ -3,11 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText, LocalError } from "../../api/errors";
-import {
-  ontology,
-  type Preview,
-  type Proposal,
-} from "../../api/queries/ontology";
+import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
 import { FileButton } from "../../ui/FileButton";
 import { Fold } from "../../ui/Fold";
 import { IconButton } from "../../ui/IconButton";
@@ -16,16 +12,9 @@ import { Fingerprint, OntologyImpact } from "./OntologyImpact";
 import "../chat/dialogue-i18n/CatalystTexts";
 import "../keeper/catalyst-ui.css";
 
-type Choice =
-  "core" | "research" | "project" | "library" | "import" | "git" | "rollback";
+type Choice = "core" | "research" | "project" | "library" | "import" | "git" | "rollback";
 
-export function OntologyWizard({
-  id,
-  close,
-}: {
-  id: string;
-  close: () => void;
-}) {
+export function OntologyWizard({ id, close }: { id: string; close: () => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const state = useQuery({
@@ -91,11 +80,7 @@ export function OntologyWizard({
             ancestor: ancestor || undefined,
           };
         } else if (choice === "import") {
-          if (
-            !lock ||
-            lock.size > 8192 ||
-            (artifact && artifact.size > 2 * 1024 * 1024)
-          )
+          if (!lock || lock.size > 8192 || (artifact && artifact.size > 2 * 1024 * 1024))
             throw new LocalError(t("ontology.invalid"));
           input = {
             lock: await lock.text(),
@@ -151,21 +136,13 @@ export function OntologyWizard({
             disabled={busy || !!preview}
             onChange={(value) => setChoice(value as Choice)}
           >
-            {(
-              [
-                "core",
-                "research",
-                "project",
-                "library",
-                "import",
-                "git",
-                "rollback",
-              ] as const
-            ).map((value) => (
-              <option key={value} value={value}>
-                {t(`ontology.${value}`)}
-              </option>
-            ))}
+            {(["core", "research", "project", "library", "import", "git", "rollback"] as const).map(
+              (value) => (
+                <option key={value} value={value}>
+                  {t(`ontology.${value}`)}
+                </option>
+              ),
+            )}
           </Select>
         </div>
         {choice === "research" && <p>{t("ontology.researchQuestion")}</p>}
@@ -199,11 +176,7 @@ export function OntologyWizard({
               <input
                 required
                 type={field === "url" ? "url" : "text"}
-                placeholder={
-                  field === "url"
-                    ? "https://github.com/owner/repository"
-                    : undefined
-                }
+                placeholder={field === "url" ? "https://github.com/owner/repository" : undefined}
                 value={git[field]}
                 onChange={(e) => setGit({ ...git, [field]: e.target.value })}
               />
@@ -250,27 +223,17 @@ export function OntologyWizard({
             )}
             <label>
               {t("ontology.renames")}
-              <textarea
-                value={renames}
-                onChange={(e) => setRenames(e.target.value)}
-              />
+              <textarea value={renames} onChange={(e) => setRenames(e.target.value)} />
             </label>
             <label>
               {t("ontology.folder")}
-              <input
-                value={folder}
-                onChange={(e) => setFolder(e.target.value)}
-              />
+              <input value={folder} onChange={(e) => setFolder(e.target.value)} />
             </label>
           </div>
         </Fold>
       </fieldset>
       {preview && <OntologyImpact preview={preview} />}
-      {(error || state.isError) && (
-        <p role="alert">
-          {error || errorText(state.error, t("region.offline"))}
-        </p>
-      )}
+      {(error || state.isError) && <p role="alert">{error || errorText(state.error, t("region.offline"))}</p>}
       {/* one main button; cancel is plain, the two downloads are icons with a tooltip */}
       <div className="cat-finding__buttons ontology-acts">
         <Button
@@ -281,8 +244,7 @@ export function OntologyWizard({
               ? !preview.preview
               : (choice === "rollback" && !rollback) ||
                 (choice === "import" && !lock) ||
-                (choice === "git" &&
-                  !(git.url.trim() && git.ref.trim() && git.path.trim())))
+                (choice === "git" && !(git.url.trim() && git.ref.trim() && git.path.trim())))
           }
           onPress={() => void submit()}
         >
@@ -311,9 +273,7 @@ export function OntologyWizard({
           <IconButton
             icon="download"
             label={t("ontology.export")}
-            onPress={() =>
-              window.location.assign(`/api/v1/crystals/${id}/ontology/export`)
-            }
+            onPress={() => window.location.assign(`/api/v1/crystals/${id}/ontology/export`)}
           />
         </span>
       </div>

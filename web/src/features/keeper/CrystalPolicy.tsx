@@ -18,8 +18,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
     queryFn: async () => data(await api.GET("/catalyst/policy")),
   });
   const save = useMutation({
-    mutationFn: async (body: Change) =>
-      data(await api.PUT("/catalyst/policy", { body })),
+    mutationFn: async (body: Change) => data(await api.PUT("/catalyst/policy", { body })),
     onSuccess: (value) => {
       client.setQueryData(key, value);
       void client.resetQueries({ queryKey: ["catalyst-personal-memory"] });
@@ -36,9 +35,7 @@ export function CrystalPolicy({ scope }: { scope: unknown[] }) {
         {t("crystalPolicy.title")}
       </h3>
       {(query.error || save.error) && (
-        <p role="alert">
-          {errorText(query.error ?? save.error, t("chat.offline"))}
-        </p>
+        <p role="alert">{errorText(query.error ?? save.error, t("chat.offline"))}</p>
       )}
       {query.isPending && <p role="status">{t("region.loading")}</p>}
       {/* the priority is kept as it is (no queue reads it yet): there is no control for it */}

@@ -28,9 +28,7 @@ export function ResearchOffer({
 }) {
   const { t, i18n } = useTranslation();
   const session = useCatalystSession();
-  const [action, setAction] = useState<"develop" | "literature_review" | null>(
-    null,
-  );
+  const [action, setAction] = useState<"develop" | "literature_review" | null>(null);
   const [subject, setSubject] = useState(topic);
   const [words, setWords] = useState("");
   const [url, setUrl] = useState("");
@@ -45,8 +43,7 @@ export function ResearchOffer({
     queryFn: async () => data(await api.GET("/catalyst/research/browser")),
     enabled: !!url,
     // null: the trial render still runs; ask again until it says yes or no
-    refetchInterval: (query) =>
-      query.state.data?.dynamic === null ? 2000 : false,
+    refetchInterval: (query) => (query.state.data?.dynamic === null ? 2000 : false),
   });
   const known = browser.data?.dynamic;
   const noDynamic = known !== true;
@@ -124,33 +121,25 @@ export function ResearchOffer({
     },
   });
   const err = choose.error ?? preview.error ?? skip.error;
-  if (status === "skipped" || status === "started")
-    return <p>{t("research." + status)}</p>;
+  if (status === "skipped" || status === "started") return <p>{t("research." + status)}</p>;
   // the decisions in one order: the main one first, the wider permission next, «Изменить» and «Пропустить» last and plain
-  const decisions = (
-    status === "permitted" ? ["once", "auto", "revoke"] : ["once", "permit_day"]
-  ) as ("once" | "auto" | "revoke" | "permit_day")[];
+  const decisions = (status === "permitted" ? ["once", "auto", "revoke"] : ["once", "permit_day"]) as (
+    | "once"
+    | "auto"
+    | "revoke"
+    | "permit_day"
+  )[];
   return (
     <section className="cat-ui cat-card" aria-label={t("research.title")}>
       {!action && (
         <div className="cat-finding__buttons">
           {(["develop", "literature_review"] as const).map((a) => (
-            <Button
-              key={a}
-              size="sm"
-              variant="outline"
-              onPress={() => setAction(a)}
-            >
+            <Button key={a} size="sm" variant="outline" onPress={() => setAction(a)}>
               {t("research." + a)}
             </Button>
           ))}
           {finding && (
-            <Button
-              size="sm"
-              variant="ghost"
-              isDisabled={skip.isPending}
-              onPress={() => skip.mutate()}
-            >
+            <Button size="sm" variant="ghost" isDisabled={skip.isPending} onPress={() => skip.mutate()}>
               {t("research.skip")}
             </Button>
           )}
@@ -160,27 +149,15 @@ export function ResearchOffer({
         <>
           <label>
             {t("research.topic")}
-            <input
-              value={subject}
-              maxLength={500}
-              onChange={(e) => setSubject(e.target.value)}
-            />
+            <input value={subject} maxLength={500} onChange={(e) => setSubject(e.target.value)} />
           </label>
           <label>
             {t("research.words")}
-            <input
-              value={words}
-              maxLength={160}
-              onChange={(e) => setWords(e.target.value)}
-            />
+            <input value={words} maxLength={160} onChange={(e) => setWords(e.target.value)} />
           </label>
           <label>
             {t("research.url")}
-            <input
-              value={url}
-              type="url"
-              onChange={(e) => setUrl(e.target.value)}
-            />
+            <input value={url} type="url" onChange={(e) => setUrl(e.target.value)} />
           </label>
           {url &&
             (known === false ? (
@@ -201,17 +178,11 @@ export function ResearchOffer({
               step={0.01}
               max={100}
               value={cost / 100}
-              onChange={(e) =>
-                setCost(Math.round(Number(e.target.value) * 100))
-              }
+              onChange={(e) => setCost(Math.round(Number(e.target.value) * 100))}
             />
           </label>
           <div className="cat-finding__buttons">
-            <Button
-              size="sm"
-              isDisabled={preview.isPending}
-              onPress={() => preview.mutate(action)}
-            >
+            <Button size="sm" isDisabled={preview.isPending} onPress={() => preview.mutate(action)}>
               {t("research.preview")}
             </Button>
           </div>
@@ -222,20 +193,14 @@ export function ResearchOffer({
           <strong>
             {t("research." + offer.action)} · {offer.topic}
           </strong>
-          <p>
-            {t("research.budget", { cost: usd(offer.cost, i18n.language) })}
-          </p>
+          <p>{t("research.budget", { cost: usd(offer.cost, i18n.language) })}</p>
           <p className="muted">
             {offer.words || offer.url
-              ? [offer.words, offer.url, offer.dynamic && t("research.dynamic")]
-                  .filter(Boolean)
-                  .join(" · ")
+              ? [offer.words, offer.url, offer.dynamic && t("research.dynamic")].filter(Boolean).join(" · ")
               : t("research.internal")}
           </p>
           <p className="muted">{t("research.model")}</p>
-          {session === false && (
-            <p className="muted">{t("dialogue.no_session")}</p>
-          )}
+          {session === false && <p className="muted">{t("dialogue.no_session")}</p>}
           {offer.sources.length + offer.documents.length > 0 && (
             <ul className="cat-finding__sources">
               {offer.sources.map((src) => (
@@ -245,11 +210,7 @@ export function ResearchOffer({
               ))}
               {offer.documents.map((doc) => (
                 <li key={doc.object}>
-                  <Link
-                    className="chat-source"
-                    to="/object/$id"
-                    params={{ id: doc.object }}
-                  >
+                  <Link className="chat-source" to="/object/$id" params={{ id: doc.object }}>
                     {t("dialogue.revision_document")}
                   </Link>
                 </li>
@@ -261,21 +222,14 @@ export function ResearchOffer({
               <Button
                 key={d}
                 size="sm"
-                variant={
-                  i === 0 ? "primary" : d === "revoke" ? "ghost" : "outline"
-                }
+                variant={i === 0 ? "primary" : d === "revoke" ? "ghost" : "outline"}
                 isDisabled={choose.isPending}
                 onPress={() => choose.mutate(d)}
               >
                 {t("research." + d)}
               </Button>
             ))}
-            <Button
-              size="sm"
-              variant="ghost"
-              isDisabled={choose.isPending}
-              onPress={() => setOffer(null)}
-            >
+            <Button size="sm" variant="ghost" isDisabled={choose.isPending} onPress={() => setOffer(null)}>
               {t("research.change")}
             </Button>
             <Button

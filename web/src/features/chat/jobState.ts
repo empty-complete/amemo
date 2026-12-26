@@ -20,25 +20,18 @@ export function stateText(
 export function waitKind(cause?: string | null) {
   if (cause === "runs_limit") return "waiting_runs";
   if (cause === "provider_refused") return "waiting_signin";
-  if (cause === "provider_failed" || cause === "provider_timeout")
-    return "waiting_client";
+  if (cause === "provider_failed" || cause === "provider_timeout") return "waiting_client";
   return "waiting_subscription";
 }
 
 /** When the next try comes, as a person says it: «в 14:30», «завтра в 09:00», «25 декабря в 09:00». */
-export function when(
-  t: T,
-  language: string,
-  seconds: number,
-  now = Date.now(),
-) {
+export function when(t: T, language: string, seconds: number, now = Date.now()) {
   const at = new Date(seconds * 1000);
   const time = at.toLocaleTimeString(language, {
     hour: "2-digit",
     minute: "2-digit",
   });
-  const day = (d: Date) =>
-    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
   const days = Math.round((day(at) - day(new Date(now))) / 86_400_000);
   if (days <= 0) return t("dialogue.resource.when_today", { time });
   if (days === 1) return t("dialogue.resource.when_tomorrow", { time });
@@ -50,11 +43,7 @@ export function when(
 
 /** A code a model or the service wrote (a finding's kind, status or action) in words of the screen. A code without
  *  a word is not shown (null); free text in the person's language, which the model may write instead, stays. */
-export function codeWord(
-  t: T,
-  group: string,
-  value: string | null | undefined,
-): string | null {
+export function codeWord(t: T, group: string, value: string | null | undefined): string | null {
   const v = (value ?? "").trim();
   if (!v) return null;
   const word = t(`dialogue.${group}.${v}`, { defaultValue: "" });

@@ -26,9 +26,7 @@ export function Threads({
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [editing, setEditing] = useState<{ id: string; title: string } | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const path = (id: string) => ({ params: { path: { slot, thread_id: id } } });
   const rename = useMutation({
@@ -43,9 +41,7 @@ export function Threads({
       qc.setQueryData<{ threads: Thread[] }>(listKey, (old) =>
         old
           ? {
-              threads: old.threads.map((x) =>
-                x.id === thread.id ? thread : x,
-              ),
+              threads: old.threads.map((x) => (x.id === thread.id ? thread : x)),
             }
           : old,
       );
@@ -53,8 +49,7 @@ export function Threads({
     },
   });
   const remove = useMutation({
-    mutationFn: async (id: string) =>
-      data(await api.DELETE("/chat/threads/{slot}/{thread_id}", path(id))),
+    mutationFn: async (id: string) => data(await api.DELETE("/chat/threads/{slot}/{thread_id}", path(id))),
     onSuccess: (list, id) => {
       qc.setQueryData(listKey, list);
       setDeleting(null);
@@ -62,8 +57,7 @@ export function Threads({
     },
   });
   const error = rename.error ?? remove.error;
-  if (!threads.length)
-    return <p className="chat-note">{t("chat.threads_empty")}</p>;
+  if (!threads.length) return <p className="chat-note">{t("chat.threads_empty")}</p>;
   return (
     <>
       {error && (
@@ -73,11 +67,7 @@ export function Threads({
       )}
       <ul className="chat-threads" aria-label={t("chat.threads")}>
         {threads.map((th) => (
-          <li
-            key={th.id}
-            className="chat-thread"
-            aria-current={th.id === open || undefined}
-          >
+          <li key={th.id} className="chat-thread" aria-current={th.id === open || undefined}>
             {editing?.id === th.id ? (
               <form
                 className="chat-thread__edit"
@@ -92,9 +82,7 @@ export function Threads({
                   aria-label={t("chat.rename")}
                   value={editing.title}
                   maxLength={120}
-                  onChange={(e) =>
-                    setEditing({ id: th.id, title: e.target.value })
-                  }
+                  onChange={(e) => setEditing({ id: th.id, title: e.target.value })}
                   onKeyDown={(e) => {
                     if (e.key === "Escape") {
                       e.stopPropagation();
@@ -102,23 +90,11 @@ export function Threads({
                     }
                   }}
                 />
-                <IconButton
-                  icon="check"
-                  label={t("chat.save")}
-                  type="submit"
-                  isDisabled={rename.isPending}
-                />
-                <IconButton
-                  icon="cross"
-                  label={t("chat.cancel")}
-                  onPress={() => setEditing(null)}
-                />
+                <IconButton icon="check" label={t("chat.save")} type="submit" isDisabled={rename.isPending} />
+                <IconButton icon="cross" label={t("chat.cancel")} onPress={() => setEditing(null)} />
               </form>
             ) : deleting === th.id ? (
-              <fieldset
-                className="chat-thread__confirm"
-                aria-label={t("chat.delete_confirm")}
-              >
+              <fieldset className="chat-thread__confirm" aria-label={t("chat.delete_confirm")}>
                 <span>{t("chat.delete_confirm")}</span>
                 <button
                   type="button"
@@ -128,21 +104,13 @@ export function Threads({
                 >
                   {t("chat.delete")}
                 </button>
-                <button
-                  type="button"
-                  className="chat-textbtn"
-                  onClick={() => setDeleting(null)}
-                >
+                <button type="button" className="chat-textbtn" onClick={() => setDeleting(null)}>
                   {t("chat.cancel")}
                 </button>
               </fieldset>
             ) : (
               <>
-                <button
-                  type="button"
-                  className="chat-thread__open"
-                  onClick={() => onOpen(th.id)}
-                >
+                <button type="button" className="chat-thread__open" onClick={() => onOpen(th.id)}>
                   <span className="chat-thread__title">{th.title}</span>
                   <span className="chat-thread__date">
                     <RelativeTime at={th.updated_at} />
@@ -154,11 +122,7 @@ export function Threads({
                     label={t("chat.rename")}
                     onPress={() => setEditing({ id: th.id, title: th.title })}
                   />
-                  <IconButton
-                    icon="trash"
-                    label={t("chat.delete")}
-                    onPress={() => setDeleting(th.id)}
-                  />
+                  <IconButton icon="trash" label={t("chat.delete")} onPress={() => setDeleting(th.id)} />
                 </span>
               </>
             )}

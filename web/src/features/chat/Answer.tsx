@@ -44,17 +44,12 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
       }),
     );
     let live = true;
-    for (const a of el.querySelectorAll<HTMLAnchorElement>(
-      "a.chat-ref[data-pending]",
-    )) {
+    for (const a of el.querySelectorAll<HTMLAnchorElement>("a.chat-ref[data-pending]")) {
       const ref = a.dataset.ref ?? "";
       if (!ref.startsWith("atm:")) continue;
       qc.fetchQuery(q.record(ref))
         .then((view) => {
-          const label = pickText(
-            (view.payload as { label?: unknown }).label as never,
-            lang,
-          );
+          const label = pickText((view.payload as { label?: unknown }).label as never, lang);
           if (live && label) {
             a.textContent = label;
             delete a.dataset.pending;
@@ -75,10 +70,7 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
     const box = host.getBoundingClientRect();
     const word = tip.el.getBoundingClientRect();
     b.style.top = `${word.bottom - box.top + 4}px`;
-    const left = Math.min(
-      Math.max(0, word.left - box.left),
-      Math.max(0, box.width - b.offsetWidth),
-    );
+    const left = Math.min(Math.max(0, word.left - box.left), Math.max(0, box.width - b.offsetWidth));
     b.style.left = `${left}px`;
     tip.el.setAttribute("aria-describedby", tipId);
     tip.el.setAttribute("aria-expanded", "true");
@@ -93,13 +85,9 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
   const previewRef = tip?.id.startsWith("ref:") ? tip.id.slice(4) : null;
   const previewOf = sources.find((s) => s.ref === previewRef);
   const idOf = (el: HTMLElement) =>
-    el.matches("a.chat-ref")
-      ? `ref:${el.dataset.ref}`
-      : (el.dataset.term ?? "");
+    el.matches("a.chat-ref") ? `ref:${el.dataset.ref}` : (el.dataset.term ?? "");
   const termOf = (target: EventTarget | null) =>
-    target instanceof Element
-      ? target.closest<HTMLElement>("button.chat-term, a.chat-ref")
-      : null;
+    target instanceof Element ? target.closest<HTMLElement>("button.chat-term, a.chat-ref") : null;
 
   return (
     <div className="chat-answer">
@@ -112,16 +100,11 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
           const mark = target.closest<HTMLElement>("button.chat-term");
           if (mark) {
             const id = mark.dataset.term ?? "";
-            setTip((cur) =>
-              cur?.el === mark && cur.pinned
-                ? null
-                : { id, el: mark, pinned: true },
-            );
+            setTip((cur) => (cur?.el === mark && cur.pinned ? null : { id, el: mark, pinned: true }));
             return;
           }
           const chip = target.closest<HTMLAnchorElement>("a.chat-ref");
-          if (!chip || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)
-            return;
+          if (!chip || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
           e.preventDefault();
           router.navigate(refTarget(chip.dataset.ref ?? "") as never);
         }}
@@ -137,17 +120,11 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
             setTip({ id: idOf(mark), el: mark, pinned: false });
         }}
         onPointerOut={(e) => {
-          if (termOf(e.target) && e.pointerType === "mouse")
-            setTip((cur) => (cur?.pinned ? cur : null));
+          if (termOf(e.target) && e.pointerType === "mouse") setTip((cur) => (cur?.pinned ? cur : null));
         }}
         onFocus={(e) => {
           const mark = termOf(e.target);
-          if (mark)
-            setTip((cur) =>
-              cur?.el === mark
-                ? cur
-                : { id: idOf(mark), el: mark, pinned: false },
-            );
+          if (mark) setTip((cur) => (cur?.el === mark ? cur : { id: idOf(mark), el: mark, pinned: false }));
         }}
         onBlur={(e) => {
           if (termOf(e.target)) setTip(null);
@@ -159,13 +136,7 @@ export function Answer({ text, sources }: { text: string; sources: Source[] }) {
         </span>
       )}
       {previewRef && (
-        <span
-          ref={bubble}
-          id={tipId}
-          role="tooltip"
-          className="chat-refpreview"
-          inert
-        >
+        <span ref={bubble} id={tipId} role="tooltip" className="chat-refpreview" inert>
           <RecordCard refId={previewRef} summary={previewOf} />
         </span>
       )}

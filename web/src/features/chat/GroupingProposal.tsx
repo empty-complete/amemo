@@ -14,13 +14,7 @@ type Props = {
   onApplied: (turn: Turn) => void;
 };
 
-export function GroupingProposal({
-  turn,
-  group,
-  slot,
-  profile,
-  onApplied,
-}: Props) {
+export function GroupingProposal({ turn, group, slot, profile, onApplied }: Props) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
@@ -49,17 +43,11 @@ export function GroupingProposal({
           const source = turn.sources.find((s) => s.ref === member.ref);
           return (
             <li key={member.ref}>
-              <Link
-                to="/atom/$ref"
-                params={{ ref: member.ref }}
-                search={{ view: "human" }}
-              >
+              <Link to="/atom/$ref" params={{ ref: member.ref }} search={{ view: "human" }}>
                 {source?.label ?? member.ref}
               </Link>{" "}
               <small>{t("chat.group.revision", { n: member.revision })}</small>
-              {confirming && source?.snippet && (
-                <blockquote>{source.snippet}</blockquote>
-              )}
+              {confirming && source?.snippet && <blockquote>{source.snippet}</blockquote>}
             </li>
           );
         })}
@@ -80,12 +68,7 @@ export function GroupingProposal({
       ) : confirming ? (
         <>
           <p>{t("chat.group.confirm")}</p>
-          <button
-            type="button"
-            className="pillbtn"
-            disabled={apply.isPending}
-            onClick={() => apply.mutate()}
-          >
+          <button type="button" className="pillbtn" disabled={apply.isPending} onClick={() => apply.mutate()}>
             {t("chat.group.create")}
           </button>{" "}
           <button
@@ -101,11 +84,7 @@ export function GroupingProposal({
           </button>
         </>
       ) : (
-        <button
-          type="button"
-          className="chat-link"
-          onClick={() => setConfirming(true)}
-        >
+        <button type="button" className="chat-link" onClick={() => setConfirming(true)}>
           {t("chat.group.review")}
         </button>
       )}

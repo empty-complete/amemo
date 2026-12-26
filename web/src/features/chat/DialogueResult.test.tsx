@@ -3,12 +3,7 @@ import { renderWithApp } from "../../test/render";
 import { Result } from "./DialogueHistory";
 import "./dialogue-i18n/CatalystTexts";
 
-const step = (
-  attempt: number,
-  state: string,
-  reason: string | null,
-  client = "claude-code",
-) => ({
+const step = (attempt: number, state: string, reason: string | null, client = "claude-code") => ({
   step: "dialectician",
   attempt_id: `0193b7c2-0000-7000-8000-00000000000${attempt}`,
   attempt,
@@ -33,18 +28,11 @@ test("шаг выполнен через другое подключение: о
     state: "completed",
     version: 5,
     proposal: null,
-    steps: [
-      step(1, "failed", "provider_limit"),
-      step(2, "completed", null, "codex-api"),
-    ],
+    steps: [step(1, "failed", "provider_limit"), step(2, "completed", null, "codex-api")],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
-  expect(
-    await screen.findByText(/шаг выполнен через другое подключение/),
-  ).toHaveClass("muted");
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText(/шаг выполнен через другое подключение/)).toHaveClass("muted");
   expect(screen.queryByText(/Лимит Claude Code или Codex исчерпан/)).toBeNull();
 });
 
@@ -61,12 +49,8 @@ test("после ожидания тот же Claude Code выполнил ша�
     ],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
-  expect(
-    await screen.findAllByText(/шаг выполнен повторной попыткой/),
-  ).toHaveLength(1);
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findAllByText(/шаг выполнен повторной попыткой/)).toHaveLength(1);
   expect(screen.queryByText(/другое подключение/)).toBeNull();
 });
 
@@ -85,12 +69,8 @@ test("пока открыт вопрос о ключе, строка отказ�
     steps: [step(1, "failed", "provider_limit")],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
-  expect(
-    await screen.findByText(/Продолжить на ключе API или подождать/),
-  ).toBeInTheDocument();
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText(/Продолжить на ключе API или подождать/)).toBeInTheDocument();
   expect(screen.queryByText(/добавьте ключ API/)).toBeNull();
 });
 
@@ -104,12 +84,8 @@ test("готовый шаг назван ролью словами, а не ко
     steps: [done],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "Готово · Диалектик",
-  );
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByRole("status")).toHaveTextContent("Готово · Диалектик");
   expect(document.body.textContent).not.toMatch(/dialectician/);
 });
 
@@ -123,9 +99,7 @@ test("задача остановлена после пяти отказов: о
     steps: [1, 2, 3, 4, 5].map((n) => step(n, "failed", "provider_limit")),
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
   expect(await screen.findAllByText(/Лимит подписки исчерпан/)).toHaveLength(1);
   expect(document.body.textContent).not.toMatch(/ключ API/);
 });
@@ -140,12 +114,8 @@ test("задача закрыта сроком: так и сказано", async
     steps: [],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
-  expect(
-    await screen.findByText("Задача закрыта: прошли сутки. Запустите снова."),
-  ).toBeInTheDocument();
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText("Задача закрыта: прошли сутки. Запустите снова.")).toBeInTheDocument();
 });
 
 test.each([
@@ -154,19 +124,14 @@ test.each([
   ["subscription", "runs_limit", "Ждёт новых запусков"],
   ["subscription", "provider_refused", "Ждёт входа в Claude Code или Codex"],
   ["subscription", "provider_failed", "Ждёт ответа Claude Code или Codex"],
-] as const)(
-  "состояние ожидания по причине: %s / %s",
-  async (waiting, reason, text) => {
-    const { stateText } = await import("./jobState");
-    const t = (await import("i18next")).default.t;
-    await renderWithApp(
-      <p>{stateText(t, "waiting_budget", { waiting, switch: reason })}</p>,
-    );
-    expect(await screen.findByText(text)).toBeInTheDocument();
-    await renderWithApp(<p>{stateText(t, "waiting_budget", null)}</p>);
-    expect(await screen.findByText("Ожидает бюджета")).toBeInTheDocument();
-  },
-);
+] as const)("состояние ожидания по причине: %s / %s", async (waiting, reason, text) => {
+  const { stateText } = await import("./jobState");
+  const t = (await import("i18next")).default.t;
+  await renderWithApp(<p>{stateText(t, "waiting_budget", { waiting, switch: reason })}</p>);
+  expect(await screen.findByText(text)).toBeInTheDocument();
+  await renderWithApp(<p>{stateText(t, "waiting_budget", null)}</p>);
+  expect(await screen.findByText("Ожидает бюджета")).toBeInTheDocument();
+});
 
 test("ключ предлагали, но задачу остановили: строка отказа без совета подключить ключ", async () => {
   const job = {
@@ -179,12 +144,8 @@ test("ключ предлагали, но задачу остановили: с�
     steps: [step(1, "failed", "provider_limit")],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
-  expect(
-    await screen.findByText(/Лимит подписки исчерпан/),
-  ).toBeInTheDocument();
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText(/Лимит подписки исчерпан/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/ключ API/);
 });
 
@@ -200,11 +161,7 @@ test("ключ подключён, но бюджет 0: сказано подн�
     steps: [step(1, "failed", "provider_limit")],
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
-  await renderWithApp(
-    <Result job={job as any} thread="t" refresh={() => {}} />,
-  );
-  expect(
-    await screen.findByText(/На ключ API сегодня нет бюджета/),
-  ).toBeInTheDocument();
+  await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
+  expect(await screen.findByText(/На ключ API сегодня нет бюджета/)).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/добавьте ключ API/);
 });

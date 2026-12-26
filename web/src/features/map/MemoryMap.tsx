@@ -21,17 +21,8 @@ import { q } from "../../api/queries";
 import { Icon } from "../../ui/icons";
 import { langOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
-import {
-  launchContext,
-  ownerKey,
-  previewEntries,
-  titlesOf,
-} from "../chat/context";
-import {
-  linkKey,
-  MoleculeBadge,
-  type MoleculeHighlight,
-} from "../home/moleculeHighlight";
+import { launchContext, ownerKey, previewEntries, titlesOf } from "../chat/context";
+import { linkKey, MoleculeBadge, type MoleculeHighlight } from "../home/moleculeHighlight";
 import { kindLabel, recordPath } from "../records/RecordList";
 import { placeStore } from "../write/place";
 import { mapBus } from "./bus";
@@ -149,13 +140,8 @@ export function MemoryMap(props: MemoryMapProps) {
     window.history.state?.__TSR_key,
     location.pathname,
   ]);
-  const [picked, setPicked] = useState<{ key: string; ids: string[] } | null>(
-    null,
-  );
-  const picks =
-    (picked?.key === selectionKey
-      ? picked.ids
-      : mapSelections.get(selectionKey)) ?? [];
+  const [picked, setPicked] = useState<{ key: string; ids: string[] } | null>(null);
+  const picks = (picked?.key === selectionKey ? picked.ids : mapSelections.get(selectionKey)) ?? [];
   const [isolated, setIsolated] = useState(false);
   const exactKey = props.exact?.join(",") ?? "";
   const lastExact = useRef("");
@@ -218,23 +204,14 @@ export function MemoryMap(props: MemoryMapProps) {
     return () => document.removeEventListener("keydown", onKey);
   }, [full]);
   const [view, setView] = useState<MapView>(() =>
-    props.initialView?.mode === "3d" && !webgl()
-      ? { mode: "2d" }
-      : (props.initialView ?? { mode: "2d" }),
+    props.initialView?.mode === "3d" && !webgl() ? { mode: "2d" } : (props.initialView ?? { mode: "2d" }),
   );
   const three = view.mode === "3d";
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<MapCanvasApi>(null);
-  const canvas3D =
-    useRef<Pick<MapCanvasApi, "fit" | "positions" | "view" | "world" | "live">>(
-      null,
-    );
+  const canvas3D = useRef<Pick<MapCanvasApi, "fit" | "positions" | "view" | "world" | "live">>(null);
   const renderer = three ? canvas3D : canvas;
-  useImperativeHandle(
-    props.viewRef,
-    () => () => renderer.current?.view?.() ?? view,
-    [renderer, view],
-  );
+  useImperativeHandle(props.viewRef, () => () => renderer.current?.view?.() ?? view, [renderer, view]);
   const colors = useMapColors(host);
   const reduced = useReducedMotion();
   const [labelMax] = useLabelMax();
@@ -267,21 +244,17 @@ export function MemoryMap(props: MemoryMapProps) {
     ];
     const edges = [
       ...g.edges,
-      ...extra.flatMap((x) =>
-        x.links.map((l) => ({ src: l.source, dst: l.target, rel: l.rel })),
-      ),
+      ...extra.flatMap((x) => x.links.map((l) => ({ src: l.source, dst: l.target, rel: l.rel }))),
     ];
     return buildMap({ ...g, nodes, edges, total: g.total + extra.length });
   }, [graph.data, extra]);
   const dim = useMemo(
-    () =>
-      model ? dimmed(model, props.filter ?? NO_FILTER) : new Set<string>(),
+    () => (model ? dimmed(model, props.filter ?? NO_FILTER) : new Set<string>()),
     [model, props.filter],
   );
   // All / Mine / AI: a separate visibility filter, not dimming. Hidden records keep their place in the layout.
   const hidden = useMemo(
-    () =>
-      model ? authorHidden(model, props.author ?? "all") : new Set<string>(),
+    () => (model ? authorHidden(model, props.author ?? "all") : new Set<string>()),
     [model, props.author],
   );
   // the visible induced graph: what the owner sees and counts in this scope
@@ -290,14 +263,10 @@ export function MemoryMap(props: MemoryMapProps) {
     if (!model) return null;
     if (!hidden.size) return model;
     const nodes = model.nodes.filter((n) => !hidden.has(n.id));
-    const links = model.links.filter(
-      (l) => !hidden.has(l.source) && !hidden.has(l.target),
-    );
+    const links = model.links.filter((l) => !hidden.has(l.source) && !hidden.has(l.target));
     const neighbours = new Map(
       [...model.neighbours].flatMap(([id, set]) =>
-        hidden.has(id)
-          ? []
-          : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
+        hidden.has(id) ? [] : [[id, new Set([...set].filter((n) => !hidden.has(n)))] as const],
       ),
     );
     return {
@@ -312,12 +281,10 @@ export function MemoryMap(props: MemoryMapProps) {
   const selectedIds = picks.filter((id) => shown?.byId.has(id));
   const exact = induced(selectedIds, shown?.links ?? []);
   // an exact set also asks for its records that the overview leaves out (merged, retired or outside the scope)
-  const isolatedIds =
-    exactKey && picked?.key === selectionKey ? picks : selectedIds;
+  const isolatedIds = exactKey && picked?.key === selectionKey ? picks : selectedIds;
   const exactView = useQuery({
     queryKey: ["dialogue-map", owner, isolatedIds],
-    enabled:
-      isolated && isolatedIds.length > 0 && identity.data?.owner === true,
+    enabled: isolated && isolatedIds.length > 0 && identity.data?.owner === true,
     queryFn: async () =>
       data(
         await api.POST("/catalyst/dialogue/context", {
@@ -334,9 +301,7 @@ export function MemoryMap(props: MemoryMapProps) {
   const isolatedModel = useMemo(() => {
     if (!isolated || !graph.data) return null;
     const data = exactView.error ? undefined : exactView.data;
-    const degrees = new Map(
-      data?.nodes.map((n) => ["atm:" + n.atom, n.degree]),
-    );
+    const degrees = new Map(data?.nodes.map((n) => ["atm:" + n.atom, n.degree]));
     const links = data?.edges ?? [];
     const nodes = graph.data.nodes
       .filter((n) => degrees.has(n.ref))
@@ -367,26 +332,17 @@ export function MemoryMap(props: MemoryMapProps) {
       truncated: false,
     });
   }, [isolated, graph.data, exactView.data, exactView.error]);
-  const missing =
-    isolated && !exactView.error ? (exactView.data?.missing ?? 0) : 0;
+  const missing = isolated && !exactView.error ? (exactView.data?.missing ?? 0) : 0;
   // «Спросить» takes what is drawn: the isolated exact set, or the selection on the overview
-  const asked =
-    isolated && isolatedModel
-      ? isolatedModel.nodes.map((n) => n.id)
-      : selectedIds;
+  const asked = isolated && isolatedModel ? isolatedModel.nodes.map((n) => n.id) : selectedIds;
   const group = useMemo(() => {
     const g = props.group;
     if (!model || !g || g.state !== "active") return undefined;
-    const members = new Set(
-      [...g.members].filter((id) => model.byId.has(id) && !hidden.has(id)),
-    );
+    const members = new Set([...g.members].filter((id) => model.byId.has(id) && !hidden.has(id)));
     const links = new Set(
       model.links
         .filter(
-          (l) =>
-            members.has(l.source) &&
-            members.has(l.target) &&
-            g.links.has(linkKey(l.source, l.target)),
+          (l) => members.has(l.source) && members.has(l.target) && g.links.has(linkKey(l.source, l.target)),
         )
         .map((l) => linkKey(l.source, l.target)),
     );
@@ -423,37 +379,21 @@ export function MemoryMap(props: MemoryMapProps) {
     () =>
       mapBus.on((d) => {
         if (!model) return;
-        if (
-          !d.links.some(
-            (l) => model.byId.has(l.source) || model.byId.has(l.target),
-          )
-        )
-          return;
+        if (!d.links.some((l) => model.byId.has(l.source) || model.byId.has(l.target))) return;
         setExtra((x) => [...x, d]);
         select(d.node.id);
       }),
     [model, select],
   );
 
-  useEffect(
-    () =>
-      mapBus.onRetract((id) =>
-        setExtra((x) => x.filter((e) => e.node.id !== id)),
-      ),
-    [],
-  );
+  useEffect(() => mapBus.onRetract((id) => setExtra((x) => x.filter((e) => e.node.id !== id))), []);
 
   // ручка для e2e — только в сборке с моками или в сборке e2e службы (VITE_E2E_HANDLE)
   useEffect(() => {
-    if (
-      !(import.meta.env.VITE_MOCK || import.meta.env.VITE_E2E_HANDLE) ||
-      !model
-    )
-      return;
+    if (!(import.meta.env.VITE_MOCK || import.meta.env.VITE_E2E_HANDLE) || !model) return;
     (window as unknown as { __amemoMap?: object }).__amemoMap = {
       screen: (id: string) => canvas.current?.screen(id) ?? null,
-      positions: (ids: string[]) =>
-        Object.fromEntries(renderer.current?.positions(ids) ?? []),
+      positions: (ids: string[]) => Object.fromEntries(renderer.current?.positions(ids) ?? []),
       count: () => model.nodes.length,
       dim: () => [...dim],
       hidden: () => [...hidden],
@@ -462,30 +402,18 @@ export function MemoryMap(props: MemoryMapProps) {
         links: [...(group?.links ?? [])],
       }),
       emit: mapBus.emit,
-      world: (ids: string[]) =>
-        Object.fromEntries(renderer.current?.world(ids) ?? []),
+      world: (ids: string[]) => Object.fromEntries(renderer.current?.world(ids) ?? []),
       live: () => renderer.current?.live() ?? { running: false, scope: 0 },
     };
   }, [model, dim, hidden, group, renderer]);
 
-  const open = useCallback(
-    (id: string) => navigate(recordPath(id)),
-    [navigate],
-  );
+  const open = useCallback((id: string) => navigate(recordPath(id)), [navigate]);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (
-      !activeModel ||
-      e.target !== e.currentTarget ||
-      e.metaKey ||
-      e.ctrlKey ||
-      e.altKey
-    )
-      return;
+    if (!activeModel || e.target !== e.currentTarget || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.key.startsWith("Arrow")) {
       e.preventDefault();
-      const visible = (id: string | null | undefined) =>
-        id && activeModel.byId.has(id) ? id : null;
+      const visible = (id: string | null | undefined) => (id && activeModel.byId.has(id) ? id : null);
       const from =
         visible(selected) ??
         visible(activeModel.center) ??
@@ -496,9 +424,7 @@ export function MemoryMap(props: MemoryMapProps) {
       if (!visible(selected)) return select(from);
       // arrows follow only visible links: a hidden record is never reached from the keyboard
       const neighbours = new Set(
-        [...(activeModel.neighbours.get(from) ?? [])].filter(
-          (id) => !hidden.has(id),
-        ),
+        [...(activeModel.neighbours.get(from) ?? [])].filter((id) => !hidden.has(id)),
       );
       if (!neighbours.size || !renderer.current) return;
       const pos = renderer.current.positions([from, ...neighbours]);
@@ -513,11 +439,7 @@ export function MemoryMap(props: MemoryMapProps) {
     } else if (e.key === "Escape") {
       if (full) setFull(false);
       else select(null);
-    } else if (
-      e.code === "Digit1" ||
-      e.code === "Digit2" ||
-      e.code === "Digit3"
-    ) {
+    } else if (e.code === "Digit1" || e.code === "Digit2" || e.code === "Digit3") {
       setDepth(Number(e.code.slice(-1)));
     } else if (e.code === "KeyN" && selected) {
       e.preventDefault();
@@ -547,11 +469,7 @@ export function MemoryMap(props: MemoryMapProps) {
   ]);
 
   const body = graph.isPending ? (
-    <div
-      className="memory-map__skeleton"
-      role="status"
-      aria-label={t("region.loading")}
-    />
+    <div className="memory-map__skeleton" role="status" aria-label={t("region.loading")} />
   ) : graph.isError ? (
     <div className="memory-map__msg">
       <RegionState
@@ -567,11 +485,7 @@ export function MemoryMap(props: MemoryMapProps) {
       {three ? (
         <Map3D
           ref={canvas3D}
-          initialCamera={
-            view === props.initialView && view.mode === "3d"
-              ? view.camera
-              : undefined
-          }
+          initialCamera={view === props.initialView && view.mode === "3d" ? view.camera : undefined}
           model={isolatedModel ?? model}
           selected={selected}
           dim={dim}
@@ -586,11 +500,7 @@ export function MemoryMap(props: MemoryMapProps) {
       ) : (
         <MapCanvas
           ref={canvas}
-          initialCamera={
-            view === props.initialView && view.mode === "2d"
-              ? view.camera
-              : undefined
-          }
+          initialCamera={view === props.initialView && view.mode === "2d" ? view.camera : undefined}
           model={isolatedModel ?? model}
           selected={selected}
           dim={dim}
@@ -667,35 +577,23 @@ export function MemoryMap(props: MemoryMapProps) {
           )}
           {identity.data?.owner && (selectedIds.length > 0 || isolated) && (
             <>
-              <button
-                type="button"
-                aria-pressed={isolated}
-                onClick={() => setIsolated(!isolated)}
-              >
+              <button type="button" aria-pressed={isolated} onClick={() => setIsolated(!isolated)}>
                 {t("map.depth")} 0
               </button>
               {asked.length > 0 && (
                 <button
                   type="button"
                   disabled={ask.isPending}
-                  onClick={() =>
-                    ask.mutate(isolated && isolatedModel ? asked : exact.ids)
-                  }
+                  onClick={() => ask.mutate(isolated && isolatedModel ? asked : exact.ids)}
                 >
                   {t("dialogue.ask")} ({asked.length})
                 </button>
               )}
             </>
           )}
-          {isolated && missing > 0 && (
-            <span role="status">
-              {t("map.exact_missing", { count: missing })}
-            </span>
-          )}
+          {isolated && missing > 0 && <span role="status">{t("map.exact_missing", { count: missing })}</span>}
           {(ask.error || (isolated && exactView.error)) && (
-            <span role="alert">
-              {errorText(ask.error ?? exactView.error, t("chat.offline"))}
-            </span>
+            <span role="alert">{errorText(ask.error ?? exactView.error, t("chat.offline"))}</span>
           )}
           {(props.centerRef || props.showDepth) && (
             <ToggleButtonGroup
@@ -711,11 +609,7 @@ export function MemoryMap(props: MemoryMapProps) {
               className="memory-map__depth"
             >
               {["1", "2", "3"].map((d, i) => (
-                <ToggleButton
-                  key={d}
-                  id={d}
-                  aria-label={`${t("map.depth")} ${d}`}
-                >
+                <ToggleButton key={d} id={d} aria-label={`${t("map.depth")} ${d}`}>
                   {i > 0 && <ToggleButtonGroup.Separator />}
                   {d}
                 </ToggleButton>
@@ -754,12 +648,7 @@ export function MemoryMap(props: MemoryMapProps) {
             <Icon name={full ? "cross" : "external"} />
           </Button>
         </div>
-        {props.group && (
-          <MoleculeBadge
-            highlight={props.group}
-            shown={group?.members.size ?? 0}
-          />
-        )}
+        {props.group && <MoleculeBadge highlight={props.group} shown={group?.members.size ?? 0} />}
         {activeModel?.truncated && (
           <p id={partialNoteId} className="memory-map__note">
             {t("map.truncated", {

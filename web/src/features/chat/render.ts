@@ -17,10 +17,7 @@ export type Options = {
 };
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const REFS = new RegExp(
-  `\\[(\\d{1,2})\\]|\\b((?:atm|ent|obj):${UUID})\\b`,
-  "gi",
-);
+const REFS = new RegExp(`\\[(\\d{1,2})\\]|\\b((?:atm|ent|obj):${UUID})\\b`, "gi");
 const SKIP = "a, code, pre, button";
 
 // подряд идущие ссылки «[1], [2], [3]» — список записей: он показывается стопкой карточек, а метки из текста
@@ -40,11 +37,7 @@ export function listed(text: string): number[] {
 
 /** Номера всех процитированных записей (с нуля), в порядке первого упоминания. */
 export function citedAll(text: string): number[] {
-  return [
-    ...new Set(
-      [...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]) - 1),
-    ),
-  ];
+  return [...new Set([...text.matchAll(/\[(\d{1,2})\]/g)].map((m) => Number(m[1]) - 1))];
 }
 
 let md: InstanceType<typeof MarkdownIt> | null = null;
@@ -62,8 +55,7 @@ function parser() {
   it.renderer.rules.table_close = () => "</table></div>\n";
   it.renderer.rules.hr = () => "";
   // картинки из ответа модели не загружаются: остаётся их подпись
-  it.renderer.rules.image = (tokens, i) =>
-    it.utils.escapeHtml(tokens[i]?.content ?? "");
+  it.renderer.rules.image = (tokens, i) => it.utils.escapeHtml(tokens[i]?.content ?? "");
   md = it;
   return it;
 }
@@ -71,10 +63,7 @@ function parser() {
 function textNodes(root: Node) {
   const nodes: Text[] = [];
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) =>
-      n.parentElement?.closest(SKIP)
-        ? NodeFilter.FILTER_REJECT
-        : NodeFilter.FILTER_ACCEPT,
+    acceptNode: (n) => (n.parentElement?.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n as Text);
   return nodes;
@@ -102,14 +91,10 @@ function references(root: DocumentFragment, o: Options) {
       if (m[1]) {
         // [n] без такой записи не показывается текстом: метка просто убирается
         const source = o.sources[Number(m[1]) - 1];
-        el = source
-          ? chip(source.ref, source.label, o)
-          : document.createElement("span");
+        el = source ? chip(source.ref, source.label, o) : document.createElement("span");
       } else if (m[2]) {
         const ref = m[2].toLowerCase();
-        const known = o.sources.find(
-          (s) => s.ref === ref || s.ref === ref.replace(/^ent:/, "atm:"),
-        );
+        const known = o.sources.find((s) => s.ref === ref || s.ref === ref.replace(/^ent:/, "atm:"));
         el = chip(ref, known?.label ?? null, o);
       }
       if (!el) continue;
@@ -126,13 +111,8 @@ const quote = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function marks(root: DocumentFragment, terms: Term[]) {
   for (const term of terms) {
-    const forms = [...term.forms]
-      .sort((a, b) => b.length - a.length)
-      .map(quote);
-    const re = new RegExp(
-      `(?<![\\p{L}\\p{N}_])(?:${forms.join("|")})(?![\\p{L}\\p{N}_])`,
-      "iu",
-    );
+    const forms = [...term.forms].sort((a, b) => b.length - a.length).map(quote);
+    const re = new RegExp(`(?<![\\p{L}\\p{N}_])(?:${forms.join("|")})(?![\\p{L}\\p{N}_])`, "iu");
     for (const node of textNodes(root)) {
       const m = node.data.match(re);
       if (!m || m.index == null) continue;

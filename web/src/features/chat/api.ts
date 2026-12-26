@@ -23,11 +23,7 @@ const clientNames: Record<string, string> = {
 export const clientName = (client: string) => clientNames[client] ?? client;
 
 export function useConnections() {
-  const identity = useSyncExternalStore(
-    auth.subscribe,
-    auth.generation,
-    auth.generation,
-  );
+  const identity = useSyncExternalStore(auth.subscribe, auth.generation, auth.generation);
   const session = useQuery(q.session());
   const scope = [session.data?.base, identity];
   const key = ["chat-agents", ...scope];
@@ -41,14 +37,9 @@ export function useConnections() {
     refetchInterval: (q) =>
       busy
         ? 500
-        : [
-              "working",
-              "searching",
-              "statistics",
-              "organizing",
-              "reviewing",
-              "answering",
-            ].includes(q.state.data?.activity?.state ?? "")
+        : ["working", "searching", "statistics", "organizing", "reviewing", "answering"].includes(
+              q.state.data?.activity?.state ?? "",
+            )
           ? 1_500
           : 10_000,
   });
@@ -66,10 +57,7 @@ export function useThreads(slot: ChatSlot, scope: unknown[], enabled: boolean) {
   const key = ["chat-threads", ...scope, slot];
   const query = useQuery({
     queryKey: key,
-    queryFn: async () =>
-      data(
-        await api.GET("/chat/threads/{slot}", { params: { path: { slot } } }),
-      ),
+    queryFn: async () => data(await api.GET("/chat/threads/{slot}", { params: { path: { slot } } })),
     enabled,
     retry: false,
   });

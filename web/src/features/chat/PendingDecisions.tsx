@@ -7,13 +7,7 @@ import { ResourceDecision } from "./ResourceDecision";
 /** Decisions of jobs that wait for the person, in the chat that the crystal opens: not only in Settings. A deep
  *  revision answers in its report, and the open conversation answers its own jobs, so both are left out. The list
  *  shares the crystal's request (same key), so it costs no extra poll. */
-export function PendingDecisions({
-  scope,
-  thread,
-}: {
-  scope: unknown[];
-  thread: string | null;
-}) {
+export function PendingDecisions({ scope, thread }: { scope: unknown[]; thread: string | null }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const key = [CRYSTAL_JOBS, ...scope];
@@ -23,8 +17,7 @@ export function PendingDecisions({
     retry: false,
   });
   const jobs = (pending.data?.jobs ?? []).filter(
-    (job) =>
-      job.intent !== "deep_revision" && (!thread || job.thread !== thread),
+    (job) => job.intent !== "deep_revision" && (!thread || job.thread !== thread),
   );
   if (!jobs.length) return null;
   return (
@@ -36,9 +29,7 @@ export function PendingDecisions({
             job={job}
             title={[
               // a command («/research») is no title: the job's kind names it
-              (job.message && !job.message.startsWith("/")
-                ? job.message
-                : null) ||
+              (job.message && !job.message.startsWith("/") ? job.message : null) ||
                 t(`dialogue.job_kind.${job.intent}`, {
                   defaultValue: t("dialogue.job_kind.chat"),
                 }),
