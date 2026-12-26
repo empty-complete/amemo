@@ -62,6 +62,13 @@ def test_the_number_of_waiting_requests_comes_with_the_exchange_and_nothing_else
     assert "asks" not in conn.kept
 
 
+def test_an_answer_names_only_the_known_ways_before_it_touches_the_base():
+    for body in ({"accept": True, "as": "boss"}, {"accept": "yes"}, {"accept": True, "role": "owner"}):
+        with pytest.raises(asks.AskError) as e:
+            asks.answer(None, "0193b7c2-0000-7000-8000-00000000f00a", body, actor=None)
+        assert e.value.code == "bad_request", body
+
+
 def test_a_code_made_here_leaves_only_as_its_hash():
     code, hashed = asks.new_code()
     assert len(code) >= 43 and hashed == team.digest(code) and code not in hashed
@@ -248,3 +255,63 @@ def test_a_lost_answer_keeps_the_code_and_the_next_press_sends_the_same_hash(kb,
     asks.mine_ask(kb, link, agent="person:test", name="Вера")
     assert len(hashes) == 2 and hashes[0] == hashes[1]
     assert kb.execute("SELECT count(*) FROM asked").fetchone()[0] == 1
+
+
+# --- a refused join of a known id waits as a request (net-14 screens, item 4) ---
+
+def _author(kb, name="Ольга") -> uuid.UUID:
+    """A uid the server knows only as an author (a row in person without an agent)."""
+    from amemo import ids
+    uid = ids.uuid7()
+    kb.execute("INSERT INTO person (uid, name) VALUES (%s, %s)", (uid, name))
+    return uid
+
+
+def test_a_refused_join_of_an_author_waits_and_this_is_the_author_lets_the_same_code_in(kb, server):
+    olga = _author(kb)
+    code = team.invite(kb, role="member", actor=server["admin"])["code"]
+    with pytest.raises(team.TeamError) as e:
+        team.join(kb, code, name="Ольга", uid=str(olga))
+    assert e.value.extra == {"reason": "known", "asked": True}
+    (row,) = asks.listing(kb)["asks"]
+    assert row["uid"] == str(olga) and row["known"] == "author" and row["proven"] is False
+    assert row["link"] is None and row["invited_at"] is not None and row["records"] == 0
+    with pytest.raises(asks.AskError):                          # a known id is not accepted as a stranger
+        asks.answer(kb, row["id"], {"accept": True}, actor=server["admin"])
+    asks.answer(kb, row["id"], {"accept": True, "as": "author"}, actor=server["admin"])
+    assert asks.look(kb, team.digest(code))["state"] == "yes"
+    came = team.join(kb, code, name="Ольга", uid=str(olga))
+    assert came["member"]["uid"] == str(olga) and came["member"]["role"] == "member"
+
+
+def test_a_declined_refusal_does_not_come_back_by_itself(kb, server):
+    olga = _author(kb)
+    code = team.invite(kb, role="reader", actor=server["admin"])["code"]
+    with pytest.raises(team.TeamError):
+        team.join(kb, code, name="Ольга", uid=str(olga))
+    asks.answer(kb, asks.listing(kb)["asks"][0]["id"], {"accept": False}, actor=server["admin"])
+    with pytest.raises(team.TeamError) as e:
+        team.join(kb, code, name="Ольга", uid=str(olga))
+    assert e.value.extra == {"reason": "known"} and asks.listing(kb)["asks"] == []
+
+
+def test_a_removed_member_is_readmitted_from_the_request(kb, server):
+    boris = team.join(kb, team.invite(kb, role="member", actor=server["admin"])["code"], name="Boris")
+    uid = boris["member"]["uid"]
+    team.remove(kb, uuid.UUID(uid), actor=server["admin"])
+    code = team.invite(kb, role="reader", actor=server["admin"])["code"]
+    with pytest.raises(team.TeamError):
+        team.join(kb, code, name="Boris", uid=uid)
+    (row,) = asks.listing(kb)["asks"]
+    assert row["known"] == "removed" and row["removed_at"] is not None
+    asks.answer(kb, row["id"], {"accept": True, "as": "readmit"}, actor=server["admin"])
+    assert team.join(kb, code, name="Boris", uid=uid)["member"]["uid"] == uid
+
+
+def test_the_code_spent_by_another_closes_the_waiting_refusal(kb, server):
+    olga = _author(kb)
+    code = team.invite(kb, role="reader", actor=server["admin"])["code"]
+    with pytest.raises(team.TeamError):
+        team.join(kb, code, name="Mallory", uid=str(olga))
+    team.join(kb, code, name="Vera")
+    assert asks.listing(kb)["asks"] == [] and asks.look(kb, team.digest(code))["state"] == "closed"

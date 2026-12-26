@@ -237,7 +237,8 @@
       "key_refused": "A link from the administrator is needed.",
       "restored": "The server was restored and waits for the administrator.",
       "address_link": "Paste the link again.",
-      "address_file": "Open the file again."
+      "address_file": "Open the file again.",
+      "identity_taken_asked": "Your request waits for the administrator."
     },
     "link": "Link",
     "from_browser": "Server: {{host}}",
@@ -332,7 +333,13 @@
       "decline": "Decline",
       "by_link": "by the link “{{label}}”",
       "calls": "Calls themselves: {{name}}",
-      "no_addresses": "The server does not see addresses"
+      "no_addresses": "The server does not see addresses",
+      "by_invite": "by the invitation of {{date}}",
+      "claims": "Claims to be the author of {{count}} records",
+      "author": "{{name}} · author of {{count}} records",
+      "removed": "{{name}} · access closed on {{date}}",
+      "is_author": "This is the author",
+      "readmit": "Readmit"
     },
     "ask_invite": "Ask for an invitation"
   }

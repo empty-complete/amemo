@@ -126,18 +126,63 @@ def withdraw(conn: psycopg.Connection, code_hash) -> None:
 
 
 def listing(conn: psycopg.Connection) -> dict:
-    """«Заявки» of an administrator: the waiting ones, oldest first, with the label of their link."""
+    """«Заявки» of an administrator: the waiting ones, oldest first, with the label of their link or the date of the
+    invitation a refused join came with. A request that names a uid the server knows says what the server knows of it:
+    known author (with the number of records) or removed (with the date); nothing of it is proved by the request."""
     rows = conn.execute(
-        "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL FROM access_ask a "
-        "LEFT JOIN about_link l ON l.id = a.link WHERE a.state = 'waiting' AND a.expires_at > now() "
-        "ORDER BY a.created_at, a.id").fetchall()
-    return {"asks": [{"id": str(i), "name": n, "note": note, "created_at": at.isoformat(), "link": label,
-                      "no_address": hidden} for i, n, note, at, label, hidden in rows]}
+        "SELECT a.id, a.name, a.note, a.created_at, l.label, a.address IS NULL, a.uid, i.created_at FROM access_ask a "
+        "LEFT JOIN about_link l ON l.id = a.link LEFT JOIN invitation i ON a.link IS NULL AND i.hash = a.code_hash "
+        "WHERE a.state = 'waiting' AND a.expires_at > now() ORDER BY a.created_at, a.id").fetchall()
+    out = []
+    for i, n, note, at, label, hidden, uid, invited in rows:
+        item = {"id": str(i), "name": n, "note": note, "created_at": at.isoformat(), "link": label,
+                "no_address": hidden, "invited_at": invited.isoformat() if invited else None}
+        if uid is not None:
+            item.update(_known(conn, uid))
+        out.append(item)
+    return {"asks": out}
+
+
+def _known(conn, uid) -> dict:
+    """What the server knows of the uid of a request: removed (the date) or an author (the number of records)."""
+    removed = conn.execute("SELECT removed_at FROM member WHERE person = %s AND removed_at IS NOT NULL", (uid,)
+                           ).fetchone()
+    return {"uid": str(uid), "known": "removed" if removed else "author", "records": team._authored(conn, uid),
+            "removed_at": removed[0].isoformat() if removed else None, "proven": False}
+
+
+def from_refusal(conn: psycopg.Connection, code_hash: str, uid, name) -> bool:
+    """A join refused for a uid the server knows (an author, a removed member) waits as a request: the link is empty,
+    the hash is the one of the invitation, whose code the asker keeps (spec «Доступ», «Заявки», the second road). An
+    accepted request without a uid comes back to waiting with it. A declined or closed one stays so: False, and the
+    refusal keeps its old line."""
+    try:
+        name = _text(name, "name", NAME_MAX, required=True)
+    except AskError:
+        name = str(uid)[:8]
+    with conn.transaction():
+        team._lock(conn)
+        row = conn.execute("SELECT state, uid FROM access_ask WHERE code_hash = %s FOR UPDATE", (code_hash,)).fetchone()
+        if row is not None:
+            if row[0] == "waiting":
+                return row[1] is None or row[1] == uid
+            if row[0] == "yes" and row[1] is None:
+                conn.execute("UPDATE access_ask SET state = 'waiting', uid = %s, answered_at = NULL, answered_by = NULL, "
+                             "expires_at = greatest(expires_at, now() + %s) WHERE code_hash = %s",
+                             (uid, timedelta(days=DAYS), code_hash))
+                return True
+            return False
+        if waiting_count(conn) >= limits.ASKS:
+            return False
+        conn.execute("INSERT INTO access_ask (id, code_hash, link, name, uid, expires_at) VALUES (%s, %s, NULL, %s, %s, "
+                     "now() + %s)", (uuid7(), code_hash, name, uid, timedelta(days=DAYS)))
+    return True
 
 
 def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> dict:
     """«Принять» (with a role, reader by default) or «Отклонить». Accepting writes an invitation with the hash of the
-    request for 30 days; the asker's own amemo then joins with its code."""
+    request for 30 days; the asker's own amemo then joins with its code. A request that names a known uid is accepted
+    only as {as: author} («Это автор») or {as: readmit} («Вернуть»): the invitation is then for that uid alone."""
     body = body if isinstance(body, dict) else {}
     try:
         aid = uuid.UUID(str(ask_id))
@@ -149,23 +194,37 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
     role = body.get("role") or "reader"
     if role not in ROLES:
         raise AskError("role: reader, member or admin", code="bad_request")
+    as_ = body.get("as")
+    if as_ not in (None, "author", "readmit"):
+        raise AskError("as: author or readmit", code="bad_request")
     with conn.transaction():
         team._lock(conn)
-        row = conn.execute("SELECT code_hash FROM access_ask WHERE id = %s AND state = 'waiting' AND expires_at > now() "
-                           "FOR UPDATE", (aid,)).fetchone()
+        row = conn.execute("SELECT code_hash, uid FROM access_ask WHERE id = %s AND state = 'waiting' "
+                           "AND expires_at > now() FOR UPDATE", (aid,)).fetchone()
         if row is None:
             raise _gone()
+        code_hash, uid = row
+        if accept and (uid is None) != (as_ is None):
+            raise AskError("a request of a known id is answered with as: author or readmit; another one without it",
+                           code="bad_request")
         invitation = None
         if accept:
-            invitation = uuid7()
-            conn.execute("INSERT INTO invitation (id, hash, role, created_by, expires_at, ask) "
-                         "VALUES (%s, %s, %s, %s, now() + %s, %s)",
-                         (invitation, row[0], role, actor, timedelta(days=DAYS), aid))
+            held = conn.execute("SELECT id, role FROM invitation WHERE hash = %s", (code_hash,)).fetchone()
+            if held is not None:                      # a refused join: its invitation now lets this uid in
+                invitation, role = held
+                conn.execute("UPDATE invitation SET author = %s, ask = %s, expires_at = greatest(expires_at, now() "
+                             "+ %s) WHERE id = %s", (uid, aid, timedelta(days=DAYS), invitation))
+            else:
+                invitation = uuid7()
+                conn.execute("INSERT INTO invitation (id, hash, role, created_by, expires_at, ask, author) "
+                             "VALUES (%s, %s, %s, %s, now() + %s, %s, %s)",
+                             (invitation, code_hash, role, actor, timedelta(days=DAYS), aid, uid))
         conn.execute("UPDATE access_ask SET state = %s, role = %s, answered_at = now(), answered_by = %s, "
                      "invitation = %s, proof = NULL WHERE id = %s",
                      ("yes" if accept else "no", role if accept else None, actor, invitation, aid))
         team._log(conn, "ask_answer", actor=actor, address=address,
-                  detail={"ask": str(aid), "accept": accept, **({"role": role} if accept else {})})
+                  detail={"ask": str(aid), "accept": accept, **({"role": role} if accept else {}),
+                          **({"as": as_} if accept and as_ else {})})
     return {"id": str(aid), "state": "yes" if accept else "no", **({"role": role} if accept else {})}
 
 
@@ -256,6 +315,19 @@ def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None
             conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
         raise
     return _view(conn.execute(f"SELECT {COLUMNS} FROM asked WHERE id = %s", (aid,)).fetchone())
+
+
+def mine_refused(conn: psycopg.Connection, *, url: str, crystal, name, code: str) -> None:
+    """The server keeps a refused join as a request (409 identity_taken with asked): the row with the code of the
+    invitation, so the answer is asked like any request and «Подключить» joins with the same code."""
+    held = conn.execute("SELECT id FROM asked WHERE code = %s", (code,)).fetchone()
+    if held is not None:
+        conn.execute("UPDATE asked SET state = 'waiting', role = NULL, next_at = now() + interval '5 minutes' "
+                     "WHERE id = %s", (held[0],))
+        return
+    conn.execute("INSERT INTO asked (id, url, crystal, name, link, code, next_at) VALUES "
+                 "(%s, %s, %s, %s, NULL, %s, now() + interval '5 minutes')",
+                 (uuid7(), url, uuid.UUID(str(crystal)) if crystal else None, name, code))
 
 
 def _check(conn, aid, url, code, created, now) -> str:

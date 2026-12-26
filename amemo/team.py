@@ -590,6 +590,9 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             before = result.pop("as_author_name", None)
             readmitted = result.pop("readmitted", None)
             conn.execute("UPDATE invitation SET used_at = now(), used_by = %s WHERE id = %s", (person, iid))
+            # a refused join of another uid waited by this code (net-14): the code is spent, the request closes
+            conn.execute("UPDATE access_ask SET state = 'closed', answered_at = now(), proof = NULL "
+                         "WHERE code_hash = %s AND state = 'waiting'", (wanted,))
             conn.execute("UPDATE access_token SET invitation = %s WHERE id = %s", (iid, result["token_id"]))
             detail = {"invitation": str(iid), "token": result["token_id"], "device": device}
             if authored is not None:                  # «вошёл как автор N перенесённых записей, раньше: Ольга»
@@ -604,6 +607,10 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     except TeamError as e:
         if e.code == "invitation_invalid" and log_refused:     # служба пишет отказы сама, сводкой (access)
             log_refusal(conn, "join_refused", address=address)
+        if e.code == "identity_taken" and e.extra.get("reason") == "known" and getattr(e, "person", None):
+            from . import asks                      # net-14: the refusal waits for the administrator as a request
+            if asks.from_refusal(conn, wanted, e.person, name):
+                e.extra["asked"] = True
         raise
     return {**result, "crystal": crystal(conn)}
 
@@ -862,8 +869,10 @@ def _taken(person, reason: str) -> TeamError:
     или человек сервера, которого это приглашение не впускает. Числа записей и прежнего имени в отказе нет."""
     then = ("another computer of a member joins with a device invitation" if reason == "member" else
             "an administrator makes an invitation for this id (Who) or readmits a removed member")
-    return TeamError(f"the id {person} is already known in this crystal: {then} (docs/team-server.md, Invitations)",
-                     code="identity_taken", extra={"reason": reason})
+    e = TeamError(f"the id {person} is already known in this crystal: {then} (docs/team-server.md, Invitations)",
+                  code="identity_taken", extra={"reason": reason})
+    e.person = person                                 # not in the answer: join() turns the refusal into a request
+    return e
 
 
 def _admits(conn, invitation, created_by, person: uuid.UUID, *, removed: bool = False) -> bool:

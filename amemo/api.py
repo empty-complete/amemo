@@ -2102,8 +2102,15 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     # the window showed «Вы там: …» for a device invitation of another id: pressing «Подключить» is the yes — for that
     # uid only (member); a fresh check that names another one is refused before the code is spent
     named = seen["member"].get("uid") if isinstance(seen.get("member"), dict) else None
-    made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt, person_name=name,
-                      adopt=isinstance(member, str) and member == named)
+    try:
+        made = remote.add(conn, url, code, agent=agent, previewed=seen, moved=moved, rebuilt=rebuilt,
+                          person_name=name, adopt=isinstance(member, str) and member == named)
+    except remote.RemoteError as e:
+        if e.code == "identity_taken" and e.extra.get("asked") is True:     # net-14: kept here as a request
+            from . import asks
+            asks.mine_refused(conn, url=url, crystal=seen["crystal"].get("id"), name=seen["crystal"].get("name"),
+                              code=code)
+        raise
     if keep == "brief":
         # the flags hold the choice from the start: an unfinished connection is never copied by the background (far-5).
         # complete = false tells «кратко» from a connection of 0.1.0a18, whose row got sync = false from the update
