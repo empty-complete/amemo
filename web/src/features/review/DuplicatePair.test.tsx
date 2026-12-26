@@ -40,3 +40,25 @@ test("пара рядом: какая остаётся, тексты обеих,
   expect(pair).toHaveTextContent("Совпадает: название");
   expect(pair).toHaveTextContent("Различается: описание");
 });
+
+test("пара карточек с файлами: страницы каждого, другой файл и первая разная страница", async () => {
+  const older = view("atm:019a0000-0000-7000-8000-000000000001", "ГОСТ 2012.");
+  const newer = view("atm:019a0000-0000-7000-8000-000000000002", "ГОСТ 2019.");
+  await renderWithApp(
+    <DuplicatePair
+      pair={{
+        other: older,
+        rule: "same_name",
+        same: ["label"],
+        differs: [],
+        proposal: null,
+        files: { pages: [14, 16], differ: 3, other_file: true },
+      }}
+      record={newer}
+    />,
+  );
+  const pair = await screen.findByRole("region", { name: "Дубликат" });
+  expect(within(pair).getByText("Остаётся").closest("section")).toHaveTextContent("14 с.");
+  expect(within(pair).getByText("Станет заменённой").closest("section")).toHaveTextContent("16 с.");
+  expect(pair).toHaveTextContent("Другой файл той же работы · Отличие с с. 3");
+});

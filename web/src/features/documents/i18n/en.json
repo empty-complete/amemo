@@ -242,7 +242,9 @@
       "do": {
         "edition": "Another edition"
       },
-      "edition_done": "Two editions of one work."
+      "edition_done": "Two editions of one work.",
+      "pages": "{{n}} pp.",
+      "differ": "They differ from p. {{n}}"
     },
     "request": {
       "title": "File requests",

@@ -10686,6 +10686,15 @@ export interface components {
             /** @description Fields that differ */
             differs: string[];
             proposal?: components["schemas"]["MergeProposal"] | null;
+            /** @description Two document cards with files: how the files differ, from the text already read (lit-21) */
+            files?: {
+                /** @description Pages of the file of the other card, then of this one */
+                pages: (number | null)[];
+                /** @description The first page where the texts differ */
+                differ: number | null;
+                /** @description Another file of the same work: the texts are not equal */
+                other_file: boolean;
+            };
         };
         MergeResult: {
             /** @description Merge id: POST /merges/{id}/undo */
