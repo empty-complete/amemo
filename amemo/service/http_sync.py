@@ -162,6 +162,28 @@ async def sync_upload(request: Request) -> JSONResponse:
     return JSONResponse({"digest": digest, "stored": True})
 
 
+async def sync_take_back(request: Request) -> JSONResponse:
+    """«Забрать файл» (lit-31): отправитель или администратор; только человек (access.HTTP: Rule.person)."""
+    principal = _team(request)
+    digest = request.path_params["digest"]
+    if not DIGEST.fullmatch(digest):
+        raise problems.Problem(400, "bad_request", "digest: sha256:<64 hex> is required")
+    store = request.app.state.store
+    return JSONResponse(await _sync_call(request, lambda conn: sync_docs.take_back(
+        conn, store, digest, person=principal.person, role=principal.role)))
+
+
+async def crystal_take_back(request: Request) -> JSONResponse:
+    """«Забрать файл» из своего amemo (lit-31): запрос уходит серверу облачного кристалла от имени человека."""
+    session.person_only(request, "taking a file back from a cloud crystal")
+    digest = request.path_params["digest"]
+    if not DIGEST.fullmatch(digest):
+        raise problems.Problem(400, "bad_request", "digest: sha256:<64 hex> is required")
+    store = request.app.state.store
+    return JSONResponse(await _call(request, lambda conn: api.crystal_take_back(
+        conn, request.path_params["id"], digest, store=store)))
+
+
 async def sync_push(request: Request) -> JSONResponse:
     principal = _team(request)
     chunks, size = [], 0
@@ -205,7 +227,7 @@ async def crystal_publish(request: Request) -> JSONResponse:
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish(
         conn, request.path_params["id"], agent=request.state.agent, refs=body.get("refs"),
         with_links=body.get("with_links", False), digest=body.get("digest"), store=store,
-        mark=body.get("mark", True))))
+        mark=body.get("mark", True), files=body.get("files"))))
 
 
 async def personal_copy(request: Request) -> JSONResponse:
@@ -327,7 +349,7 @@ async def crystal_publish_preview(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_publish_preview(
-        conn, request.path_params["id"], refs=body.get("refs"))))
+        conn, request.path_params["id"], refs=body.get("refs"), files=body.get("files"))))
 
 
 def _team_proxy(path: str):
@@ -382,6 +404,8 @@ ROUTES = [
     Route(f"{API}/sync/changes", sync_changes, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_object, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_upload, methods=["PUT"]),
+    Route(f"{API}/sync/objects/{{digest}}", sync_take_back, methods=["DELETE"]),
+    Route(f"{API}/crystals/{{id}}/files/{{digest}}", crystal_take_back, methods=["DELETE"]),
     Route(f"{API}/sync/push", sync_push, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/sync", crystal_sync, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/publish", crystal_publish, methods=["POST"]),

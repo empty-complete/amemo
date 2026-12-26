@@ -1821,7 +1821,8 @@
       "other_address": "The statement names another address.",
       "clock": "Check the computer clock.",
       "not_own": "This is not your key.",
-      "export_changed": "The file was changed elsewhere."
+      "export_changed": "The file was changed elsewhere.",
+      "not_yours": "Only the person who sent the file or an administrator can take it back."
     }
   },
   "roles": {

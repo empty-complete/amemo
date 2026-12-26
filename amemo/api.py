@@ -2171,13 +2171,28 @@ def crystal_sync_records(conn: psycopg.Connection, crystal_id) -> dict:
     return {"records": sync.record_states(conn, _remote_of(conn, crystal_id).crystal)}
 
 
-def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs) -> dict:
-    """Что тянет за собой публикация (sync.publish_preview), без изменений."""
+def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs, files=None) -> dict:
+    """Что тянет за собой публикация (sync.publish_preview), без изменений. files — галочки «Отправить файл»
+    (lit-31): {отпечаток: да или нет}."""
     from . import sync
 
     if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
-    return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs])
+    _files_choice(files)
+    return sync.publish_preview(conn, _remote_of(conn, crystal_id).name, [_ref(r, "refs") for r in refs],
+                                files=files)
+
+
+def crystal_take_back(conn: psycopg.Connection, crystal_id, digest: str, *, store: ObjectStore | None = None) -> dict:
+    """«Забрать файл» (sync.take_back): байты уходят с сервера облачного кристалла."""
+    from . import sync
+    return sync.take_back(conn, _remote_of(conn, crystal_id).name, digest, store=store)
+
+
+def _files_choice(files) -> None:
+    if files is not None and (not isinstance(files, dict) or not all(
+            isinstance(k, str) and isinstance(v, bool) for k, v in files.items())):
+        raise BadRequest("files: {sha256:<64 hex>: true or false}")
 
 
 TEAM_PATHS_BASE = {("GET", "members"), ("PATCH", "members/"), ("DELETE", "members/"), ("GET", "invitations"),
@@ -2343,7 +2358,7 @@ def about_neighbour_look(conn: psycopg.Connection, crystal_id, neighbour_id, *, 
 
 
 def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, with_links=False,
-                    digest=None, store: ObjectStore | None = None, mark=True) -> dict:
+                    digest=None, store: ObjectStore | None = None, mark=True, files=None) -> dict:
     """Опубликовать личные записи в подключённый командный кристалл (sync.publish): только человек — агент не
     публикует сам, а показывает список и спрашивает. digest предпросмотра обязателен."""
     from . import sync
@@ -2357,12 +2372,13 @@ def crystal_publish(conn: psycopg.Connection, crystal_id, *, agent: str, refs, w
         raise BadRequest("digest: the digest of the publish preview (a string)")
     if not isinstance(mark, bool):
         raise BadRequest("mark: true or false")
+    _files_choice(files)
     # a missing digest is refused by sync.publish (409 version_moved): the click carries what the person saw
     remote = sync.by_crystal(conn, _crystal(conn, crystal_id))
     if remote is None:
         raise BadRequest("this crystal is not connected to a team server")
     return sync.publish(conn, remote.name, [_ref(r, "refs") for r in refs], with_links=with_links, agent=agent,
-                        digest=digest, store=store, mark=mark)
+                        digest=digest, store=store, mark=mark, files=files)
 
 
 # ключ уникален в кристалле: у копии свой (спецификация синхронизации, «Ключ записи»); confidence заполняет только

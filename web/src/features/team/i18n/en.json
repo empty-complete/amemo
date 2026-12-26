@@ -268,8 +268,10 @@
       "taken": "Updated: {{count}}.",
       "do": {
         "send": "Send",
-        "update": "Update"
-      }
+        "update": "Update",
+        "send_file": "Send file"
+      },
+      "files": "Files"
     },
     "ids": {
       "title": "New ids",

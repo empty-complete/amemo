@@ -5427,6 +5427,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/crystals/{id}/files/{digest}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** «Забрать файл» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server */
+        delete: operations["takeBackCrystalFile"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/crystals/{id}/publish": {
         parameters: {
             query?: never;
@@ -6094,7 +6114,8 @@ export interface paths {
         /** Team server: a file for a later push, checked against its digest; no object is created until a push cites it. Member */
         put: operations["putSyncObject"];
         post?: never;
-        delete?: never;
+        /** Team server: «Забрать файл» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person */
+        delete: operations["takeBackSyncObject"];
         options?: never;
         head?: never;
         patch?: never;
@@ -9333,6 +9354,8 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
+            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents */
+            server_files?: boolean;
             /** @description Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave */
             already_there?: {
                 ref: string;
@@ -9361,8 +9384,10 @@ export interface components {
                 url: string | null;
                 /** Format: date-time */
                 retrieved_at: string | null;
-                /** @description lit-29: whether the bytes of the file leave; until the box of lit-31, true */
+                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить файл», off by default, when the server takes a file without bytes; an older server and pictures of notes — true */
                 send?: boolean;
+                /** @description The cited versions of the file: the tick names the file by them in files of the preview and the publishing */
+                digests?: string[];
             }[];
             /** @description The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest */
             links: {
@@ -22703,6 +22728,33 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    takeBackCrystalFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        digest: string;
+                        taken: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     publishToCrystal: {
         parameters: {
             query?: never;
@@ -22718,6 +22770,10 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
+                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    files?: {
+                        [key: string]: boolean;
+                    };
                     /**
                      * @description net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ
                      * @default true
@@ -23114,6 +23170,10 @@ export interface operations {
             content: {
                 "application/json": {
                     refs: string[];
+                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    files?: {
+                        [key: string]: boolean;
+                    };
                 };
             };
         };
@@ -24039,6 +24099,32 @@ export interface operations {
                     "application/json": {
                         digest: string;
                         stored: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    takeBackSyncObject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                digest: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        digest: string;
+                        taken: boolean;
                     };
                 };
             };

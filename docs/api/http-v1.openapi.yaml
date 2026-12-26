@@ -5675,6 +5675,17 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /crystals/{id}/files/{digest}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: digest, in: path, required: true, schema: { type: string, pattern: "^sha256:[0-9a-f]{64}$" } }
+    delete:
+      tags: [sync]
+      operationId: takeBackCrystalFile
+      summary: "«Забрать файл» from the person's own amemo (lit-31): DELETE /sync/objects/{digest} on the server of the connected cloud crystal, then an exchange. The own file and copies here stay. Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, taken], properties: { digest: { type: string }, taken: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
   /crystals/{id}/publish:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -5692,6 +5703,7 @@ paths:
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
                 with_links: { type: boolean, default: false }
+                files: { type: object, additionalProperties: { type: boolean }, description: "lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map" }
                 mark: { type: boolean, default: true, description: "net-2: the box of the mark; false — the records leave without same, and others see two rows when the ids differ" }
                 digest: { type: string, description: "Required: the digest of the publish preview (digest; digest_with_links with with_links; with records chosen by hand, the digest of a preview of exactly those records). A missing one or another one (the text, a link or a file changed after the preview) — 409 version_moved, and nothing is moved. A private record, a record about a person, a <private> mark (also in a link note or a file name) or a reference to a personal record — 409 with that code (amemo.outgoing). Everything the sending checks is checked before anything moves: a file that could not be sent — 409 personal_file. The own records stay as they are (import path, author, links): only the body on the wire leaves without import and origin fields" }
       responses:
@@ -5966,6 +5978,7 @@ paths:
               required: [refs]
               properties:
                 refs: { type: array, items: { type: string }, minItems: 1 }
+                files: { type: object, additionalProperties: { type: boolean }, description: "lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/PublishPreview" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -6421,6 +6434,13 @@ paths:
       requestBody: { required: true, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, stored], properties: { digest: { type: string }, stored: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [sync]
+      operationId: takeBackSyncObject
+      summary: "Team server: «Забрать файл» (lit-31) — the bytes of the file leave the server; records and witnesses stay, the version stays without bytes (stored false) and the members learn it by the journal. The person who sent it or an administrator (403 not_yours); a file never sent — 404 not_sent. Only a person"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [digest, taken], properties: { digest: { type: string }, taken: { type: boolean } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /sync/push:
@@ -9766,6 +9786,7 @@ components:
           description: "Own cards the records cite (literature 10.8): each leaves as a copy in its wire form, the own card stays at home. chain — only the chain cites it. Its item in outgoing has document: true"
           items: { type: object, required: [ref, label, stays, chain], properties: { ref: { type: string }, label: { type: string }, stays: { type: array, items: { type: string, enum: [abstract, note, keyword, accessed, citation-key, URL, call-number] }, description: "Fields of the card that stay at home" }, chain: { type: boolean } } }
         server_cards: { type: [boolean, "null"], description: "The server of the crystal takes cards (feature cards of its last state); null — not known yet" }
+        server_files: { type: boolean, description: "lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents" }
         already_there:
           type: array
           description: "Own cards whose work the cloud crystal already holds (lit-32, literature 10.8): «Уже есть в облаке: N». Publishing pairs each with that card and the records cite it; the card does not leave"
@@ -9781,7 +9802,7 @@ components:
         removed: { type: array, items: { type: string }, description: "Fields that do not leave, such as provenance.import_path" }
         refused: { type: array, items: { type: string, enum: [private_record, person_record, private_mark, personal_reference, no_record] }, description: "Why the record may not leave; empty — it may" }
         new_tags: { type: array, items: { type: string }, description: "Tags the cloud crystal does not use yet" }
-        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time }, send: { type: boolean, description: "lit-29: whether the bytes of the file leave; until the box of lit-31, true" } } }, description: "The files it cites, exactly as they leave" }
+        files: { type: array, items: { type: object, required: [object, name, kind, media_type, url, retrieved_at], properties: { object: { type: string }, name: { type: [string, "null"] }, kind: { type: string }, media_type: { type: [string, "null"] }, url: { type: [string, "null"], description: "The address of a cited page: it leaves as it is" }, retrieved_at: { type: [string, "null"], format: date-time }, send: { type: boolean, description: "Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить файл», off by default, when the server takes a file without bytes; an older server and pictures of notes — true" }, digests: { type: array, items: { type: string }, description: "The cited versions of the file: the tick names the file by them in files of the preview and the publishing" } } }, description: "The files it cites, exactly as they leave" }
         links: { type: array, items: { type: object, required: [rel, target, label, note, qualifiers, confidence], properties: { rel: { type: string }, target: { type: string }, label: { type: string }, note: { type: [string, "null"] }, qualifiers: { type: [object, "null"] }, confidence: { type: [number, "null"] } } }, description: "The links that leave with it (to a record of the cloud crystal or one that leaves too), exactly as they leave: their note and qualifiers are part of the digest" }
         mentions: { type: array, items: { type: object, required: [ref, label, how], properties: { ref: { type: string }, label: { type: string }, how: { type: string, enum: [reference, title] } } }, description: "Personal records named in the text (atm: ids; [[Title]] and @Name by a title or another name), at most 50" }
         mentions_total: { type: integer, description: "All personal records named in the text; more than mentions holds when the list was cut" }
