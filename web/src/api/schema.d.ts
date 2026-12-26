@@ -19293,6 +19293,10 @@ export interface operations {
                      * @enum {string}
                      */
                     answer?: "edition";
+                    /** @description With answer edition: which value stays where the two cards hold different values (the conflicts of the merge preview); without it such cards answer 409 merge_choice_required and nothing is written */
+                    choices?: {
+                        [key: string]: "survivor" | "retired";
+                    };
                 };
             };
         };
