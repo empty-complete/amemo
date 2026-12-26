@@ -19,9 +19,10 @@ export function filesFolder(prefix: string): string {
 export const docRow = (page: Page, name: string) =>
   page.locator(".docs-row").filter({ has: page.getByRole("link", { name, exact: true }) });
 
-/** Opens the document of the row named name. */
+/** Opens the document of the row named name. The list is newest first: after a retry of a test whose file gives the
+ * same title, the row just added is the first one. */
 export async function openDocument(page: Page, name: string) {
-  await docRow(page, name).getByRole("link", { name, exact: true }).click();
+  await docRow(page, name).first().getByRole("link", { name, exact: true }).click();
 }
 
 /** Puts the row named name into the choice of the bar (on) or takes it out, by its box as a person presses it. */
