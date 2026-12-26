@@ -161,6 +161,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/team/tokens"): _r(READER, person=True), ("DELETE", f"{V}/team/tokens/{{id}}"): _r(READER, person=True),
     ("POST", f"{V}/team/tokens"): _r(READER, person=True), ("POST", f"{V}/team/tokens/revoke"): _r(READER, person=True),
     ("GET", f"{V}/team/settings"): _r(READER, person=True), ("PUT", f"{V}/team/settings"): A,
+    ("POST", f"{V}/team/admit"): A,                       # «Впустить» после восстановления из копии (net-10)
     # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8): читает любой участник и токен агента;
     # меняет администратор-человек; страница за ссылкой — без входа, под общим пределом
     ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
@@ -293,6 +294,8 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/remotes/preview"): LOC, ("POST", f"{V}/remotes"): LOC, ("POST", f"{V}/remotes/finish"): LOC,
     ("GET", f"{V}/asks"): LOC, ("DELETE", f"{V}/asks/{{aid}}"): LOC, ("POST", f"{V}/asks/{{aid}}/connect"): LOC,
     ("GET", f"{V}/crystals/{{id}}/team/asks"): LOC, ("POST", f"{V}/crystals/{{id}}/team/asks/{{aid}}"): LOC,
+    ("POST", f"{V}/remotes/key"): LOC, ("POST", f"{V}/crystals/{{id}}/remote/key"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/team/admit"): LOC,
     ("POST", f"{V}/remotes/pair"): LOC, ("POST", f"{V}/identity/computers/link"): LOC, ("DELETE", f"{V}/crystals/{{id}}/remote"): LOC,
     ("GET", f"{V}/crystals/{{id}}/sync/plan"): LOC, ("GET", f"{V}/crystals/{{id}}/sync/records"): LOC,
     ("POST", f"{V}/crystals/{{id}}/publish/preview"): LOC, ("POST", f"{V}/records/{{ref}}/personal-copy"): LOC,

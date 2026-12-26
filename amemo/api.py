@@ -2111,6 +2111,50 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
             "keep": keep}
 
 
+def remote_key(conn: psycopg.Connection, crystal_id, *, agent: str, url: str | None = None) -> dict:
+    """«Подключить» у кристалла этой базы без подключения (net-10): вход по ключу по запомненному адресу или
+    crystal.mirror. url — только адрес, уже проверенный вызывающим (утверждение переезда, net-17), никогда не адрес из
+    запроса страницы. Отказ сервера оставляет пометку для строки кристалла («Доступ закрыт», «Сервер восстановлен»)."""
+    from . import key_join, remote
+
+    _person_crystals(agent, "connects a team crystal")
+    crystal = _uuid_param(crystal_id, "crystal")
+    where = remote.base_url(url) if url is not None else key_join.address_of(conn, crystal)
+    return _key_connect(conn, where, crystal, agent=agent)
+
+
+def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
+    """«Подключить» у кристалла, которого в этой базе ещё нет (net-10): адрес — только из файла ключа или ссылки
+    amemo-add:, введённых в последние 10 минут, или из crystal.mirror; другой — 400 address_unknown без запроса
+    наружу."""
+    from . import key_join
+
+    _person_crystals(agent, "connects a team crystal")
+    where = key_join.checked_address(conn, url, crystal)
+    return _key_connect(conn, where, _uuid_param(crystal, "crystal"), agent=agent)
+
+
+def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str) -> dict:
+    from . import key_join, remote, sync
+
+    try:
+        made = key_join.connect(conn, url, crystal, agent=agent)
+    except remote.RemoteError as e:
+        if e.code in ("restored", "key_refused"):
+            key_join.note(conn, crystal, "restored" if e.code == "restored" else "closed")
+        raise
+    try:
+        if conn.execute("SELECT base IS NULL FROM remote WHERE name = %s", (made["name"],)).fetchone()[0]:
+            # a crystal new here takes a free name, as «Подключить кристалл» does
+            conn.execute("UPDATE remote SET crystal_name = %s WHERE name = %s",
+                         (remote.free_label(conn, made.get("crystal_name") or made["name"]), made["name"]))
+        sync.attach(conn, made["name"])
+    except Exception as e:                                   # noqa: BLE001 — подключение остаётся видимым
+        _unfinished(conn, made["name"], e)
+    return {"name": made["name"], "crystal": {"id": made["crystal"], "name": made.get("crystal_name")},
+            "role": made["role"], "keep": "full"}
+
+
 def _unfinished(conn: psycopg.Connection, name: str, e: Exception):
     """Подключение записано, кристалл здесь не заведён: состояние conflict с причиной, отказ connect_unfinished."""
     from . import remote, sync
@@ -2215,7 +2259,9 @@ TEAM_KEY_PATHS = {("GET", "ids"), ("POST", "ids/")}
 # «Люди» (net-12): администратор убирает визитку с сервера и закрывает id, открывает снова; хвост — id из 43 знаков
 TEAM_PEOPLE_PATHS = {("DELETE", "people/"), ("PUT", "people/"), ("GET", "people"), ("PUT", "people")}
 TEAM_ASK_PATHS = {("GET", "asks"), ("POST", "asks/")}                 # «Заявки» (net-14)
-TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS | TEAM_ASK_PATHS
+TEAM_ADMIT_PATHS = {("POST", "admit")}                                 # «Впустить» после копии (net-10)
+TEAM_PATHS = TEAM_PATHS_BASE | TEAM_INVITE_PATHS | TEAM_KEY_PATHS | TEAM_PEOPLE_PATHS | TEAM_ASK_PATHS | \
+    TEAM_ADMIT_PATHS
 
 
 def remote_team(conn: psycopg.Connection, crystal_id, *, agent: str, method: str, path: str, body=None,

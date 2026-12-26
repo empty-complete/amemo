@@ -4761,6 +4761,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/team/admit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Впустить» (net-10, amemo team admit): after a restore from a copy the login by key is held (held in GET /team/settings); the administrator checks the members and lets them in by key again. Again — as it is. Administrator, the person (not a model) */
+        post: operations["admitTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/team/members": {
         parameters: {
             query?: never;
@@ -5683,6 +5700,61 @@ export interface paths {
         put?: never;
         /** Finish an unfinished connection (GET /crystals, unfinished): set the crystal up here without the invitation code and start the first exchange in the background. A server naming a crystal of this device — 409 crystal_taken; a server of an older amemo without synchronisation — 409 server_old (update the server, then finish); another failure — 409 connect_unfinished; the connection stays listed either way. Only the person signed in to the app. Off on a team server */
         post: operations["finishRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/remotes/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Подключить» for a crystal this base does not hold yet (net-10): the login by key of this computer. The address only from a key file or an amemo-add: link entered here in the last 10 minutes, or from crystal.mirror; another — 400 address_unknown and no request leaves. 403 key_refused («Нужна ссылка от администратора.»), 409 restored, no_key. Only a person. Off on a team server */
+        post: operations["keyRemote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/remote/key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server */
+        post: operations["keyRemoteCrystal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/team/admit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** POST /team/admit of the team server: «Впустить» (net-10). Only a person. Off on a team server */
+        post: operations["admitRemoteTeam"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8898,6 +8970,11 @@ export interface components {
         TeamSettings: {
             /** @description «Приглашают: все» — true; «администраторы» — false (the default) */
             pass_on: boolean;
+            /** @description Only to an administrator, only in an answer (net-10): the server was restored from a copy of copied_at and holds the login by key until «Впустить» (POST /team/admit); null — not held. Absent — an older server */
+            held?: null | {
+                at?: string;
+                copied_at?: string | null;
+            };
         };
         TeamAgentTokenAsk: {
             /** @enum {boolean} */
@@ -9311,6 +9388,11 @@ export interface components {
             lost: number;
             /** Format: date-time */
             synced_at: string | null;
+            /**
+             * @description What the login by key met (net-10): restored — the server was restored and waits for its administrator (tried again every 5 minutes, after a day every hour); closed — refused, no more tries, a link is needed
+             * @enum {string|null}
+             */
+            key?: "restored" | "closed" | null;
             /** @description From the last exchange; null for an older server or before the first exchange */
             team?: {
                 /** @description «Приглашают: все» on the server */
@@ -21451,8 +21533,16 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description The invitation code (the fragment of the link https://<address>/join#<code>) */
-                    code: string;
+                    /** @description The invitation code (the fragment of the link https://<address>/join#<code>). Without it and with proof — the login by key (net-10) */
+                    code?: string;
+                    /** @description The login by key without a code (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked */
+                    proof?: {
+                        join?: Record<string, never>;
+                        keys?: Record<string, never>[];
+                        public?: {
+                            [key: string]: string;
+                        };
+                    };
                     /** @description Display name of a new person (1–200 characters); ignored by a device invitation */
                     name?: string;
                     /**
@@ -21478,7 +21568,31 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            413: components["responses"]["Problem"];
             429: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    admitTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        held: null;
+                    };
+                };
+            };
             default: components["responses"]["Problem"];
         };
     };
@@ -23145,7 +23259,9 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    code: string;
+                    /** @description Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10) */
+                    code?: string;
+                    key?: boolean;
                     /**
                      * Format: uuid
                      * @description The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat
@@ -23364,6 +23480,93 @@ export interface operations {
                          * @enum {string}
                          */
                         keep?: "full" | "brief";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    keyRemote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    /** Format: uuid */
+                    crystal: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Connected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        crystal: components["schemas"]["CrystalRef"];
+                        /** @enum {string|null} */
+                        role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    keyRemoteCrystal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connected */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                        crystal: components["schemas"]["CrystalRef"];
+                        /** @enum {string|null} */
+                        role: "reader" | "member" | "admin" | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    admitRemoteTeam: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        held: null;
                     };
                 };
             };

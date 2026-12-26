@@ -3184,7 +3184,14 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
             len(lost_links(conn, remote)),
-            "synced_at": row[0].isoformat() if row[0] else None, "team": _team_state(conn, crystal)}
+            "synced_at": row[0].isoformat() if row[0] else None, "team": _team_state(conn, crystal),
+            "key": _key_note(conn, crystal)}
+
+
+def _key_note(conn: psycopg.Connection, crystal) -> str | None:
+    """What the login by key met (net-10): restored — the server waits for its administrator; closed — no more tries."""
+    from . import key_join
+    return key_join.noted(conn, crystal)
 
 
 def _team_state(conn: psycopg.Connection, crystal) -> dict | None:
@@ -3827,6 +3834,7 @@ def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, conne
     is held while the servers are waited for. Вернуть True."""
     import time
     now = time.monotonic() if now is None else now
+    _key_rejoin(conn, connect, now)
     query = ("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR sync_state <> ALL(%s)) ORDER BY name",
              (list(STOPPED),))
     if conn is None:
@@ -3855,6 +3863,20 @@ def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, conne
             except Exception as e:                   # noqa: BLE001 — no connection from the pool: the next round tries
                 log.warning("sync: %s: %s", type(e).__name__, e)
     return True
+
+
+def _key_rejoin(conn, connect, now: float) -> None:
+    """401 on a connected crystal: the login by key (net-10, key_join.retry_revoked) before the round; a crystal let in
+    again leaves the revoked state and exchanges in this round."""
+    from . import key_join
+    try:
+        if conn is None:
+            with connect() as own:
+                key_join.retry_revoked(own, now)
+        else:
+            key_join.retry_revoked(conn, now)
+    except Exception as e:                           # noqa: BLE001 — the exchange of the others goes on
+        log.info("key join: %s: %s", type(e).__name__, e)
 
 
 def _exchange_one(conn: psycopg.Connection, name: str, store, now: float) -> None:

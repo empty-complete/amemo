@@ -5034,9 +5034,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code]
               properties:
-                code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>)" }
+                code: { type: string, description: "The invitation code (the fragment of the link https://<address>/join#<code>). Without it and with proof — the login by key (net-10)" }
+                proof:
+                  type: object
+                  description: "The login by key without a code (net-10, feature join_key): join — the claim join signed by the key of this computer for this server (its public_url), this crystal, this uid, id and a nonce, at within 5 minutes; keys — the statements person, computer and cancel of this person; public — their public keys. Up to 32 KB (413 too_large). 400 proof_invalid (reason clock with server_time when the clock is off; a nonce used again); 403 key_refused — the same answer for: not an active member, the id is not bound here, the computer is not vouched for by that id or was cancelled, its last token here was closed from another; 409 restored — all of that fits, but the server was restored from a copy and waits for «Впустить». The login makes nobody a member and brings back nobody removed; the other tokens of the same computer key are revoked"
+                  properties:
+                    join: { type: object }
+                    keys: { type: array, items: { type: object } }
+                    public: { type: object, additionalProperties: { type: string } }
                 name: { type: string, description: "Display name of a new person (1–200 characters); ignored by a device invitation" }
                 uid: { type: [string, "null"], format: uuid, description: "The person id from the joiner's own amemo; without it the server issues one" }
                 device: { type: string, description: "Name of this device (up to 200 characters)" }
@@ -5045,7 +5051,17 @@ paths:
         "400": { $ref: "#/components/responses/Problem" }
         "403": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/admit:
+    post:
+      tags: [team]
+      operationId: admitTeam
+      summary: "«Впустить» (net-10, amemo team admit): after a restore from a copy the login by key is held (held in GET /team/settings); the administrator checks the members and lets them in by key again. Again — as it is. Administrator, the person (not a model)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [held], properties: { held: { type: "null" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /team/members:
@@ -5819,9 +5835,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [code]
               properties:
-                code: { type: string }
+                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10)" }
+                key: { type: boolean }
                 uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
                 device: { type: string, description: "The device name that the join sends" }
       responses:
@@ -5970,6 +5986,40 @@ paths:
                   name: { type: string }
                   crystal: { $ref: "#/components/schemas/CrystalRef" }
                   keep: { type: string, enum: [full, brief], description: "As chosen in the connect window: brief starts no first exchange" }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /remotes/key:
+    post:
+      tags: [sync]
+      operationId: keyRemote
+      summary: "«Подключить» for a crystal this base does not hold yet (net-10): the login by key of this computer. The address only from a key file or an amemo-add: link entered here in the last 10 minutes, or from crystal.mirror; another — 400 address_unknown and no request leaves. 403 key_refused («Нужна ссылка от администратора.»), 409 restored, no_key. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [url, crystal], properties: { url: { type: string }, crystal: { type: string, format: uuid } } } } }
+      responses:
+        "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/remote/key:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [sync]
+      operationId: keyRemoteCrystal
+      summary: "«Подключить» for a crystal of this base without a connection (net-10: own base or server restored from a copy, a 401): the login by key at the remembered address or crystal.mirror; the first exchange starts in the background. 403 key_refused, 409 restored, 400 address_unknown, no_key. Only a person. Off on a team server"
+      responses:
+        "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal, role], properties: { name: { type: string }, crystal: { $ref: "#/components/schemas/CrystalRef" }, role: { type: [string, "null"], enum: [reader, member, admin, null] } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/admit:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [team]
+      operationId: admitRemoteTeam
+      summary: "POST /team/admit of the team server: «Впустить» (net-10). Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [held], properties: { held: { type: "null" } } } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/remote:
@@ -9314,6 +9364,14 @@ components:
       additionalProperties: false
       properties:
         pass_on: { type: boolean, description: "«Приглашают: все» — true; «администраторы» — false (the default)" }
+        held:
+          description: "Only to an administrator, only in an answer (net-10): the server was restored from a copy of copied_at and holds the login by key until «Впустить» (POST /team/admit); null — not held. Absent — an older server"
+          oneOf:
+            - type: "null"
+            - type: object
+              properties:
+                at: { type: string }
+                copied_at: { type: [string, "null"] }
 
     TeamAgentTokenAsk:
       type: object
@@ -9722,6 +9780,7 @@ components:
         reading: { type: ["object", "null"], required: [done, of], properties: { done: { type: integer }, of: { type: integer } }, description: "A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
+        key: { type: [string, "null"], enum: [restored, closed, null], description: "What the login by key met (net-10): restored — the server was restored and waits for its administrator (tried again every 5 minutes, after a day every hour); closed — refused, no more tries, a link is needed" }
         team:
           type: ["object", "null"]
           required: [pass_on, joined, name]
