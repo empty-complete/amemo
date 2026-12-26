@@ -78,6 +78,10 @@ test("the files of Zotero are read by one press and the file block opens the ite
   await page.goto(`./object/${(file ?? "").replace(/^obj:/, "")}`);
   const link = page.locator(".file-block").getByRole("link", { name: "В Zotero" });
   await expect(link).toHaveAttribute("href", "zotero://select/library/items/R2S3T4U5");
+  // pressed, with the browser kept from opening zotero:// (there is no Zotero to hand it to)
+  await link.evaluate((a) => a.addEventListener("click", (e) => e.preventDefault()));
+  await page.locator(".file-block").getByRole("link", { name: "В Zotero" }).click();
+  await expect(page).toHaveURL(/\/object\//);
 
   await (await section(page)).getByRole("switch", { name: "Zotero" }).click();
 });
