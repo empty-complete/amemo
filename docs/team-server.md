@@ -229,11 +229,49 @@ another member's agent gets `409 model_taken`.
 Folders: members move records into existing folders; only an administrator creates, renames or deletes folders,
 including by moving a record into a path that does not exist yet.
 
+### Token for AI
+
+«Токен для AI» ("Token for AI") in «Команда» gives an agent a token of its own (`POST /api/v1/team/tokens
+{"agent": true, "name": "Claude"}`, shown once, at most 10 live ones per person). Every request with it is a model
+request, with or without `X-Amemo-Agent`: it writes drafts and gets `403` on everything only a person does (team
+management, invitations, tokens, the name, the settings). It shows in the device list as «AI · Claude» and is revoked
+on its own, like a device.
+
+Each token remembers the token it came from (`via` in `GET /api/v1/team/tokens`: the token that made the invitation
+it joined by; a token for AI comes from the token that asked for it). `POST /api/v1/team/tokens/revoke {"tokens":
+[…]}` revokes several at once: they are marked `closed` and the unused invitations they made are deleted.
+`DELETE /api/v1/team/tokens/{id}` does the same for one. When someone else revokes a person's token, the unused
+device invitations that person made before this update are deleted too. An administrator's device invitation for
+another member can close that member's earlier computers at once («Закрыть прежние», `close` in
+`POST /api/v1/team/invitations`).
+
+### Who invites
+
+«Приглашают» ("Who invites") is «администраторы» by default: only administrators invite new people, as before. With
+«все» (`PUT /api/v1/team/settings {"pass_on": true}`, an administrator) any active member invites new people with a
+role not above their own. Author invitations, «Вернуть» and devices of other members stay with administrators.
+
+- A member who is not an administrator holds at most 20 unused invitations, and at most 5 people a day join by their
+  invitations: the sixth gets `429 too_many` with `Retry-After`, and the code stays valid for later.
+- An invitation works only while its maker may still give it: switching «Приглашают» back to «администраторы»
+  expires the unused invitations of members, and an invitation for a role above the maker's present role stops.
+- Such a member sees only «Приглашения» with their own links and «Мои приглашённые» ("People I invited"); `GET
+  /api/v1/team/members` gives them themselves and the people they invited. Administrators see «приглашение: Борис»
+  ("invited by Boris") at every member, and a point «Новый участник: Вера» ("New member: Vera") in the status bar of
+  their own amemo when someone joins by a member's invitation.
+- «Исключить» ("Remove") offers «Вошли за 7 дней: N» ("Joined within 7 days: N"), on by default: it also removes
+  everyone who joined through that person, down the chain, within the last 7 days, in one transaction
+  (`DELETE /api/v1/team/members/{uid}?chain=1`). Administrators are not removed, and the chain stops at them. People
+  who joined earlier stay.
+
+A server older than this has no `/api/v1/team/settings`: «Команда» then shows «Сервер старее.» ("The server is
+older.") instead of these buttons.
+
 ### What the roles do not protect against
 
-- The token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as the
-  person: its writes are then not drafts, and with an administrator's token it reaches administrator routes. Give
-  agents a token only on a device you trust with your own access.
+- A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as
+  the person: its writes are then not drafts, and with an administrator's token it reaches administrator routes.
+  Give an agent its own «Токен для AI» instead.
 - An administrator can create a device invitation for any member and join as that member. This is the recovery path
   for a member who lost every device; it is written to the access log and shows in the member's own device list,
   but the member is not notified.
