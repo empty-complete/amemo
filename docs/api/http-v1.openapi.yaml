@@ -3743,7 +3743,7 @@ paths:
     get:
       tags: [team]
       operationId: listTeamMembers
-      summary: "Members of the team crystal with their roles and live token counts, removed ones too. Administrator"
+      summary: "Members of the team crystal with their roles and live token counts, removed ones too. An administrator sees everyone; a member who is not one sees themselves and the people they invited («Мои приглашённые»). The person (not a model)"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMemberList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3771,7 +3771,9 @@ paths:
     delete:
       tags: [team]
       operationId: removeTeamMember
-      summary: "team.remove: the member loses access at once (tokens revoked), the records stay; the last administrator is not removed (409 last_admin). Administrator"
+      summary: "team.remove: the member loses access at once (tokens revoked), the records stay; the last administrator is not removed (409 last_admin), the owner neither (409 owner). chain=1 — together with everyone who joined through them, down the chain, within 7 days (administrators are not removed and the chain stops at them), in one transaction; the answer has chain. Administrator"
+      parameters:
+        - { name: chain, in: query, required: false, schema: { type: string, enum: ["1", "true"] } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMember" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3780,7 +3782,7 @@ paths:
     get:
       tags: [team]
       operationId: listTeamInvitations
-      summary: "All invitations, newest first, without codes. Administrator"
+      summary: "Invitations, newest first, without codes: all for an administrator, one's own for a member who is not one. The person (not a model)"
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationList" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -3798,6 +3800,7 @@ paths:
                 role: { $ref: "#/components/schemas/TeamRole" }
                 member: { type: string, format: uuid, description: "uid of the member whose device joins" }
                 author: { type: string, format: uuid, description: "With role: this uid joins under itself — the author of imported records, the person of the server or a removed member («Кто»). Administrator only; not for a member (400) or an unknown uid (404)" }
+                close: { type: array, items: { type: string, format: uuid }, maxItems: 200, description: "With member, administrator only: tokens of that member closed at once («Закрыть прежние»)" }
                 days: { type: integer, description: "Lifetime in days (default 7, a device invitation 1); at most 30" }
                 hours: { type: integer, description: "Lifetime in hours instead of days" }
       responses:
@@ -3810,7 +3813,7 @@ paths:
     delete:
       tags: [team]
       operationId: deleteTeamInvitation
-      summary: "Delete an unused invitation; a used one stays (409 used). Administrator"
+      summary: "Delete an unused invitation; a used one stays (409 used). An administrator any, a member their own (another's — 404). The person (not a model)"
       responses:
         "204": { description: Deleted }
         default: { $ref: "#/components/responses/Problem" }
@@ -3824,6 +3827,63 @@ paths:
         - { name: all, in: query, required: false, schema: { type: boolean } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamTokenList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [team]
+      operationId: createTeamAgentToken
+      summary: "«Токен для AI»: a token of the person's agent; every request with it is a model, so every person-only route answers 403. At most 10 live ones (429 too_many). The token is in the answer once. The person (not a model, not an agent token)"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TeamAgentTokenAsk" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/TeamAgentToken" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/tokens/revoke:
+    post:
+      tags: [team]
+      operationId: revokeTeamTokens
+      summary: "Revoke the named tokens in one request: closed is set (another token or an administrator revoked it) and the unused invitations those tokens made are deleted. One's own, or any (administrator). The person (not a model)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tokens]
+              additionalProperties: false
+              properties:
+                tokens: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 200 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [tokens, invitations_deleted]
+                properties:
+                  tokens: { type: array, items: { $ref: "#/components/schemas/TeamToken" } }
+                  invitations_deleted: { type: integer }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /team/settings:
+    get:
+      tags: [team]
+      operationId: getTeamSettings
+      summary: "«Приглашают»: pass_on false — administrators invite people (the default), true — every active member, a role not above their own. The person (not a model)"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: changeTeamSettings
+      summary: "Change «Приглашают»; switching it off expires the unused invitations of people made by members who are not administrators. Administrator"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TeamSettings" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /team/tokens/{id}:
@@ -4197,7 +4257,9 @@ paths:
     delete:
       tags: [team]
       operationId: removeRemoteTeamMember
-      summary: "DELETE /team/members/{uid} of the team server. Only a person. Off on a team server"
+      summary: "DELETE /team/members/{uid} of the team server (chain=1 — with those who joined through them within 7 days). Only a person. Off on a team server"
+      parameters:
+        - { name: chain, in: query, required: false, schema: { type: string, enum: ["1", "true"] } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamMember" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -4225,6 +4287,8 @@ paths:
               properties:
                 role: { $ref: "#/components/schemas/TeamRole" }
                 member: { type: string, format: uuid }
+                author: { type: string, format: uuid }
+                close: { type: array, items: { type: string, format: uuid }, maxItems: 200 }
                 days: { type: integer }
                 hours: { type: integer }
       responses:
@@ -4254,6 +4318,58 @@ paths:
         - { name: all, in: query, required: false, schema: { type: boolean } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamTokenList" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      tags: [team]
+      operationId: createRemoteTeamAgentToken
+      summary: "POST /team/tokens of the team server («Токен для AI»); the token is in the answer once and is not stored here. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TeamAgentTokenAsk" } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/TeamAgentToken" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/tokens/revoke:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [team]
+      operationId: revokeRemoteTeamTokens
+      summary: "POST /team/tokens/revoke of the team server. Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [tokens]
+              additionalProperties: false
+              properties:
+                tokens: { type: array, items: { type: string, format: uuid }, minItems: 1, maxItems: 200 }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
+        default: { $ref: "#/components/responses/Problem" }
+
+  /crystals/{id}/team/settings:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [team]
+      operationId: getRemoteTeamSettings
+      summary: "GET /team/settings of the team server; an older server answers 404 («Сервер старее.»). Only a person. Off on a team server"
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamSettings" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+    put:
+      tags: [team]
+      operationId: changeRemoteTeamSettings
+      summary: "PUT /team/settings of the team server (administrator there). Only a person. Off on a team server"
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/TeamSettings" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
   /crystals/{id}/team/tokens/{tid}:
@@ -6307,7 +6423,15 @@ components:
         features:
           type: array
           items: { type: string }
-          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch"
+          description: "What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»)"
+        pass_on: { type: boolean, description: "«Приглашают: все» (feature pass_on)" }
+        team:
+          type: object
+          description: "Administrator only: the last person who joined by a member's invitation (the point «Новый участник»)"
+          required: [joined, name]
+          properties:
+            joined: { type: [integer, "null"], description: "The number of that log row" }
+            name: { type: [string, "null"] }
     SyncDocument:
       type: object
       required: [type]
@@ -6606,6 +6730,8 @@ components:
         as_author_name:
           type: [string, "null"]
           description: "With as_author: the name the records came with before this member's name replaced it («раньше: Ольга»)"
+        invited_by_name: { type: [string, "null"], description: "The name of the person who invited them («приглашение: Борис»); absent from older servers" }
+        chain: { type: array, items: { type: string, format: uuid }, description: "Only in the answer of a removal with chain=1: the uids removed with them" }
 
     TeamMemberList:
       type: object
@@ -6667,6 +6793,31 @@ components:
         link: { type: [string, "null"], description: "https://<public_url>/join#<code>; null without AMEMO_PUBLIC_URL" }
         readmit: { $ref: "#/components/schemas/TeamRole", description: "Only for a device invitation of a removed member: the role they come back with" }
         author: { type: [string, "null"], format: uuid, description: "The uid this invitation admits under itself, or null" }
+        closed: { type: array, items: { type: string, format: uuid }, description: "With close: the tokens closed at once" }
+
+    TeamSettings:
+      type: object
+      required: [pass_on]
+      additionalProperties: false
+      properties:
+        pass_on: { type: boolean, description: "«Приглашают: все» — true; «администраторы» — false (the default)" }
+
+    TeamAgentTokenAsk:
+      type: object
+      required: [agent, name]
+      additionalProperties: false
+      properties:
+        agent: { type: boolean, enum: [true] }
+        name: { type: string, minLength: 1, maxLength: 60, description: "The client, as the list shows it: «AI · Claude»" }
+
+    TeamAgentToken:
+      type: object
+      required: [token, token_id, name, device]
+      properties:
+        token: { type: string, description: "Bearer token of the agent; shown once" }
+        token_id: { type: string, format: uuid }
+        name: { type: string }
+        device: { type: string, description: "«AI · <name>»" }
 
     TeamToken:
       type: object
@@ -6678,6 +6829,10 @@ components:
         created_at: { type: string, format: date-time }
         last_used_at: { type: [string, "null"], format: date-time }
         revoked_at: { type: [string, "null"], format: date-time }
+        via: { type: [string, "null"], format: uuid, description: "The token this one came from (it made the invitation this one joined by); absent from older servers" }
+        key: { type: [string, "null"], description: "The id of the computer's key, when it joined by key" }
+        agent: { type: boolean, description: "A token of the person's agent («AI · Claude»)" }
+        closed: { type: boolean, description: "Revoked by another token or by an administrator" }
 
     TeamTokenList:
       type: object
@@ -6762,6 +6917,14 @@ components:
         reading: { type: ["object", "null"], required: [done, of], properties: { done: { type: integer }, of: { type: integer } }, description: "A read of the server that has not reached the end of its journal yet (the first exchange): position done of of; it goes on from the last page applied. null — nothing left to read" }
         lost: { type: integer, description: "Records whose revision the server had before a reconnection and does not have now (restored from a backup); kept here, sent again only on request (amemo remote sync NAME --resend-lost)" }
         synced_at: { type: [string, "null"], format: date-time }
+        team:
+          type: ["object", "null"]
+          required: [pass_on, joined, name]
+          properties:
+            pass_on: { type: boolean, description: "«Приглашают: все» on the server" }
+            joined: { type: [integer, "null"], description: "Administrator only: the number of the last log row of a person who joined by a member's invitation (the point «Новый участник»); the app remembers the one it saw" }
+            name: { type: [string, "null"], description: "The name of that person" }
+          description: "From the last exchange; null for an older server or before the first exchange"
 
     TeamInvitationPreview:
       type: object

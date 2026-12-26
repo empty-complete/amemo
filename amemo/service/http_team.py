@@ -45,7 +45,9 @@ def _address(request: Request) -> str | None:
 
 
 def _problem(e: team.TeamError) -> problems.Problem:
-    return problems.Problem(e.status, e.code, str(e), **e.extra)
+    wait = e.extra.get("retry_after") if e.code == "too_many" else None
+    headers = {"Retry-After": str(wait)} if isinstance(wait, int) else None
+    return problems.Problem(e.status, e.code, str(e), headers=headers, **e.extra)
 
 
 async def _team_call(request: Request, operation):
@@ -114,9 +116,14 @@ async def join_preview(request: Request) -> Response:
     return JSONResponse(seen, headers={"Cache-Control": "no-store"})
 
 
+def _mine(principal: team.Principal):
+    """Участнику, не администратору, — только свои строки (None — все)."""
+    return None if principal.role == "admin" else principal.person
+
+
 async def list_members(request: Request) -> JSONResponse:
-    _principal(request)
-    return JSONResponse(await _team_call(request, team.members))
+    principal = _principal(request)
+    return JSONResponse(await _team_call(request, lambda conn: team.members(conn, viewer=_mine(principal))))
 
 
 async def change_member(request: Request) -> JSONResponse:
@@ -129,14 +136,16 @@ async def change_member(request: Request) -> JSONResponse:
 
 
 async def remove_member(request: Request) -> JSONResponse:
+    """DELETE /api/v1/team/members/{uid}[?chain=1]: chain — вместе с вошедшими через него за 7 дней."""
     principal = _principal(request)
+    chain = request.query_params.get("chain") in ("1", "true")
     return JSONResponse(await _team_call(request, lambda conn: team.remove(
-        conn, request.path_params["uid"], actor=principal.person, address=_address(request))))
+        conn, request.path_params["uid"], actor=principal.person, address=_address(request), with_chain=chain)))
 
 
 async def list_invitations(request: Request) -> JSONResponse:
-    _principal(request)
-    return JSONResponse(await _team_call(request, team.invitations))
+    principal = _principal(request)
+    return JSONResponse(await _team_call(request, lambda conn: team.invitations(conn, creator=_mine(principal))))
 
 
 async def create_invitation(request: Request) -> JSONResponse:
@@ -149,7 +158,7 @@ async def create_invitation(request: Request) -> JSONResponse:
         raise _problem(e) from None
     made = await _team_call(request, lambda conn: team.invite(
         conn, role=role, member=member, author=author, days=body.get("days"), hours=body.get("hours"),
-        actor=principal.person, address=_address(request)))
+        actor=principal.person, address=_address(request), token=principal.token_id, close=body.get("close")))
     public = request.app.state.settings.public_url
     made["link"] = f"{public}/join#{made['code']}" if public else None
     return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
@@ -158,7 +167,8 @@ async def create_invitation(request: Request) -> JSONResponse:
 async def delete_invitation(request: Request) -> Response:
     principal = _principal(request)
     await _team_call(request, lambda conn: team.delete_invitation(
-        conn, request.path_params["id"], actor=principal.person, address=_address(request)))
+        conn, request.path_params["id"], actor=principal.person, address=_address(request),
+        creator=_mine(principal)))
     return Response(status_code=204)
 
 
@@ -179,8 +189,51 @@ async def revoke_token(request: Request) -> JSONResponse:
 
     def run(conn):
         access.may_revoke(principal, team.token_owner(conn, request.path_params["id"]))
-        return team.revoke_token(conn, request.path_params["id"], actor=principal.person, address=_address(request))
+        return team.revoke_token(conn, request.path_params["id"], actor=principal.person, address=_address(request),
+                                 actor_token=principal.token_id)
     return JSONResponse(await _team_call(request, run))
+
+
+async def create_token(request: Request) -> JSONResponse:
+    """POST /api/v1/team/tokens {agent: true, name}: «Токен для AI» — только человек (не модель, не токен агента)."""
+    principal = _principal(request)
+    body = await _body(request)
+    if set(body) != {"agent", "name"} or body["agent"] is not True:
+        raise problems.Problem(400, "bad_request", "body: agent: true and name are required")
+    made = await _team_call(request, lambda conn: team.agent_token(
+        conn, principal.person, body["name"], token=principal.token_id, address=_address(request)))
+    return JSONResponse(made, status_code=201, headers={"Cache-Control": "no-store"})
+
+
+async def revoke_tokens(request: Request) -> JSONResponse:
+    """POST /api/v1/team/tokens/revoke {tokens}: отозвать названные токены одним запросом."""
+    principal = _principal(request)
+    body = await _body(request)
+    if set(body) != {"tokens"}:
+        raise problems.Problem(400, "bad_request", "body: only the field tokens is required")
+
+    def run(conn):
+        ids = body["tokens"] if isinstance(body["tokens"], list) else None
+        for tid in ids or []:
+            access.may_revoke(principal, team.token_owner(conn, tid))
+        return team.revoke_tokens(conn, ids, actor=principal.person, actor_token=principal.token_id,
+                                  address=_address(request))
+    return JSONResponse(await _team_call(request, run))
+
+
+async def get_settings(request: Request) -> JSONResponse:
+    _principal(request)
+    return JSONResponse(await _team_call(request, team.team_settings))
+
+
+async def put_settings(request: Request) -> JSONResponse:
+    """PUT /api/v1/team/settings {pass_on}: «Приглашают: администраторы / все»."""
+    principal = _principal(request)
+    body = await _body(request)
+    if set(body) != {"pass_on"}:
+        raise problems.Problem(400, "bad_request", "body: only the field pass_on is required")
+    return JSONResponse(await _team_call(request, lambda conn: team.set_pass_on(
+        conn, body["pass_on"], actor=principal.person, address=_address(request))))
 
 
 async def list_authors(request: Request) -> JSONResponse:
@@ -220,7 +273,11 @@ ROUTES = [
     Route(f"{API}/team/invitations", create_invitation, methods=["POST"]),
     Route(f"{API}/team/invitations/{{id}}", delete_invitation, methods=["DELETE"]),
     Route(f"{API}/team/tokens", list_tokens, methods=["GET"]),
+    Route(f"{API}/team/tokens", create_token, methods=["POST"]),
+    Route(f"{API}/team/tokens/revoke", revoke_tokens, methods=["POST"]),
     Route(f"{API}/team/tokens/{{id}}", revoke_token, methods=["DELETE"]),
+    Route(f"{API}/team/settings", get_settings, methods=["GET"]),
+    Route(f"{API}/team/settings", put_settings, methods=["PUT"]),
     Route(f"{API}/team/log", get_log, methods=["GET"]),
     Route(f"{API}/team/authors", list_authors, methods=["GET"]),
     Route(f"{API}/team/me", change_me, methods=["PUT"]),

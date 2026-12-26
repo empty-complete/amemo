@@ -37,7 +37,7 @@ from datetime import datetime, timedelta, timezone
 import psycopg
 from psycopg.types.json import Jsonb
 
-from . import crystals, db, identity, settings
+from . import crystals, db, identity, limits, settings
 from .ids import uuid7
 
 ROLES = ("reader", "member", "admin")
@@ -83,6 +83,7 @@ class Principal:
     agent: str
     name: str | None
     role: str
+    agent_token: bool = False           # токен агента: любой запрос — модель, строки Rule.person — 403
 
 
 def rank(role: str | None) -> int:
@@ -225,21 +226,22 @@ def _expires(days, hours) -> timedelta:
     return span
 
 
-def _invite(conn, *, role, member, expires: timedelta | None, actor, author=None) -> dict:
+def _invite(conn, *, role, member, expires: timedelta | None, actor, author=None, by_token=None) -> dict:
     code = new_code()
     span = expires or (timedelta(hours=DEVICE_HOURS) if member is not None else timedelta(days=INVITE_DAYS))
     iid = uuid7()
     row = conn.execute(
-        "INSERT INTO invitation (id, hash, role, member, created_by, expires_at, author) "
-        "VALUES (%s, %s, %s, %s, %s, now() + %s, %s) RETURNING created_at, expires_at",
-        (iid, digest(code), role, member, actor, span, author)).fetchone()
+        "INSERT INTO invitation (id, hash, role, member, created_by, expires_at, author, by_token) "
+        "VALUES (%s, %s, %s, %s, %s, now() + %s, %s, %s) RETURNING created_at, expires_at",
+        (iid, digest(code), role, member, actor, span, author, by_token)).fetchone()
     return {"id": str(iid), "code": code, "role": role, "member": str(member) if member else None,
             "author": str(author) if author else None,
             "created_at": row[0].isoformat(), "expires_at": row[1].isoformat()}
 
 
 def invite(conn: psycopg.Connection, *, role=None, member=None, author=None, days=None, hours=None,
-           actor: uuid.UUID | None = None, address: str | None = None) -> dict:
+           actor: uuid.UUID | None = None, address: str | None = None, token: uuid.UUID | None = None,
+           close=None) -> dict:
     """Новое приглашение: обычное (role) или устройства (member — uid участника). Код — в ответе один раз. Кто
     вправе — решает вызывающий (access.may_invite, CLI сервера — оператор).
 
@@ -249,7 +251,12 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, author=None, day
 
     Приглашение устройства для исключённого участника возвращает его (readmit): при входе removed_at снимается,
     роль — role (по умолчанию та, что была), имя обновляется, в журнале — join_device с detail.readmitted. Его
-    делает только администратор или CLI сервера; роль хранится в строке журнала приглашения (detail.readmit)."""
+    делает только администратор или CLI сервера; роль хранится в строке журнала приглашения (detail.readmit).
+
+    token — токен, которым создано (invitation.by_token: его отзыв удалит неиспользованное приглашение). Нового
+    человека приглашает администратор, а при «Приглашают: все» (pass_on) — любой участник с ролью не выше своей и не
+    больше limits.OPEN_INVITATIONS неиспользованных. close — токены участника, которые приглашение устройства от
+    администратора закрывает сразу («Закрыть прежние»)."""
     db.require_autocommit(conn)
     if member is None and role is None:
         raise TeamError("exactly one of role (a new person) and member (another device of a member) is required",
@@ -260,10 +267,18 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, author=None, day
     member = _uid(member, "member") if member is not None else None
     author = _uid(author, "author") if author is not None else None
     span = _expires(days, hours)
+    closing = [_uid(t, "token") for t in (close or [])]
+    if closing and member is None:
+        raise TeamError("close belongs to a device invitation", code="bad_request")
     with conn.transaction():
         _require(conn)
         _lock(conn)
         readmit = None
+        mine = _member_role(conn, actor) if actor is not None else "admin"
+        if role is not None and member is None and mine != "admin":
+            _may_pass_on(conn, actor, mine, role)
+        if closing and mine != "admin":
+            raise TeamError("only an administrator closes the earlier computers of a member", code="forbidden")
         if author is not None:
             if actor is not None and _member_role(conn, actor) != "admin":
                 raise TeamError("only an administrator says who an invitation is for", code="forbidden")
@@ -286,7 +301,9 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, author=None, day
                 raise TeamError(f"{member} is a member: a device invitation keeps the role; change it with role",
                                 code="bad_request")
         made = _invite(conn, role=None if member is not None else role, member=member, expires=span, actor=actor,
-                       author=author)
+                       author=author, by_token=token)
+        if closing:
+            made["closed"] = _close(conn, member, closing, actor=actor)
         if member is None:
             detail = {"invitation": made["id"], "role": role}
             if author is not None:
@@ -295,11 +312,83 @@ def invite(conn: psycopg.Connection, *, role=None, member=None, author=None, day
         else:
             action = "device_invite" if actor == member else "device_invite_for_member"
             detail = {"invitation": made["id"]}
+            if closing:
+                detail["closed"] = made["closed"]
             if readmit:
                 detail["readmit"] = readmit
                 made["readmit"] = readmit
             _log(conn, action, actor=actor, person=member, address=address, detail=detail)
     return made
+
+
+def _may_pass_on(conn, actor: uuid.UUID, mine: str | None, role: str) -> None:
+    """Участник, не администратор, приглашает нового человека («Кто приглашает»): только при «Приглашают: все», роль
+    не выше своей, неиспользованных приглашений меньше limits.OPEN_INVITATIONS."""
+    if mine is None or not pass_on(conn):
+        raise TeamError("only an administrator invites people here (Who invites: administrators)", code="forbidden")
+    if rank(role) > rank(mine):
+        raise TeamError(f"an invitation gives at most your own role ({mine})", code="forbidden")
+    open_ = conn.execute("SELECT count(*) FROM invitation WHERE created_by = %s AND used_at IS NULL "
+                         "AND expires_at > now()", (actor,)).fetchone()[0]
+    if open_ >= limits.OPEN_INVITATIONS:
+        raise TeamError(f"you have {open_} unused invitations: delete one first", code="too_many")
+
+
+def _close(conn, member: uuid.UUID, tokens: list[uuid.UUID], *, actor) -> list[str]:
+    """Закрыть названные токены участника сразу (closed: вход по ключу их не вернёт); чужой токен — bad_request."""
+    rows = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s, closed = true "
+                        "WHERE id = ANY(%s) AND person = %s AND revoked_at IS NULL RETURNING id",
+                        (actor, tokens, member)).fetchall()
+    held = {r[0] for r in conn.execute("SELECT id FROM access_token WHERE id = ANY(%s) AND person = %s",
+                                       (tokens, member)).fetchall()}
+    if held != set(tokens):
+        raise TeamError("close names only tokens of this member", code="bad_request")
+    return [str(r[0]) for r in rows]
+
+
+# --- «Кто приглашает»: настройка meta.team.pass_on ---
+
+def pass_on(conn: psycopg.Connection) -> bool:
+    """«Приглашают: все»? По умолчанию нет: приглашают администраторы."""
+    row = conn.execute("SELECT value->>'pass_on' FROM meta WHERE key = 'team'").fetchone()
+    return bool(row and row[0] == "true")
+
+
+def team_settings(conn: psycopg.Connection) -> dict:
+    _require(conn)
+    return {"pass_on": pass_on(conn)}
+
+
+def set_pass_on(conn: psycopg.Connection, on, *, actor: uuid.UUID | None, address: str | None = None) -> dict:
+    """Сменить «Приглашают»; выключение гасит неиспользованные приглашения новых людей от не-администраторов."""
+    if not isinstance(on, bool):
+        raise TeamError("pass_on: true or false is required", code="bad_request")
+    db.require_autocommit(conn)
+    with conn.transaction():
+        _require(conn)
+        _lock(conn)
+        before = pass_on(conn)
+        if before == on:
+            return {"pass_on": on}
+        conn.execute("UPDATE meta SET value = value || %s WHERE key = 'team'", (Jsonb({"pass_on": on}),))
+        expired = 0
+        if not on:
+            expired = conn.execute(
+                "UPDATE invitation i SET expires_at = greatest(now(), i.created_at + interval '1 microsecond') "
+                "FROM member m WHERE m.person = i.created_by AND m.role <> 'admin' AND i.member IS NULL "
+                "AND i.used_at IS NULL AND i.expires_at > now()").rowcount
+        _log(conn, "pass_on_change", actor=actor, address=address,
+             detail={"from": before, "to": on, "invitations_expired": expired})
+    return {"pass_on": on}
+
+
+def joined(conn: psycopg.Connection) -> dict:
+    """{joined, name}: номер последней строки журнала «вошёл по приглашению не-администратора» и имя вошедшего
+    (точка «Новый участник»; приложение помнит, какой номер видело). Таких нет — joined None."""
+    row = conn.execute("SELECT l.id, p.name FROM access_log l LEFT JOIN person p ON p.uid = l.person "
+                       "WHERE l.action = 'join' AND l.detail->>'passed_on' = 'true' "
+                       "ORDER BY l.id DESC LIMIT 1").fetchone()
+    return {"joined": row[0] if row else None, "name": row[1] if row else None}
 
 
 def _bound_person(conn, invitation) -> uuid.UUID | None:
@@ -334,22 +423,26 @@ def _invitation_view(row) -> dict:
 INVITATION_COLUMNS = "id, role, member, created_by, created_at, expires_at, used_at, used_by, author"
 
 
-def invitations(conn: psycopg.Connection) -> dict:
-    """Все приглашения, новые первыми; кодов и хэшей в ответе нет."""
+def invitations(conn: psycopg.Connection, *, creator: uuid.UUID | None = None) -> dict:
+    """Приглашения, новые первыми; кодов и хэшей в ответе нет. creator — только созданные им (участник, не
+    администратор, видит свои)."""
     _require(conn)
-    rows = conn.execute(f"SELECT {INVITATION_COLUMNS} FROM invitation ORDER BY created_at DESC, id DESC").fetchall()
+    where, params = ("WHERE created_by = %s", (creator,)) if creator is not None else ("", ())
+    rows = conn.execute(f"SELECT {INVITATION_COLUMNS} FROM invitation {where} ORDER BY created_at DESC, id DESC",
+                        params).fetchall()
     return {"invitations": [_invitation_view(r) for r in rows]}
 
 
 def delete_invitation(conn: psycopg.Connection, invitation_id, *, actor: uuid.UUID | None,
-                      address: str | None = None) -> None:
-    """Удалить неиспользованное приглашение; использованное остаётся (кем принят — история)."""
+                      address: str | None = None, creator: uuid.UUID | None = None) -> None:
+    """Удалить неиспользованное приглашение; использованное остаётся (кем принят — история). creator — удалить
+    можно только созданное им (участник, не администратор); чужое — not_found, как несуществующее."""
     db.require_autocommit(conn)
     iid = _uid(invitation_id, "invitation")
     with conn.transaction():
         _require(conn)
-        row = conn.execute("SELECT used_at FROM invitation WHERE id = %s FOR UPDATE", (iid,)).fetchone()
-        if row is None:
+        row = conn.execute("SELECT used_at, created_by FROM invitation WHERE id = %s FOR UPDATE", (iid,)).fetchone()
+        if row is None or (creator is not None and row[1] != creator):
             raise TeamError(f"no invitation {iid}", code="not_found")
         if row[0] is not None:
             raise TeamError(f"the invitation {iid} is already used: it stays as history", code="used")
@@ -372,11 +465,11 @@ def _free_agent(conn, name: str, reserved: frozenset[str]) -> str:
         n += 1
 
 
-def _issue(conn, person: uuid.UUID, device: str) -> tuple[str, uuid.UUID]:
+def _issue(conn, person: uuid.UUID, device: str, *, agent: bool = False) -> tuple[str, uuid.UUID]:
     token = new_secret(TOKEN_PREFIX)
     tid = uuid7()
-    conn.execute("INSERT INTO access_token (id, hash, person, device) VALUES (%s, %s, %s, %s)",
-                 (tid, digest(token), person, device))
+    conn.execute("INSERT INTO access_token (id, hash, person, device, agent) VALUES (%s, %s, %s, %s, %s)",
+                 (tid, digest(token), person, device, agent))
     return token, tid
 
 
@@ -416,6 +509,9 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
             iid, _, role, member, created_by = row[:5]
             if not _issuer_may(conn, created_by, role, member):
                 raise TeamError(INVALID, code="invitation_invalid")
+            passed_on = member is None and created_by is not None and _member_role(conn, created_by) != "admin"
+            if passed_on:
+                _joins_today(conn, created_by)
             if member is not None:
                 result = _join_device(conn, member, uid, device, name=name, readmit=_readmit_role(conn, iid))
             else:
@@ -432,6 +528,8 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
                 detail["as_author_name"] = before
             if readmitted is not None:                # исключённый участник вернулся
                 detail["readmitted"] = readmitted
+            if passed_on:                             # точка «Новый участник» администратору
+                detail["passed_on"] = True
             _log(conn, "join_device" if member is not None else "join", actor=person, person=person,
                  address=address, detail=detail)
     except TeamError as e:
@@ -501,6 +599,19 @@ def preview(conn: psycopg.Connection, code, *, uid=None, device=None) -> dict:
 PREVIEW_RECORDS = 200          # record ids in the invitation preview (team.preview → amemo.remote.rebuilt)
 
 
+def _joins_today(conn, created_by: uuid.UUID) -> None:
+    """Вошедших по приглашениям одного не-администратора за сутки — не больше limits.JOINS_A_DAY; шестому
+    429 too_many, код цел (транзакция входа откатывается)."""
+    n, first = conn.execute(
+        "SELECT count(*), ceil(extract(epoch FROM min(used_at) + interval '24 hours' - now())) FROM invitation "
+        "WHERE created_by = %s AND member IS NULL AND used_at > now() - interval '24 hours'",
+        (created_by,)).fetchone()
+    if n >= limits.JOINS_A_DAY:
+        # Retry-After — до того, как первый из этих входов выйдет из суток («Попробуйте завтра.» — больше часа)
+        raise TeamError("too many people joined by this member's invitations today: try again tomorrow",
+                        code="too_many", extra={"retry_after": max(1, int(first or 1))})
+
+
 def _issuer_may(conn, created_by, role, member) -> bool:
     """Может ли создатель приглашения выдать его сейчас: приглашение CLI (created_by NULL) — да; иначе создатель —
     действующий участник, и обычное приглашение или приглашение устройства другого человека — только если он
@@ -511,7 +622,10 @@ def _issuer_may(conn, created_by, role, member) -> bool:
     row = conn.execute("SELECT role FROM member WHERE person = %s AND removed_at IS NULL", (created_by,)).fetchone()
     if row is None:
         return False
-    return row[0] == "admin" or (role is None and member == created_by)
+    if row[0] == "admin" or (role is None and member == created_by):
+        return True
+    # «Приглашают: все»: новый человек от участника — пока настройка включена и роль не выше его нынешней
+    return member is None and role is not None and pass_on(conn) and rank(role) <= rank(row[0])
 
 
 def _expire_issued(conn, person: uuid.UUID, *, keep_own_devices: bool) -> int:
@@ -709,36 +823,40 @@ def authenticate(conn: psycopg.Connection, token) -> Principal | None:
     wanted = digest(token)
     row = conn.execute(
         "SELECT t.id, t.hash, t.last_used_at IS NULL OR t.last_used_at < now() - %s, m.person, m.role, p.agent, "
-        "p.name FROM access_token t JOIN member m ON m.person = t.person JOIN person p ON p.uid = m.person "
+        "p.name, t.agent FROM access_token t JOIN member m ON m.person = t.person JOIN person p ON p.uid = m.person "
         "WHERE t.hash = %s AND t.revoked_at IS NULL AND m.removed_at IS NULL",
         (LAST_USED_EVERY, wanted)).fetchone()
     if row is None or not hmac.compare_digest(row[1], wanted) or row[5] is None:
         return None
     if row[2]:
         conn.execute("UPDATE access_token SET last_used_at = now() WHERE id = %s", (row[0],))
-    return Principal(token_id=row[0], person=row[3], agent=row[5], name=row[6], role=row[4])
+    return Principal(token_id=row[0], person=row[3], agent=row[5], name=row[6], role=row[4], agent_token=row[7])
 
 
 # --- участники ---
 
-def members(conn: psycopg.Connection) -> dict:
+def members(conn: psycopg.Connection, *, viewer: uuid.UUID | None = None) -> dict:
     """Участники (и исключённые) с числом действующих токенов; as_author — сколько записей было у человека, когда он
     вошёл под uid, известным серверу только как автор (иначе None), as_author_name — имя, с которым эти записи
-    пришли (его заменило имя вошедшего)."""
+    пришли (его заменило имя вошедшего). viewer — участник, не администратор: он сам и приглашённые им.
+    invited_by_name — имя пригласившего («приглашение: Борис»)."""
     _require(conn)
+    where, params = ("WHERE m.person = %(v)s OR m.invited_by = %(v)s", {"v": viewer}) if viewer is not None \
+        else ("", {})
     rows = conn.execute(
         "SELECT m.person, p.name, p.agent, m.role, m.joined_at, m.invited_by, m.removed_at, m.removed_by, "
         "(SELECT count(*) FROM access_token t WHERE t.person = m.person AND t.revoked_at IS NULL), "
         "(SELECT (l.detail->>'as_author')::int FROM access_log l WHERE l.action = 'join' AND l.person = m.person "
         "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1), "
         "(SELECT l.detail->>'as_author_name' FROM access_log l WHERE l.action = 'join' AND l.person = m.person "
-        "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1) "
-        "FROM member m JOIN person p ON p.uid = m.person ORDER BY m.joined_at, m.person").fetchall()
+        "AND l.detail ? 'as_author' ORDER BY l.id LIMIT 1), "
+        "(SELECT q.name FROM person q WHERE q.uid = m.invited_by) "
+        f"FROM member m JOIN person p ON p.uid = m.person {where} ORDER BY m.joined_at, m.person", params).fetchall()
     return {"members": [{"uid": str(r[0]), "name": r[1], "agent": r[2], "role": r[3], "joined_at": r[4].isoformat(),
                          "invited_by": str(r[5]) if r[5] else None,
                          "removed_at": r[6].isoformat() if r[6] else None,
                          "removed_by": str(r[7]) if r[7] else None, "tokens": r[8], "as_author": r[9],
-                         "as_author_name": r[10]} for r in rows]}
+                         "as_author_name": r[10], "invited_by_name": r[11]} for r in rows]}
 
 
 def member(conn: psycopg.Connection, uid) -> dict:
@@ -783,29 +901,59 @@ def set_role(conn: psycopg.Connection, uid, role, *, actor: uuid.UUID | None, ad
     return member(conn, person)
 
 
-def remove(conn: psycopg.Connection, uid, *, actor: uuid.UUID | None, address: str | None = None) -> dict:
+def chain(conn: psycopg.Connection, uid) -> list[dict]:
+    """«Вошли за 7 дней»: кто вошёл через этого человека и дальше по цепочке (member.invited_by) не раньше
+    limits.CHAIN_DAYS дней назад; администраторы не входят, и дальше них цепочка не идёт. Вошедшие раньше не берутся,
+    но цепочка через них идёт: их приглашённые за 7 дней — тоже."""
+    person = _uid(uid)
+    rows = conn.execute(
+        "WITH RECURSIVE down AS ("
+        " SELECT m.person, m.joined_at FROM member m WHERE m.invited_by = %(p)s AND m.role <> 'admin' "
+        " AND m.removed_at IS NULL AND m.person <> %(p)s"
+        " UNION SELECT m.person, m.joined_at FROM member m JOIN down d ON m.invited_by = d.person "
+        " WHERE m.role <> 'admin' AND m.removed_at IS NULL AND m.person <> %(p)s) "
+        "SELECT d.person, p.name FROM down d JOIN person p ON p.uid = d.person "
+        "WHERE d.joined_at > now() - %(days)s ORDER BY d.joined_at, d.person",
+        {"p": person, "days": timedelta(days=limits.CHAIN_DAYS)}).fetchall()
+    return [{"uid": str(r[0]), "name": r[1]} for r in rows]
+
+
+def _remove_one(conn, person: uuid.UUID, *, actor, address, by: uuid.UUID | None = None) -> None:
+    role = _active(conn, person)
+    if owner(conn) == person:
+        raise TeamError("the owner of the crystal cannot be removed: make someone else the owner first", code="owner")
+    if role == "admin" and _other_admins(conn, person) == 0:
+        raise TeamError("the last administrator cannot be removed: make another member an administrator first",
+                        code="last_admin")
+    conn.execute("UPDATE member SET removed_at = now(), removed_by = %s WHERE person = %s", (actor, person))
+    revoked = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s "
+                           "WHERE person = %s AND revoked_at IS NULL", (actor, person)).rowcount
+    conn.execute("DELETE FROM invitation WHERE member = %s AND used_at IS NULL", (person,))
+    expired = _expire_issued(conn, person, keep_own_devices=False)
+    detail = {"role": role, "tokens_revoked": revoked, "invitations_expired": expired}
+    if by is not None:                                # вместе с тем, через кого вошёл («Вошли за 7 дней»)
+        detail["chain_of"] = str(by)
+    _log(conn, "member_remove", actor=actor, person=person, address=address, detail=detail)
+
+
+def remove(conn: psycopg.Connection, uid, *, actor: uuid.UUID | None, address: str | None = None,
+           with_chain: bool = False) -> dict:
     """Исключить участника: его токены отзываются, ждущие приглашения его устройств удаляются, записи остаются.
-    Последнего администратора не исключить (last_admin)."""
+    Последнего администратора не исключить (last_admin), владельца — тоже (owner). with_chain — вместе с вошедшими
+    через него за 7 дней (chain), одной транзакцией; ответ получает chain — их uid."""
     db.require_autocommit(conn)
     person = _uid(uid)
     with conn.transaction():
         _require(conn)
         _lock(conn)
-        role = _active(conn, person)
-        if owner(conn) == person:
-            raise TeamError("the owner of the crystal cannot be removed: make someone else the owner first",
-                            code="owner")
-        if role == "admin" and _other_admins(conn, person) == 0:
-            raise TeamError("the last administrator cannot be removed: make another member an administrator first",
-                            code="last_admin")
-        conn.execute("UPDATE member SET removed_at = now(), removed_by = %s WHERE person = %s", (actor, person))
-        revoked = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s "
-                               "WHERE person = %s AND revoked_at IS NULL", (actor, person)).rowcount
-        conn.execute("DELETE FROM invitation WHERE member = %s AND used_at IS NULL", (person,))
-        expired = _expire_issued(conn, person, keep_own_devices=False)
-        _log(conn, "member_remove", actor=actor, person=person, address=address,
-             detail={"role": role, "tokens_revoked": revoked, "invitations_expired": expired})
-    return member(conn, person)
+        taken = chain(conn, person) if with_chain else []
+        _remove_one(conn, person, actor=actor, address=address)
+        for other in taken:
+            _remove_one(conn, uuid.UUID(other["uid"]), actor=actor, address=address, by=person)
+    out = member(conn, person)
+    if with_chain:
+        out["chain"] = [m["uid"] for m in taken]
+    return out
 
 
 def authors(conn: psycopg.Connection) -> dict:
@@ -857,20 +1005,25 @@ def set_name(conn: psycopg.Connection, person: uuid.UUID, name, *, address: str 
 
 # --- токены устройств ---
 
+TOKEN_COLUMNS = ("t.id, t.person, t.device, t.created_at, t.last_used_at, t.revoked_at, "
+                 "(SELECT i.by_token FROM invitation i WHERE i.id = t.invitation), t.key, t.agent, t.closed")
+
+
 def _token_view(row) -> dict:
-    tid, person, device, created_at, last_used_at, revoked_at = row
+    tid, person, device, created_at, last_used_at, revoked_at, via, key, agent, closed = row
     return {"id": str(tid), "person": str(person), "device": device, "created_at": created_at.isoformat(),
             "last_used_at": last_used_at.isoformat() if last_used_at else None,
-            "revoked_at": revoked_at.isoformat() if revoked_at else None}
+            "revoked_at": revoked_at.isoformat() if revoked_at else None,
+            "via": str(via) if via else None, "key": key, "agent": agent, "closed": closed}
 
 
 def tokens(conn: psycopg.Connection, *, person=None) -> dict:
     """Токены устройств (одного человека или все) и ждущие приглашения устройств: участник видит и те, что для него
-    создал администратор."""
+    создал администратор. via — токен, от которого пошёл этот (создал приглашение, по которому вошли)."""
     _require(conn)
-    where, params = ("WHERE person = %s", (_uid(person),)) if person is not None else ("", ())
-    rows = conn.execute("SELECT id, person, device, created_at, last_used_at, revoked_at FROM access_token "
-                        f"{where} ORDER BY created_at DESC, id DESC", params).fetchall()
+    where, params = ("WHERE t.person = %s", (_uid(person),)) if person is not None else ("", ())
+    rows = conn.execute(f"SELECT {TOKEN_COLUMNS} FROM access_token t {where} "
+                        "ORDER BY t.created_at DESC, t.id DESC", params).fetchall()
     where = "AND member = %s" if person is not None else ""
     pending = conn.execute(f"SELECT {INVITATION_COLUMNS} FROM invitation WHERE member IS NOT NULL "
                            f"AND used_at IS NULL AND expires_at > now() {where} ORDER BY created_at DESC",
@@ -886,21 +1039,71 @@ def token_owner(conn: psycopg.Connection, token_id) -> uuid.UUID:
     return row[0]
 
 
-def revoke_token(conn: psycopg.Connection, token_id, *, actor: uuid.UUID | None, address: str | None = None) -> dict:
-    """Отозвать токен; уже отозванный — как есть. Кто вправе — решает вызывающий (access.may_revoke)."""
+def revoke_tokens(conn: psycopg.Connection, token_ids, *, actor: uuid.UUID | None, actor_token: uuid.UUID | None = None,
+                  address: str | None = None) -> dict:
+    """Отозвать названные токены одним запросом («Доступ», «Токены»): closed — отозван другим токеном или
+    администратором (вход по ключу его не вернёт); неиспользованные приглашения, созданные этими токенами, удаляются.
+    Приглашения своих устройств, созданные до обновления (by_token пуст), удаляются все, когда токен человека отзывает
+    другой (fix-3). Кто вправе — решает вызывающий (access.may_revoke для каждого владельца)."""
+    if not isinstance(token_ids, list) or not token_ids or len(token_ids) > 200:
+        raise TeamError("tokens: a list of 1 to 200 token ids is required", code="bad_request")
+    ids = list(dict.fromkeys(_uid(t, "token") for t in token_ids))
     db.require_autocommit(conn)
-    tid = _uid(token_id, "token")
     with conn.transaction():
         _require(conn)
-        row = conn.execute("UPDATE access_token SET revoked_at = now(), revoked_by = %s "
-                           "WHERE id = %s AND revoked_at IS NULL RETURNING person", (actor, tid)).fetchone()
-        if row is not None:
-            _log(conn, "token_revoke", actor=actor, person=row[0], address=address, detail={"token": str(tid)})
-        found = conn.execute("SELECT id, person, device, created_at, last_used_at, revoked_at FROM access_token "
-                             "WHERE id = %s", (tid,)).fetchone()
-    if found is None:
-        raise TeamError(f"no token {tid}", code="not_found")
-    return _token_view(found)
+        found = {r[0]: r[1] for r in conn.execute("SELECT id, person FROM access_token WHERE id = ANY(%s)",
+                                                 (ids,)).fetchall()}
+        missing = [str(t) for t in ids if t not in found]
+        if missing:
+            raise TeamError(f"no token {missing[0]}", code="not_found")
+        revoked = conn.execute(
+            "UPDATE access_token SET revoked_at = now(), revoked_by = %s, closed = (id <> %s) "
+            "WHERE id = ANY(%s) AND revoked_at IS NULL RETURNING id, person, closed",
+            (actor, actor_token, ids)).fetchall()
+        deleted = conn.execute("DELETE FROM invitation WHERE by_token = ANY(%s) AND used_at IS NULL",
+                               (ids,)).rowcount
+        for person in {p for _, p, closed in revoked if closed}:
+            deleted += conn.execute("DELETE FROM invitation WHERE by_token IS NULL AND used_at IS NULL "
+                                    "AND member = %(p)s AND created_by = %(p)s", {"p": person}).rowcount
+        for tid, person, closed in revoked:
+            _log(conn, "token_revoke", actor=actor, person=person, address=address,
+                 detail={"token": str(tid), "closed": closed})
+        rows = conn.execute(f"SELECT {TOKEN_COLUMNS} FROM access_token t WHERE t.id = ANY(%s) "
+                            "ORDER BY t.created_at, t.id", (ids,)).fetchall()
+    return {"tokens": [_token_view(r) for r in rows], "invitations_deleted": deleted}
+
+
+def revoke_token(conn: psycopg.Connection, token_id, *, actor: uuid.UUID | None, address: str | None = None,
+                 actor_token: uuid.UUID | None = None) -> dict:
+    """Отозвать один токен (DELETE /team/tokens/{id}): то же, что revoke_tokens; уже отозванный — как есть."""
+    return revoke_tokens(conn, [str(_uid(token_id, "token"))], actor=actor, actor_token=actor_token,
+                         address=address)["tokens"][0]
+
+
+def agent_token(conn: psycopg.Connection, person: uuid.UUID, name, *, token: uuid.UUID | None,
+                address: str | None = None) -> dict:
+    """«Токен для AI»: отдельный токен агента человека (access_token.agent), один раз в ответе; не больше
+    limits.AGENT_TOKENS действующих. Записывается как вход по приглашению своего устройства, созданному и
+    использованному в этом же запросе: via у него — токен, которым его взяли, и его отзыв закроет и этот."""
+    label = _name(name)
+    if len(label) > 60:
+        raise TeamError("name: at most 60 characters", code="bad_request")
+    db.require_autocommit(conn)
+    with conn.transaction():
+        _require(conn)
+        _lock(conn)
+        _active(conn, person)
+        held = conn.execute("SELECT count(*) FROM access_token WHERE person = %s AND agent AND revoked_at IS NULL",
+                            (person,)).fetchone()[0]
+        if held >= limits.AGENT_TOKENS:
+            raise TeamError(f"you have {held} tokens for AI: revoke one first", code="too_many")
+        made = _invite(conn, role=None, member=person, expires=timedelta(minutes=1), actor=person, by_token=token)
+        secret, tid = _issue(conn, person, f"AI · {label}", agent=True)
+        conn.execute("UPDATE invitation SET used_at = now(), used_by = %s WHERE id = %s", (person, made["id"]))
+        conn.execute("UPDATE access_token SET invitation = %s WHERE id = %s", (made["id"], tid))
+        _log(conn, "token_agent", actor=person, person=person, address=address,
+             detail={"token": str(tid), "name": label, "invitation": made["id"]})
+    return {"token": secret, "token_id": str(tid), "name": label, "device": f"AI · {label}"}
 
 
 # --- журнал доступа ---
