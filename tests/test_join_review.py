@@ -233,3 +233,25 @@ def test_the_token_list_marks_the_token_of_the_request(server_, world, kb):
     assert [t["id"] for t in everyone if t["current"]] == [world["admin"]["token_id"]]
     gone = http.delete(f"{V1}/team/tokens/{world['member']['token_id']}", headers=auth(world, "member"))
     assert gone.status_code == 200 and team.authenticate(kb, world["member"]["token"]) is None
+
+
+# --- second reading of 270, point 3: a hidden character is one short refusal, its code only in the log ---
+
+def test_a_name_with_a_hidden_character_is_refused_in_one_line_and_the_code_is_kept(server_, world, caplog):
+    http = server_()
+    made = http.post(f"{V1}/team/invitations", json={"role": "member"}, headers=auth(world, "admin"))
+    assert made.status_code == 201, made.text
+    code = made.json()["code"]
+    with caplog.at_level("INFO", logger="amemo.team"):
+        refused = http.post(f"{V1}/join", json={"code": code, "name": "Ан\u200dна"})
+    assert refused.status_code == 400 and refused.json()["code"] == "hidden_character"
+    assert "U+" not in refused.json()["detail"]
+    assert "U+200D" in caplog.text                       # the code of the character stays in the service log
+    joined = http.post(f"{V1}/join", json={"code": code, "name": "Анна \u2764\ufe0f"})
+    assert joined.status_code == 201, joined.text         # the code is not spent; an honest emoji passes
+
+
+def test_the_own_name_with_a_hidden_character_is_refused_at_home(local):  # noqa: F811
+    refused = local.patch(f"{V1}/identity", json={"name": "Ан\u200dна"}, headers=PERSON)
+    assert refused.status_code == 400 and refused.json()["code"] == "hidden_character"
+    assert "U+" not in refused.json()["detail"]

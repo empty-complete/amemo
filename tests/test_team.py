@@ -754,7 +754,8 @@ def test_the_name_changes_at_most_five_times_a_day(kb):
     assert e.value.code == "too_many" and e.value.status == 429
     with pytest.raises(team.TeamError) as e:
         team.set_name(kb, world["admin"], "Анна\u202e")
-    assert e.value.code == "bad_request"
+    # one short line on the screen («Уберите скрытый знак.»): the code of the character stays in the service log
+    assert e.value.code == "hidden_character" and e.value.status == 400 and "U+" not in str(e.value)
     log = [e for e in team.access_log(kb)["entries"] if e["action"] == "name_change"]
     assert len(log) == team.NAME_CHANGES and log[0]["detail"]["to"] == f"Анна {team.NAME_CHANGES - 1}"
     assert identity.find(kb, "person:anna")["name"] == f"Анна {team.NAME_CHANGES - 1}"

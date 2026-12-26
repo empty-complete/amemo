@@ -272,6 +272,7 @@ test.each([
   [problem(502, "http_502"), ru.team.error.unreachable],
   [problem(409, "identity_remote"), ru.team.error.identity_remote],
   [problem(400, "bad_request"), ru.team.error.bad_name],
+  [problem(400, "hidden_character"), ru.team.error.hidden_character],
 ])("у каждого отказа своя строка (F10, F3, client-10)", async (answer, text) => {
   serve();
   server.use(http.post("/api/v1/remotes", () => answer));

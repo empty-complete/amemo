@@ -6,7 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { lazy, type ReactNode, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useAuthToken } from "../../api/auth";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { changeLocale, i18n, type Locale } from "../../app/i18n";
@@ -91,7 +91,12 @@ function DisplayName() {
       setText(null);
       setError("");
     } catch (e) {
-      setError(errorText(e, t("region.offline")));
+      // a hidden character: one short line without its code (the code stays in the service log)
+      setError(
+        e instanceof ApiError && e.code === "hidden_character"
+          ? t("join.hidden")
+          : errorText(e, t("region.offline")),
+      );
     }
   };
   const note =

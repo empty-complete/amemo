@@ -62,7 +62,7 @@ export function browserDevice(): string {
   return fresh;
 }
 
-type Refusal = "invalid" | "too_many" | "tomorrow" | "failed" | "not_yours" | "bad_name";
+type Refusal = "invalid" | "too_many" | "tomorrow" | "failed" | "not_yours" | "bad_name" | "hidden";
 
 /** Отказ сервера словами страницы: неверный, истёкший и использованный код неотличимы. Приглашение для человека
  * (identity_mismatch) берут в своём amemo; имя, которое сервер не принял (400), — слово об имени; «Нет связи» —
@@ -71,6 +71,7 @@ function refused(status: number, body: { code?: string } | null, wait: string | 
   if (body?.code === "identity_mismatch") return "not_yours";
   if (body?.code === "invitation_invalid" || status === 403) return "invalid";
   if (status === 429) return Number(wait ?? 0) > 3600 ? "tomorrow" : "too_many";
+  if (body?.code === "hidden_character") return "hidden";
   if (status === 400) return "bad_name";
   return "failed";
 }

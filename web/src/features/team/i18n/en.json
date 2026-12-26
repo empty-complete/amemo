@@ -196,7 +196,8 @@
       "finish": "Finish",
       "crystal_not_its_own": "The server named a crystal that is not its own.",
       "bad_name": "This name cannot be used.",
-      "identity_remote": "This amemo has another id. Ask for an invitation for a new member."
+      "identity_remote": "This amemo has another id. Ask for an invitation for a new member.",
+      "hidden_character": "Remove the hidden character."
     },
     "link": "Link",
     "from_browser": "Server: {{host}}",

@@ -2059,7 +2059,8 @@
     "not_yours": "This link is for your amemo.",
     "bad_name": "This name cannot be used.",
     "signed_in": "You are signed in.",
-    "again": "Sign in again"
+    "again": "Sign in again",
+    "hidden": "Remove the hidden character."
   },
   "recordCard": {
     "record": "Record",
