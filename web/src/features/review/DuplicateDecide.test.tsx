@@ -115,7 +115,9 @@ test("под кнопками пары нет текста; «Объединит
       }),
     ),
   );
-  await renderWithApp(<DuplicateDecide itemId="019a0000-0000-7000-8000-0000000000d1" onSkip={() => {}} onDone={() => {}} />);
+  await renderWithApp(
+    <DuplicateDecide itemId="019a0000-0000-7000-8000-0000000000d1" onSkip={() => {}} onDone={() => {}} />,
+  );
   const merge = await screen.findByRole("button", { name: /Объединить/ });
   await screen.findByRole("button", { name: /Это разные/ });
   expect(screen.queryByText("Можно отменить.")).toBeNull();

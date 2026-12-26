@@ -201,6 +201,8 @@ export function useTogether(i: TogetherInput): Together {
     const inst = shared;
     if (!inst || !key.current?.room || !inst.keepable()) return;
     const timer = setTimeout(() => {
+      // saved and left meanwhile: the text is written, nothing is kept again (read-6 live-moved-3)
+      if (current.current !== inst || inst.state === "closed") return;
       const share = { payload: input.current.draft(), slot: input.current.slot };
       const body: SharedDraft = {
         ref: record,
@@ -334,7 +336,9 @@ export function useTogether(i: TogetherInput): Together {
     const done = (sent: Sent) => {
       const no = refusal(sent);
       if (no) return no.status === 409 ? ("moved" as const) : ("failed" as const);
-      // saved: the draft of this computer goes (rules 1 and 2 of the deletion also run on the service)
+      // saved: this editor leaves the room first, so no later event keeps the written text again as unsaved
+      // (read-6 live-moved-3); then the draft of this computer goes (the service applies the same rule)
+      leave();
       void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } }).catch(() => undefined);
       return (sent as { data?: { same?: string } }).data?.same === "main"
         ? ("same" as const)

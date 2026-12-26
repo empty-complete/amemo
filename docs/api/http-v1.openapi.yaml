@@ -384,7 +384,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/import:
     post:
-      summary: "«Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. Only the person of this amemo"
+      summary: "«Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo"
       operationId: runReferenceImport
       tags: [references]
       parameters:
@@ -405,6 +405,17 @@ paths:
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [undone, skipped], properties: { undone: { type: integer }, skipped: { type: integer } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/import/{id}/files:
+    post:
+      summary: "«Привязать файлы» (literature 8.2): each file the list names for a new card of the import passes the rule of the path (6.2) and becomes a place and a source of that card; nothing is copied. Paths of a list are read only by this press. Only the person of this amemo"
+      operationId: linkReferenceImportFiles
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [linked, missing, count], properties: { linked: { type: integer }, missing: { type: integer }, count: { type: integer } } } } } }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
@@ -7958,7 +7969,7 @@ components:
     LookupCandidate: {"type": "object", "additionalProperties": false, "required": ["csl", "line", "score", "sure"], "properties": {"csl": {"type": "object", "additionalProperties": true}, "line": {"type": "string"}, "score": {"type": ["integer", "null"]}, "sure": {"type": "boolean"}, "as": {"type": "string", "enum": ["container"]}, "retracted": {"type": "string"}, "related": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["rel", "DOI"], "properties": {"rel": {"type": "string", "enum": ["is-preprint-of", "has-preprint"]}, "DOI": {"type": "string"}}}}}}
     LookupResult: {"type": "object", "additionalProperties": false, "required": ["card", "label", "state", "to", "candidates"], "properties": {"card": {"type": "string", "format": "uuid"}, "label": {"type": "object", "additionalProperties": {"type": "string"}}, "state": {"type": "string", "enum": ["found", "nothing", "busy", "offline"]}, "to": {"type": ["string", "null"], "enum": ["doi", "arxiv", "isbn", "title", null]}, "candidates": {"type": "array", "items": {"$ref": "#/components/schemas/LookupCandidate"}}}}
     LookupResults: {"type": "object", "additionalProperties": false, "required": ["job", "results"], "properties": {"job": {"$ref": "#/components/schemas/DocJob"}, "results": {"type": "array", "items": {"$ref": "#/components/schemas/LookupResult"}}}}
-    LookupApplied: {"type": "object", "additionalProperties": false, "required": ["written", "proposals", "skipped", "cards"], "properties": {"written": {"type": "integer"}, "proposals": {"type": "integer"}, "skipped": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}}}
+    LookupApplied: {"type": "object", "additionalProperties": false, "required": ["written", "proposals", "skipped", "cards", "refused"], "properties": {"written": {"type": "integer"}, "proposals": {"type": "integer"}, "skipped": {"type": "integer"}, "cards": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "refused": {"description": "Cards of a set that are gone or whose write was refused: the others are written", "type": "array", "items": {"type": "string", "format": "uuid"}}}}
     RetractionsChecked: {"type": "object", "additionalProperties": false, "required": ["checked", "retracted", "written", "proposals", "source", "fetched"], "properties": {"checked": {"type": "integer"}, "retracted": {"type": "array", "items": {"type": "string", "format": "uuid"}}, "written": {"type": "integer"}, "proposals": {"type": "integer"}, "source": {"type": "string"}, "fetched": {"type": "string", "format": "date-time"}}}
     DocumentList: {"type": "object", "additionalProperties": false, "required": ["items", "next"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/DocumentEntry"}}, "next": {"type": ["integer", "null"]}}}
     DocumentGraph:
@@ -12373,7 +12384,7 @@ components:
         reason: { type: string, enum: [broken, too_long, too_many, empty, refused] }
     ImportPreview:
       type: object
-      required: [format, encoding, entries, new, known, files, unread, unread_count, first]
+      required: [format, encoding, entries, new, known, files, files_found, unread, unread_count, first]
       properties:
         format: { type: string, enum: [bibtex, ris, csl] }
         encoding: { type: string, enum: [UTF-8, UTF-16, Windows-1251, Windows-1252] }
@@ -12381,6 +12392,7 @@ components:
         new: { type: integer }
         known: { type: integer }
         files: { type: integer, description: "paths of files the list names; none is opened" }
+        files_found: { type: integer, description: "of them, how many are on the disk (a look at the name only, nothing is read)" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
         first:
@@ -12397,7 +12409,7 @@ components:
               type: { type: string }
     ImportDone:
       type: object
-      required: [id, format, encoding, added, proposals, known, unread, unread_count]
+      required: [id, format, encoding, added, proposals, known, files, unread, unread_count]
       properties:
         id: { type: string, format: uuid }
         format: { type: string, enum: [bibtex, ris, csl] }
@@ -12405,6 +12417,7 @@ components:
         added: { type: integer }
         proposals: { type: integer }
         known: { type: integer }
+        files: { type: integer, description: "paths of files named for the new cards: «Привязать файлы» links them" }
         unread: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ImportUnread" } }
         unread_count: { type: integer }
     ExportFileRemembered:

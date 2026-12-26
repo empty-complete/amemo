@@ -1838,6 +1838,7 @@
       "import_too_large": "The file is too large.",
       "import_format": "This is not a .bib, .ris or .json file.",
       "import_slow": "The file takes too long to read.",
+      "import_busy": "Another import is still running.",
       "export_changed": "The file was changed elsewhere.",
       "not_yours": "Only the person who sent the file or an administrator can take it back.",
       "file_taken": "The author took the file back.",
