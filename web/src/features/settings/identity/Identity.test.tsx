@@ -434,7 +434,8 @@ test("GET /identity fails: the error line with «Повторить» brings the
 });
 
 test("a saved date that is not a date shows nothing instead of failing the Profile", async () => {
-  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "yesterday" });
+  // a leap second is a date-time to the contract and an Invalid Date to the browser
+  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-31T23:59:60Z" });
   const region = await profile();
   const row = await keyRow(region);
   expect(within(row).getByText(/^сохранён\s*$/)).toBeInTheDocument();
