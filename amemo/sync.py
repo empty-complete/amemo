@@ -3067,6 +3067,8 @@ def attach(conn: psycopg.Connection, name: str, transport: Transport | None = No
         conn.execute("UPDATE remote SET base = %s, crystal = %s, sync = true, sync_state = NULL, sync_error = NULL, "
                      "role = coalesce(%s, role) WHERE id = %s", (base, crystal, state.get("role"), remote.id))
         mirror(conn, remote.id)
+        # what the server can do: a crystal kept in brief has no exchange that would read it later (far-0)
+        remember_features(conn, crystal, state)
     return crystal
 
 

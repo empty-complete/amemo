@@ -2242,16 +2242,41 @@ def crystal_about_fresh(conn: psycopg.Connection, crystal_id, *, agent: str) -> 
 
     _person_crystals(agent, "reads the page of a crystal")
     remote = _remote_of(conn, crystal_id)
+    here = about.kept(conn, remote.crystal)
+    brief = here["brief"]
+
+    def failed(e: sync.SyncError) -> dict:
+        if e.status in (401, 403) or e.state == "revoked":
+            return {**here, "closed": True}
+        return {**here, "no_connection": True}
+    if brief and conn.execute("SELECT 1 FROM meta WHERE key = %s",
+                              (f"versions_features:{remote.crystal}",)).fetchone() is None:
+        # kept in brief, no exchange ever read the state of the server: this click reads it once (far-0)
+        try:
+            state = sync.server_state(sync.transport_for(conn, remote.name))
+        except sync.SyncError as e:
+            if e.code != "server_old":
+                return failed(e)
+            state = {}
+        sync.remember_features(conn, remote.crystal, state)
     if not sync.server_has(conn, remote.crystal, "about"):
-        return about.kept(conn, remote.crystal)
+        if not brief:
+            return here
+        # a server without about: the topics of a crystal in brief are the frequent tags of the server
+        try:
+            tags = sync.forward(conn, remote, "GET", "/api/v1/tags", None, agent=agent,
+                                params={"limit": about.TOPICS_MAX})
+        except sync.SyncError as e:
+            return failed(e)
+        topics = [{"name": t["tag"], "tag": t["tag"], "n": t.get("count")} for t in tags or []
+                  if isinstance(t, dict) and isinstance(t.get("tag"), str)][:about.TOPICS_MAX]
+        return {**here, "topics": topics, "kept": False}
     try:
         page = sync.forward(conn, remote, "GET", "/api/v1/about", None, agent=agent)
     except sync.SyncError as e:
-        if e.status in (401, 403) or e.state == "revoked":
-            return {**about.kept(conn, remote.crystal), "closed": True}
-        return {**about.kept(conn, remote.crystal), "no_connection": True}
+        return failed(e)
     kept = about.store(conn, remote.crystal, page)
-    return {**kept, "role": remote.role, "url": remote.url, "kept": False, "brief": not remote.sync}
+    return {**kept, "role": remote.role, "url": remote.url, "kept": False, "brief": brief}
 
 
 def _about_link(link) -> tuple[str, str]:

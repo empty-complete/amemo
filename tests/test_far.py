@@ -146,6 +146,22 @@ def test_the_own_version_names_what_it_leaves_out_and_pairs_without_a_cloud_row(
     assert far.own(kb, lab, wire, agent=PERSON)["created"] is False
 
 
+def test_a_crystal_connected_in_brief_shows_the_topics_of_its_server(kb, monkeypatch):
+    lab, wire = brief(kb, monkeypatch, {
+        "/api/v1/sync/state": (200, {"format": sync.FORMAT, "features": ["about"]}),
+        "/api/v1/about": (200, {"crystal": {"id": "x", "name": "Кухня"}, "about": None, "chosen": [],
+                                "topics": [{"name": "ножи", "tag": "ножи", "n": 38}], "records": 38})})
+    page = api.crystal_about_fresh(kb, lab, agent=PERSON)       # «Обновить», no exchange ever ran
+    assert page["brief"] is True and [t["name"] for t in page["topics"]] == ["ножи"]
+    api.crystal_about_fresh(kb, lab, agent=PERSON)
+    assert [r[1] for r in wire.requests].count("/api/v1/sync/state") == 1
+    # a server without about: the topics are its frequent tags
+    kb.execute("DELETE FROM meta WHERE key = %s", (f"versions_features:{lab}",))
+    wire.answers = {"/api/v1/sync/state": (200, {"format": sync.FORMAT, "features": []}),
+                    "/api/v1/tags": (200, [{"tag": "соль", "count": 4}])}
+    assert [t["name"] for t in api.crystal_about_fresh(kb, lab, agent=PERSON)["topics"]] == ["соль"]
+
+
 def test_a_disconnected_crystal_is_not_brief_and_gets_no_words(kb, monkeypatch):
     from amemo import about
     lab, wire = brief(kb, monkeypatch, {"/api/v1/": (401, {"code": "unauthorized"})})
