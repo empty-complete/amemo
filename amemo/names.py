@@ -84,3 +84,68 @@ def rule(a: dict, b: dict, naming: str) -> str | None:
     if naming == "person" and any(same_person(x, y) for x in la for y in lb):
         return "initials"
     return None
+
+
+# --- имена людей и кристаллов («Люди», раздел «Имена»; «Доступ», часть 1) ---
+
+# невидимые по умолчанию знаки, которые категории C и Z не ловят (Default_Ignorable_Code_Point), и U+2800
+HIDDEN = frozenset([0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, 0x3164, 0xFFA0, 0x180B, 0x180C, 0x180D, 0x180F, 0x2800,
+                    *range(0xFE00, 0xFE10), *range(0xE0100, 0xE01F0)])
+MARKS_MAX = 3           # знаков-диакритик подряд после буквы
+
+# похожие буквы кириллицы и греческого (после casefold) — латинская; у буквы, чья строчная похожа на одно, а
+# заглавная на другое (ν и Ν), — по заглавной. Таблица своя и короткая: подсказка, не защита
+_LOOKALIKE = str.maketrans({
+    "а": "a", "в": "b", "е": "e", "к": "k", "м": "m", "н": "h", "о": "o", "р": "p", "с": "c", "т": "t", "у": "y",
+    "х": "x", "і": "i", "ј": "j", "ѕ": "s", "һ": "h", "ԁ": "d", "ԛ": "q", "ԝ": "w",
+    "α": "a", "β": "b", "ε": "e", "η": "h", "ι": "i", "κ": "k", "μ": "m", "ν": "n", "ο": "o", "ρ": "p", "τ": "t",
+    "υ": "y", "χ": "x", "ζ": "z",
+})
+
+
+class NotPlain(ValueError):
+    """Имя или текст со знаком, которого здесь быть не может; index — место знака."""
+
+    def __init__(self, message: str, index: int):
+        super().__init__(message)
+        self.index = index
+
+
+def _hidden(ch: str) -> bool:
+    if ord(ch) in HIDDEN:
+        return True
+    category = unicodedata.category(ch)
+    return category[0] in "CZ" and ch != " "
+
+
+def plain(text: str, lines: bool = False) -> str:
+    """Текст без невидимого: буквы, цифры, знаки препинания, символы и обычный пробел; знак-диакритика — только
+    после буквы и не больше MARKS_MAX подряд; перевод строки «\\n» — только при lines («О себе»). Иначе NotPlain.
+    Отдаёт текст как есть: имя, которое уже записано, этой проверки не проходит (её проходит только новое)."""
+    if not isinstance(text, str):
+        raise NotPlain("a text is required", 0)
+    marks, after_letter = 0, False
+    for i, ch in enumerate(text):
+        if lines and ch == "\n":
+            marks, after_letter = 0, False
+            continue
+        if _hidden(ch):
+            raise NotPlain(f"the character U+{ord(ch):04X} at {i} is not allowed here", i)
+        category = unicodedata.category(ch)
+        if category[0] == "M":
+            marks += 1
+            if not after_letter or marks > MARKS_MAX:
+                raise NotPlain(f"the mark U+{ord(ch):04X} at {i} must follow a letter, at most {MARKS_MAX} "
+                               f"in a row", i)
+            continue
+        marks, after_letter = 0, category[0] == "L"
+    return text
+
+
+def fold(text: str) -> str:
+    """Вид имени для сравнения: невидимые знаки выброшены, регистр, NFKD без диакритики, похожие буквы латиницы,
+    кириллицы и греческого — одна, всё, что не буква и не цифра, — пробел, пробелы схлопнуты."""
+    text = "".join(ch for ch in text if not _hidden(ch) or ch.isspace())
+    text = unicodedata.normalize("NFKD", text.casefold())
+    text = "".join(ch for ch in text if unicodedata.category(ch)[0] != "M").translate(_LOOKALIKE)
+    return " ".join("".join(ch if unicodedata.category(ch)[0] in "LN" else " " for ch in text).split())

@@ -118,6 +118,11 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     timed("folder tree", lambda: folders.tree(kb), times)
     found = timed("suggestions while typing", lambda: api.suggest(kb, q="Запись 1"), times)
     assert len({s["ref"] for s in found}) == len(found)
+    # the newest matches of «Запись 2» are cloud rows edited on the server (clouds[:1000]) whose own versions pass
+    # too, so the second read of suggestions runs (r5-suggest-second-read-rebuilds-current-view)
+    found = timed("suggestions whose newest matches are cloud rows", lambda: api.suggest(kb, q="Запись 2"), times)
+    own = {f"atm:{m}" for m in mine}
+    assert found and all(s["ref"] in own for s in found)
     # slow before round 4 already, at the same size (probe of f5fd0a81: 1.5 s and 239 s): printed, not bounded here;
     # the fold of versions adds no pass over the base to them
     for name, call in (("role summary", lambda: api.graph_roles(kb, owner=PERSON)),

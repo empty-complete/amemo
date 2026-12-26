@@ -8,6 +8,7 @@ import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { creditName, formatDate } from "../../ui/format";
+import { Tip } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
 import { pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -91,6 +92,9 @@ function useWikiRefs(body: string): Record<string, string> {
   return found.data ?? EMPTY;
 }
 const EMPTY: Record<string, string> = {};
+/** Characters of an open record that go to Catalyst: as much as a selection by hand may hold (the service keeps the
+ * same limit for a whole record). */
+const WHOLE_RECORD = 4000;
 
 function Crumbs({ view }: { view: View }) {
   const { t } = useTranslation();
@@ -242,7 +246,11 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // «Перенести в кристалл»: a person, and another crystal to go to
   const [toCrystal, setToCrystal] = useState(false);
   const { crystals } = useCrystal();
-  const canCrystal = person && crystals.length > 1 && !!view.crystal;
+  // a record the server has stays in its cloud crystal (a personal copy takes it out); nothing goes into a cloud
+  // crystal but by publishing, so only crystals without a server are targets
+  const cloudKnown = !!team.remote && team.rec?.state !== "unsent" && team.rec?.state !== "rejected";
+  const canCrystal =
+    person && !cloudKnown && !!view.crystal && crystals.some((c) => !c.remote && c.id !== view.crystal?.id);
   // «Объединить с…»: человек, действующая запись вида, который называет вещь (дубликаты)
   const [merging, setMerging] = useState(false);
   const kindEntry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
@@ -308,8 +316,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const [derived, setDerived] = useState<DerivedDialog>(null);
   // split and group are the owner's actions on an atom (the service checks the signed-in owner again)
   const owner = person && !!session.data?.can_write && mode === "human";
-  const [rejected, setRejected] = useState<{ draft: Draft; issues: FieldIssues } | null>(null);
-  const templates = useQuery({ ...q.templates("atom", view.crystal?.id), enabled: person });
+  const [rejected, setRejected] = useState<{
+    draft: Draft;
+    issues: FieldIssues;
+  } | null>(null);
+  const templates = useQuery({
+    ...q.templates("atom", view.crystal?.id),
+    enabled: person,
+  });
   const kindCode = String((view.payload as { kind?: string }).kind ?? "");
   const tpl = templates.data?.find((x) => x.code === kindCode);
   const editKey = draftKey("edit", view.ref);
@@ -382,11 +396,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       const entry: Entry | null = unsaved
         ? { kind: "draft", quote: unsaved }
         : range && noteSource
-          ? { kind: "source", source: { ...noteSource, ...range } }
+          ? {
+              kind: "source",
+              source: { ...noteSource, ...range },
+              title: label || undefined,
+            }
           : null;
       setPicked(entry ? { key: contextKey, entry } : null);
     },
-    [contextKey, noteSource],
+    [contextKey, noteSource, label],
   );
   const onBodySelection = useCallback(
     (range: ReturnType<typeof selectionRange>, ambiguous: string) =>
@@ -396,7 +414,8 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const noteEntries = useMemo<Entry[]>(() => {
     if (!session.data?.owner || !noteSource) return [];
     if (picked?.key === contextKey) return [picked.entry];
-    const quote = Array.from(text).slice(0, 320).join("");
+    // as much as a selection by hand may hold (the service takes the same for a whole record)
+    const quote = Array.from(text).slice(0, WHOLE_RECORD).join("");
     return !quote
       ? []
       : queued
@@ -406,10 +425,16 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
               kind: "source",
               wholeAtom: true,
               passive: true,
-              source: { ...noteSource, start: 0, end: Array.from(quote).length, quote },
+              title: label || undefined,
+              source: {
+                ...noteSource,
+                start: 0,
+                end: Array.from(quote).length,
+                quote,
+              },
             },
           ];
-  }, [session.data?.owner, noteSource, picked, contextKey, text, queued]);
+  }, [session.data?.owner, noteSource, picked, contextKey, text, queued, label]);
   useEffect(() => showContext(scopeKey, noteEntries), [scopeKey, noteEntries]);
 
   return (
@@ -423,50 +448,63 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           <StatusText status={view.status} />
           <span className="modes">
             {person && (
+              <Tip text={t("edit.edit")}>
+                <Button
+                  isIconOnly
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t("edit.edit")}
+                  aria-pressed={editing}
+                  isDisabled={blocked && !editing}
+                  onPress={() => setEditing((e) => !e)}
+                >
+                  <Icon name="pencil" />
+                </Button>
+              </Tip>
+            )}
+            <Tip text={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}>
               <Button
                 isIconOnly
                 size="sm"
                 variant="ghost"
-                aria-label={t("edit.edit")}
-                aria-pressed={editing}
-                isDisabled={blocked && !editing}
-                onPress={() => setEditing((e) => !e)}
+                className="note__versions"
+                aria-label={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}
+                data-dot={view.versions?.dot || undefined}
+                onPress={() => openVersions()}
               >
-                <Icon name="pencil" />
+                <Icon name="history" />
               </Button>
-            )}
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              className="note__versions"
-              aria-label={view.versions?.dot ? t("version.icon_dot") : t("version.icon")}
-              data-dot={view.versions?.dot || undefined}
-              onPress={() => openVersions()}
-            >
-              <Icon name="history" />
-            </Button>
-            <Button
-              isIconOnly
-              size="sm"
-              variant="ghost"
-              aria-label={t("record.mode_source")}
-              aria-pressed={mode === "source"}
-              onPress={() => setMode(mode === "source" ? "human" : "source")}
-            >
-              <Icon name="code" />
-            </Button>
+            </Tip>
+            <Tip text={t("record.mode_source")}>
+              <Button
+                isIconOnly
+                size="sm"
+                variant="ghost"
+                aria-label={t("record.mode_source")}
+                aria-pressed={mode === "source"}
+                onPress={() => setMode(mode === "source" ? "human" : "source")}
+              >
+                <Icon name="code" />
+              </Button>
+            </Tip>
             <Dropdown>
-              <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
-                <Icon name="more" />
-              </Button>
+              {/* the tooltip inside the menu trigger, as PillMenu does inside its select */}
+              <Tip text={t("record.more")}>
+                <Button isIconOnly size="sm" variant="ghost" aria-label={t("record.more")}>
+                  <Icon name="more" />
+                </Button>
+              </Tip>
               <Dropdown.Popover>
                 <Dropdown.Menu
                   disabledKeys={blocked ? ["move", "crystal", "enqueue"] : []}
                   onAction={async (key) => {
                     if (key === "enqueue") {
-                      await api.POST("/review/enqueue", { body: { ref: view.ref, reason: "audit" } });
-                      setNote(t("edit.enqueued"));
+                      try {
+                        await api.POST("/review/enqueue", { body: { ref: view.ref, reason: "audit" } });
+                        setNote(t("edit.enqueued"));
+                      } catch (e) {
+                        setNote(errorText(e, t("region.offline")));
+                      }
                     }
                     if (key === "beside")
                       navigate({
@@ -694,6 +732,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                                 kind: "document",
                                 object: file.object.replace(/^obj:/, ""),
                                 version: file.object_version,
+                                name: file.label,
                               },
                             ])
                         : undefined
@@ -726,6 +765,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
           current={view.folder ?? null}
           open={moving}
           onClose={() => setMoving(false)}
+          crystal={team.remote && team.remote.role !== "admin" ? view.crystal?.id : undefined}
         />
         {merging && (
           <Suspense fallback={null}>

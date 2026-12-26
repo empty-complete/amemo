@@ -9,6 +9,7 @@ import vocabClass from "./fixtures/vocab-entity_class.json";
 import vocabKind from "./fixtures/vocab-kind.json";
 import vocabGroup from "./fixtures/vocab-parameter_group.json";
 import vocabOrigin from "./fixtures/vocab-parameter_origin.json";
+import { keyHandlers } from "./keys";
 import { isObjectKind } from "./objects";
 import { tagCounts } from "./tags";
 import { inVersionsRow, otherVersion } from "./versions";
@@ -94,7 +95,7 @@ export const handlers = [
     HttpResponse.json({ ...session, ...db.session, person: { uid: db.person.uid, name: db.person.name } }),
   ),
   // the person of this service: their name signs their records (amemo identity)
-  http.get("/api/v1/identity", () => HttpResponse.json(db.person)),
+  ...keyHandlers,
   http.post("/api/v1/identity/adopt", async ({ request }) => {
     const { uid } = (await request.json()) as { uid?: string };
     if (!uid || !/^[0-9a-f-]{36}$/i.test(uid)) return problem(400, "bad_request", "not a UUID");

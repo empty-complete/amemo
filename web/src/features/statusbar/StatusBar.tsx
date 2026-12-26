@@ -18,6 +18,7 @@ import { cloudAccess } from "../cloud/api";
 import { useSavedRunId } from "../crystals/savedRun";
 import { passRequest, useMaintenance, usePassRequested } from "../maintenance/api";
 import { CLOUD_CHATS, settingsWindow } from "../settings/store";
+import { linkState } from "../team/state";
 import { useUpdates } from "../updates/updates";
 import { fullest, type ProviderUsage, useUsage, windowShort, windowWords } from "./usage";
 import "./statusbar.css";
@@ -230,9 +231,12 @@ function Usage() {
 type Remote = NonNullable<components["schemas"]["CrystalRemote"]>;
 type Exchange = { key: string; icon: IconName; attention: boolean; tone?: "danger"; count?: number };
 
-/** Состояние обмена одного кристалла команды: слово, значок и нужно ли внимание. */
+/** Состояние обмена одного кристалла команды: слово, значок и нужно ли внимание. The state itself comes from
+ * linkState, the one function the crystal list uses too (audit statusbar-in-sync-early): before the first exchange
+ * it is «waiting», with held or lost records «partial», never a check mark. */
 function exchangeOf(r: Remote): Exchange {
-  switch (r.state) {
+  const state = linkState(r);
+  switch (state) {
     case "revoked":
       return { key: "revoked", icon: "shield", attention: true, tone: "danger" };
     // without a connection or with a part not received, the records still waiting to go out are counted too
@@ -240,8 +244,12 @@ function exchangeOf(r: Remote): Exchange {
       return { key: "offline", icon: "warn", attention: true, count: r.unsent || undefined };
     case "partial":
       return { key: "partial", icon: "warn", attention: true, count: r.unsent || undefined };
+    case "exchanging":
+      return { key: "exchanging", icon: "refresh", attention: false };
+    case "waiting":
+      return { key: "waiting", icon: "clock", attention: false };
+    case "pending":
     case "in_sync":
-    case null:
       if (r.diverged > 0) return { key: "diverged", icon: "warn", attention: true, count: r.diverged };
       if (r.unsent > 0) return { key: "unsent", icon: "clock", attention: false, count: r.unsent };
       return { key: "in_sync", icon: "check", attention: false };
@@ -250,7 +258,17 @@ function exchangeOf(r: Remote): Exchange {
   }
 }
 
-const RANK = ["in_sync", "unsent", "partial", "offline", "diverged", "stopped", "revoked"];
+const RANK = [
+  "in_sync",
+  "exchanging",
+  "waiting",
+  "unsent",
+  "partial",
+  "offline",
+  "diverged",
+  "stopped",
+  "revoked",
+];
 
 function Crystals() {
   const { t } = useTranslation();

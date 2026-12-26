@@ -37,7 +37,9 @@ for (const language of ["en", "ru"] as const) {
     const choices = chat.locator("button.chat-chip");
     await expect(choices.first()).toBeVisible();
     const options = await choices.allTextContents();
-    const different = options.find((t) => !first.includes(t.split(" · ").at(-1) ?? ""));
+    // the chips and the mention list show titles, never ids
+    expect(first).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    const different = options.find((t) => !first.includes(t));
     if (!different) throw Error("A second source is required");
     await chat.getByRole("button", { name: different }).press("Enter");
     await expect(chips.locator("q")).toHaveCount(2);

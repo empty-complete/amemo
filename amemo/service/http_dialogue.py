@@ -22,7 +22,10 @@ def mentions(conn, registry, args, owner=None):
     offset = int(cursor)
     if kind == "role":
         from ..catalyst.team.registry import aliases as team_aliases
+        from ..catalyst.team.runtime import INNER
         aliases = team_aliases(conn, owner, registry) if owner else registry.dialogue_roles
+        # only roles that answer a person: the inner steps of research and of the ontology wizard are not offered
+        aliases = {k: v for k, v in aliases.items() if k not in INNER}
         rows = [(k, aliases[k] if (term and term not in k) or aliases[k] != registry.dialogue_roles.get(k) else k) for k in sorted(aliases)
                 if term in k or term in aliases[k].casefold()]
         rows = rows[offset:offset+26]

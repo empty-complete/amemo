@@ -29,7 +29,7 @@ from dataclasses import dataclass
 from starlette.datastructures import Headers
 from starlette.routing import Match
 
-from .. import team
+from .. import limits, team
 
 NONE, READER, MEMBER, ADMIN, OFF = 0, 1, 2, 3, 99
 ROLE = {"reader": READER, "member": MEMBER, "admin": ADMIN}
@@ -215,6 +215,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # выключено: программы этой машины и их подключение к amemo (amemo/service/http_connections.py)
     ("GET", f"{V}/connections"): DEV, ("POST", f"{V}/connections/connect"): DEV,
     ("POST", f"{V}/connections/check"): DEV, ("POST", f"{V}/connections/wizard"): DEV,
+    ("POST", f"{V}/connections/disconnect"): DEV,
     # выключено: синхронизация и публикация подключённого кристалла — действия устройства участника
     ("POST", f"{V}/crystals/{{id}}/sync"): DEV, ("POST", f"{V}/crystals/{{id}}/publish"): DEV,
     # выключено: подключение командного кристалла, что будет при выключении и отключении, состояние записей копии,
@@ -238,8 +239,12 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/projects/unbind"): DEV,
     # выключено: человек своей службы — его имя и uid (на сервере команды их ведут приглашения)
     ("GET", f"{V}/identity"): DEV, ("PATCH", f"{V}/identity"): DEV, ("POST", f"{V}/identity/adopt"): DEV,
+    # личный ключ (net-5, amemo/service/http_identity.py): секрет есть только в своём amemo — на сервере этих путей нет
+    **{("POST", f"{V}/identity/{end}"): LOC
+       for end in ("window", "make", "save", "saved", "words", "words/check", "enter", "new")},
     # выключено: папка документов, смысловой поиск и распознавание сканов — настройки установки своего устройства
     ("GET", f"{V}/settings/documents"): DEV, ("PUT", f"{V}/settings/documents"): DEV,
+    ("POST", f"{V}/settings/documents/model"): DEV,
     # доступ из облачных чатов (http_cloud): только у личной службы
     **{key: CLD for key in (
         ("GET", "/.well-known/oauth-protected-resource"), ("GET", "/.well-known/oauth-protected-resource/mcp"),
@@ -529,16 +534,8 @@ def client_address(scope, trusted: tuple) -> str:
 
 
 def limit_key(address: str) -> str:
-    """Ключ частоты и сводки отказов: адрес IPv4 как есть, IPv6 — его сеть /64 (у одного клиента их 2^64)."""
-    try:
-        ip = ipaddress.ip_address(address)
-    except ValueError:
-        return address
-    if ip.version == 4:
-        return str(ip)
-    if ip.ipv4_mapped is not None:
-        return str(ip.ipv4_mapped)
-    return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    """Ключ частоты и сводки отказов: limits.address_key с сетью IPv6 /64 (у одного клиента их 2^64)."""
+    return limits.address_key(address, limits.MINUTE_PREFIX)
 
 
 class Limiter:

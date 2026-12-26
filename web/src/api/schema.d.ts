@@ -666,6 +666,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/documents/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Download the semantic search model (~250 MB) in the background, the same as `amemo embed enable --yes`: then register it, compute the vectors and make it active, also when another model was active. Only on the person's press; a second press while it runs starts nothing. search.download shows the progress. Only the person of the app; off on a team server */
+        post: operations["downloadSearchModel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/speech/models": {
         parameters: {
             query?: never;
@@ -728,6 +745,23 @@ export interface paths {
         put?: never;
         /** Connect one program, or every program found ("all"), the best way for it (person in the app) */
         post: operations["connectPrograms"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/connections/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove from one program only what amemo wrote into its settings (its MCP server, hooks and skills; for Claude Code also the amemo plugin and the amemo catalogue amemo added). The .amemo-backup copy made when connecting stays. Only programs amemo connects (actions holds disconnect); person in the app */
+        post: operations["disconnectProgram"];
         delete?: never;
         options?: never;
         head?: never;
@@ -814,6 +848,142 @@ export interface paths {
         put?: never;
         /** «This is me on another machine» (amemo identity adopt): the person of this service takes the id they already have in another crystal; the changesets they made here follow it. An id known here only from moved or synced records becomes theirs: every reference to it moves to their row and the read marks join, the later one kept. The id of another person of this crystal — 409 identity_taken; a connected cloud crystal where this person is a member under another id — 409 identity_remote with the names in crystals (disconnect it, change the id, connect again by a new invitation); not a UUID — 400. Only the person signed in to the app — otherwise 403 person_required. Off on a team server */
         post: operations["adoptIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/window": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A one-time value for one action of a key window (save, words, enter, new): 10 minutes. A wrong password and an answer of what was found do not spend it; a write does. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["openKeyWindow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/make": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Make»: a private key of the person, not saved yet (open). Only when there is none: a key in the base without its file here — 409 key_exists (enter it or make a new one); signatures do not work here — 503 no_work. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["makeKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The key file amem.secret/1 under the password (Argon2id and AES-256-GCM), as an attachment; nothing changes on disk. A saved key gives the same file again without a password. A simple password — 400 short (with count) or simple. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["saveKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/saved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** After the file is written: the password from «Again» opens the file of this window, the id is compared, and only then the key is locked here. Another password — 400 wrong_password, the key stays not saved. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["keySaved"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The 12 words of a saved key, its id and the numbers of three words to check; nothing changes. Not saved — 409 not_saved; a wrong password — 400 wrong_password, five in a row pause a minute (429 paused). Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["keyWords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/words/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Three words written back, by number: ok, or the number of the wrong one. Nothing is written. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["checkKeyWords"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/enter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Enter key»: a key file with its password or the 12 words. Without yes — what was found, nothing is written; with yes — written (and the window spent). own opens your own accepted key when the entered one becomes «before»; without puts the id of a file whose password did not fit into «before»; quiet — a check while the person still types, not counted as wrong. Refusals: wrong_password, word_wrong (n), words_wrong, not_file, update, same_key, own_needed. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["enterKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «New key»: a new private key, not saved; new records get the new id, old records do not change. An open previous key signs the replace with the new one (why lost) and is erased. Needs window; the answer is no-store. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server */
+        post: operations["newKey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1473,7 +1643,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** folders.move списком: записи refs — в папку folder (null — без папки) одной транзакцией, все или ни одной; права — как у переноса одной записи; refs — не больше 2000 */
+        /** folders.move списком: записи refs — в папку folder (null — без папки), все или ни одной в каждом кристалле (записи облачного кристалла, которые знает сервер, переносит сервер — нужна связь); права — как у переноса одной записи; refs — не больше 2000 */
         post: operations["moveRecords"];
         delete?: never;
         options?: never;
@@ -2180,7 +2350,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Сведения о базе: base_id, пакеты, счётчики */
+        /** Сведения о базе: base_id, пакеты, счётчики; с crystal — счётчики и имя одного кристалла */
         get: operations["getBase"];
         put?: never;
         post?: never;
@@ -4421,6 +4591,8 @@ export interface components {
             mode: "incremental" | "full";
             max_calls: number;
             max_cost: number;
+            /** @description About how many days the runs take when they are more than a day of the subscription holds */
+            days?: number;
             crystal_names: string[];
         };
         RevisionFinding: {
@@ -4769,6 +4941,21 @@ export interface components {
             after: string;
             /** Format: uuid */
             destination: string;
+            /** @description Name of the target crystal, shown in the line of the offer */
+            destination_name?: string;
+            /** @description Records the new note is linked to (derived_from), by title; kept false when left out */
+            links?: {
+                ref: string;
+                title: string;
+                kept: boolean;
+            }[];
+            /** @description Kinds the new record may take in the target crystal, when there is a choice */
+            kinds?: ("note" | "question")[];
+            /**
+             * @description Kind of the new record of this offer
+             * @enum {string}
+             */
+            record_kind?: "note" | "question";
         };
         CatalystReceipt: {
             /** Format: uuid */
@@ -5378,7 +5565,7 @@ export interface components {
             plugin_api: number | null;
             amemo_version: string;
             last_seen: string | null;
-            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check")[];
+            actions: ("connect" | "fix" | "update_plugin" | "plugin_zip" | "switch_plugin" | "check" | "disconnect")[];
             /** @enum {string|null} */
             reason: "needs_cloud" | "no_mcp" | null;
             /** @description manual_entry: the amemo entry the person adds to a settings file with comments */
@@ -5430,6 +5617,14 @@ export interface components {
                 why: "no_package" | "no_model" | "other_model" | "failed" | null;
                 /** @description While loading: records still without a vector, when known */
                 missing: number | null;
+                /** @description The download started by «Скачать» (POST /settings/documents/model) */
+                download?: {
+                    /** @enum {string} */
+                    state: "idle" | "downloading" | "preparing" | "done" | "failed";
+                    bytes: number;
+                    total: number;
+                    error?: string | null;
+                };
                 /** @description The switch: false — backend = none */
                 on: boolean;
                 /** @description AMEMO_BACKEND sets it */
@@ -5694,6 +5889,77 @@ export interface components {
             uid: string;
             name: string;
             agent: string;
+            /** @description The id of the private key of the person (43 characters); null — no key yet. Only GET and the key addresses */
+            id?: string | null;
+            /** @description The id as shown: 20 characters in groups of four */
+            shown?: string | null;
+            key?: {
+                /**
+                 * @description none — no key; open — not saved; locked — saved under a password; absent — not on this computer; missing — the key of the base is not here; no_work — signatures do not work on this computer
+                 * @enum {string}
+                 */
+                state: "none" | "open" | "locked" | "absent" | "missing" | "no_work";
+                /** Format: date-time */
+                saved: string | null;
+            };
+            /** @description Former ids of this person here */
+            was?: {
+                id: string;
+                shown: string;
+            }[];
+            /** @description Crystals where the id waits (net-6) */
+            waiting?: Record<string, never>[];
+            /** @description Computers of the person (net-6) */
+            computers?: Record<string, never>[];
+            /** @description Questions about ids (net-6) */
+            asks?: Record<string, never>[];
+            /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
+            personal?: number;
+        };
+        /** @description What opens a key: the password of the saved key, the 12 words, or a key file with its password */
+        KeyOpener: {
+            password?: string;
+            words?: string;
+            /** @description The key file: its text or its JSON object */
+            file?: unknown;
+        };
+        /** @description The key file amem.secret/1: open set, id, time and parameters; the secret, uid, name and crystals are in box */
+        KeyFile: {
+            /** @constant */
+            format: "amem.secret/1";
+            set: string;
+            id: string;
+            at: string;
+            kdf: {
+                name: string;
+                memory: number;
+                passes: number;
+                lanes: number;
+                salt: string;
+            };
+            nonce: string;
+            box: string;
+        };
+        /** @description What «Enter key» found (case: connect, yours, is_you, before, place) or, with done, what was written */
+        KeyFound: {
+            id: string;
+            shown: string;
+            /** @enum {string} */
+            case: "connect" | "yours" | "is_you" | "before" | "place";
+            /** @description Personal records here: a server cannot know this number */
+            personal?: number;
+            name?: string | null;
+            count?: number | null;
+            crystals?: string[];
+            own?: {
+                id?: string;
+                shown?: string;
+                state?: string;
+                needed?: boolean;
+            };
+            done?: boolean;
+            before?: string;
+            identity?: components["schemas"]["Identity"];
         };
         /** @description A local crystal of this base (amemo.crystals); the main crystal has the id of the base */
         Crystal: {
@@ -7328,6 +7594,8 @@ export interface components {
                 revision: number;
                 label: string;
                 snippet: string;
+                /** @description A news answer only: what happened to the record, who did it and when */
+                event?: string;
             }[];
         };
         ChatHistory: {
@@ -7534,6 +7802,11 @@ export interface components {
                 from: string | null;
                 to: string | null;
                 moved: boolean;
+                /**
+                 * @description Где сделан перенос: записи облачного кристалла, которые знает сервер, переносит сервер; остальные — здесь
+                 * @enum {string}
+                 */
+                done?: "server" | "here";
             }[];
             /** @description Сколько записей переехало */
             count: number;
@@ -9256,6 +9529,13 @@ export interface operations {
                     finding: number;
                     source?: number;
                     text?: string;
+                    /** @description The linked records to keep (atm: references from the offer's links); without it all of them */
+                    links?: string[];
+                    /**
+                     * @description Kind of the new record, one of the offer's kinds; note without it
+                     * @enum {string}
+                     */
+                    kind?: "note" | "question";
                 };
             };
         };
@@ -9778,6 +10058,27 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    downloadSearchModel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Started */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     downloadSpeechModel: {
         parameters: {
             query?: never;
@@ -9872,6 +10173,33 @@ export interface operations {
                     replace?: boolean;
                     /** @description with replace: conflict.hash of the text the person saw; a different file is not replaced */
                     shown?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionsDone"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    disconnectProgram: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    program: string;
                 };
             };
         };
@@ -10046,6 +10374,285 @@ export interface operations {
             400: components["responses"]["Problem"];
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    openKeyWindow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    for: "save" | "words" | "enter" | "new";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        window: string;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    makeKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    saveKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    password?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The key file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyFile"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    keySaved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    keyWords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    opener: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        id: string;
+                        shown: string;
+                        words: string[];
+                        check: number[];
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkKeyWords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    words: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                        n?: number;
+                    };
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    enterKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    opener: components["schemas"]["KeyOpener"];
+                    own?: components["schemas"]["KeyOpener"];
+                    yes?: boolean;
+                    without?: boolean;
+                    quiet?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyFound"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    newKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description The one-time value of POST /identity/window */
+                    window: string;
+                    stolen?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Identity"];
+                };
+            };
+            400: components["responses"]["Problem"];
+            403: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            429: components["responses"]["Problem"];
+            503: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -12901,7 +13508,10 @@ export interface operations {
     };
     getBase: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Only records of this crystal (GET /crystals); without it — every crystal. Applied before ranking, the limit and counting; on the graph an edge to an atom of another crystal is not shown. Not a UUID — 400, unknown id — 404 crystal_not_found */
+                crystal?: components["parameters"]["Crystal"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

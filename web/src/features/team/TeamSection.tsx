@@ -14,9 +14,9 @@ import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSec
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
+import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { Confirm } from "./Confirm";
 import { roleName, teamError } from "./words";
@@ -136,7 +136,8 @@ function Members({
                   </span>
                 </span>
                 <span className="cryrow__acts">
-                  <PillSelect
+                  <Select
+                    look="pill"
                     label={t("team.section.role_of", { name: m.name ?? m.agent })}
                     value={m.role}
                     onChange={(v) => void setRole(m, v)}
@@ -146,7 +147,7 @@ function Members({
                         {roleName(t, r)}
                       </option>
                     ))}
-                  </PillSelect>
+                  </Select>
                   <IconButton
                     icon="cross"
                     label={last ? t("team.section.last_admin") : t("team.section.remove")}
@@ -408,6 +409,9 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const list = useQuery({ queryKey: key(place, "invitations"), queryFn: api.invitations });
+  // a device invitation names the member by name (the list of members, when the role may read it), else a short id
+  const members = useQuery({ queryKey: key(place, "members"), queryFn: api.members, retry: false });
+  const names = new Map((members.data?.members ?? []).map((m) => [m.uid, m.name ?? m.agent]));
   const [role, setRole] = useState<TeamRole>("member");
   const [days, setDays] = useState("7");
   const [made, setMade] = useState<TeamInvitationMade | null>(null);
@@ -432,7 +436,8 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
     <section className="teamsec__part" aria-label={t("team.section.invitations")}>
       <h4 className="teamsec__head">{t("team.section.invitations")}</h4>
       <div className="teamsec__invite">
-        <PillSelect
+        <Select
+          look="pill"
           label={t("team.section.invite_role")}
           value={role}
           onChange={(v) => setRole(v as TeamRole)}
@@ -442,14 +447,14 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
               {roleName(t, r)}
             </option>
           ))}
-        </PillSelect>
-        <PillSelect label={t("team.section.invite_days")} value={days} onChange={setDays}>
+        </Select>
+        <Select look="pill" label={t("team.section.invite_days")} value={days} onChange={setDays}>
           {DAYS.map((d) => (
             <option key={d} value={String(d)}>
               {t("team.section.days", { count: d })}
             </option>
           ))}
-        </PillSelect>
+        </Select>
         <Button size="sm" variant="ghost" isPending={busy} onPress={() => void invite()}>
           <Icon name="plus" />
           {t("team.section.invite")}
@@ -477,7 +482,7 @@ function Invitations({ api, place }: { api: TeamApi; place: TeamPlace }) {
                   <Icon name="link" />
                   <span className="teamrow__name">
                     {i.member
-                      ? t("team.section.for_device", { name: i.member.slice(0, 8) })
+                      ? t("team.section.for_device", { name: names.get(i.member) ?? i.member.slice(0, 8) })
                       : roleName(t, i.role)}
                   </span>
                 </span>

@@ -9,8 +9,8 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { refreshTeam, remoteApi, teamQ } from "../../api/queries/team";
 import { Icon } from "../../ui/icons";
-import { PillSelect } from "../../ui/PillSelect";
 import { RegionState } from "../../ui/RegionState";
+import { Select } from "../../ui/Select";
 import type { Crystal } from "./state";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -118,13 +118,13 @@ export function LeaveDialog({
               {p.move_required && (
                 <div className="crymerge__target">
                   <span>{t("team.move_to")}</span>
-                  <PillSelect label={t("team.move_to")} value={into} onChange={setInto}>
+                  <Select look="pill" label={t("team.move_to")} value={into} onChange={setInto}>
                     {personal.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.name}
                       </option>
                     ))}
-                  </PillSelect>
+                  </Select>
                 </div>
               )}
               {blocked && (

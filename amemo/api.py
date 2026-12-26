@@ -395,7 +395,8 @@ def thought_suggestions(conn: psycopg.Connection, text, crystal=None) -> list[di
         # one even when every cloud row is newer than every own row (a base uploaded as a bundle:
         # r4v-suggest-only-cloud-rows)
         rows = _shown_rows(conn, rows, lambda only: conn.execute(
-            sql.replace("{only}", "AND a.id = ANY(%(only)s::uuid[]) "), {**params, "only": only, "take": len(only)}
+            sql.replace("{only}", "AND a.id = ANY(%(only)s::uuid[]) AND r.atom_id = ANY(%(only)s::uuid[]) "),
+            {**params, "only": only, "take": len(only)}
         ).fetchall())[:3]
     return [{"ref": f"atm:{record_id}", "title": (private.strip(label).strip().splitlines() or [""])[0][:220],
              "recorded_at": _iso(at), "crystal": {"id": str(place), "name": place_name}}
@@ -1528,7 +1529,8 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
     # version it is shown as when that one passes the same conditions (text, kind), so a pick names the own record
     # even when every cloud row is newer than every own row (r4v-suggest-only-cloud-rows)
     rows = _shown_rows(conn, rows, lambda only: conn.execute(
-        sql.replace("{only}", "AND r.id = ANY(%(only)s::uuid[]) "), {**params, "only": only, "limit": len(only)}
+        sql.replace("{only}", "AND r.id = ANY(%(only)s::uuid[]) AND c.atom_id = ANY(%(only)s::uuid[]) "),
+        {**params, "only": only, "limit": len(only)}
     ).fetchall())[:limit]
     return [{"ref": f"atm:{i}", "target": t, "kind_or_class": k, "label": label or f"atm:{i}"}
             for i, t, k, label in rows]
@@ -1537,15 +1539,18 @@ def suggest(conn: psycopg.Connection, *, q=None, target=None, kind=None, limit=N
 def _shown_rows(conn: psycopg.Connection, rows: list, read) -> list:
     """rows (first column the record id) with each row replaced by the version it is shown as in «Все кристаллы»
     (versions.view.shown_as) when read(ids) — the same query for those ids — returns that version, i.e. it passes
-    the same conditions; else the row stays itself. Order kept, repeats removed."""
+    the same conditions; else the row stays itself. Order kept, repeats removed by the record shown."""
     from .versions import view as versions_view
     shown = versions_view.shown_as(conn, [r[0] for r in rows])
     passing = {r[0]: r for r in read(sorted(set(shown.values())))} if shown else {}
     out, seen = [], set()
     for row in rows:
-        row = passing.get(shown.get(row[0]), row)
-        if row[0] not in seen:
-            seen.add(row[0])
+        # repeats go by the record a row is shown as: two cloud versions of one record whose own row does not pass
+        # are one suggestion (view-r6-suggest-two-cloud-versions-twice)
+        key = shown.get(row[0], row[0])
+        row = passing.get(key, row)
+        if key not in seen:
+            seen.add(key)
             out.append(row)
     return out
 
@@ -1574,21 +1579,38 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
     mine.delete(conn, _str(code, "code"), agent=agent)
 
 
-def base(conn: psycopg.Connection) -> dict:
-    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди."""
+def base(conn: psycopg.Connection, *, crystal=None) -> dict:
+    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди.
+    crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
+    все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
+    кристалла; связь — когда оба её конца в кристалле."""
     from . import visibility
 
+    crystal = _crystal(conn, crystal)
     row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
+    mine = "(%(c)s::uuid IS NULL OR {}.crystal = %(c)s::uuid)"
+    of = "(%(c)s::uuid IS NULL OR EXISTS (SELECT 1 FROM atom x WHERE x.id = {} AND x.crystal = %(c)s::uuid))"
+    cited = ("(%(c)s::uuid IS NULL OR EXISTS (SELECT 1 FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+             "JOIN atom x ON x.id = r.atom_id WHERE s.object_id = o.id AND x.crystal = %(c)s::uuid) "
+             "OR EXISTS (SELECT 1 FROM atom_current r JOIN atom x ON x.id = r.atom_id WHERE x.crystal = %(c)s::uuid "
+             "AND r.payload->'attachments' @> jsonb_build_array(jsonb_build_object('object', 'obj:' || o.id::text))))")
     with conn.cursor(row_factory=dict_row) as cur:
         packs = cur.execute("SELECT DISTINCT ON (name) name, version, digest FROM pack "
                             "ORDER BY name, loaded_at DESC, version DESC").fetchall()
         counts = cur.execute(
-            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')}) AS atoms, "
-            f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')}) AS objects, "
-            f"(SELECT count(*) FROM link l WHERE retired_at IS NULL AND {visibility.edge_sql('l.src_atom','l.dst_atom')}) AS links, "
-            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} AND state = ANY(%s)) AS review_open", (list(REVIEW_OPEN),)).fetchone()
+            f"SELECT (SELECT count(*) FROM atom a WHERE {visibility.sql('a')} AND {mine.format('a')}) AS atoms, "
+            f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
+            "(SELECT count(*) FROM link l WHERE retired_at IS NULL "
+            f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
+            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links, "
+            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} "
+            f"AND {of.format('ri.record_id')} AND state = ANY(%(open)s)) AS review_open",
+            {"c": crystal, "open": list(REVIEW_OPEN)}).fetchone()
     review_open = counts.pop("review_open")
-    return {"base_id": row[0] if row else None, "name": db.base_name(conn), "amem_version": __version__,
+    name = db.base_name(conn)
+    if crystal is not None:
+        name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
+    return {"base_id": row[0] if row else None, "name": name, "amem_version": __version__,
             "packs": packs, "counts": counts, "review_open": review_open}
 
 
@@ -1655,41 +1677,125 @@ def folder_delete(conn: psycopg.Connection, path, *, agent: str) -> None:
 def folder_rename(conn: psycopg.Connection, path, new_path, *, agent: str) -> dict:
     """FolderRenamed: папка с вложенными и записями — на новый путь; занятый путь — FolderError exists (409)."""
     _person_only(agent, "renames folders")
+    old = _folder_path(path, "path")
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
+        held = conn.execute(
+            "SELECT r.name FROM atom a JOIN remote r ON r.crystal = a.crystal WHERE a.folder = %(p)s "
+            "OR starts_with(a.folder, %(p)s || '/') LIMIT 1", {"p": folders.check(old)}).fetchone()
+        if held is not None:
+            # the folders of a cloud crystal are the server's: renaming here would leave its records behind
+            raise Conflict(f"the folder {old!r} holds records of the cloud crystal {held[0]!r}: its folders are "
+                           "renamed on the server", code="cloud_folder")
     return folders.rename(conn, _folder_path(path, "path"), _folder_path(new_path, "path (the new path)"),
                           agent=agent)
 
 
-def record_folder(conn: psycopg.Connection, ref, folder, *, agent: str, may_create: bool = True) -> dict:
-    """RecordSummary записи после переноса в папку folder (None — без папки); ревизии перенос не создаёт.
-    Переносить вправе и модель: это порядок одной базы (спецификация 4, разд. 1.1), — но только в уже
-    существующую папку: новые папки (move добавляет путь и родителей в реестр) создаёт человек, и только если ему можно
-    менять структуру папок (may_create; на сервере команды — администратору, access.may_create_folders)."""
-    ref, folder = _ref(ref), _str(folder, "folder")
-    if folder is not None and not (isinstance(agent, str) and agent.startswith("person:") and may_create) \
+def _cloud_records(conn: psycopg.Connection, record_ids) -> dict:
+    """Records of connected crystals among record_ids: id → (remote, known). known — the server has the record
+    (sync_known): an action on it goes to the server (sync.forward); an unsent one is written here under
+    sync.local_writes, as an edit of an unsent record is (audit cloud-record-actions-local)."""
+    if not record_ids or conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+        return {}
+    from . import sync
+    rows = conn.execute(
+        "SELECT a.id, a.crystal, EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id) FROM atom a "
+        "JOIN remote r ON r.crystal = a.crystal WHERE a.id = ANY(%s::uuid[])", (list(record_ids),)).fetchall()
+    remotes: dict = {}
+    out = {}
+    for record_id, crystal, known in rows:
+        if crystal not in remotes:
+            remotes[crystal] = sync.by_crystal(conn, crystal)
+        out[record_id] = (remotes[crystal], known)
+    return out
+
+
+def _cloud_folder_allowed(conn: psycopg.Connection, remote, folder) -> None:
+    """A cloud crystal's folders are the server's: a member files into a folder the crystal has (its records lie
+    there, or the exchange brought the folder); only an administrator makes new ones (access.may_create_folders)."""
+    if folder is None or remote.role == "admin":
+        return
+    from . import sync
+    path = folders.check(folder)
+    has = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM atom WHERE crystal = %(c)s AND (folder = %(p)s OR starts_with(folder, %(p)s || '/'))) "
+        "OR EXISTS (SELECT 1 FROM folder WHERE path = %(p)s AND created_by = %(a)s)",
+        {"c": remote.crystal, "p": path, "a": sync.SYNC_AGENT}).fetchone()[0]
+    if not has:
+        raise folders.FolderError(f"no folder {path!r} in the cloud crystal {remote.name!r}: a new folder there is "
+                                  "made by its administrator", code="not_found")
+
+
+def _move_folder(conn: psycopg.Connection, refs: list[str], folder, *, agent: str, may_create: bool,
+                 store=None) -> list[dict]:
+    """Move records into folder, split by crystal: records the server knows — on the server (POST /records/move),
+    then the copy catches up; unsent records of a connected crystal — here under sync.local_writes; the rest — here.
+    Every server call goes first: without a connection nothing changes here. Each answer row says where it went
+    (done: server | here)."""
+    from . import sync
+    resolved = [(ref, records.resolve(conn, ref)[1]) for ref in refs]
+    cloud = _cloud_records(conn, [rid for _, rid in resolved])
+    plain = [ref for ref, rid in resolved if rid not in cloud]
+    if plain and folder is not None and not (isinstance(agent, str) and agent.startswith("person:") and may_create) \
             and not folders.exists(conn, folder):
         raise folders.FolderError(f"no folder {folders.check(folder)!r}: records move only to existing folders "
                                   f"here, a new one is created by a person who may change the folder structure",
                                   code="not_found")
-    moved = folders.move(conn, ref, folder, agent=agent)
+    by_remote: dict = {}
+    for ref, rid in resolved:
+        if rid in cloud:
+            remote, known = cloud[rid]
+            by_remote.setdefault(remote.id, (remote, [], []))[1 if known else 2].append(f"atm:{rid}")
+    for remote, _, _ in by_remote.values():
+        _cloud_folder_allowed(conn, remote, folder)
+    done: dict = {}
+    for remote, known, _ in by_remote.values():
+        if known:
+            answer = sync.forward(conn, remote, "POST", "/api/v1/records/move", {"refs": known, "folder": folder},
+                                  agent=agent)
+            _catch_up(conn, remote, store)
+            for row in answer.get("moved") or []:
+                done[row.get("ref")] = {**row, "done": "server"}
+    for remote, _, unsent in by_remote.values():
+        if unsent:
+            with sync.local_writes(conn, remote):
+                for row in folders.move_many(conn, unsent, folder, agent=agent):
+                    done[row["ref"]] = {**row, "done": "here"}
+    if plain:
+        for row in folders.move_many(conn, plain, folder, agent=agent):
+            done[row["ref"]] = {**row, "done": "here"}
+    out = []
+    for ref, rid in dict.fromkeys(resolved):
+        key = f"atm:{rid}"
+        out.append(done.get(key) or done.get(ref) or {"ref": key, "from": None, "to": folder, "moved": False,
+                                                       "done": "server"})
+    return out
+
+
+def record_folder(conn: psycopg.Connection, ref, folder, *, agent: str, may_create: bool = True,
+                  store=None) -> dict:
+    """RecordSummary записи после переноса в папку folder (None — без папки); ревизии перенос не создаёт.
+    Переносить вправе и модель: это порядок одной базы (спецификация 4, разд. 1.1), — но только в уже
+    существующую папку: новые папки (move добавляет путь и родителей в реестр) создаёт человек, и только если ему можно
+    менять структуру папок (may_create; на сервере команды — администратору, access.may_create_folders).
+    Запись облачного кристалла, которую знает сервер, переносит сервер (нужна связь); неотправленная — здесь."""
+    ref, folder = _ref(ref), _str(folder, "folder")
+    moved = _move_folder(conn, [ref], folder, agent=agent, may_create=may_create, store=store)[0]
     return _summaries(conn, [lookup.summary(conn, moved["ref"], lang=lang.current())])[0]
 
 
 MOVE_LIMIT = 2000                   # записей в одном переносе списком
 
 
-def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str, may_create: bool = True) -> dict:
-    """Перенос списком (выбор в списке записей): все записи refs — в папку folder (None — без папки) одной
-    транзакцией. Права — как у record_folder. Ответ: moved — по записи {ref, from, to, moved}, count — сколько
-    переехало; from нужен отмене: вернуть каждую запись в её прежнюю папку."""
+def records_folder(conn: psycopg.Connection, refs, folder, *, agent: str, may_create: bool = True,
+                   store=None) -> dict:
+    """Перенос списком (выбор в списке записей): все записи refs — в папку folder (None — без папки). Права — как у
+    record_folder. Записи облачного кристалла, которые знает сервер, переносит сервер, остальные — одной транзакцией
+    здесь. Ответ: moved — по записи {ref, from, to, moved, done: server | here}, count — сколько переехало; from
+    нужен отмене: вернуть каждую запись в её прежнюю папку."""
     if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
     refs, folder = [_ref(r) for r in refs], _str(folder, "folder")
-    if folder is not None and not (isinstance(agent, str) and agent.startswith("person:") and may_create) \
-            and not folders.exists(conn, folder):
-        raise folders.FolderError(f"no folder {folders.check(folder)!r}: records move only to existing folders "
-                                  f"here, a new one is created by a person who may change the folder structure",
-                                  code="not_found")
-    moved = folders.move_many(conn, refs, folder, agent=agent)
+    moved = _move_folder(conn, refs, folder, agent=agent, may_create=may_create, store=store)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
 
 
@@ -2225,7 +2331,24 @@ def crystal_move(conn: psycopg.Connection, crystal_id, refs, *, agent: str) -> d
     _person_crystals(agent, "moves records between crystals")
     if not isinstance(refs, list) or not refs or len(refs) > MOVE_LIMIT:
         raise BadRequest(f"refs: a non-empty list of references is required, at most {MOVE_LIMIT}")
-    moved = crystals.move(conn, crystal_id, [_ref(r, "refs") for r in refs], agent=agent)
+    refs = [_ref(r, "refs") for r in refs]
+    target = _crystal(conn, crystal_id)
+    cloud = _cloud_records(conn, [records.resolve(conn, r)[1] for r in refs])
+    if cloud or (target is not None and conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None
+                 and conn.execute("SELECT 1 FROM remote WHERE crystal = %s", (target,)).fetchone()):
+        from . import sync
+        if sync.by_crystal(conn, target) is not None:
+            raise Conflict("a record goes into a cloud crystal by publishing, not by moving", code="publish_instead")
+        known = [f"atm:{rid}" for rid, (_, k) in cloud.items() if k]
+        if known:
+            raise Conflict(f"{known[0]} is on the server already: make a personal copy of it instead",
+                           code="cloud_known")
+        # records the server never accepted (unsent, refused, or left after access was revoked) are the person's own
+        # text: taking them out is always possible (audit move-out-of-cloud-rejected; the guard's own promise)
+        with sync.local_writes(conn):
+            moved = crystals.move(conn, target, refs, agent=agent)
+        return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
+    moved = crystals.move(conn, crystal_id, refs, agent=agent)
     return {"moved": moved, "count": sum(1 for m in moved if m["moved"])}
 
 
@@ -2576,7 +2699,7 @@ def _note(note) -> str | None:
     return (private.strip(note) or None) if note is not None else None
 
 
-def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reason=None) -> dict:
+def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reason=None, store=None) -> dict:
     """Отменить пакет изменений целиком (records.revert); вправе только человек. Ответ — RevertResult контракта."""
     if not isinstance(agent, str) or not agent.startswith("person:"):
         raise Forbidden(f"only a person (person:) reverts a batch, not {agent}")
@@ -2587,12 +2710,47 @@ def revert_changeset(conn: psycopg.Connection, changeset_id, *, agent: str, reas
             cs = uuid.UUID(_str(changeset_id, "id") or "")
         except ValueError:
             raise BadRequest(f"id {changeset_id!r}: the UUID of a changeset is required") from None
+    remote = _changeset_remote(conn, cs)
+    if remote is not None:
+        from . import sync
+        remote, known = remote
+        if known:
+            # a batch the server has: there it is the batch of each accepted unit (its id is the unit's, usually the
+            # id of the batch here) or, for a batch that came from the server, the same id. The server reverts it,
+            # the copy catches up
+            units = [r[0] for r in conn.execute(
+                "SELECT id FROM sync_outbox WHERE remote = %s AND changeset = %s AND state = 'accepted' "
+                "ORDER BY created_at", (remote.id, cs)).fetchall()] or [cs]
+            for unit in units:
+                result = sync.forward(conn, remote, "POST", f"/api/v1/changesets/{unit}/revert",
+                                      {**({"reason": reason} if reason is not None else {})}, agent=agent)
+            _catch_up(conn, remote, store)
+            return result
+        with sync.local_writes(conn, remote):
+            return records.revert(conn, cs, agent=agent, reason=_note(reason))
     why = conn.execute("SELECT reason FROM changeset WHERE id = %s", (cs,)).fetchone()
     if why is not None and (why[0] or "").startswith("versions"):
         # an action about versions: its answers go back with its text, in one transaction (actions-14)
         from .versions import actions as versions_actions
         return versions_actions.revert_changeset(conn, cs, agent=agent, reason=_note(reason))
     return records.revert(conn, cs, agent=agent, reason=_note(reason))
+
+
+def _changeset_remote(conn: psycopg.Connection, cs: uuid.UUID):
+    """(remote, known) when the batch cs wrote into a connected crystal: known — the server has one of its
+    revisions or links (sync_known), so the server reverts it; else it is unsent and reverts here."""
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is None:
+        return None
+    row = conn.execute(
+        "SELECT a.crystal, bool_or(EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = x.ref)) FROM ("
+        "SELECT r.atom_id AS atom, r.id AS ref FROM atom_revision r WHERE r.changeset_id = %(cs)s "
+        "UNION ALL SELECT l.src_atom, l.id FROM link l WHERE l.changeset_id = %(cs)s) x "
+        "JOIN atom a ON a.id = x.atom JOIN remote rm ON rm.crystal = a.crystal GROUP BY a.crystal LIMIT 1",
+        {"cs": cs}).fetchone()
+    if row is None:
+        return None
+    from . import sync
+    return sync.by_crystal(conn, row[0]), row[1]
 
 
 def _catch_up(conn: psycopg.Connection, remote, store) -> None:
@@ -2679,12 +2837,24 @@ def review_withdraw(conn: psycopg.Connection, item_id, *, agent: str, person=Non
     return review.withdraw(conn, iid, agent=agent, person=person, admin=admin)
 
 
-def review_enqueue(conn: psycopg.Connection, *, agent: str, ref, reason, note=None) -> dict:
-    """Поставить пункт audit или calibration на текущую ревизию записи (только человек); {item_id}."""
+def review_enqueue(conn: psycopg.Connection, *, agent: str, ref, reason, note=None, store=None) -> dict:
+    """Поставить пункт audit или calibration на текущую ревизию записи (только человек); {item_id}. Запись облачного
+    кристалла, которую знает сервер, ставит на проверку сервер (нужна связь), копия догоняет; неотправленную — здесь."""
     if reason in (None, ""):
         raise BadRequest(f"reason: a reason is required — {', '.join(review.MANUAL_REASONS)}")
-    item_id = review.enqueue(conn, _ref(ref), _enum(reason, "reason", review.MANUAL_REASONS), agent=agent,
-                             note=_note(note))
+    ref, reason, note = _ref(ref), _enum(reason, "reason", review.MANUAL_REASONS), _note(note)
+    cloud = _cloud_records(conn, [records.resolve(conn, ref)[1]])
+    if cloud:
+        from . import sync
+        ((remote, known),) = cloud.values()
+        if known:
+            result = sync.forward(conn, remote, "POST", "/api/v1/review/enqueue",
+                                  {"ref": ref, "reason": reason, **({"note": note} if note else {})}, agent=agent)
+            _catch_up(conn, remote, store)
+            return result
+        with sync.local_writes(conn, remote):
+            return {"item_id": str(review.enqueue(conn, ref, reason, agent=agent, note=note))}
+    item_id = review.enqueue(conn, ref, reason, agent=agent, note=note)
     return {"item_id": str(item_id)}
 
 
@@ -3014,10 +3184,14 @@ def link_withdraw(conn: psycopg.Connection, link_id, *, agent: str, can_write: b
     if src is None or dst is None or rel not in link_review.SEMANTIC_RELS:
         raise BadRequest(f"the link {lid} is not a semantic link between atoms: retire it with its own operation")
     remote = None
-    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None and not conn.execute(
-            "SELECT 1 FROM sync_known WHERE ref = %s", (lid,)).fetchone():
+    if conn.execute("SELECT to_regclass('sync_known')").fetchone()[0] is not None:
         from . import sync
         remote = sync.by_crystal(conn, conn.execute("SELECT crystal FROM atom WHERE id = %s", (src,)).fetchone()[0])
+        if remote is not None and conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (lid,)).fetchone():
+            # the cloud server keeps no owner's withdrawals (access: links/{id}/withdraw is off there): a link it has
+            # stays; the screen does not offer this, and a call says why instead of a guard's sentence
+            raise Conflict(f"the link {lid} is on the cloud server: links there are not withdrawn",
+                           code="cloud_link")
     if remote is not None:
         # a link of a connected crystal that the server does not know yet (published without a connection): taking
         # it back is an own local write, like editing an unsent record (fixes-storage-8); the guard still refuses it

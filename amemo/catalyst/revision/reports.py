@@ -37,16 +37,15 @@ def compare(previous, present, checked_resolution):
 def projection(conn, owner, report, *, detail=True):
     header = conn.execute(
         "SELECT r.selection,r.created_at,r.finished_at,r.mode,r.method,r.scope_key,j.id,j.state,"
-        "j.version,j.proposal,j.ended,j.switch,j.offered,r.declined FROM catalyst_report r "
+        "j.version,j.proposal,j.ended,j.switch,j.offered,r.declined,r.structural_first FROM catalyst_report r "
         "JOIN catalyst_job j ON j.id=r.job "
         "WHERE r.id=%s AND r.owner=%s",
         (report, owner),
     ).fetchone()
     if not header:
         raise Refused("not_found", 404)
-    selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered, declined = (
-        header
-    )
+    (selected, created, finished, mode, method, key, job, state, version, proposal, ended, switch, offered, declined,
+     first) = header
     granted = frozenset(UUID(c) for c in selected["crystals"])
     with scope.operation(
         conn,
@@ -64,7 +63,8 @@ def projection(conn, owner, report, *, detail=True):
                 WHERE item.report=%s AND {runtime.visible_unit("item.report","item.atom",self_only=True)}),
             allowed AS (SELECT atom, reviewed_visible, CASE WHEN reviewed_visible THEN outcome END outcome,
                 CASE WHEN reviewed_visible THEN checks END checks, CASE WHEN reviewed_visible THEN reason END reason FROM items)
-            SELECT count(*), count(*) FILTER(WHERE outcome IN ('reviewed','uncertain','reused')),
+            SELECT count(*), count(*) FILTER(WHERE CASE WHEN %s THEN outcome IS DISTINCT FROM 'skipped'
+                   OR reason IS DISTINCT FROM 'source_unavailable' ELSE outcome IN ('reviewed','uncertain','reused') END),
                count(*) FILTER(WHERE outcome='reused'), count(*) FILTER(WHERE outcome='skipped'),
                count(*) FILTER(WHERE outcome='uncertain'), count(*) FILTER(WHERE outcome IS NULL),
                (SELECT count(DISTINCT d.input_id) FROM allowed a JOIN catalyst_report_dependency d ON
@@ -76,7 +76,7 @@ def projection(conn, owner, report, *, detail=True):
                 ) reasons)
             FROM allowed
         """,
-            (report, report, job),
+            (report, first, report, job),
         ).fetchone()
         total, structural, reused, skipped, uncertain, pending, read, checks, reasons = rows
         if not total:
@@ -96,7 +96,8 @@ def projection(conn, owner, report, *, detail=True):
             "skip_reasons": reasons,
             "coverage": {
                 "atoms": total,
-                # pages whose pinned metadata went through the deterministic pass (findings.structural)
+                # pages whose pinned metadata went through the deterministic pass (findings.structural): since 0080
+                # every page but one a model may not read goes through it at the start (structural_first)
                 "structural": structural,
                 "model": read,
                 "reused": reused,

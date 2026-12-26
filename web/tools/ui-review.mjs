@@ -26,6 +26,7 @@ if (!device) throw new Error(`нет размера окна ${viewportName}: ${
 if (!["light", "dark"].includes(theme)) throw new Error(`нет темы ${theme}: light, dark`);
 const phone = viewportName === "phone";
 const TIMEOUT = 15_000;
+const KEY_PASSWORD = "липа-Кедр-47-ольха"; // the password of the sample key in scenes 81 and 82
 
 const dict = JSON.parse(readFileSync(join(here, "..", "src", "i18n", "ru.json"), "utf8"));
 // Include the dictionaries that load when their respective panels open.
@@ -40,6 +41,13 @@ for (const feature of ["team", "keeper", "chat", "crystals", "settings", "review
     JSON.parse(readFileSync(join(here, "..", "src", "features", feature, "i18n", "ru.json"), "utf8")),
   );
 }
+// «Мой id» and «Личный ключ» (net-5) load their own texts with the settings
+merge(
+  dict,
+  JSON.parse(
+    readFileSync(join(here, "..", "src", "features", "settings", "identity", "i18n", "ru.json"), "utf8"),
+  ),
+);
 // the team editor of the Catalyst loads its own texts
 merge(
   dict,
@@ -504,8 +512,11 @@ async function storageShift(page) {
         sectionWidth: section?.getBoundingClientRect().width ?? null,
       };
     });
+  // «О кристалле» leads to the crystal's details, packs and backups (the page /base): without the line the step fails
+  const about = body.getByRole("link", { name: t("nav.base"), exact: true });
+  if (!(await about.count())) throw new Error("Настройки → Кристаллы: нет строки «О кристалле»");
   const summary = body.locator("details > summary, .uifold__trigger").first();
-  if (!(await summary.count())) return;
+  if (!(await summary.count())) throw new Error("Настройки → Кристаллы: нет раскрываемого раздела");
   const before = await measure();
   await summary.click();
   await idle(page);
@@ -612,14 +623,19 @@ function remoteOf(s) {
     url: TEAM_URL,
     role: s.role ?? "member",
     sync: !(state === "off" || state === "detached"),
+    // «waiting»: connected, before the first exchange (state null with synchronisation on)
     busy: state === "exchanging",
     member: ME_UID,
     device: "0193b7c2-0000-7000-8000-00000000d001",
-    state: ["pending", "exchanging"].includes(state) ? "in_sync" : state === "off" ? null : state,
+    state: ["pending", "exchanging"].includes(state)
+      ? "in_sync"
+      : state === "off" || state === "waiting"
+        ? null
+        : state,
     error:
       s.error ?? (s.reasons ? `2 documents of the server are set aside (for example: ${s.reasons})` : null),
     unsent: s.unsent ?? 0,
-    rejected: 0,
+    rejected: s.rejected ?? 0,
     diverged: 0,
     parked: s.parked ?? 0,
     parked_reasons: s.reasons ? [{ reason: s.reasons, count: s.parked ?? 1 }] : [],
@@ -1181,7 +1197,7 @@ function connectionRows() {
       plugin_version: "0.1.0a19",
       plugin_api: 2,
       last_seen: ago(12),
-      actions: ["check"],
+      actions: ["check", "disconnect"],
     },
     {
       ...base,
@@ -1755,6 +1771,20 @@ const scenes = {
     });
     await page.waitForTimeout(400);
     await shot(page, "39-connections-end");
+    // «Отключить» from the row menu asks first: the row of a connected program has the menu, the dialog says
+    // that only amemo's own entries go and the file copy stays
+    const more = page.getByRole("button", { name: `${t("record.more")}: Claude Code` });
+    await more.scrollIntoViewIfNeeded();
+    await more.click();
+    await page.getByRole("menuitem", { name: t("connections.disconnect.menu") }).click();
+    const leave = page.getByRole("dialog", {
+      name: t("connections.disconnect.title").replace("{{name}}", "Claude Code"),
+    });
+    await leave.waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connections-disconnect");
+    await leave.getByRole("button", { name: t("connections.disconnect.cancel") }).click();
+    await leave.waitFor({ state: "detached" });
   },
   // 39. мастер: найденные программы → облако «выключено» → «войдите в браузере» → «разрешите» → адрес готов и
   // «Подключить чат» → итог «облачным чатам открыт доступ»
@@ -3111,7 +3141,7 @@ const scenes = {
     await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
     const fixtures = join(here, "..", "..", "tests", "fixtures");
     await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
@@ -3121,7 +3151,7 @@ const scenes = {
       .click();
     await page.locator(".migr__app", { hasText: "Evernote" }).click();
     await page.locator("#migr-path").fill(join(fixtures, "evernote"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator("#migr-name").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
@@ -3145,12 +3175,12 @@ const scenes = {
     await shot(page, "36-migration-source");
     const path = page.locator("#migr-path");
     await path.fill("/tmp/sample/state");
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
     await shot(page, "36-migration-empty");
     await page.getByRole("button", { name: t("migrate.change") }).click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
-    await page.getByRole("button", { name: t("migrate.folder_pick") }).click();
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     const name = page.locator("#migr-name");
     await name.waitFor();
     await page.waitForTimeout(300);
@@ -3435,6 +3465,49 @@ const scenes = {
     await page.locator("h1").first().waitFor();
     await page.waitForTimeout(400);
     await shot(page, "52-versions-own-open");
+  },
+  // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
+  // before the first exchange, and a refused move that says why instead of vanishing
+  async "53-cloud-actions"(page) {
+    const ref = await find("Проверить крепление мачты");
+    await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
+    await open(page, "/ui/");
+    await openStorage(page);
+    await page.locator(".teamrow__rejected").first().waitFor();
+    await shot(page, "53-cloud-rejected", {
+      rejected: await page.locator(".teamrow__rejected").first().textContent(),
+    });
+    await page
+      .locator("[data-team-crystal]")
+      .first()
+      .getByRole("button", { name: /Действия с кристаллом/ })
+      .click();
+    const rename = page.getByRole("menuitem", { name: t("crystals.rename") });
+    await rename.waitFor();
+    await shot(page, "53-cloud-menu");
+    await rename.click();
+    await page.locator(".cryrow__field").waitFor();
+    await shot(page, "53-cloud-rename");
+    await page.keyboard.press("Escape");
+    await page.route(
+      (url) => url.pathname.endsWith("/folder"),
+      (route) =>
+        json(
+          route,
+          { type: "about:blank", title: "x", status: 409, code: "needs_connection", detail: "no connection" },
+          409,
+        ),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=human`);
+    await page.getByRole("button", { name: t("record.more") }).click();
+    await page.getByRole("menuitem", { name: t("folders.move_to") }).click();
+    await page.locator(".moveopt").first().click();
+    await page
+      .locator(".modal")
+      .getByRole("button", { name: t("folders.move_to") })
+      .click();
+    await page.locator(".undo-failed").waitFor();
+    await shot(page, "53-cloud-move-refused", { text: await page.locator(".undo-failed").textContent() });
   },
   // 45. a diverged record of the exchange: «Сравнить» opens the screen «Версии» (the old history path while the
   // service answers 501 for versions)
@@ -4579,6 +4652,59 @@ const scenes = {
     );
     await section();
     await shot(page, "53-documents-settings");
+    // the model of semantic search is missing: «Скачать» with its size, then the bar while it downloads (G25b)
+    const total = 250 * 1048576;
+    const download = { state: "idle", bytes: 0, total, error: null };
+    const missing = (d) => ({
+      docs: { path: "C:\\Users\\anna\\Documents\\Метеостанция", exists: true, locked: false },
+      search: {
+        semantic: "unavailable",
+        reason: "model_missing",
+        on: true,
+        locked: false,
+        state: "unavailable",
+        why: "no_model",
+        missing: null,
+        download: d,
+      },
+      ocr: {
+        mode: "auto",
+        languages: ["rus", "eng"],
+        choices: ["rus", "eng"],
+        installed: ["eng", "rus"],
+        working: ["rus", "eng"],
+        locked: false,
+      },
+      config: "C:\\Users\\anna\\.config\\amemo\\amemo.toml",
+    });
+    let fetching = false;
+    const json = (body, status = 200) => ({
+      status,
+      contentType: "application/json",
+      body: JSON.stringify(body),
+    });
+    // a later route wins over the earlier one of this scene (Playwright runs the newest handler first)
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents"),
+      (route) =>
+        route.fulfill(
+          json(missing(fetching ? { ...download, state: "downloading", bytes: total * 0.48 } : download)),
+        ),
+    );
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/settings/documents/model"),
+      (route) => {
+        fetching = true;
+        return route.fulfill(json(missing({ ...download, state: "downloading", bytes: total * 0.48 }), 202));
+      },
+    );
+    await section();
+    await page.getByRole("button", { name: t("docset.model_download") }).waitFor();
+    await shot(page, "53-documents-model-missing");
+    await page.getByRole("button", { name: t("docset.model_download") }).click();
+    await page.getByRole("progressbar", { name: t("docset.model") }).waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "53-documents-model-downloading");
   },
   // 48. the full editor names what @ marks: the kind chosen in Settings, a person by default (as the quick capture)
   async "48-editor-mention"(page) {
@@ -4812,6 +4938,183 @@ const scenes = {
     const section = page.locator("section", { has: page.locator("#job-decisions") }).last();
     await listed.scrollIntoViewIfNeeded();
     await shot(page, "79-catalyst-settings-jobs", { card: await box(section) });
+  },
+
+  // 80. Каталист отвечает тем, что предлагает: «что нового» карточками и пустой ответ одной строкой; предложение
+  // записи — имя кристалла, связи по названиям с галочками, выбор «заметка или вопрос»; ответ одной модели по файлу,
+  // прочитанному не целиком; оценка ревизии в днях.
+  async "80-catalyst-offer"(page) {
+    const hits = await (
+      await api.request.get(`${base}/api/v1/search?q=${encodeURIComponent("точка росы")}`)
+    ).json();
+    const real = hits.items
+      .filter((h, i, all) => all.findIndex((x) => x.ref === h.ref) === i)
+      .slice(0, 2)
+      .map((h) => ({ ref: h.ref, revision: 1, label: h.label ?? h.ref }));
+    if (real.length < 2) throw new Error("образец: мало записей о точке росы");
+    const day = (d) => new Date(Date.now() - d * 86_400_000).toISOString();
+    const turn = (n, question, answer, sources) => ({
+      id: `0193b7c2-0000-7000-8000-00000000f4${n}0`,
+      thread: QUESTION_THREAD,
+      task: "ask",
+      created_at: day(0.01 * n),
+      question,
+      answer,
+      sources,
+      statistics: null,
+      grouping: null,
+      followups: [],
+    });
+    const turns = [
+      turn(
+        1,
+        "Что нового по теме точки росы?",
+        "Две новости о точке росы: одна новая запись и один закрытый вопрос.",
+        [
+          { ...real[0], snippet: `${t("dialogue.record_kinds.note")} · Борис Ким · ${day(1).slice(0, 10)}` },
+          { ...real[1], snippet: `Вопрос закрыт · Вера Петрова · ${day(2).slice(0, 10)}` },
+        ],
+      ),
+      turn(2, "Что нового по теме мачты?", "Нового нет.", []),
+    ];
+    const atom = real[0].ref.slice(4);
+    const source = {
+      atom,
+      crystal: "0193b7c2-0000-7000-8000-0000000000c1",
+      number: 1,
+      field: "body",
+      language: "ru",
+      start: 0,
+      end: 18,
+      quote: "Точка росы зависит",
+    };
+    const finding = {
+      kind: "hypothesis",
+      claim: "Точку росы считают по температуре и влажности воздуха.",
+      status: "supported",
+      alternative: "",
+      limitations: "",
+      action: "",
+      evidence: [source],
+      unverified: false,
+    };
+    const completed = (step) => ({ ...step, result: { findings: [finding] } });
+    const offerItem = dialogueJob(4, "completed", [
+      completed(dialogueStep(1, "dialectician", "completed", null)),
+      completed(dialogueStep(1, "reviewer", "completed", null)),
+    ]);
+    const answer = {
+      ...dialogueStep(1, "catalyst", "completed", null),
+      step: "answer",
+      result: { findings: [finding], read: [{ name: "Паспорт датчика.pdf", pages: 12, total: 80 }] },
+    };
+    const answerItem = {
+      message: "Что в паспорте о точке росы?",
+      job: {
+        id: "0193b7c2-0000-7000-8000-00000000f150",
+        state: "completed",
+        version: 2,
+        steps: [answer],
+        proposal: null,
+      },
+    };
+    let kind = "note";
+    await page.route(
+      (url) => /\/api\/v1\/catalyst\/dialogue\/[^/]+\/proposal$/.test(url.pathname),
+      (route) => {
+        const body = route.request().postDataJSON();
+        kind = body.kind ?? kind;
+        const kept = body.links ?? real.map((r) => r.ref);
+        return route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            id: "0193b7c2-0000-7000-8000-00000000f401",
+            fingerprint: `fp-${kind}-${kept.length}`,
+            before: "",
+            after: finding.claim,
+            destination: "0193b7c2-0000-7000-8000-0000000000c2",
+            destination_name: "От агентов",
+            dependencies: kept,
+            links: real.map((r) => ({ ref: r.ref, title: r.label, kept: kept.includes(r.ref) })),
+            kinds: ["note", "question"],
+            record_kind: kind,
+          }),
+        });
+      },
+    );
+    const panel = await catalystChat(page, { items: [offerItem, answerItem], turns });
+    const cards = panel.locator(".reccards").first();
+    await cards.locator(".reccard__title").first().waitFor();
+    await cards.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-news", { cards: await box(cards) });
+    const none = panel.locator(".chat-turn").filter({ hasText: "Нового нет." }).last();
+    await none.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-news-none", { turn: await box(none) });
+    // the line of pages read of a file read in part
+    const read = panel.getByText(
+      t("dialogue.pages_read").replace("{{read}}", "12").replace("{{total}}", "80"),
+    );
+    await read.waitFor();
+    await read.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-pages-read", { line: await box(read) });
+    // the offer of a reviewed finding
+    const card = panel.locator(".cat-finding").first();
+    await card.locator(".uifold__trigger").first().click();
+    await card.getByRole("button", { name: t("dialogue.create") }).click();
+    const offer = card.locator(".cat-finding__offer");
+    await offer.getByText("От агентов").waitFor();
+    await offer.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-offer", { offer: await box(offer) });
+    await offer.getByText(real[1].label).click();
+    await page.waitForTimeout(400);
+    await offer.getByRole("button", { name: new RegExp(t("dialogue.record_kind")) }).click();
+    await page.getByRole("option", { name: t("dialogue.record_kinds.question") }).click();
+    await page.waitForTimeout(400);
+    await shot(page, "80-catalyst-offer-question", { offer: await box(offer) });
+    // a deep revision of an ordinary crystal: more runs than a day holds, said in days
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/catalyst/revision/preview"),
+      (route) =>
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            crystal_names: ["Образец"],
+            report: "0193b7c2-0000-7000-8000-00000000f501",
+            scope: { crystals: ["0193b7c2-0000-7000-8000-0000000000c1"] },
+            atoms: 25,
+            mode: "incremental",
+            max_calls: 175,
+            max_cost: 0,
+            days: 6,
+          }),
+        }),
+    );
+    const field = panel.getByRole("textbox").last();
+    await field.fill("/deep_revision");
+    await field.press("Enter");
+    const days = panel.getByText(t("dialogue.revision_days_many").replace("{{count}}", "6"));
+    await days.waitFor();
+    await days.scrollIntoViewIfNeeded();
+    await shot(page, "80-catalyst-revision-days", { line: await box(days) });
+    // a record chosen by [[ is a chip with its title, never its id (the service answers the mention list)
+    await field.fill("");
+    await field.fill("Что пишут о [[точка");
+    const choice = panel.locator("button.chat-chip").first();
+    await choice.waitFor();
+    await choice.click();
+    const chips = panel.getByRole("region", { name: t("dialogue.context") });
+    await chips.locator("li").first().waitFor();
+    const chip = await chips.locator("li").first().textContent();
+    if (/[0-9a-f]{8}-[0-9a-f]{4}-/.test(chip ?? "")) throw new Error(`id in a chip: ${chip}`);
+    // one pick is one chip, and a chip is one line however long its quote (the quote ends in an ellipsis)
+    const items = chips.locator("li.chat-chip");
+    if ((await items.count()) !== 1) throw new Error(`one pick, ${await items.count()} chips`);
+    const height = (await items.first().boundingBox())?.height ?? 0;
+    if (height > 48) throw new Error(`a chip of ${height}px: more than one line`);
+    await shot(page, "80-catalyst-chips", { chips: await box(chips) });
   },
 
   // 60–69. работа команды (спецификация 2026-12-14-amemo-team-screens-design): «Новое» с событиями всех видов,
@@ -5109,58 +5412,83 @@ const scenes = {
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
   },
-  // 71. «Это я на другой машине» (POST /identity/adopt): объяснение, неверный id, подтверждение, отказ «id другого
-  // человека», готово; в конце сцены прежний id возвращается тем же путём
-  async "71-profile-adopt"(page) {
+  // 80–83. «Мой id» и «Личный ключ» (net-5): строка без ключа и с ключом, окно «Сохранить ключ» (окно системы
+  // подменено: файл «пишется» в никуда), «12 слов» с проверкой и «Ввести ключ» до «Подключить» — ничего не записано.
+  // Сцены не зависят от того, что оставил прежний прогон: ключ делается, только если его нет; пароль у всех один
+  async "80-key-profile"(page) {
     await open(page, "/ui/");
     await openSettings(page);
     const win = page.locator(".setwin");
-    const id = win.locator(".settings__id code");
-    await id.waitFor();
-    const mine = (await id.textContent()).trim();
-    await shot(page, "71-profile-id", { id: await box(id) });
-    const adopt = async (uid, { taken = false, keep = false } = {}) => {
-      await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-      const form = win.getByRole("form", { name: t("settings.adopt") });
-      await form.waitFor();
-      const field = form.getByRole("textbox", { name: t("settings.adopt_field") });
-      await field.fill(uid);
-      await form.getByRole("button", { name: t("settings.adopt_next") }).click();
-      await form.locator(".settings__confirm").waitFor();
-      if (keep) await shot(page, "71-profile-adopt-confirm", { form: await box(form) });
-      if (taken)
-        await page.route(
-          (url) => url.pathname.endsWith("/api/v1/identity/adopt"),
-          (route) =>
-            route.fulfill({
-              status: 409,
-              contentType: "application/problem+json",
-              body: JSON.stringify({ title: "The id is already here", status: 409, code: "identity_taken" }),
-            }),
-          { times: 1 },
-        );
-      await form.getByRole("button", { name: t("settings.adopt_do") }).click();
-      if (taken) {
-        await form.getByText(t("settings.adopt_taken")).waitFor();
-        await shot(page, "71-profile-adopt-taken", { form: await box(form) });
-        await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-        return;
-      }
-      await win.getByText(t("settings.adopt_done")).waitFor();
-    };
-    await win.getByRole("button", { name: t("settings.adopt"), exact: true }).click();
-    const form = win.getByRole("form", { name: t("settings.adopt") });
-    await form.getByRole("textbox", { name: t("settings.adopt_field") }).fill("anna");
-    await form.getByText(t("settings.adopt_invalid")).waitFor();
-    await shot(page, "71-profile-adopt-invalid", { form: await box(form) });
-    await form.getByRole("button", { name: t("settings.adopt_cancel") }).click();
-    await adopt("0193b000-0000-7000-8000-0000000000b0", { taken: true, keep: true });
-    const other = "0193c111-0000-7000-8000-0000000000c1";
-    await adopt(other);
-    await win.locator(".settings__id code", { hasText: other }).waitFor();
-    await shot(page, "71-profile-adopt-done");
-    await adopt(mine);
-    await win.locator(".settings__id code", { hasText: mine }).waitFor();
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.waitFor();
+    const make = row.getByRole("button", { name: t("identity.make"), exact: true });
+    if (await make.isVisible()) {
+      await shot(page, "80-key-profile-none", { row: await box(row) });
+      await make.click();
+      await win.locator(".settings__id code").waitFor();
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "80-key-profile", { id: await box(win.locator(".settings__id")), row: await box(row) });
+  },
+  async "81-key-save"(page) {
+    await page.addInitScript(() => {
+      window.showSaveFilePicker = async () => ({ createWritable: async () => new WritableStream() });
+    });
+    await open(page, "/ui/");
+    await openSettings(page);
+    const win = page.locator(".setwin");
+    const row = win.locator(".settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    const fields = dialog.locator('input[type="password"]');
+    if ((await fields.count()) === 2) {
+      await fields.nth(0).fill("липа-Кедр");
+      await dialog.getByText(t("identity.short_few").replace("{{count}}", "3")).waitFor();
+      await shot(page, "81-key-save-short", { dialog: await box(dialog) });
+      await fields.nth(0).fill(KEY_PASSWORD);
+      await fields.nth(1).fill(KEY_PASSWORD);
+    }
+    await page.waitForTimeout(300);
+    await shot(page, "81-key-save", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.save"), exact: true }).click();
+    await dialog.waitFor({ state: "detached", timeout: 60_000 });
+    await row.getByText(/^сохранён /).waitFor();
+    await shot(page, "81-key-save-done", { row: await box(row) });
+  },
+  async "82-key-words"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.words"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel(t("identity.password"), { exact: true }).fill(KEY_PASSWORD);
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.getByText(t("identity.words_write")).waitFor({ timeout: 60_000 });
+    await shot(page, "82-key-words", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.next"), exact: true }).click();
+    await dialog.locator("input").first().waitFor();
+    await shot(page, "82-key-words-check", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
+  },
+  async "83-key-enter"(page) {
+    await open(page, "/ui/");
+    await openSettings(page);
+    const row = page.locator(".setwin .settings__row", { hasText: t("identity.key") });
+    await row.getByRole("button", { name: t("identity.menu"), exact: true }).click();
+    await page.getByRole("menuitem", { name: t("identity.enter_key"), exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.waitFor();
+    await page.waitForTimeout(300);
+    await shot(page, "83-key-enter", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.words"), exact: true }).click();
+    const field = dialog.getByRole("textbox", { name: t("identity.words"), exact: true });
+    await field.fill(`${"abandon ".repeat(11)}about`);
+    await field.blur();
+    await dialog.getByRole("status").waitFor();
+    await shot(page, "83-key-enter-found", { dialog: await box(dialog) });
+    await dialog.getByRole("button", { name: t("identity.cancel"), exact: true }).click();
   },
   // 41. сцена диктовки с постоянной громкостью: тишина, тихий голос, громкий — тяга к ядру видна на одном кадре
   ...Object.fromEntries(
@@ -5465,7 +5793,10 @@ const MEMORY = {
 
 /** Панель Каталиста с доступным Claude Code (в CI клиента нет: /chat/* подменены). reports — библиотека ревизий
  * с одним отчётом. Возвращает панель. */
-async function catalystChat(page, { reports = false, stopped = false, waiting = false, items = null } = {}) {
+async function catalystChat(
+  page,
+  { reports = false, stopped = false, waiting = false, items = null, turns = [] } = {},
+) {
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const agent = (slot, source) => ({
     slot,
@@ -5494,7 +5825,9 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   // items — история Каталиста в одной беседе (задачи с вопросом, ожиданием, повторённой попыткой)
   const now = new Date().toISOString();
-  const threads = items ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
+  // turns — ответы чата в той же беседе (новости карточками)
+  const own = !!items || turns.length > 0;
+  const threads = own ? [{ id: QUESTION_THREAD, title: "Каталист", created_at: now, updated_at: now }] : [];
   // a later route wins over an earlier one: called again on the same page, the new history is shown
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/threads/linker"),
@@ -5502,12 +5835,12 @@ async function catalystChat(page, { reports = false, stopped = false, waiting = 
   );
   await page.route(
     (url) => url.pathname.endsWith("/api/v1/chat/conversations/linker"),
-    (route) => route.fulfill(json({ thread: items ? QUESTION_THREAD : null, turns: [] })),
+    (route) => route.fulfill(json({ thread: own ? QUESTION_THREAD : null, turns })),
   );
-  if (items) {
+  if (own) {
     await page.route(
       (url) => url.pathname.endsWith(`/api/v1/catalyst/dialogue/threads/${QUESTION_THREAD}`),
-      (route) => route.fulfill(json({ items })),
+      (route) => route.fulfill(json({ items: items ?? [] })),
     );
   }
   if (reports) {

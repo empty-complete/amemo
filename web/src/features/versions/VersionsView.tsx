@@ -478,9 +478,7 @@ export function VersionsView({
           {single ? (
             <>
               {/* a quoted revision of a record written once is still read as a whole text */}
-              {(at || atN) && graph.nodes[0] && (
-                <WholeText recordRef={recordRef} n={graph.nodes[0].n} open />
-              )}
+              {(at || atN) && graph.nodes[0] && <WholeText recordRef={recordRef} n={graph.nodes[0].n} open />}
               <p className="muted vpane__empty">{t("versions.single")}</p>
             </>
           ) : node ? (

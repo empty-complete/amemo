@@ -111,6 +111,13 @@ def _model_files(provider) -> bool:
     return selected is not None and selected.files_present() is not False
 
 
+def _download_state() -> dict:
+    """Загрузка модели кнопкой «Скачать» (model_download): state, bytes, total, error."""
+    from . import model_download
+
+    return model_download.status()
+
+
 def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kept: dict | None = None) -> dict:
     """DocumentSettings: что сейчас действует и откуда, без записи."""
     docs = config.docs
@@ -127,7 +134,7 @@ def view(conn: psycopg.Connection, config: settings.Settings, provider=None, kep
                  "locked": _locked(config, "docs")},
         "search": {"semantic": found["semantic"], "reason": found["reason"],
                    "on": (config.backend or "").strip().lower() != "none", "locked": _locked(config, "backend"),
-                   **search_state(config, found, kept)},
+                   **search_state(config, found, kept), "download": _download_state()},
         "ocr": {"mode": config.ocr, "languages": list(config.ocr_languages), "choices": _choices(config),
                 "installed": _usable(config, config.ocr_languages), "working": list(setup.languages.split("+")) if setup else [],
                 "locked": _locked(config, "ocr", "ocr_languages")},

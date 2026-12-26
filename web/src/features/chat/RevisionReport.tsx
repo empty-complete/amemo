@@ -398,6 +398,7 @@ export function RevisionReport({
                   cost: usd(offer.max_cost, i18n.language),
                 })}
               </p>
+              {offer.days ? <p>{t("dialogue.revision_days", { count: offer.days })}</p> : null}
               <Button size="sm" isDisabled={start.isPending} onPress={() => start.mutate()}>
                 {t("dialogue.revision_start")}
               </Button>

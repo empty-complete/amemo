@@ -398,7 +398,10 @@ export function Pane({
             node.can.length > 0 && (
               <div className="vpane__acts">
                 {/* the two main actions, then «Вернуть» as a third ghost button whenever the service offers it */}
-                {[...node.can.filter((c) => c !== "restore").slice(0, 2), ...node.can.filter((c) => c === "restore")].map((c, i) => (
+                {[
+                  ...node.can.filter((c) => c !== "restore").slice(0, 2),
+                  ...node.can.filter((c) => c === "restore"),
+                ].map((c, i) => (
                   <Button
                     key={c}
                     size="sm"

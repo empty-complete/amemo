@@ -1,0 +1,56 @@
+/* «Мой id», «Личный ключ» and their windows (net-5) */
+.settings__key {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.settings__key-state[data-state="missing"],
+.settings__key-state[data-state="no_work"] {
+  color: var(--warn, inherit);
+}
+.keydlg {
+  width: min(440px, calc(100vw - 32px));
+}
+.keydlg__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+.keydlg__body label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.keydlg__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.keydlg__words {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono, monospace);
+}
+.keydlg__words li span {
+  color: var(--muted, inherit);
+  margin-right: 4px;
+}
+.keydlg__id {
+  font-family: var(--font-mono, monospace);
+  word-break: break-all;
+}
+.keydlg__tabs {
+  display: flex;
+  gap: 8px;
+}
+@media (max-width: 480px) {
+  .keydlg__words {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
