@@ -984,7 +984,7 @@ paths:
               type: object
               required: [for]
               properties:
-                for: { type: string, enum: [save, words, enter, new] }
+                for: { type: string, enum: [save, words, enter, new, revoke, mine] }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, required: [window], properties: { window: { type: string } } } } } }
         "400": { $ref: "#/components/responses/Problem" }
@@ -7382,13 +7382,33 @@ components:
           properties:
             state: { type: string, enum: [none, open, locked, absent, missing, no_work], description: "none — no key; open — not saved; locked — saved under a password; absent — not on this computer; missing — the key of the base is not here; no_work — signatures do not work on this computer" }
             saved: { type: [string, "null"], format: date-time }
+            made: { type: [string, "null"], format: date-time, description: "When the private key was made here (net-6: the point «Сохраните личный ключ» waits until the next day)" }
         was:
           type: array
           description: "Former ids of this person here"
           items: { type: object, required: [id, shown], properties: { id: { type: string }, shown: { type: string } } }
-        waiting: { type: array, items: { type: object }, description: "Crystals where the id waits (net-6)" }
-        computers: { type: array, items: { type: object }, description: "Computers of the person (net-6)" }
-        asks: { type: array, items: { type: object }, description: "Questions about ids (net-6)" }
+        waiting:
+          type: array
+          description: "Crystals where the id waits (net-6)"
+          items: { type: object, required: [crystal], properties: { crystal: { type: string, format: uuid }, name: { type: [string, "null"] } } }
+        computers:
+          type: array
+          description: "Computers of the person (net-6): this one, others, not vouched (ask), revoked with a signature (revoked) or without (closed); waiting — crystals where the closing still waits for a connection"
+          items:
+            type: object
+            required: [key, this, state]
+            properties:
+              key: { type: string }
+              label: { type: [string, "null"] }
+              this: { type: boolean }
+              since: { type: [string, "null"] }
+              state: { type: string, enum: [this, other, ask, revoked, closed] }
+              revoked: { type: [string, "null"] }
+              waiting: { type: array, items: { type: string } }
+        asks:
+          type: array
+          description: "Questions about ids (net-6): made_on — a server already names an id of this person made on another computer"
+          items: { type: object, required: [kind, crystal], properties: { kind: { type: string, enum: [made_on] }, crystal: { type: string }, name: { type: [string, "null"] } } }
         personal: { type: integer, description: "Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it" }
 
     KeyOpener:
@@ -7477,6 +7497,13 @@ components:
             pass_on: { type: boolean, description: "«Приглашают: все» on the server" }
             joined: { type: [integer, "null"], description: "Administrator only: the number of the last log row of a person who joined by a member's invitation (the point «Новый участник»); the app remembers the one it saw" }
             name: { type: [string, "null"], description: "The name of that person" }
+            ids:
+              type: ["object", "null"]
+              description: "Administrator only (feature keys): ids that wait for the administrator (the point «Новый id»)"
+              properties:
+                waiting: { type: integer }
+                last: { type: [string, "null"], format: date-time }
+                name: { type: [string, "null"] }
           description: "From the last exchange; null for an older server or before the first exchange"
 
     TeamInvitationPreview:

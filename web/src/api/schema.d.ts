@@ -6305,6 +6305,11 @@ export interface components {
                 state: "none" | "open" | "locked" | "absent" | "missing" | "no_work";
                 /** Format: date-time */
                 saved: string | null;
+                /**
+                 * Format: date-time
+                 * @description When the private key was made here (net-6: the point «Сохраните личный ключ» waits until the next day)
+                 */
+                made?: string | null;
             };
             /** @description Former ids of this person here */
             was?: {
@@ -6312,11 +6317,29 @@ export interface components {
                 shown: string;
             }[];
             /** @description Crystals where the id waits (net-6) */
-            waiting?: Record<string, never>[];
-            /** @description Computers of the person (net-6) */
-            computers?: Record<string, never>[];
-            /** @description Questions about ids (net-6) */
-            asks?: Record<string, never>[];
+            waiting?: {
+                /** Format: uuid */
+                crystal: string;
+                name?: string | null;
+            }[];
+            /** @description Computers of the person (net-6): this one, others, not vouched (ask), revoked with a signature (revoked) or without (closed); waiting — crystals where the closing still waits for a connection */
+            computers?: {
+                key: string;
+                label?: string | null;
+                this: boolean;
+                since?: string | null;
+                /** @enum {string} */
+                state: "this" | "other" | "ask" | "revoked" | "closed";
+                revoked?: string | null;
+                waiting?: string[];
+            }[];
+            /** @description Questions about ids (net-6): made_on — a server already names an id of this person made on another computer */
+            asks?: {
+                /** @enum {string} */
+                kind: "made_on";
+                crystal: string;
+                name?: string | null;
+            }[];
             /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
             personal?: number;
         };
@@ -6444,6 +6467,13 @@ export interface components {
                 joined: number | null;
                 /** @description The name of that person */
                 name: string | null;
+                /** @description Administrator only (feature keys): ids that wait for the administrator (the point «Новый id») */
+                ids?: {
+                    waiting?: number;
+                    /** Format: date-time */
+                    last?: string | null;
+                    name?: string | null;
+                } | null;
             } | null;
         };
         TeamInvitationPreview: {
@@ -10839,7 +10869,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    for: "save" | "words" | "enter" | "new";
+                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine";
                 };
             };
         };

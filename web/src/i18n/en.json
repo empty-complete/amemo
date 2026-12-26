@@ -2253,7 +2253,11 @@
   },
   "statusbar": {
     "point": {
-      "new_member": "New member: {{name}}"
+      "new_member": "New member: {{name}}",
+      "new_id": "New id: {{name}}",
+      "save_key": "Save your private key",
+      "later": "Later",
+      "mine": "Is “{{name}}” yours?"
     },
     "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",

@@ -350,9 +350,18 @@ def view(conn, state: Path | str, uid: uuid.UUID) -> dict:
         "ORDER BY since DESC, id", (uid,))]
     id_ = found["id"]
     return {"id": id_, "shown": keys.shown(id_) if id_ else None,
-            "key": {"state": found["state"], "saved": found["saved"]},
+            "key": {"state": found["state"], "saved": found["saved"], "made": _made(state, conn)},
             "was": [{"id": w, "shown": keys.shown(w)} for w in was if w != id_],
             "personal": personal_records(conn), **_computers(conn, state, uid, id_)}
+
+
+def _made(state, conn) -> str | None:
+    """Когда сделан ключ человека здесь (person.made): точка «Сохраните личный ключ» ждёт следующего дня (net-6)."""
+    try:
+        person = _ours(conn, read(state))
+    except KeyfileError:
+        return None
+    return person.get("made") if person else None
 
 
 def _computers(conn, state, uid: uuid.UUID, id_: str | None) -> dict:

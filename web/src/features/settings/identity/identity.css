@@ -54,3 +54,33 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* «Компьютеры» (net-6): one row per computer, the buttons at its end */
+.keycomp {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.keycomp__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+}
+.keycomp__name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.keycomp__row[data-state="revoked"] .keycomp__name,
+.keycomp__row[data-state="closed"] .keycomp__name {
+  color: var(--muted, inherit);
+}
+.keydlg__list {
+  margin: 0;
+  padding-left: 1.1rem;
+}

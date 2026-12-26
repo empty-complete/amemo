@@ -8,9 +8,9 @@ from datetime import timedelta
 import pytest
 
 from amemo import keys, limits, person_keys, sync_docs, team
-from test_team_service import world  # noqa: F401 — фикстура: режим команды и по участнику каждой роли
 
-pytest_plugins = ["test_service_write"]          # фикстура kb
+
+pytest_plugins = ["test_service_write", "test_team_service"]   # фикстуры kb и world
 
 AT = "2026-12-26T10:00:00Z"
 

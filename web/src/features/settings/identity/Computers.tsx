@@ -1,0 +1,127 @@
+// «Компьютеры» in Settings, Profile (net-6; spec 2026-12-24-amemo-person-keys-design, «Строка «Компьютеры»»): one row
+// per computer key of this person — this one, the others with «Отозвать», «Ноутбук ваш?» with «Да» and «Нет», revoked
+// ones. It replaces «Мои устройства» of «Команда»: there a link says where the computers are now.
+import { Button } from "@heroui/react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../../api/client";
+import { type Computer, type Identity, keyError, withWindow } from "./api";
+import { RevokeComputer } from "./RevokeComputer";
+
+export function Computers({
+  me,
+  onChange,
+  onNewKey,
+}: {
+  me: Identity;
+  /** the Profile changed: read GET /identity again */
+  onChange: () => void;
+  /** «Новый ключ» from the result of «Отозвать»; stolen — the key lay open on that computer */
+  onNewKey: (stolen: boolean) => void;
+}) {
+  const { t, i18n } = useTranslation();
+  const [revoking, setRevoking] = useState<Computer | null>(null);
+  const [failure, setFailure] = useState("");
+  const [busy, setBusy] = useState("");
+  const rows = me.computers ?? [];
+  if (rows.length === 0) return null;
+  const date = (at?: string | null) => {
+    const d = at ? new Date(at) : null;
+    return d && !Number.isNaN(d.getTime())
+      ? new Intl.DateTimeFormat(i18n.language, { day: "numeric", month: "long" }).format(d)
+      : "";
+  };
+  const name = (c: Computer) => c.label || c.key.slice(0, 4);
+  const yes = async (c: Computer) => {
+    setBusy(c.key);
+    setFailure("");
+    try {
+      await withWindow("mine", async (win) =>
+        data(
+          await api.POST("/identity/computers/{key}/mine", {
+            params: { path: { key: c.key } },
+            body: { window: win, yes: true },
+          }),
+        ),
+      );
+      onChange();
+    } catch (e) {
+      setFailure(keyError(e, t));
+    } finally {
+      setBusy("");
+    }
+  };
+  const line = (c: Computer) => {
+    switch (c.state) {
+      case "this":
+        return t("identity.this_one", { name: name(c), date: date(c.since) });
+      case "ask":
+        return t("identity.is_yours", { name: name(c) });
+      case "revoked":
+        return `${name(c)} · ${t("identity.revoked_at", { date: date(c.revoked) })}`;
+      case "closed":
+        return `${name(c)} · ${t("identity.closed")}`;
+      default:
+        return t("identity.other", { name: name(c), date: date(c.since) });
+    }
+  };
+  return (
+    <div className="settings__row settings__row--flush settings__row--computers">
+      <span>
+        <span className="settings__label">{t("identity.computers")}</span>
+      </span>
+      <ul className="settings__ctl keycomp" aria-label={t("identity.computers")}>
+        {rows.map((c) => (
+          <li key={c.key} className="keycomp__row" data-state={c.state}>
+            <span className="keycomp__name">{line(c)}</span>
+            {(c.waiting ?? []).map((crystal) => (
+              <span key={crystal} className="muted keycomp__wait">
+                {t("identity.offline", { crystal })}
+              </span>
+            ))}
+            {c.state === "other" && (
+              <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
+                {t("identity.revoke")}
+              </Button>
+            )}
+            {c.state === "closed" && (c.waiting ?? []).length === 0 && (
+              <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
+                {t("identity.revoke")}
+              </Button>
+            )}
+            {c.state === "ask" && (
+              <>
+                <Button size="sm" isPending={busy === c.key} onPress={() => void yes(c)}>
+                  {t("identity.yes")}
+                </Button>
+                <Button size="sm" variant="ghost" onPress={() => setRevoking(c)}>
+                  {t("identity.no")}
+                </Button>
+              </>
+            )}
+          </li>
+        ))}
+      </ul>
+      {failure && (
+        <span className="fielderr" role="alert">
+          {failure}
+        </span>
+      )}
+      {revoking && (
+        <RevokeComputer
+          computer={revoking}
+          name={name(revoking)}
+          keyState={me.key?.state ?? "none"}
+          onClose={() => {
+            setRevoking(null);
+            onChange();
+          }}
+          onNewKey={(stolen) => {
+            setRevoking(null);
+            onNewKey(stolen);
+          }}
+        />
+      )}
+    </div>
+  );
+}

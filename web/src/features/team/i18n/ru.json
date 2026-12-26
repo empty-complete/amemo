@@ -188,7 +188,8 @@
       "owner_first": "Сначала назначьте другого владельца.",
       "invite_too_many": "Удалите лишнее приглашение.",
       "ai_too_many": "Отзовите лишний токен.",
-      "together": "Вместе с ним:"
+      "together": "Вместе с ним:",
+      "computers_there": "Компьютеры — в Профиле"
     },
     "error": {
       "bad_address": "Адрес не подходит. Пример: https://team.example.org",
@@ -231,6 +232,17 @@
     "already": "Уже подключён",
     "open": "Открыть",
     "yes": "Да",
-    "no": "Нет"
+    "no": "Нет",
+    "ids": {
+      "title": "Новые id",
+      "first_one": "{{name}} · {{id}} · само через {{count}} день",
+      "first_few": "{{name}} · {{id}} · само через {{count}} дня",
+      "first_many": "{{name}} · {{id}} · само через {{count}} дней",
+      "first_other": "{{name}} · {{id}} · само через {{count}} дней",
+      "accept": "Принять",
+      "decline": "Отклонить",
+      "stolen": "прежний украден",
+      "decline_line": "Доступ компьютера «{{name}}» закроется."
+    }
   }
 }

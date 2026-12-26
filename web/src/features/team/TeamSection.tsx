@@ -19,6 +19,7 @@ import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
+import { settingsWindow } from "../settings/store";
 import { Confirm } from "./Confirm";
 import {
   AiToken,
@@ -35,6 +36,7 @@ import {
   useTeamSettings,
   WhoInvites,
 } from "./Invites";
+import { NewIds } from "./NewIds";
 import { roleName, teamError } from "./words";
 import "./i18n/load";
 import "./team-dialogs.css";
@@ -84,6 +86,7 @@ export function TeamSection({
           <OwnDevices api={api} place={place} me={me} device={device} invites={invites} />
         </>
       )}
+      {admin && <NewIds api={api} place={place} />}
       {admin && invites.known && <WhoInvites api={invites.api} place={place} passOn={invites.passOn} />}
       {(admin || invites.passOn) && <Invitations api={api} place={place} role={role} />}
       {fresh ? <AiToken api={invites.api} onMade={refresh} /> : <ServerOlder />}
@@ -382,12 +385,21 @@ function OwnDevices({
   const tokens = useQuery({ queryKey: key(place, "tokens"), queryFn: () => api.tokens(false) });
   if (tokens.isPending) return <RegionState state="loading" />;
   if (tokens.isError) return <Failure error={tokens.error} retry={() => tokens.refetch()} />;
+  // own amemo (net-6): the computers of the person are one list in Profile; here stay only the sign-ins without a
+  // computer key (an older amemo, a browser) and «Добавить устройство» until net-10
+  const own = place.kind === "remote";
   return (
     <section className="teamsec__part" aria-label={t("team.section.my_devices")}>
-      <h4 className="teamsec__head">{t("team.section.my_devices")}</h4>
+      {own ? (
+        <Button size="sm" variant="ghost" onPress={() => settingsWindow.open("profile")}>
+          {t("team.section.computers_there")}
+        </Button>
+      ) : (
+        <h4 className="teamsec__head">{t("team.section.my_devices")}</h4>
+      )}
       <Devices
         api={api}
-        tokens={tokens.data.tokens.filter((tk) => !tk.revoked_at)}
+        tokens={tokens.data.tokens.filter((tk) => !tk.revoked_at && !(own && tk.key))}
         own
         me={me}
         device={device}
