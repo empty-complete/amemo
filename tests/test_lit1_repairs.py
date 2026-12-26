@@ -182,6 +182,7 @@ def test_an_export_goes_through_without_an_edition_that_is_gone_and_names_it(kb,
     from amemo import bundle, notes_md, records
     from amemo.records import Item
     v1 = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    store.init(create=True)                                         # корень, как после amemo init
     (docs / MD).write_text("# Узел\n\n## Кронштейн\n\nВторая редакция.\n", encoding="utf-8")
     v2 = objects.ingest(kb, store, docs, MD, agent=PERSON)
     payload = {"kind": "fact", "label": {"ru": "Узел"}, "sources": [
