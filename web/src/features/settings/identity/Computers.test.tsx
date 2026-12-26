@@ -2,6 +2,7 @@
 // saved: «Ключ был открыт», and «Новый ключ» opens with «Прежний украден» ticked; «Ноутбук ваш?» «Да» signs.
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { vi } from "vitest";
 import { HttpResponse, http } from "msw";
 import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
@@ -90,6 +91,32 @@ test("«Да» with a saved key asks for the password and sends it as the opener
   await user.click(within(dialog).getByRole("button", { name: "Да" }));
   await screen.findByText(/Планшет · с 5 декабря/);
   expect(keyMock.sent[0]?.body.opener).toEqual({ password: "липа-Кедр-47-ольха" });
+});
+
+test("a plain browser meets 403 door: «Код» is asked once and the request is sent again with it (keys-4)", async () => {
+  const user = userEvent.setup();
+  const doors: (string | null)[] = [];
+  server.use(
+    http.post("*/api/v1/identity/window", ({ request }) => {
+      const door = request.headers.get("X-Amemo-Door");
+      doors.push(door);
+      if (door !== "the-code")
+        return HttpResponse.json(
+          { type: "about:blank", title: "door", status: 403, code: "door" },
+          { status: 403, headers: { "content-type": "application/problem+json" } },
+        );
+      return HttpResponse.json({ window: "w-door" });
+    }),
+    http.post("*/api/v1/identity/computers/:key/mine", () => HttpResponse.json({ vouched: true })),
+  );
+  const ul = await list();
+  await user.click(within(ul).getByRole("button", { name: "Да" }));
+  const dialog = await screen.findByRole("dialog", { name: "Код" });
+  expect(within(dialog).getByText("amemo identity")).toBeInTheDocument();
+  await user.type(within(dialog).getByRole("textbox", { name: "Код" }), "the-code");
+  await user.click(within(dialog).getByRole("button", { name: "Дальше" }));
+  await vi.waitFor(() => expect(doors).toEqual([null, "the-code"]));
+  sessionStorage.clear();
 });
 
 test("«Отозвать» of a saved key: the result per crystal and «Пароль простой?»; the password goes as the opener", async () => {

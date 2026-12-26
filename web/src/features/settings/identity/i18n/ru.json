@@ -87,6 +87,7 @@
     "closed_in": "{{crystal}}: закрыто",
     "waits_in": "{{crystal}}: ждёт связи",
     "close_there": "{{crystal}}: закройте там",
+    "code": "Код",
     "rest": "Другие закройте там",
     "simple_password": "Пароль простой?",
     "key_was_open": "Ключ был открыт",

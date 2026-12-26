@@ -87,6 +87,7 @@
     "closed_in": "{{crystal}}: closed",
     "waits_in": "{{crystal}}: waiting for connection",
     "close_there": "{{crystal}}: close it there",
+    "code": "Code",
     "rest": "Close the others there",
     "simple_password": "Simple password?",
     "key_was_open": "The key was open",

@@ -2,7 +2,7 @@
 // Every address with the secret takes `window` and answers no-store; only the person of their own app reaches them.
 import type { TFunction } from "i18next";
 import { saveFile } from "../../../api/auth";
-import { api, data, readDoor } from "../../../api/client";
+import { api, data, readDoor, setDoorCode } from "../../../api/client";
 import { ApiError, errorText } from "../../../api/errors";
 import type { components } from "../../../api/schema";
 
@@ -27,15 +27,40 @@ export async function withWindow<T>(
   run: (win: string) => Promise<T>,
   held?: { current: string | null },
 ): Promise<T> {
-  const win = held?.current ?? (await keyWindow(purpose));
-  if (held) held.current = win;
+  return withDoor(async () => {
+    const win = held?.current ?? (await keyWindow(purpose));
+    if (held) held.current = win;
+    try {
+      return await run(win);
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== "window") throw e;
+      const again = await keyWindow(purpose);
+      if (held) held.current = again;
+      return run(again);
+    }
+  });
+}
+
+// keys-4: in a plain browser the first 403 door asks for the code once (DoorCode, mounted in the Profile)
+let askDoor: (() => Promise<string | null>) | null = null;
+export function onDoor(ask: () => Promise<string | null>): () => void {
+  askDoor = ask;
+  return () => {
+    if (askDoor === ask) askDoor = null;
+  };
+}
+
+/** run; a 403 door — ask for the code, keep it for the session and try once more. */
+export async function withDoor<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await run(win);
+    return await run();
   } catch (e) {
-    if (!(e instanceof ApiError) || e.code !== "window") throw e;
-    const again = await keyWindow(purpose);
-    if (held) held.current = again;
-    return run(again);
+    if (!(e instanceof ApiError) || e.code !== "door" || !askDoor) throw e;
+    setDoorCode(null);
+    const code = (await askDoor())?.trim();
+    if (!code) throw e;
+    setDoorCode(code);
+    return run();
   }
 }
 
