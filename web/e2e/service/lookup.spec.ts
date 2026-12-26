@@ -83,8 +83,9 @@ test("«В сети» names the recipient before «Искать», for one card 
 
   // a set: the bar of chosen rows opens the same window with a line per recipient
   await page.goto("./documents");
-  await page.getByRole("checkbox", { name: wind }).check();
-  await page.getByRole("checkbox", { name: snow }).check();
+  // the row box is the app's Check: its input lies under the drawn box, the person presses the label
+  await page.getByRole("checkbox", { name: wind }).locator("xpath=ancestor::label[1]").click();
+  await page.getByRole("checkbox", { name: snow }).locator("xpath=ancestor::label[1]").click();
   await page.locator(".docs-select").getByRole("button", { name: "В сети" }).click();
   await expect(dialog.getByText("2 названия уйдут в Crossref.")).toBeVisible();
   await dialog.getByRole("button", { name: "Искать" }).click();
