@@ -94,7 +94,7 @@ def test_show_signs_the_draft_with_the_person_s_key_and_remove_keeps_the_text(st
     body = shown.json()
     assert body["card"]["about"] == "lab.example.org" and body["card"]["gone"] is False
     assert body["crystals"] == [{"remote": remote, "crystal": "Лаборатория", "want": True, "result": None,
-                                 "older": False}]
+                                 "older": False, "crystal_id": None}]
     signed = kb.execute("SELECT signed FROM people_card WHERE id = %s", (body["id"],)).fetchone()[0]
     assert '"what":"card"' in signed and "uid" not in signed and remote not in signed
     gone = person.post(f"{V1}/people/me/remove").json()

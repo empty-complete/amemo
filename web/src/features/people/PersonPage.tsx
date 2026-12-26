@@ -15,7 +15,9 @@ import {
   Popover,
 } from "react-aria-components";
 import { useTranslation } from "react-i18next";
+import { api } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
 import {
   apart,
@@ -120,6 +122,31 @@ function SameAs({ page, onDone }: { page: Page; onDone: () => void }) {
   );
 }
 
+/** «Убрать с сервера»: only to an administrator of a cloud crystal; the card goes and its id is closed there. */
+function FromServer({ page, onDone }: { page: Page; onDone: () => void }) {
+  const { t } = useTranslation();
+  const crystals = useQuery(q.crystals());
+  const list = crystals.data && "crystals" in crystals.data ? crystals.data.crystals : [];
+  const admin = list.filter((c) => c.remote?.role === "admin");
+  const id = page.ids.find((i) => !i.until)?.id;
+  if (!admin.length || !id) return null;
+  const drop = async (crystal: string) => {
+    const r = await api.DELETE("/crystals/{id}/team/people/{card}", {
+      params: { path: { id: crystal, card: id } },
+    });
+    if (r.error === undefined) onDone();
+  };
+  return (
+    <>
+      {admin.map((c) => (
+        <Button key={c.id} size="sm" variant="ghost" onPress={() => void drop(c.id)}>
+          {admin.length > 1 ? `${t("people.from_server")} · ${c.name}` : t("people.from_server")}
+        </Button>
+      ))}
+    </>
+  );
+}
+
 function Body({ who }: { who: string }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -217,6 +244,7 @@ function Body({ who }: { who: string }) {
             ) : (
               <>
                 <SameAs page={p} onDone={() => void refresh()} />
+                <FromServer page={p} onDone={() => void refresh()} />
                 <Button size="sm" variant="ghost" onPress={() => act.mutate(() => remove(p.who))}>
                   {t("people.remove")}
                 </Button>
