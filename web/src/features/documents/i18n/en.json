@@ -7,7 +7,8 @@
     "title": "Documents",
     "do": {
       "add": "Add",
-      "folder": "Folder"
+      "folder": "Folder",
+      "choose": "Choose"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -30,6 +31,27 @@
         "stop": "Stop",
         "continue": "Continue"
       }
+    },
+    "drop": "Drop files here",
+    "held": {
+      "question": "Where are the files?",
+      "do": {
+        "pick": "Pick folder",
+        "save": "Save",
+        "remove": "Delete"
+      },
+      "remove_one": "Delete {{count}} file?",
+      "remove_other": "Delete {{count}} files?",
+      "waiting_one": "Waiting for a place: {{count}} file, {{size}}",
+      "waiting_other": "Waiting for a place: {{count}} files, {{size}}",
+      "remove_few": "Delete {{count}} files?",
+      "remove_many": "Delete {{count}} files?",
+      "waiting_few": "Waiting for a place: {{count}} files, {{size}}",
+      "waiting_many": "Waiting for a place: {{count}} files, {{size}}"
+    },
+    "records": "Records: {{count}}",
+    "role": {
+      "source": "Source"
     }
   }
 }
