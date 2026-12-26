@@ -80,7 +80,11 @@ export function useShowAfterConnect() {
     if (!here) return;
     const where = [...new Set([...own.crystals.filter((c) => c.want).map((c) => c.remote), here.remote])];
     const about =
-      own.card && !own.card.gone ? (own.card.about ?? "") : choice.touched ? choice.about : (own.draft.about ?? "");
+      own.card && !own.card.gone
+        ? (own.card.about ?? "")
+        : choice.touched
+          ? choice.about
+          : (own.draft.about ?? "");
     await keepDraft({ about, where, was: own.draft.was ?? [] });
     await showCard();
     await qc.invalidateQueries({ queryKey: PEOPLE });

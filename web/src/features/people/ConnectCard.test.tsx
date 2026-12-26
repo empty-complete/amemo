@@ -1,6 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { db } from "../../mocks/db";
 import { peopleMock } from "../../mocks/people";
@@ -41,7 +41,7 @@ test("a kept «О себе» fills the field and goes into the card when the fie
   await renderWithApp(<Host />);
   await user.click(await screen.findByRole("switch", { name: w.switch }));
   expect(screen.getByRole("textbox", { name: w.about })).toHaveValue("Лаборатория, lab.example.org");
-  Object.assign(peopleMock.own.crystals[1], { crystal_id: "0193b000-0000-7000-8000-00000000c0a2" });
+  Object.assign(peopleMock.own.crystals[1] ?? {}, { crystal_id: "0193b000-0000-7000-8000-00000000c0a2" });
   const client = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
