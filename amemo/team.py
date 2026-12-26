@@ -82,6 +82,7 @@ class TeamError(ValueError):
         self.code = code
         self.status = self.STATUS.get(code, 400)
         self.extra = extra or {}              # поля тела отказа сверх code и detail (identity_taken: reason)
+        self.person: uuid.UUID | None = None  # identity_taken: the known uid, never in the answer (net-14)
 
 
 @dataclass(frozen=True)
@@ -607,7 +608,7 @@ def join(conn: psycopg.Connection, code, *, name=None, uid=None, device=None, ad
     except TeamError as e:
         if e.code == "invitation_invalid" and log_refused:     # служба пишет отказы сама, сводкой (access)
             log_refusal(conn, "join_refused", address=address)
-        if e.code == "identity_taken" and e.extra.get("reason") == "known" and getattr(e, "person", None):
+        if e.code == "identity_taken" and e.extra.get("reason") == "known" and e.person is not None:
             from . import asks                      # net-14: the refusal waits for the administrator as a request
             if asks.from_refusal(conn, wanted, e.person, name):
                 e.extra["asked"] = True
