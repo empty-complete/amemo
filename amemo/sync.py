@@ -1678,8 +1678,9 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
                     if "sha256:" + h.hexdigest() != digest:
                         error = "the file from the server does not match its digest"
                     elif store.head(object_id) in (n - 1, n):
-                        store.add_version(object_id, n, path, name or "file", digest, user=SYNC_AGENT,
-                                          message=f"amemo sync: obj:{object_id}")
+                        from . import copies
+                        copies.add(conn, store, object_id, n, path, name or "file", digest, user=SYNC_AGENT,
+                                   message=f"amemo sync: obj:{object_id}", origin="fetched")
                         stored += 1
                     else:
                         # the store keeps versions in a row: a version that does not follow the last copy goes to
@@ -3371,6 +3372,11 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
                     conn.execute("DELETE FROM sync_object WHERE object_id = %s AND remote = %s",
                                  (object_id, remote.id))
                     conn.execute("DELETE FROM object_status WHERE object_id = %s", (object_id,))
+                    # the copy row of the leaving object (lit-10a) goes before its versions: its bytes are no
+                    # longer the copy of any version here
+                    if conn.execute("SELECT to_regclass('object_copy')").fetchone()[0] is not None:
+                        conn.execute("DELETE FROM object_copy WHERE layout = 'object' AND object_id = %s",
+                                     (object_id,))
                     conn.execute("DELETE FROM object_version WHERE object_id = %s", (object_id,))
                     conn.execute("DELETE FROM object WHERE id = %s", (object_id,))
             except psycopg.errors.IntegrityError:

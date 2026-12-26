@@ -2092,7 +2092,8 @@ def import_(conn: psycopg.Connection, store, folder: Path, *, agent: str, trust:
                 with conn.transaction():
                     at = objects._lock(conn)
                     objects.init_store(conn, store)
-                    objects.keep_bytes(conn, store, oid, m, files[digest], name, digest, agent=agent, at=at)
+                    objects.keep_bytes(conn, store, oid, m, files[digest], name, digest, agent=agent, at=at,
+                                       origin="bundle")
             except (objects.ObjectError, StoreError) as e:
                 raise BundleError(f"the bundle is not accepted: {e}") from e
         for rec in recs:

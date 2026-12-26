@@ -32,11 +32,15 @@
         "forget": "Forget text",
         "locate": "Locate",
         "find": "Find",
+        "keep": "Keep copy",
+        "drop": "Remove copy",
         "another_document": "Another document",
         "another_file": "Another file"
       },
       "fingerprint": "Fingerprint",
-      "other": "This is another file."
+      "other": "This is another file.",
+      "kept": "Copy kept.",
+      "nowhere": "Not found anywhere else."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",

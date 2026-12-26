@@ -279,7 +279,6 @@ function Actions({ doc, owner, revision, citedVersion }: { doc: Doc; owner: stri
                 {t("documents.consequences", {
                   version: preview.version,
                   revisions: preview.revisions,
-                  bytes: preview.bytes_freed,
                 })}{" "}
                 {preview.url}
               </p>
