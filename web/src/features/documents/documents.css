@@ -383,6 +383,7 @@ fieldset.docs-filters__set {
   margin: 0;
   padding-inline-start: 0.75rem;
   border-inline-start: 3px solid var(--border, currentColor);
+}
 
 /* «Экспорт» (literature 8.1): the programs, the buttons, the remembered files with «Обновить». */
 .docs-export {
