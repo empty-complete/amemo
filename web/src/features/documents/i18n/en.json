@@ -123,10 +123,8 @@
     "text": {
       "stay": "Quotes will stay.",
       "do": {
-        "forget": "Forget",
-        "unused": "Forget unused"
-      },
-      "size": "Text: {{size}}"
+        "forget": "Forget"
+      }
     },
     "card": {
       "draft": "Draft",

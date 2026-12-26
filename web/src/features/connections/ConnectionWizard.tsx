@@ -222,18 +222,16 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   </span>
                 </p>
               )}
-              {/* «Подключить чат»: what it does before the press; after it — until when, and where the chat's
-                  sign-in waits for the person (the list lives in «Облачные чаты», not in this dialog) */}
-              {s.state === "on" && (
+              {/* after «Подключить чат»: until when, and where the chat's sign-in waits for the person (the list lives
+                  in «Облачные чаты», not in this dialog); before the press the button says it */}
+              {s.state === "on" && s.window_until && (
                 <p className="muted">
-                  {s.window_until
-                    ? t("cloud.window_open", {
-                        time: new Date(s.window_until).toLocaleTimeString(i18n.language, {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        }),
-                      })
-                    : t("cloud.window_hint")}
+                  {t("cloud.window_open", {
+                    time: new Date(s.window_until).toLocaleTimeString(i18n.language, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }),
+                  })}
                 </p>
               )}
               {s.state === "on" && s.window_until && (
@@ -333,11 +331,8 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                     ? t("connections.wizard.done_cloud")
                     : t("connections.wizard.done_none")}
               </p>
-              {cloudOpened && (connected.length > 0 || left.length > 0) && (
-                <p>{t("connections.wizard.done_cloud")}</p>
-              )}
-              {/* what was connected and what is left; the Catalyst's team and Git stay in its settings */}
-              <ProfileConsent />
+              {/* what was connected right under «Готово», then what is left; the Catalyst's team and Git stay in its
+                  settings; «Цифровой портрет» closes the step */}
               {connected.length > 0 && (
                 <ul className="connwiz__marks">
                   {connected.map((r) => (
@@ -347,6 +342,9 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                     </li>
                   ))}
                 </ul>
+              )}
+              {cloudOpened && (connected.length > 0 || left.length > 0) && (
+                <p>{t("connections.wizard.done_cloud")}</p>
               )}
               {left.map((r) => (
                 <p key={r.program} className="conn__problem">
@@ -374,6 +372,7 @@ export function ConnectionWizard({ onClose }: { onClose: () => void }) {
                   {t("connections.failed", { detail: r.error ?? "" })}
                 </p>
               ))}
+              <ProfileConsent />
               <div className="connwiz__actions">
                 <Button autoFocus isDisabled={cloud.isPending} onPress={finish}>
                   {t("connections.wizard.close")}

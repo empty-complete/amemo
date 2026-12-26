@@ -459,6 +459,8 @@ type Section = { id: string; icon: IconName; title: string; items: Item[] };
 /** «О кристалле»: the crystal's records, documents, packs, backups and version, on the page /base. */
 function AboutCrystal() {
   const { t } = useTranslation();
+  // the migration from Obsidian is a page of its own: nothing foreign under it
+  if (useMigrationOpen()) return null;
   return (
     <Link className="settings__item" to="/base" onClick={() => settingsWindow.close()}>
       <span>{t("nav.base")}</span>
@@ -528,7 +530,6 @@ function useSections(onMine: () => void): Section[] {
               {
                 id: "person-card",
                 label: t("settings.card"),
-                wide: true,
                 render: () => <Card name={session.data?.person?.name ?? ""} />,
               },
             ]
@@ -799,6 +800,8 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
   });
   const [query, setQuery] = useState("");
   const strip = useStrip(current);
+  // while the migration is open its own heading «Переезд из …» heads the page; «Кристаллы» stays for the screen reader
+  const migrating = useMigrationOpen();
   const body = useRef<HTMLDivElement>(null);
   // a new section starts at its top: the scroll of the previous one would hide its first rows under the strip
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the shown section changes
@@ -823,7 +826,8 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
           className="fld"
           type="search"
           aria-label={t("settings.search")}
-          placeholder={t("settings.search")}
+          // the full words are the name; the column is too narrow for them as a placeholder
+          placeholder={t("settings.search_short")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -869,7 +873,12 @@ export function SettingsView({ initial = "profile", titleId }: { initial?: strin
               className="settings__group"
               aria-labelledby={i === 0 && titleId ? titleId : `set-${x.id}`}
             >
-              <h2 id={i === 0 && titleId ? titleId : `set-${x.id}`}>{x.title}</h2>
+              <h2
+                id={i === 0 && titleId ? titleId : `set-${x.id}`}
+                className={migrating && x.id === "storage" ? "sr-only" : undefined}
+              >
+                {x.title}
+              </h2>
               {x.items.map((it) =>
                 it.bare ? (
                   <div key={it.id}>{it.render()}</div>
