@@ -35,7 +35,8 @@
         "keep": "Хранить копию",
         "drop": "Убрать копию",
         "another_document": "Ещё документ",
-        "another_file": "Ещё файл"
+        "another_file": "Ещё файл",
+        "read": "Читать"
       },
       "fingerprint": "Отпечаток",
       "other": "Это другой файл.",

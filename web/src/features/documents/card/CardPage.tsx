@@ -46,7 +46,7 @@ function CardFile({ file, owner, link }: { file: DocumentFile; owner: boolean; l
   const { i18n } = useTranslation();
   const obj = useQuery(q.object(file.object));
   if (!obj.data) return null;
-  return <FileBlock o={obj.data} type={fileType(obj.data, i18n.language)} owner={owner} link={link} />;
+  return <FileBlock o={obj.data} type={fileType(obj.data, i18n.language)} owner={owner} link={link} viewer />;
 }
 
 /** No file at all (a record of a cloud crystal whose file was not sent, a card from a reference): the work's link. */

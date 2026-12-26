@@ -27,7 +27,9 @@ test("a selection in the PDF opens a draft with the card, the page and the quote
   const got = await page.request.get(`./api/v1/documents/${card}`);
   const object = (await got.json()).files[0].object as string;
 
-  await page.goto(`./object/${object}`);
+  // the way a person takes (read-5 pages-0): «Читать» on the card leads to the page of the file
+  await page.getByRole("link", { name: "Читать", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/object/${object}`));
   const view = page.getByRole("region", { name: "Превью" }).first();
   const line = view.locator(".textLayer span", { hasText: "Wind loads" }).first();
   await expect(line).toBeVisible();

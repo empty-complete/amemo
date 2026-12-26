@@ -35,7 +35,8 @@
         "keep": "Keep copy",
         "drop": "Remove copy",
         "another_document": "Another document",
-        "another_file": "Another file"
+        "another_file": "Another file",
+        "read": "Read"
       },
       "fingerprint": "Fingerprint",
       "other": "This is another file.",
