@@ -349,7 +349,7 @@ class _Level2:
         if key not in self.labels:
             try:
                 file = objects.locate(self.conn, self.store, object_id, src["object_version"])
-            except (objects.ObjectError, OSError):
+            except (objects.ObjectError, objects.NotHere, OSError):  # no file here: the label from the card only
                 file = None
             self.labels[key] = cards.pdf_labels(file) if file is not None else None
         bib, span = None, None
