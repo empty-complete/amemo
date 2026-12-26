@@ -93,6 +93,25 @@ export function MergeStep({
   const [failure, setFailure] = useState("");
   const [asking, setAsking] = useState(false);
   const p: VersionMergePreview | undefined = preview.data;
+  const list: VersionChoice[] = (p?.places ?? []).flatMap((x): VersionChoice[] => {
+    const c = choices[x.id];
+    if (!c || (c.take === "text" && !c.text)) return [];
+    return c.take === "text"
+      ? [{ id: x.id, take: "text", text: c.text ?? "" }]
+      : [{ id: x.id, take: c.take }];
+  });
+  const allChosen = !!p && list.length === p.places.length;
+  // with every place chosen, the result is asked again with the choices: that text and its digest are written
+  const asked = useQuery({
+    ...versionsQ.mergeResult(
+      aim.recordRef,
+      aim.kind === "merge" ? { with: aim.other } : { item: aim.kind === "proposal" ? aim.item : "" },
+      list,
+      p?.digest ?? "",
+    ),
+    enabled: !!p && aim.kind !== "draft" && p.places.length > 0 && allChosen,
+  });
+  const shown = p && (p.places.length === 0 || aim.kind === "draft" ? p : asked.data);
   // a new preview (after «version moved») keeps only the choices that still fit
   useEffect(() => {
     if (p) setChoices((old) => keptChoices(old, p.places));
@@ -116,21 +135,22 @@ export function MergeStep({
   const open = p.places.filter(
     (x) => !choices[x.id] || (choices[x.id]?.take === "text" && !choices[x.id]?.text),
   );
-  const ready = open.length === 0;
+  const ready = open.length === 0 && !!shown && shown.result.open === 0;
   const fieldName = (x: VersionPlace) => t(`review.field.${x.field}`, { defaultValue: x.field });
+  // the field, then the property or value by its name, the language and the line: «Свойства · Цена · строка 2»
   const placeName = (x: VersionPlace) =>
-    x.part != null
-      ? t("versions.merge.place", { field: fieldName(x), part: x.part })
-      : t("versions.merge.place_field", { field: fieldName(x) });
+    [
+      fieldName(x),
+      x.name,
+      x.lang?.toUpperCase(),
+      x.part != null ? t("versions.merge.line", { part: x.part }) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   const show = (s: string | null) => (s?.trim() ? s : t("versions.merge.empty"));
+  // the write carries the digest of the result shown with these choices
+  const written = shown?.result.digest ?? p.digest;
   const run = async (what: "merge" | "accept" | "take_whole") => {
-    const list: VersionChoice[] = p.places.flatMap((x): VersionChoice[] => {
-      const c = choices[x.id];
-      if (!c) return [];
-      return c.take === "text"
-        ? [{ id: x.id, take: "text", text: c.text ?? "" }]
-        : [{ id: x.id, take: c.take }];
-    });
     setBusy(true);
     setFailure("");
     try {
@@ -142,14 +162,14 @@ export function MergeStep({
       }
       const r =
         aim.kind === "merge"
-          ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, p.digest)
+          ? await versionsApi.merge(aim.recordRef, aim.other, p.heads, list, written)
           : await versionsApi.answer(
               aim.recordRef,
               aim.item,
               what === "take_whole" ? "take" : "accept",
               p.heads,
               what === "take_whole" ? undefined : list,
-              p.digest,
+              what === "take_whole" ? p.digest : written,
             );
       refreshVersions(qc, aim.recordRef);
       onDone(r, what);
@@ -158,7 +178,12 @@ export function MergeStep({
       if (codeOf(e) === "version_moved") {
         setFailure(t("versions.merge.moved"));
         void preview.refetch();
-      } else setFailure(versionError(e, t));
+      } else {
+        // any other refusal says its cause; the heads are read again so the next try starts from now
+        setFailure(versionError(e, t));
+        refreshVersions(qc, aim.recordRef);
+        void preview.refetch();
+      }
     } finally {
       setBusy(false);
     }
@@ -204,10 +229,15 @@ export function MergeStep({
               value={c?.take ?? null}
               onChange={(v) => pick(v as Take)}
               options={[
-                { value: "mine", name: t("versions.merge.mine"), detail: show(x.mine) },
+                // «Моё» only for my text: in a suggestion my side is the main text of now
+                {
+                  value: "mine",
+                  name: aim.kind === "proposal" ? t("versions.merge.now") : t("versions.merge.mine"),
+                  detail: show(x.mine),
+                },
                 { value: "other", name: aim.otherName, detail: show(x.other) },
                 ...(x.both_allowed ? [{ value: "both", name: t("versions.merge.both") }] : []),
-                { value: "text", name: t("versions.merge.text") },
+                ...(x.own_text ? [{ value: "text", name: t("versions.merge.text") }] : []),
               ]}
             />
             {c?.take === "text" && (
@@ -240,8 +270,16 @@ export function MergeStep({
         defaultOpen={ready}
         key={ready ? "open" : "closed"}
       >
-        {p.result.changes.length ? (
-          <DiffFields changes={fromServiceChanges(p.result.changes)} />
+        {!shown ? (
+          asked.isError ? (
+            <p className="crymerge__error">{versionError(asked.error, t)}</p>
+          ) : (
+            <p className="muted">
+              {allChosen ? t("versions.merge.reading") : t("versions.merge.choose_first")}
+            </p>
+          )
+        ) : shown.result.changes.length ? (
+          <DiffFields changes={fromServiceChanges(shown.result.changes)} />
         ) : (
           <p className="muted">{t("versions.same")}</p>
         )}

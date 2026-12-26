@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { refreshVersions } from "../../api/queries/versions";
 import { server } from "../../mocks/node";
-import { LAB, R, VERSIONED, versionsMock } from "../../mocks/versions";
+import { ITEM, LAB, R, resultDigest, VERSIONED, versionsMock } from "../../mocks/versions";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "../record/RecordPage";
 import { CrystalSummary } from "./CrystalSummary";
@@ -125,14 +125,16 @@ test("merge: nothing is chosen for me and saving waits until every place is chos
   );
   expect(save).toBeDisabled();
   await user.click(within(groups[1] as HTMLElement).getByRole("radio", { name: /^Лаборатория/ }));
-  expect(save).toBeEnabled();
+  // the result is asked again with the choices before it can be saved
+  await waitFor(() => expect(save).toBeEnabled());
+  expect(calls("merge/preview").at(-1)?.body).toMatchObject({ digest: "sha256:mock" });
   expect(writes()).toEqual([]);
   await user.click(save);
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(calls("merge")[0]?.body).toMatchObject({
     with: R.lab3,
     heads: { mine: R.mine3, other: R.lab3 },
-    digest: "sha256:mock",
+    digest: resultDigest(2),
     choices: [
       { id: "p1", take: "mine" },
       { id: "p2", take: "other" },
@@ -150,10 +152,11 @@ test("merge without a proven base: every difference is a place, saving carries t
   const save = screen.getByRole("button", { name: V.merge.save });
   expect(save).toBeDisabled();
   await user.click(within(screen.getByRole("radiogroup")).getByRole("radio", { name: /^Лаборатория/ }));
+  await waitFor(() => expect(save).toBeEnabled());
   await user.click(save);
   await waitFor(() => expect(onDone).toHaveBeenCalled());
   expect(calls("merge")[0]?.body).toMatchObject({
-    digest: "sha256:mock",
+    digest: resultDigest(1),
     choices: [{ id: "p1", take: "other" }],
   });
 });
@@ -166,12 +169,14 @@ test("merge: a version that moved writes nothing and keeps the choices that stil
   await renderWithApp(merge(onDone));
   const group = await screen.findByRole("radiogroup");
   await user.click(within(group).getByRole("radio", { name: new RegExp(`^${V.merge.mine}`) }));
+  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
+  const before = calls("merge/preview").length;
   versionsMock.fail = "version_moved";
   await user.click(screen.getByRole("button", { name: V.merge.save }));
   expect(await screen.findByRole("alert")).toHaveTextContent(V.merge.moved);
   expect(onDone).not.toHaveBeenCalled();
   // the places were read again and my choice is still there
-  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(1));
+  await waitFor(() => expect(calls("merge/preview").length).toBeGreaterThan(before));
   expect(within(screen.getByRole("radiogroup")).getByRole("radio", { checked: true })).toBeInTheDocument();
 });
 
@@ -183,11 +188,12 @@ test("merge: a failed save leaves the step open with the choices", async () => {
   await renderWithApp(merge(onDone));
   const group = await screen.findByRole("radiogroup");
   await user.click(within(group).getByRole("radio", { name: /^Лаборатория/ }));
+  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
   versionsMock.fail = "template_check";
   await user.click(screen.getByRole("button", { name: V.merge.save }));
   expect(await screen.findByRole("alert")).toBeInTheDocument();
   expect(onDone).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled();
+  await waitFor(() => expect(screen.getByRole("button", { name: V.merge.save })).toBeEnabled());
 });
 
 // --- sending ---
@@ -514,4 +520,73 @@ test("the send window prints the text that leaves", async () => {
   );
   const dialog = await screen.findByRole("dialog", { name: V.send.title });
   expect(await within(dialog).findByText(V.send.text)).toBeInTheDocument();
+});
+
+test("in a suggestion the sides are «Сейчас» and its author, and places carry their names", async () => {
+  versionsMock.state = "suggested_other";
+  versionsMock.places = 2;
+  await renderWithApp(
+    <MergeStep
+      aim={{ kind: "proposal", recordRef: VERSIONED, item: ITEM, otherName: "Пётр" }}
+      crystal={LAB.name}
+      onDone={vi.fn()}
+    />,
+  );
+  const groups = await screen.findAllByRole("radiogroup");
+  const first = groups[0] as HTMLElement;
+  expect(within(first).getByRole("radio", { name: new RegExp(`^${V.merge.now}`) })).toBeInTheDocument();
+  expect(within(first).getByRole("radio", { name: /^Пётр/ })).toBeInTheDocument();
+  expect(within(first).queryByRole("radio", { name: new RegExp(`^${V.merge.mine}`) })).toBeNull();
+});
+
+test("«Написать самому» is offered only where the place takes a written text", async () => {
+  versionsMock.state = "apart_same";
+  versionsMock.places = 2;
+  server.use(
+    http.post("/api/v1/records/:ref/versions/merge/preview", async () =>
+      HttpResponse.json({
+        digest: "sha256:mock",
+        base: null,
+        heads: { mine: R.mine3, other: R.lab3 },
+        joined: 0,
+        places: [
+          {
+            id: "p1",
+            field: "text",
+            slot: "ru",
+            name: null,
+            lang: "ru",
+            part: 2,
+            own_text: true,
+            base: null,
+            mine: "а",
+            other: "б",
+            both_allowed: true,
+          },
+          {
+            id: "p2",
+            field: "properties",
+            slot: "price",
+            name: "Цена",
+            lang: null,
+            part: null,
+            own_text: false,
+            base: null,
+            mine: "1",
+            other: "2",
+            both_allowed: false,
+          },
+        ],
+        result: { payload: {}, changes: [], digest: "sha256:r", open: 2 },
+        status: "draft",
+        exposes: { chats: [], catalyst: false },
+      }),
+    ),
+  );
+  await renderWithApp(merge());
+  const groups = await screen.findAllByRole("radiogroup");
+  expect(within(groups[0] as HTMLElement).getByRole("radio", { name: V.merge.text })).toBeInTheDocument();
+  expect(within(groups[1] as HTMLElement).queryByRole("radio", { name: V.merge.text })).toBeNull();
+  expect(screen.getAllByText(/Цена/).length).toBeGreaterThan(0);
+  expect(screen.getAllByText(/RU · строка 2/).length).toBeGreaterThan(0);
 });

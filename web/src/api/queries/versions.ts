@@ -60,6 +60,31 @@ export const versionsQ = {
       gcTime: 0,
       retry: false,
     }),
+  /** The result with the given choices: the text that will be written and its digest, which the write carries. */
+  mergeResult: (
+    ref: string,
+    aim: { with: string } | { item: string },
+    choices: VersionChoice[],
+    digest: string,
+  ) =>
+    queryOptions({
+      queryKey: ["versions", ref, "result", aim, choices, digest],
+      queryFn: async () =>
+        data(
+          "with" in aim
+            ? await api.POST("/records/{ref}/versions/merge/preview", {
+                ...rec(ref),
+                body: { with: aim.with, choices, digest },
+              })
+            : await api.POST("/records/{ref}/versions/proposals/{id}/preview", {
+                params: { path: { ref, id: aim.item } },
+                body: { choices, digest },
+              }),
+        ),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }),
   /** An unsaved draft against the text saved since it was started (three texts, nothing written). */
   draftPreview: (ref: string, base: string, payload: Record<string, unknown>) =>
     queryOptions({

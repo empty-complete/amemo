@@ -116,8 +116,6 @@
       "count": "Joined: {{done}}. To choose: {{open}} of {{all}}.",
       "clean": "Joined by itself: {{done}}.",
       "no_base": "No shared past: choose in every place.",
-      "place": "{{field}}, line {{part}}",
-      "place_field": "{{field}}",
       "mine": "Mine",
       "both": "Both, one after the other",
       "text": "Write my own",
@@ -131,7 +129,11 @@
       "left": "Left to choose: {{count}}",
       "all_chosen": "Everything is chosen.",
       "moved": "The text changed. Your choices stay where they fit.",
-      "go_on": "Continue"
+      "go_on": "Continue",
+      "now": "Now",
+      "line": "line {{part}}",
+      "reading": "Working it out…",
+      "choose_first": "Choose in every place."
     },
     "send": {
       "title": "Send my version",
