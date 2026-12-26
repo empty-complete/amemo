@@ -420,15 +420,13 @@ class Relay:
             if wire is None:
                 raise live.Refused(409, "base_unknown", "the server does not know this record yet")
             out["record"] = wire
-        if any(k in out for k in ("share", "value", "incoming")):
-            # share.base and the references in the text go as the server's ids (sync_ids: local ids stay here)
-            with self.app.state.pool.connection() as conn:
-                out = sync_ids.Ids(conn, reader.remote_id, reader.crystal).outward(out)
         share = body.get("share")
         if isinstance(share, dict) and private.marked_fields(share.get("payload")):
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
         if kind in ("room.set",) and private.marked_fields(body.get("value")):
             raise live.Refused(422, "private_mark", "a private mark cannot go into a shared text")
+        if any(k in out for k in ("share", "value", "incoming")):
+            out = self.ids(reader, out, inward=False)  # share.base and references go as the server's ids
         tab = body.get("tab") if isinstance(body.get("tab"), str) else None
         if local is not None and kind in ("answer", "room.resume", "room.join"):
             holder = self.room_tabs.get(local)
@@ -444,6 +442,12 @@ class Relay:
             self.room_tabs[local] = tab
         return answer if isinstance(answer, dict) else status
 
+    def ids(self, reader: Reader, value, *, inward: bool):
+        """A room message or event with the ids of this crystal translated (sync_ids: local ids stay here)."""
+        with self.app.state.pool.connection() as conn:
+            ids = sync_ids.Ids(conn, reader.remote_id, reader.crystal)
+            return ids.inward(value) if inward else ids.outward(value)
+
     def room_event(self, reader: Reader, event: str, data: dict) -> None:
         wire = data.get("record")
         local = None
@@ -453,9 +457,7 @@ class Relay:
                 return                                    # a record this computer does not have: not shown
             data = {**data, "record": local}
         if event in ("room.open", "room.set", "room.revision"):
-            # the fields of the room speak the server's ids; here they are the local ones
-            with self.app.state.pool.connection() as conn:
-                data = sync_ids.Ids(conn, reader.remote_id, reader.crystal).inward(data)
+            data = self.ids(reader, data, inward=True)   # the fields of the room speak the server's ids
         room = data.get("room") if isinstance(data.get("room"), str) else None
         if event == "room.open" and room and local:
             if len(self.room_ids) > 1000:
