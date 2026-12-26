@@ -105,7 +105,7 @@ def main(argv: list[str]) -> int:
     if what == "main":                                       # the scenarios s*, then the versions v* (part 6)
         venvs = {"branch": Path(os.environ["CLOUD_VENV"])}
         return live.main(scenarios("s") + scenarios("v"), setup=lambda: started(live.Server(), venvs),
-                         teardown=finished)
+                         teardown=finished, go_on=True, chains=(*ORDERED, "v"))
     if what == "versions":                                   # 5000 records, an older client, the server rebuilt
         venvs = {"branch": Path(os.environ["CLOUD_VENV"]), "old": Path(os.environ["CLOUD_VENV_OLD"])}
         return live.main(scenarios("p") + scenarios("m") + scenarios("r"),

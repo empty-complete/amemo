@@ -275,3 +275,41 @@ def test_send_files_uploads_again_into_the_attachment_that_is_there(kb, store, d
     zotero.wrong_md5 = False
     with zotero.sending():
         assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
+
+
+def test_a_second_sending_while_one_waits_for_the_window_is_refused(kb, store, docs, zotero):
+    """repairs-docs-0: the window of permission waits up to 5 minutes; a second «Создать» from another page made every
+    item twice. While one sending runs, another is refused with zotero_sending and writes nothing."""
+    import psycopg
+
+    ready(kb, store, docs, zotero)
+    card(kb, store, docs, {"type": "report", "title": "A card sent once"})
+    with psycopg.connect(kb.info.dsn, password=kb.info.password, autocommit=True) as other:
+        other.execute("SELECT pg_advisory_lock(%s)", (send.SEND_LOCK,))     # the first sending waits for its window
+        zotero.requests.clear()
+        for run in (lambda: send.send(kb, store, files="none", base=zotero.base),
+                    lambda: send.files(kb, store, mode="stored", base=zotero.base)):
+            with pytest.raises(ReadError) as busy:
+                run()
+            assert busy.value.code == "zotero_sending"
+        assert posts(zotero, "/authorize") == 0 and posts(zotero, "/items") == 0
+    with zotero.sending():
+        assert send.send(kb, store, files="none", base=zotero.base)["created"] == 1
+    assert len(created(zotero, "A card sent once")) == 1
+
+
+def test_files_cut_off_after_their_attachments_were_made_still_go(kb, store, docs, zotero):
+    """repairs-docs-3: after an interrupted sending the rows stay «asked» with attachments that exist; «Передать
+    файлы» posted the same keys again, Zotero refused them, and the files could never go. The preview counts them."""
+    ready(kb, store, docs, zotero)
+    atom = card(kb, store, docs, {"type": "report", "title": "A file cut off on its way"},
+                file=pdf(docs, "cut.pdf", "A file cut off on its way."))
+    zotero.window, zotero.wrong_md5 = "always", True
+    with zotero.sending():
+        assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 1
+    kb.execute("UPDATE zotero_sent SET file = 'asked' WHERE atom_id = %s", (atom,))      # the service stopped here
+    assert send.preview(kb, store, base=zotero.base)["waiting"] == 1
+    zotero.wrong_md5 = False
+    with zotero.sending():
+        assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
+    assert kb.execute("SELECT file FROM zotero_sent WHERE atom_id = %s", (atom,)).fetchone()[0] == "stored"

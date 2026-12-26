@@ -153,7 +153,7 @@ export function MyAsks() {
               </Button>
             </span>
             {question?.id === a.id && (
-              <span className="teamrow__main" role="group" aria-label={t("team.rebuilt_question", question)}>
+              <span className="teamrow__main">
                 {t("team.rebuilt_question", question)}
                 <span className="cryrow__acts">
                   <Button size="sm" onPress={() => void act(a, true, true)}>

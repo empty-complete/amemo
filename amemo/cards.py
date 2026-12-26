@@ -17,6 +17,17 @@ import yaml
 
 RETIRED = ("rejected", "deprecated", "superseded")
 
+
+def not_copy(alias: str = "a", source: str = "s") -> str:
+    """SQL: the card {alias} is not the cloud copy of a live own card that holds the same file (read-5 pages-2).
+    Publishing a record with its card (publish_copy) or «Ещё файл» leaves two cards on one file; the own card is the
+    holder for every crystal — sync_ids.held translates it on sending. A copy with its own changes (different) counts."""
+    retired = ", ".join(f"'{r}'" for r in RETIRED)
+    return (f"NOT EXISTS (SELECT 1 FROM version_pair vp JOIN atom m ON m.id = vp.mine "
+            f"JOIN atom_current mr ON mr.atom_id = m.id JOIN source ms ON ms.atom_revision_id = mr.id "
+            f"WHERE vp.cloud = {alias}.id AND vp.different IS NULL AND m.status <> ALL(ARRAY[{retired}]) "
+            f"AND ms.object_id = {source}.object_id AND ms.quote IS NULL)")
+
 BIB_FIELDS = ("bib", "bib_en", "bib_by")
 SERVICE = ("zotero", "import", "service")       # доверенные машины: Zotero, файл ссылок, ответ сети после «Верно»
 RANKS = {**{o: 1 for o in SERVICE}, "agent": 2, "pattern": 3, "file": 4}
@@ -166,7 +177,7 @@ def _year(bib: dict) -> str:
     issued = bib.get("issued")
     if isinstance(issued, dict):
         parts = issued.get("date-parts") or []
-        if parts and parts[0]:
+        if isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]:   # a wrong shape: raw
             return str(parts[0][0])
         return _text(issued.get("raw"))[:4]
     return _text(issued)[:4]
@@ -368,7 +379,8 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
     cards = conn.execute(
         "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' "
-        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL", (retired, object_id)).fetchall()
+        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL AND " + not_copy(),
+        (retired, object_id)).fetchall()
     if page is not None:
         inside = []
         for atom_id, payload in cards:
@@ -414,7 +426,7 @@ def file_cards(conn, object_id: uuid.UUID) -> list[dict]:
     rows = conn.execute(
         "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' "
-        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL ORDER BY a.id",
+        "AND a.status <> ALL(%s) AND s.object_id = %s AND s.quote IS NULL AND " + not_copy() + " ORDER BY a.id",
         (list(RETIRED), object_id)).fetchall()
     out = []
     for atom_id, payload in rows:

@@ -90,43 +90,7 @@ def bind(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | st
     if held._sha(Path(file)) != digest:
         raise MovedError("the file has other bytes", "other_file")
     _note(conn, object_id, n, Path(file), agent)
-    recheck(conn, store, digest)
-
-
-def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str) -> int:
-    """Файл с этим отпечатком снова здесь («Указать», «Найти»; 7.4): источники с итогом no_file у текущих и ждущих
-    ревизий кристаллов без облачной связи сверяются заново (level2.judge_source), итог — в строку source; у ревизии,
-    где неподтверждённых источников не осталось, закрываются пункты imported. Число сверенных источников."""
-    from .check import level2
-    from .check.report import Report
-    rows = conn.execute(
-        "SELECT s.atom_revision_id, s.position, r.payload FROM source s JOIN atom_revision r ON r.id = "
-        "s.atom_revision_id JOIN atom a ON a.id = r.atom_id JOIN object_version v ON v.object_id = s.object_id "
-        "AND v.n = s.object_version WHERE v.digest = %s AND s.verdict = 'no_file' "
-        "AND (r.id IN (SELECT id FROM atom_current) OR r.review_state = 'pending') "
-        "AND NOT EXISTS (SELECT 1 FROM remote rm WHERE rm.crystal = a.crystal) ORDER BY 1, 2", (digest,)).fetchall()
-    done, touched = 0, set()
-    for revision_id, position, payload in rows:
-        listed = (payload or {}).get("sources") or []
-        if position >= len(listed) or not isinstance(listed[position], dict):
-            continue
-        try:
-            got = level2.judge_source(conn, store, "atom", listed[position], position, Report())
-        except (objects.StoreError, objects.ObjectError, OSError):
-            continue
-        if got.verdict is None or got.verdict == "no_file":
-            continue
-        conn.execute("UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = now() "
-                     "WHERE atom_revision_id = %s AND position = %s",
-                     (got.verdict, got.page, got.anchor, revision_id, position))
-        done += 1
-        touched.add(revision_id)
-    for revision_id in touched:
-        conn.execute(
-            "UPDATE review_item SET state = 'obsolete', closed_at = now() WHERE atom_revision_id = %s AND reason = "
-            "'imported' AND state = ANY(%s) AND NOT EXISTS (SELECT 1 FROM source s WHERE s.atom_revision_id = %s AND "
-            "s.verdict IN ('fuzzy', 'not_found', 'no_file'))", (revision_id, list(review.OPEN), revision_id))
-    return done
+    recheck(conn, store, digest, agent=agent)
 
 
 def _not_found(conn, store) -> list[tuple]:
@@ -154,9 +118,56 @@ def find_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
         file = held._search([Path(folder)], name or "", size or 0, digest)
         if file is not None:
             _note(conn, object_id, n, file, agent)
-            recheck(conn, store, digest)
+            recheck(conn, store, digest, agent=agent)
             found += 1
     return found, len(missing)
+
+
+UNCONFIRMED = ("fuzzy", "not_found", "no_file")       # the own check of an import did not confirm the place
+
+
+def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent: str) -> dict:
+    """The own check right after a file is bound («Указать», «Найти»; spec 7.4, П7.7): every source of this digest
+    whose verdict is not ok is judged again against the file (level2.judge_source, as an import does) and its verdict
+    written; an open item imported of a revision none of whose sources stays unconfirmed is closed (done). Failures
+    of one source do not stop the others. {"checked", "closed"}."""
+    from . import profile
+    from .check import level2
+    from .check.report import Report
+
+    checked, revisions = 0, set()
+    for t in ("atom", "entity"):
+        kind_col = "kind" if t == "atom" else "entity_class"
+        crystal_col = "x.crystal" if t == "atom" else "NULL::uuid"         # an entity belongs to no crystal
+        rows = conn.execute(
+            f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.{kind_col}, {crystal_col} "
+            f"FROM source s JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} x ON x.id = r.{t}_id "
+            "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
+            "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' ORDER BY 1, 2", (digest,)).fetchall()
+        for revision_id, position, src, kind, crystal in rows:
+            if not isinstance(src, dict):
+                continue
+            try:
+                rules = profile.rules_for_kind(conn, kind, crystal=crystal) if kind else None
+                got = level2.judge_source(conn, store, t, src, position, Report(), rules=rules)
+            except Exception:                    # noqa: BLE001 — one source does not stop the others
+                continue
+            if got.verdict is None:
+                continue
+            conn.execute(f"UPDATE source SET verdict = %s, page = %s, anchor = %s, checked_at = %s "
+                         f"WHERE {t}_revision_id = %s AND position = %s",
+                         (got.verdict, got.page, got.anchor, _now(), revision_id, position))
+            checked += 1
+            revisions.add((t, revision_id))
+    closed = 0
+    for t, revision_id in sorted(revisions, key=lambda r: (r[0], str(r[1]))):
+        shaky = conn.execute(f"SELECT 1 FROM source WHERE {t}_revision_id = %s AND verdict = ANY(%s) LIMIT 1",
+                             (revision_id, list(UNCONFIRMED))).fetchone()
+        if shaky is None:
+            closed += conn.execute(
+                f"UPDATE review_item SET state = 'done', closed_at = %s WHERE {t}_revision_id = %s "
+                "AND reason = 'imported' AND state IN ('queued', 'claimed')", (_now(), revision_id)).rowcount
+    return {"checked": checked, "closed": closed}
 
 
 def new_version(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID, file: Path, *,

@@ -93,7 +93,10 @@ test("«Подключить» on a server made again asks «созданный 
           { type: "about:blank", title: "q", status: 409, code: "rebuilt_question", name: "Кухня" },
           { status: 409, headers: { "content-type": "application/problem+json" } },
         );
-      return HttpResponse.json({ name: "k", crystal: { id: "c", name: "Кухня" }, role: "reader" }, { status: 201 });
+      return HttpResponse.json(
+        { name: "k", crystal: { id: "c", name: "Кухня" }, role: "reader" },
+        { status: 201 },
+      );
     }),
   );
   await renderWithApp(<MyAsks />);

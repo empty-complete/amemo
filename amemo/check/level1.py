@@ -517,6 +517,18 @@ class _Level1:
                     self.add("violation", "schema", f"{label}: {name}",
                              f"{name} belongs to a record of kind document only, not {body.get('kind')!r}.",
                              field=name, kind=body.get("kind"))
+        # a date of a card from a program: CSL date-parts is a list of lists (programs-5), never [2019]
+        if body.get("kind") == "document" and (self.agent or "").startswith("model:"):
+            for name in ("bib", "bib_en"):
+                block = body.get(name)
+                for date_field in ("issued", "accessed", "submitted"):
+                    date = block.get(date_field) if isinstance(block, dict) else None
+                    parts = date.get("date-parts") if isinstance(date, dict) else None
+                    if parts is not None and not (isinstance(parts, list) and parts and all(
+                            isinstance(x, list) and x for x in parts)):
+                        self.add("violation", "schema", f"{label}: {name}.{date_field}",
+                                 f"{date_field}: date-parts is a list of lists, as {{\"date-parts\": [[2019, 5, 12]]}}.",
+                                 field=f"{name}.{date_field}")
         for path in VALUES[target]:
             for where, v in canon.values_at(body, path):
                 if not isinstance(v, dict):

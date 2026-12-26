@@ -364,6 +364,33 @@ def _remember(conn, remote_id, has: bool) -> None:
                  "SET value = EXCLUDED.value", (Jsonb({**held, "servers": servers}),))
 
 
+READ_AGAIN_DAYS = 30                    # people-6: the list of each server is read from the start this often
+
+
+def _read_again(conn, remote_id, after):
+    """people-6: a reading from the start renews people_there.at of every card the server still lists, so «Не
+    встречались» leave only when no server of mine shows them. The day a reading from the start began is kept per
+    server in meta people; 30 days later only people_after goes back to NULL (rows are not deleted)."""
+    began = ((_meta(conn).get("servers") or {}).get(str(remote_id)) or {}).get("read_from_start")
+    today = date.today().isoformat()
+    if after is None or not began:              # a reading from the start begins (or the count starts) today
+        _note_server(conn, remote_id, read_from_start=today)
+        return after
+    if began > (date.today() - timedelta(days=READ_AGAIN_DAYS)).isoformat():
+        return after
+    _note_server(conn, remote_id, read_from_start=today)
+    conn.execute("UPDATE remote SET people_after = NULL WHERE id = %s", (remote_id,))
+    return None
+
+
+def _note_server(conn, remote_id, **fields) -> None:
+    held = (conn.execute("SELECT value FROM meta WHERE key = 'people' FOR UPDATE").fetchone() or ({},))[0] or {}
+    servers = held.get("servers") or {}
+    servers[str(remote_id)] = {**(servers.get(str(remote_id)) or {}), **fields}
+    conn.execute("INSERT INTO meta (key, value) VALUES ('people', %s) ON CONFLICT (key) DO UPDATE "
+                 "SET value = EXCLUDED.value", (Jsonb({**held, "servers": servers}),))
+
+
 def servers_with_cards(conn) -> dict[str, bool]:
     """{remote: есть ли у сервера отметка people} — по последнему обмену; неизвестно — нет ключа."""
     return {rid: bool(v.get("has")) for rid, v in (_meta(conn).get("servers") or {}).items()}
@@ -437,6 +464,8 @@ def _read(conn, remote, transport, state: dict) -> int:
         with conn.transaction():
             forget(conn, remote.id)
         after = None
+    with conn.transaction():
+        after = _read_again(conn, remote.id, after)
     read = 0
     for _ in range(PAGES_A_EXCHANGE):
         start = after or 0
@@ -473,8 +502,8 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
     на одном моём сервере — уходит; от одного сервера до 2 000, всего до 5 000 — уходит самая старая от самого полного
     источника. Остаётся порог. Знакомые, названные мной и соединённые не вытесняются и в счёт не идут."""
     today = today or date.today()
-    conn.execute("DELETE FROM people_there WHERE NOT want AND at < %s",
-                 (today - timedelta(days=limits.NOT_MET_DAYS),))
+    aged = {r[0] for r in conn.execute("DELETE FROM people_there WHERE NOT want AND at < %s RETURNING id",
+                                       (today - timedelta(days=limits.NOT_MET_DAYS),)).fetchall()}
     own = people._own_id(conn) or ""
     rows = conn.execute(
         "SELECT c.id, c.source, EXISTS (SELECT 1 FROM people_there t WHERE t.id = c.id) FROM people_card c "
@@ -495,7 +524,10 @@ def trim_home(conn: psycopg.Connection, *, today: date | None = None) -> int:
         gone.append(fullest.pop(0))
         total -= 1
     for kid in gone:
-        people.threshold(conn, kid, today=today)
+        if kid in aged:                 # people-6: no server shows it any more: gone without a threshold, so a
+            conn.execute("DELETE FROM people_card WHERE id = %s", (kid,))   # later listing brings it back
+        else:
+            people.threshold(conn, kid, today=today)
     return len(gone)
 
 

@@ -5940,6 +5940,39 @@ const scenes = {
     await wizard.scrollIntoViewIfNeeded();
     await shot(page, "99-lab-wizard-join");
   },
+  // net-8: the bare page a stranger opens by a crystal link (/about#<code>), without sign-in; then a closed link
+  async "99-about-link"(page) {
+    const code = "YWJvdXQtbGluay1mb3ItdWktcmV2aWV3LTAxMjM0NTY3";
+    let open = true;
+    await page.route("**/api/v1/about/look", (route) =>
+      open
+        ? route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              crystal: { id: "01938a4c-0000-7000-8000-000000000003", name: "Метеостанция" },
+              about: "Наблюдения за ветром и осадками на площадке у реки, приборы и их поверка.",
+              topics: ["ветер", "осадки", "поверка приборов"],
+              records: 410,
+              moved: null,
+              features: ["asks"],
+              key_sets: [],
+            }),
+          })
+        : route.fulfill(problemJson(404, "not_found")),
+    );
+    await page.goto(`${base}/about#${code}`);
+    await page.locator(".signin__box .title").waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "99-about-link", { codeInUrl: page.url().includes(code) });
+    open = false;
+    // the page takes the code from the address at once: open it anew, as a second visitor would
+    await page.goto("about:blank");
+    await page.goto(`${base}/about#${code}`);
+    await page.getByRole("alert").waitFor();
+    await shot(page, "99-about-link-closed");
+    await page.unroute("**/api/v1/about/look");
+  },
 };
 
 const problemJson = (status, code) => ({

@@ -66,6 +66,28 @@ def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):
     assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"
 
 
+def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
+        pg, pg2, monkeypatch, store, store2, docs, tmp_path):
+    """П7.7: подборка без файлов — источник no_file и пункт imported; «Указать» тот же файл — своя сверка даёт ok,
+    пункт закрыт."""
+    from amemo import bundle, lookup
+    from test_bundle_import import OTHER, _export, _prepare, _seed, _source_row
+
+    _prepare(pg, monkeypatch); _prepare(pg2, monkeypatch)
+    refs = _seed(pg, store, docs)
+    _export(pg, store, tmp_path / "bare", with_files=False)
+    r = bundle.import_(pg2, store2, tmp_path / "bare", agent=OTHER)
+    assert _source_row(pg2, refs["@m"]) == ("no_file", None)
+    [item] = [q for q in r.queued if q["reason"] == "imported"]
+    oid = lookup.get(pg2, "atom", refs["@m"])["sources"][0]["object"].split(":", 1)[1]
+    elsewhere = tmp_path / "elsewhere" / "заметка.md"
+    elsewhere.parent.mkdir()
+    shutil.copyfile(docs / "заметка.md", elsewhere)
+    moved.bind(pg2, store2, oid, 1, elsewhere, agent="person:ann")
+    assert _source_row(pg2, refs["@m"])[0] == "ok"
+    assert pg2.execute("SELECT state FROM review_item WHERE id = %s", (item["id"],)).fetchone()[0] == "done"
+
+
 def test_a_known_file_renamed_onto_another_path_is_not_a_new_version_of_it(pg, store, tmp_path):
     a = _add(pg, store, make_pdf(tmp_path / "work" / "a.pdf", ["<p>Отчёт А об испытаниях.</p>"]))
     b = _add(pg, store, make_pdf(tmp_path / "work" / "b.pdf", ["<p>Отчёт Б о других испытаниях.</p>"]))
@@ -100,18 +122,3 @@ def test_p6_5_open_through_the_address_finds_a_file_renamed_in_its_folder(serve,
     assert got.status_code == 200, got.text
     assert got.json()["extension"] == ".pdf"
 
-
-def test_p7_7_after_bind_the_quotes_of_the_file_are_checked_again(pg, store, tmp_path):
-    from amemo import db, records
-    db.prepare(pg)
-    file = make_pdf(tmp_path / "away" / "журнал.pdf", [PAGE])
-    v = _add(pg, store, file)
-    quote = "Журнал наблюдений станции МС-1: скорость ветра, температура, влажность за январь."
-    payload = {"kind": "fact", "label": {"ru": "Журнал"}, "body": {"ru": "Январь."},
-               "sources": [{"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest,
-                            "quote": quote, "selectors": [{"type": "page", "value": "1"}]}]}
-    records.commit(pg, [records.Item("atom", payload)], agent="person:ann")
-    pg.execute("UPDATE source SET verdict = 'no_file' WHERE object_id = %s", (v.object_id,))
-    moved.bind(pg, store, v.object_id, v.n, file, agent="person:ann")
-    assert pg.execute("SELECT verdict, page FROM source WHERE object_id = %s AND quote IS NOT NULL",
-                      (v.object_id,)).fetchone() == ("ok", 1)

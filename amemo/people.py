@@ -52,9 +52,14 @@ def _who(who) -> str:
 
 
 # whose id it is (signatures-2): the own row first, then the row presented first; a bundle's word last. Others can
-# learn an id only after it was presented, so the earliest row is the holder. person_key rows only, column names bare.
-HOLDER_ORDER = "(state = 'own') DESC, (by = 'import'), seen, since"
-HOLDER_ORDER_K = "(k.state = 'own') DESC, (k.by = 'import'), k.seen, k.since"      # the same, for the alias k
+# learn an id only after it was presented, so the earliest row is the holder. repairs-net-0: crystals are compared
+# by when this computer first heard of the id there (min seen per id and crystal: seen is always a local time), and
+# the server's since orders the rows only inside one crystal, so a server cannot win by a date it writes itself.
+# person_key rows only, column names bare.
+HOLDER_FIRST = "min(seen) OVER (PARTITION BY id, crystal), since"
+HOLDER_ORDER = f"(state = 'own') DESC, (by = 'import'), {HOLDER_FIRST}"
+HOLDER_ORDER_K = ("(k.state = 'own') DESC, (k.by = 'import'), min(k.seen) OVER (PARTITION BY k.id, k.crystal), "
+                  "k.since")                                                       # the same, for the alias k
 
 
 _NUMBER = re.compile(r"\s*\(\s*\d+\s*\)\s*$")
@@ -139,7 +144,8 @@ def _cards(conn) -> dict[str, dict]:
     ids of the person are in `others`, each with the crystal that named its id («по словам: …»)."""
     rows = conn.execute(
         "SELECT coalesce(k.person::text, c.id), k.state, k.seen, kc.name, c.name, c.about, c.at, c.gone, "
-        "coalesce(r.crystal_name, r.name), c.n FROM people_card c LEFT JOIN LATERAL (SELECT person, state, seen, "
+        "coalesce(r.crystal_name, r.name), c.n FROM people_card c LEFT JOIN LATERAL (SELECT person, state, "
+        "min(seen) OVER (PARTITION BY id, crystal) AS seen, "
         "crystal FROM person_key k WHERE k.id = c.id AND k.state IN ('own', 'bound', 'replaced') "
         f"ORDER BY {HOLDER_ORDER_K} LIMIT 1) k ON true LEFT JOIN crystal kc ON kc.id = k.crystal "
         "LEFT JOIN remote r ON r.id = c.source WHERE c.signed IS NOT NULL AND c.now_id IS NULL "
@@ -827,12 +833,17 @@ def deny(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     return show(conn, state, uid, name, opener, denies=True)
 
 
-def _no_key_elsewhere(conn, uid: str) -> None:
+def key_elsewhere(conn, uid: str) -> bool:
     """A computer without the person's key, while a server already names an id of this uid (or the exchange asked
     for the key, keys_ask): it makes no key of its own — a second id would bar the real one at the server. «Ввести
-    ключ» brings the key here."""
-    if conn.execute("SELECT 1 FROM person_key WHERE person::text = %s AND crystal IS NOT NULL AND by <> 'import'",
-                    (uid,)).fetchone() or conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%'").fetchone():
+    ключ» brings the key here. Used by «Показать» and by «Сделать» of the Profile (repairs-net-1)."""
+    return bool(conn.execute("SELECT 1 FROM person_key WHERE person::text = %s AND crystal IS NOT NULL "
+                             "AND by <> 'import'", (uid,)).fetchone()
+                or conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%'").fetchone())
+
+
+def _no_key_elsewhere(conn, uid: str) -> None:
+    if key_elsewhere(conn, uid):
         raise PeopleError("the key of this person is on another computer: enter it here", code="key_elsewhere",
                           status=409)
 
@@ -945,7 +956,7 @@ def holder(conn: psycopg.Connection, kid: str, crystal=None) -> str | None:
         return None
     row = conn.execute("SELECT person::text FROM person_key WHERE id = %s AND by <> 'import' "
                        "AND (%s::uuid IS NULL AND crystal IS NOT NULL OR crystal = %s::uuid) "
-                       "ORDER BY seen, since LIMIT 1", (kid, crystal, crystal)).fetchone()
+                       f"ORDER BY {HOLDER_FIRST} LIMIT 1", (kid, crystal, crystal)).fetchone()
     return row[0] if row else None
 
 

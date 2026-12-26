@@ -47,7 +47,7 @@ function CardFile({ file, owner, link }: { file: DocumentFile; owner: boolean; l
   const { i18n } = useTranslation();
   const obj = useQuery(q.object(file.object));
   if (!obj.data) return null;
-  return <FileBlock o={obj.data} type={fileType(obj.data, i18n.language)} owner={owner} link={link} />;
+  return <FileBlock o={obj.data} type={fileType(obj.data, i18n.language)} owner={owner} link={link} viewer />;
 }
 
 /** No file at all (a record of a cloud crystal whose file was not sent, a card from a reference): the work's link. */
@@ -78,12 +78,13 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   const isCard = !!payload.bib && typeof payload.bib === "object";
   // a card joined into another has no card of its own any more: its page leads to the card that stays
   const joined = !!view.merge?.into;
+  const asked = isCard && !joined;
   const session = useQuery(q.session());
   const owner = !!session.data?.owner && !session.data?.role;
   const types = useTypes();
   const card = useQuery({
     queryKey: cardKey(id),
-    enabled: isCard && !joined,
+    enabled: asked,
     queryFn: async () =>
       data(
         await api.GET("/documents/{id}", { params: { path: { id } } }),
@@ -146,9 +147,9 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
         <MergedBar merge={view.merge} person={owner} recordRef={view.ref} />
       </article>
     );
-  if (types.isPending || (isCard && card.isPending)) return <RegionState state="loading" />;
+  if (types.isPending || (asked && card.isPending)) return <RegionState state="loading" />;
   // the Zotero button asks under the same key: its refusal says nothing about a record that has no card yet
-  const failed = types.error ?? (isCard ? card.error : null);
+  const failed = types.error ?? (asked ? card.error : null);
   if (failed)
     return (
       <RegionState

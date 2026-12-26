@@ -72,3 +72,43 @@ def test_p5_28_without_ref_the_next_drafts_with_a_cursor_and_the_tool_is_closed_
             error, got = await call(client, "amemo_document")
             assert not error and len(got["items"]) == 20
     sync(main)
+
+
+def test_a_fuzzy_quote_of_a_program_keeps_no_text_of_a_document_closed_to_ai(kb, store, docs, tmp_path):
+    """programs-3: the exact words of the document were stored as the anchor and given back by amemo_get."""
+    from amemo import check
+    from amemo.check import Proposal
+    from test_documents_cards import pdf
+    paper = pdf(tmp_path / "elsewhere" / "wind.pdf")
+    v = objects.add_file(kb, store, paper, agent=PERSON).version
+    source = {"object": f"obj:{v.object_id}", "object_version": v.n, "digest": v.digest, "page": 1,
+              "quote": "Ветровая нагрузка на фасад определяеться по своду правил"}
+    result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@p", "kind": "project",
+                                                              "label": {"ru": "Фасад"}, "sources": [source]})],
+                          agent="model:bot")
+    assert result.state == "approved", result.report["issues"]
+    assert "quote_fuzzy" in [i["code"] for i in result.report["issues"]]
+    anchors = kb.execute("SELECT s.anchor FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
+                         "WHERE r.atom_id = %s", (result.records[0]["record_id"],)).fetchall()
+    assert anchors == [(None,)]
+
+
+def test_a_crystal_only_read_elsewhere_does_not_close_amemo_document(kb, store, docs, env, monkeypatch):
+    """programs-6: one crystal with the role reader made amemo_document refuse the person's own cards."""
+    import uuid
+
+    from amemo.catalyst import scope
+    card, _ = _card_of_md(kb, store, docs)
+    real = scope.policy_for
+
+    def one_read(conn, owner):
+        modes, rest = real(conn, owner)
+        return {**modes, uuid.UUID("00000000-0000-7000-8000-000000000001"): "read"}, rest
+
+    monkeypatch.setattr(scope, "policy_for", one_read)
+
+    async def main():
+        async with connect(env) as client:
+            error, got = await call(client, "amemo_document", ref=f"atm:{card}")
+            assert not error and got["card"] == f"atm:{card}"
+    sync(main)
