@@ -94,3 +94,25 @@ def test_an_older_server_names_no_state_and_the_file_is_there(two):
     [(oid,)] = b.conn.execute("SELECT object_id FROM object_version WHERE digest = %s", (digest,)).fetchall()
     view = cloud_file.view(b.conn, oid, digest)
     assert view["stored"] is True and view["mine"] is False and view["may_take_back"] is False
+
+
+def test_a_pdf_attached_to_a_note_is_off_and_a_picture_on(two):
+    """read-7 files-lists-5: the tick follows the type of the file, not its role (literature 6.9)."""
+    import hashlib
+    import uuid
+
+    from sync_support import doc
+    from amemo.ids import uuid7
+    a = two["a"]
+    attached = []
+    for name, data in (("договор.pdf", b"%PDF-1.4 contract"), ("схема.png", b"\x89PNG picture")):
+        oid, digest = uuid7(), "sha256:" + hashlib.sha256(data).hexdigest()
+        a.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', %s, now())",
+                       (oid, name))
+        a.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                       "VALUES (%s, 'file', 1, %s, %s, now())", (oid, digest, len(data)))
+        attached.append((name, digest, {"object": f"obj:{oid}", "object_version": 1}))
+    note = a.write({**doc("Заметка с вложениями"), "attachments": [x[2] for x in attached]},
+                   crystal=a.personal)["records"][0]["record_id"]
+    choice = sync.file_choice(a.conn, sync.get(a.conn, a.name), [uuid.UUID(str(note))], None)
+    assert choice == {attached[0][1]: False}                # the PDF is off; the picture is not named: it goes

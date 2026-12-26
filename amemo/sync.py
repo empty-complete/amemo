@@ -3794,6 +3794,17 @@ def file_choice(conn, remote: Remote, ids, files: dict | None) -> dict | None:
             "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
             "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
         out.setdefault(digest, False)
+    # a document attached to a note (role «attachment», no source row) is off too; pictures stay on (read-7
+    # files-lists-5, literature 6.9: the rule follows the type of the file, not its role)
+    for digest, name in conn.execute(
+            "SELECT DISTINCT v.digest, o.original_name FROM atom_current c "
+            "CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(c.payload->'attachments') = 'array' "
+            "THEN c.payload->'attachments' ELSE '[]'::jsonb END) x "
+            "JOIN object_version v ON 'obj:' || v.object_id::text = x->>'object' AND v.n::text = x->>'object_version' "
+            "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
+            "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
+        if is_document(name, False):
+            out.setdefault(digest, False)
     return out or None
 
 
