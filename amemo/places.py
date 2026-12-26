@@ -1,0 +1,247 @@
+"""Места файлов (литература, lit-3; спецификация 2026-12-24-amemo-literature-design, разделы 4.2 и 6.4).
+
+amemo не копирует файл, который цитирует: он записывает, где файл лежит (таблица object_place, 0070), и читает его
+там. Место ищется по отпечатку версии, а не по id объекта: живое место у пути одно, а личный объект и объект
+облачного кристалла с тем же файлом — два.
+
+  this_side(), this_distro() — сторона этого процесса (win, wsl, posix) и имя его дистрибутива WSL.
+  form(path, side=…, distro=…) — вид места, который не зависит от стороны (Form: host, value, key):
+    win   — «C:/Docs/A.pdf»: буква диска заглавная, прямые косые, NFC; key — без регистра;
+    wsl   — «<дистрибутив>:/home/me/a.pdf»; служба в WSL, которая читает /mnt/c/…, пишет то же значение win, что и
+            приложение Windows;
+    posix — путь как есть, на машине без Windows.
+  path_of(host, value, side=…, distro=…) — путь, который этот процесс может открыть, или None (с этой стороны место
+    не достать: диск Windows с машины без Windows, другой дистрибутив).
+  same_file(a, b) — два пути — один файл (os.path.samefile), без исключений.
+  live(conn, digest, among=…) — живые места вида path у версий с этим отпечатком, сначала последние увиденные.
+  reach(place, digest_of=…) — файл места, если он тот же: быстрая проверка — размер и время те же, что при записи
+    места; иначе отпечаток берётся заново. Другой файл или места нет — None.
+  note(conn, object_id, n, file, added_by=…, at=…, where=…) — записать место файла версии (под блокировкой объектов
+    вызывающего, в его транзакции): живая строка с тем же ключом обновляется; путь, который ведёт к файлу уже
+    известного места этого отпечатка (жёсткая или символическая ссылка), нового места не даёт.
+
+Место доверяется только после сверки отпечатка: note зовут, когда отпечаток файла только что взят из его байтов.
+Модуль ничего не пишет на диск."""
+from __future__ import annotations
+
+import hashlib
+import os
+import posixpath
+import re
+import unicodedata
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+import psycopg
+
+from .ids import uuid7
+
+HOSTS = ("win", "wsl", "posix")
+_DRIVE = re.compile(r"([A-Za-z]):(?:/(.*))?", re.S)
+_MNT = re.compile(r"/mnt/([A-Za-z])(?:/(.*))?", re.S)
+_WSL_SHARE = re.compile(r"//(?:wsl\.localhost|wsl\$)/([^/]+)(?:/(.*))?", re.S | re.I)
+_WSL_VALUE = re.compile(r"([^/:][^/]*?):(/.*)", re.S)
+
+
+@dataclass(frozen=True)
+class Form:
+    host: str
+    value: str
+    key: str
+
+
+@dataclass(frozen=True)
+class Place:
+    id: uuid.UUID
+    object_id: uuid.UUID
+    n: int
+    host: str
+    value: str
+    size: int | None
+    mtime_ns: int | None
+    digest: str
+
+
+def _nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+def this_side() -> str:
+    """Сторона этого процесса: win, wsl или posix."""
+    if os.name == "nt":
+        return "win"
+    if os.environ.get("WSL_DISTRO_NAME"):
+        return "wsl"
+    try:
+        with open("/proc/sys/kernel/osrelease", encoding="ascii", errors="replace") as f:
+            return "wsl" if "microsoft" in f.read().lower() else "posix"
+    except OSError:
+        return "posix"
+
+
+def this_distro() -> str:
+    """Имя дистрибутива WSL этого процесса (WSL_DISTRO_NAME); неизвестно — «WSL»."""
+    return os.environ.get("WSL_DISTRO_NAME") or "WSL"
+
+
+def _win(path: str) -> Form:
+    """Путь Windows (с любыми косыми) → вид win; путь в WSL через \\\\wsl.localhost\\… → вид wsl."""
+    text = _nfc(path.replace("\\", "/"))
+    share = _WSL_SHARE.fullmatch(text)
+    if share:
+        tail = posixpath.normpath("/" + (share.group(2) or ""))
+        value = f"{share.group(1)}:{tail}"
+        return Form("wsl", value, value)
+    drive = _DRIVE.fullmatch(text)
+    if drive:
+        tail = posixpath.normpath("/" + (drive.group(2) or "")).lstrip("/")
+        value = f"{drive.group(1).upper()}:/{tail}"
+    elif text.startswith("//") and len(text) > 2:
+        value = "//" + posixpath.normpath("/" + text[2:]).lstrip("/")
+    else:
+        raise ValueError(f"{path}: an absolute Windows path is required (C:\\… or \\\\server\\share\\…)")
+    return Form("win", value, value.casefold())
+
+
+def form(path: str | os.PathLike, *, side: str | None = None, distro: str | None = None) -> Form:
+    """Вид места пути path, как его видит сторона side (по умолчанию — этот процесс); правила — в описании модуля.
+    Путь должен быть от корня; иначе ValueError."""
+    where = side or this_side()
+    text = os.fspath(path)
+    if not text or "\0" in text:
+        raise ValueError("an empty path or a NUL character in it")
+    if where == "win":
+        return _win(text)
+    if where not in HOSTS:
+        raise ValueError(f"side {where!r}: one of {', '.join(HOSTS)}")
+    if not text.startswith("/"):
+        raise ValueError(f"{text}: an absolute path is required")
+    text = posixpath.normpath(text)
+    if text.startswith("//"):
+        text = "/" + text.lstrip("/")
+    if where == "wsl":
+        mount = _MNT.fullmatch(text)
+        if mount:
+            return _win(f"{mount.group(1)}:/{mount.group(2) or ''}")
+        value = f"{distro or this_distro()}:{text}"
+        return Form("wsl", value, value)
+    return Form("posix", text, text)
+
+
+def path_of(host: str, value: str, *, side: str | None = None, distro: str | None = None) -> str | None:
+    """Путь места, который открывает этот процесс (сторона side), или None."""
+    where = side or this_side()
+    if host == "win":
+        if where == "win":
+            return value.replace("/", "\\")
+        drive = _DRIVE.fullmatch(value)
+        if where == "wsl" and drive:
+            return f"/mnt/{drive.group(1).lower()}/{drive.group(2) or ''}".rstrip("/") or "/"
+        return None
+    if host == "wsl":
+        got = _WSL_VALUE.fullmatch(value)
+        if got is None:
+            return None
+        name, tail = got.groups()
+        if where == "win":
+            return f"\\\\wsl.localhost\\{name}" + tail.replace("/", "\\")
+        if where == "wsl" and name == (distro or this_distro()):
+            return tail
+        return None
+    if host == "posix":
+        return value if where == "posix" else None
+    return None
+
+
+def same_file(a, b) -> bool:
+    """a и b — один файл (os.path.samefile); путь не читается — False."""
+    try:
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
+        return False
+
+
+def _sha256(file: Path, size: int | None) -> str | None:
+    try:
+        with open(file, "rb") as f:
+            if size is not None and os.fstat(f.fileno()).st_size != size:
+                return None
+            return "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
+    except OSError:
+        return None
+
+
+def live(conn: psycopg.Connection, digest: str, *, among: list | None = None) -> list[Place]:
+    """Живые места вида path у версий с этим отпечатком (among — только у этих объектов), сначала последние
+    увиденные."""
+    if conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is None:     # база до 0070
+        return []
+    where, args = ("AND p.object_id = ANY(%s)", (digest, list(among))) if among is not None else ("", (digest,))
+    rows = conn.execute(
+        "SELECT p.id, p.object_id, p.n, p.host, p.value, p.size, p.mtime_ns, v.digest FROM object_place p "
+        "JOIN object_version v ON v.object_id = p.object_id AND v.n = p.n WHERE v.digest = %s AND p.kind = 'path' "
+        f"AND p.gone_at IS NULL {where} ORDER BY p.seen_at DESC NULLS LAST, p.added_at DESC, p.id", args).fetchall()
+    return [Place(*row) for row in rows]
+
+
+def reach(place: Place, *, digest_of: Callable[[Path, int | None], str | None] | None = None,
+          side: str | None = None, distro: str | None = None) -> Path | None:
+    """Файл места, если там лежат байты его версии: размер и время те же, что при записи места, — без чтения; иначе
+    отпечаток заново (digest_of(файл, размер) — отпечаток или None). Места не достать или файл другой — None."""
+    path = path_of(place.host, place.value, side=side, distro=distro)
+    if path is None:
+        return None
+    file = Path(path)
+    try:
+        st = file.stat()
+    except (OSError, ValueError):
+        return None
+    if not file.is_file():
+        return None
+    if place.size is not None and place.mtime_ns is not None and (st.st_size, st.st_mtime_ns) == (place.size,
+                                                                                                    place.mtime_ns):
+        return file
+    got = (digest_of or _sha256)(file, place.size)
+    return file if got == place.digest else None
+
+
+def note(conn: psycopg.Connection, object_id: uuid.UUID, n: int, file: Path, *, added_by: str | None,
+         at: datetime, where: Form | None = None, st: os.stat_result | None = None) -> uuid.UUID:
+    """Записать место файла file версии (object_id, n); вернуть id места. where — вид места (по умолчанию —
+    form(file) этого процесса), st — os.stat файла в момент, когда взят его отпечаток (по умолчанию — сейчас).
+
+    - живое место с тем же ключом есть: у его версии тот же отпечаток — оно остаётся за своим объектом, обновляются
+      размер, время и «увидено»; отпечаток другой (файл изменился на месте) — место переходит к этой версии;
+    - путь — тот же файл, что у живого места этого отпечатка (os.path.samefile): нового места нет, то обновляется;
+    - иначе — новое живое место."""
+    where = where or form(file)
+    if st is None:
+        st = file.stat()
+    size, mtime = st.st_size, st.st_mtime_ns
+    digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                          (object_id, n)).fetchone()[0]
+    row = conn.execute("SELECT p.id, v.digest FROM object_place p LEFT JOIN object_version v ON v.object_id = "
+                       "p.object_id AND v.n = p.n WHERE p.kind = 'path' AND p.key = %s AND p.gone_at IS NULL "
+                       "FOR UPDATE OF p", (where.key,)).fetchone()
+    if row is not None:
+        if row[1] == digest:
+            conn.execute("UPDATE object_place SET size = %s, mtime_ns = %s, seen_at = %s WHERE id = %s",
+                         (size, mtime, at, row[0]))
+        else:
+            conn.execute("UPDATE object_place SET object_id = %s, n = %s, size = %s, mtime_ns = %s, seen_at = %s "
+                         "WHERE id = %s", (object_id, n, size, mtime, at, row[0]))
+        return row[0]
+    for place in live(conn, digest):
+        other = path_of(place.host, place.value)
+        if other is not None and same_file(other, file):
+            conn.execute("UPDATE object_place SET size = %s, mtime_ns = %s, seen_at = %s WHERE id = %s",
+                         (size, mtime, at, place.id))
+            return place.id
+    place_id = uuid7()
+    conn.execute("INSERT INTO object_place (id, object_id, n, kind, host, value, key, size, mtime_ns, added_by, "
+                 "added_at, seen_at) VALUES (%s, %s, %s, 'path', %s, %s, %s, %s, %s, %s, %s, %s)",
+                 (place_id, object_id, n, where.host, where.value, where.key, size, mtime, added_by, at, at))
+    return place_id

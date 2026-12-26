@@ -4,8 +4,9 @@
     - такое содержимое (digest) уже есть — та же версия; путь запоминается за её объектом, если он ещё ничей;
     - путь известен, содержимое новое — следующая версия объекта этого пути; ревизии со ссылкой на прежние
       версии получают пункт source_changed (review.on_new_version) в той же транзакции;
-    - иначе — новый объект. Личная база файл не копирует: байты версии находит locate (копия, потом папка
-      документов). Копирует сервер команды и запись прямо в облачный кристалл (_team_file).
+    - иначе — новый объект. Личная база файл не копирует, и запись прямо в облачный кристалл (_team_file) тоже:
+      место файла записывается (places.note, object_place), байты версии находит locate (копия, место, потом папка
+      документов). Копирует сервер команды.
   store_file(conn, store, file, name, agent=…) — файл не из папки документов (вложение перенесённой заметки) →
     объект и версия по тем же правилам содержимого, но без пути в object_path.
   web(conn, url) / message(conn, title) — объект без файла: одна версия без digest.
@@ -13,9 +14,10 @@
     другой файл: ObjectError path_taken) и ingest; docs_root — папка документов или ObjectError docs_unavailable.
   adopt(conn, store, record, files=…, agent=…) — объект из подборки с тем же id, его версии и файлы, какие пришли.
   resolve_sources(conn, store, docs, payload, agent=…) — path источников тела → object, object_version, digest.
-  locate(conn, store, object_id, n) — файл версии: копия в хранилище, потом файл папки документов с тем же размером и
-    отпечатком; file_state — copy, in_place или not_found; had_copies, init_store, earlier_copies — о копиях.
-  text(conn, store, object_id, n) — текст версии по страницам, в NFC; кэш object_text по digest.
+  locate(conn, store, object_id, n) — файл версии: копия в хранилище, потом записанное место этого отпечатка (размер и
+    время те же — без чтения), потом файл папки документов с тем же размером и отпечатком; file_state — copy, in_place или not_found; had_copies, init_store, earlier_copies — о копиях.
+  text(conn, store, object_id, n) — текст версии по страницам, в NFC; object_text по digest — не кэш: его строки
+    меняет и удаляет только сессия с настройкой amemo.text_forget (0070, триггер amemo_text_guard).
   extraction(conn, store, object_id, n) — то же с отметками OCR (sources.Extracted): какие страницы распознаны,
     какие — сканы без текстового слоя, которые нечем было распознать (text_source image); такой кэш не вечен —
     когда OCR появляется, текст извлекается заново.
@@ -57,7 +59,7 @@ from pathlib import Path, PurePosixPath
 
 import psycopg
 
-from . import extract, model_v1, review, sources
+from . import extract, model_v1, places, review, sources
 from .ids import uuid7
 from .ocfl_store import ObjectStore, StoreError
 from .records import as_uuid
@@ -203,7 +205,8 @@ def _add_path(conn, path: str, object_id: uuid.UUID, at: datetime) -> None:
 # --- где лежит файл версии (литература, lit-1: файл не копируется) ---
 #
 # Личная база больше не копирует файл из папки документов: версия помнит digest и размер, путь — object_path.
-# locate находит байты версии: копия в хранилище (прежние копии и копии обмена), потом файл в папке документов с тем
+# locate находит байты версии: копия в хранилище (прежние копии и копии обмена), потом записанные места этого
+# отпечатка (object_place, lit-3: размер и время те же — файл не перечитывается), потом файл в папке документов с тем
 # же размером и отпечатком — по путям любого объекта, у которого есть версия с этим digest. На сервере команды байты
 # всегда копия: там locate смотрит только копии.
 
@@ -300,7 +303,13 @@ def _find(conn, store: ObjectStore, object_id: uuid.UUID, n: int, *, among: list
         if found is not None:
             return found, "copy"
     if not _team_server(conn):
-        found = _in_docs(conn, store.docs, digest, size, None if among is None else [object_id, *among])
+        kin = None if among is None else [object_id, *among]
+        # записанные места этого отпечатка (lit-3): размер и время те же — без чтения файла
+        for place in places.live(conn, digest, among=kin):
+            found = places.reach(place, digest_of=_file_digest)
+            if found is not None:
+                return found, "in_place"
+        found = _in_docs(conn, store.docs, digest, size, kin)
         if found is not None:
             return found, "in_place"
     return None, None
@@ -448,20 +457,22 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
         # агент — до блокировки объектов, как в submit (разд. 7.5, шаг 1): пункты новой версии пишутся от его имени
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)
-        # копия — только на сервере команды (участники берут байты оттуда, http_sync) и у записи в облачный
-        # кристалл (_team_file); личная база файл отмечает и не копирует: его байты находит locate
+        # копия — только на сервере команды (участники берут байты оттуда, http_sync); личная база файл отмечает
+        # и не копирует, и у записи прямо в облачный кристалл тоже: место файла записано, его байты находит locate
         copies = _team_server(conn)
-        team = TEAM_OBJECTS.get()
-        if copies or team is not None:
+        if copies:
             # под блокировкой: корень создаёт и чинит после сбоя один процесс (init_store)
             init_store(conn, store)
+        team = TEAM_OBJECTS.get()
         if team is not None:
             # командная запись: свой объект копии; путь документов остаётся за личным объектом
-            return _team_file(conn, store, team, file, name, digest, size, at, agent)
+            return _team_file(conn, store, team, file, name, digest, size, at, agent, copy=copies, st=st)
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
                            f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
             _add_path(conn, key, row[0], at)
+            if not copies:
+                places.note(conn, row[0], row[1], file, added_by=agent, at=at, st=st)
             return Version(row[0], row[1], digest, "file", created=False)
         row = conn.execute("SELECT object_id FROM object_path WHERE path = %s", (key,)).fetchone()
         if row is not None:
@@ -479,14 +490,20 @@ def ingest(conn: psycopg.Connection, store: ObjectStore, docs: Path, path: str, 
             review.on_new_version(conn, object_id, n, agent=agent, at=at)
         if copies:
             store.add_version(object_id, n, file, name, digest, user=agent, message=f"amemo: {key}")
+        else:
+            places.note(conn, object_id, n, file, added_by=agent, at=at, st=st)
     return Version(object_id, n, digest, "file", created=True)
 
 
-def _team_file(conn, store, remote, file: Path, name: str, digest: str, size: int, at, agent: str) -> Version:
+def _team_file(conn, store, remote, file: Path, name: str, digest: str, size: int, at, agent: str, *,
+               copy: bool, st: os.stat_result | None = None) -> Version:
     """Файл командной записи (под OBJECTS_LOCK вызывающего): объект копии с этим содержимым или новый объект с одной
-    версией и своей копией в хранилище."""
+    версией. copy — байты копируются в хранилище (сервер команды, вложение перенесённой заметки: другого дома у
+    файла нет); иначе записывается место файла (lit-3), и запись в облачный кристалл копии не оставляет."""
     row = _team_object(conn, remote, "file", digest=digest)
     if row is not None:
+        if not copy:
+            places.note(conn, row[0], row[1], file, added_by=agent, at=at, st=st)
         return Version(row[0], row[1], digest, "file", created=False)
     object_id = uuid7()
     conn.execute("INSERT INTO object (id, kind, original_name, media_type, created_at) VALUES (%s, 'file', %s, %s, %s)",
@@ -494,7 +511,10 @@ def _team_file(conn, store, remote, file: Path, name: str, digest: str, size: in
     conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
                  "VALUES (%s, 'file', 1, %s, %s, %s)", (object_id, digest, size, at))
     _own(conn, remote, object_id)
-    store.add_version(object_id, 1, file, name, digest, user=agent, message=f"amemo: team copy of {name}")
+    if copy:
+        store.add_version(object_id, 1, file, name, digest, user=agent, message=f"amemo: team copy of {name}")
+    else:
+        places.note(conn, object_id, 1, file, added_by=agent, at=at, st=st)
     return Version(object_id, 1, digest, "file", created=True)
 
 
@@ -518,7 +538,7 @@ def store_file(conn: psycopg.Connection, store: ObjectStore, file: Path, name: s
         init_store(conn, store)
         team = TEAM_OBJECTS.get()
         if team is not None:
-            return _team_file(conn, store, team, Path(file), name, digest, size, at, agent)
+            return _team_file(conn, store, team, Path(file), name, digest, size, at, agent, copy=True)
         row = conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s "
                            f"ORDER BY {personal_first(conn)} LIMIT 1", (digest,)).fetchone()
         if row is not None:
@@ -881,7 +901,11 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
         rows = [(digest, 0, "", "image" if got.ocr_unavailable else "none")]
     with conn.transaction(), conn.cursor() as cur:
         if cached:                                                 # сканы без OCR — теперь с ним
+            # текст страниц — не кэш (0070, amemo_text_guard): прежний заменяется только в транзакции нового чтения
+            # тех же байт, и настройка живёт до её конца
+            cur.execute("SELECT set_config('amemo.text_forget', 'on', true)")
             cur.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
+            cur.execute("SELECT set_config('amemo.text_forget', 'off', true)")
         cur.executemany("INSERT INTO object_text (digest, page, text, text_source) VALUES (%s, %s, %s, %s) "
                         "ON CONFLICT DO NOTHING", rows)
     return got

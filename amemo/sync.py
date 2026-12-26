@@ -2397,6 +2397,25 @@ PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "fol
                 "object", "object_version", "object_status", "atom_use")
 
 
+def _places_go_home(conn: psycopg.Connection, object_id, leaving: set) -> None:
+    """Строки объекта копии, которые ссылаются на его версии и держат его удаление (lit-3): места файлов и галочка
+    «Для AI» — до object_version. Живое место пути с тем же отпечатком переходит к объекту, который остаётся (личный
+    объект — раньше), остальные места объекта уходят: место, которое держит личный объект, не трогается."""
+    from . import objects
+
+    conn.execute("DELETE FROM object_agents WHERE object_id = %s", (object_id,))
+    for place_id, digest in conn.execute(
+            "SELECT p.id, v.digest FROM object_place p JOIN object_version v ON v.object_id = p.object_id "
+            "AND v.n = p.n WHERE p.object_id = %s AND p.kind = 'path' AND p.gone_at IS NULL ORDER BY p.id",
+            (object_id,)).fetchall():
+        heir = conn.execute(
+            "SELECT object_id, n FROM object_version WHERE digest = %s AND NOT (object_id = ANY(%s)) "
+            f"ORDER BY {objects.personal_first(conn)}, n DESC LIMIT 1", (digest, list(leaving))).fetchone()
+        if heir is not None:
+            conn.execute("UPDATE object_place SET object_id = %s, n = %s WHERE id = %s", (heir[0], heir[1], place_id))
+    conn.execute("DELETE FROM object_place WHERE object_id = %s", (object_id,))
+
+
 def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None = None, home: dict | None = None,
           agent: str = SYNC_AGENT, notes: list | None = None) -> int:
     """Удалить локальную копию кристалла одной транзакцией (только по явному выключению — disable). Триггеры
@@ -2405,7 +2424,9 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
     производное их ревизий; затем каждая запись — в своей точке сохранения: запись, на которую ссылается личная
     (связь, «о чём», «выведено из», редакция, молекула…), остаётся якорем со своими ревизиями. Пакеты и объекты
     удаляются, только если на них больше ничего не ссылается; текст файла — только если его digest не остался ни у
-    одной версии. Вернуть число оставшихся записей-якорей.
+    одной версии (настройка amemo.text_forget — только на это удаление). Места файлов объектов копии уходят вместе с
+    ними; живой путь, у которого есть личный объект с тем же отпечатком, переходит к нему (_places_go_home). Вернуть
+    число оставшихся записей-якорей.
 
     Текст, которого нет на сервере, не удаляется никогда: после блокировок неотправленное считается заново (запись,
     появившаяся после проверки disable, — отказ unsent_records, всё откатывается), а запись, у которой есть ревизия,
@@ -2503,6 +2524,7 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
         for object_id in sorted(objects_):
             try:
                 with conn.transaction():
+                    _places_go_home(conn, object_id, objects_)
                     conn.execute("DELETE FROM sync_object WHERE object_id = %s AND remote = %s",
                                  (object_id, remote.id))
                     conn.execute("DELETE FROM object_status WHERE object_id = %s", (object_id,))
@@ -2510,8 +2532,12 @@ def purge(conn: psycopg.Connection, remote: Remote, *, expect_unsent: set | None
                     conn.execute("DELETE FROM object WHERE id = %s", (object_id,))
             except psycopg.errors.IntegrityError:
                 pass
+        # текст страниц — не кэш (0070, amemo_text_guard): с копией уходит только текст, у отпечатка которого не
+        # осталось ни одной версии; настройка включена только на это удаление
+        conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
         conn.execute("DELETE FROM object_text t WHERE NOT EXISTS (SELECT 1 FROM object_version v "
                      "WHERE v.digest = t.digest)")
+        conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
         # what this server once confirmed and stays here (anchors, texts it lost) stays known but unconfirmed, as
         # remote.adopt leaves a restored copy: the next full read confirms what the server has, the rest is «only
         # yours» and goes back only by resend_lost, never as new (review life-8, exchange-9)
