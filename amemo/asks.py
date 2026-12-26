@@ -74,19 +74,20 @@ def ask(conn: psycopg.Connection, body, *, address: str | None = None) -> dict:
             if n >= limits.ASKS_A_DAY:
                 raise AskError("too many requests from this address today: try again tomorrow", code="too_many",
                                status=429, extra={"retry_after": max(3601, int(first or 3601))})
-        if conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting'").fetchone()[0] >= limits.ASKS:
+        # an expired request holds no place (asks-pair-3): only look() still names it, as closed
+        if conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting' AND expires_at > now()"
+                        ).fetchone()[0] >= limits.ASKS:
             raise AskError("requests are not accepted now", code="asks_off", status=429)
         lid = found[0]
         waiting = conn.execute("SELECT id FROM access_ask WHERE link = %s AND state = 'waiting' "
-                               "ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
-        if len(waiting) >= limits.ASKS_BY_LINK:              # the oldest without an accepted id gives way
-            conn.execute("UPDATE access_ask SET state = 'closed', answered_at = now(), proof = NULL WHERE id = %s",
-                         (waiting[0][0],))
+                               "AND expires_at > now() ORDER BY (person_id IS NOT NULL), created_at", (lid,)).fetchall()
+        if len(waiting) >= limits.ASKS_BY_LINK:              # the oldest without an accepted id gives way: its look
+            conn.execute("DELETE FROM access_ask WHERE id = %s", (waiting[0][0],))    # gets 404, shown as closed
         aid = uuid7()
         conn.execute("INSERT INTO access_ask (id, code_hash, link, name, note, address, expires_at) "
                      "VALUES (%s, %s, %s, %s, %s, %s, now() + %s)",
                      (aid, code_hash, lid, name, note, key, timedelta(days=DAYS)))
-        team._log(conn, "ask", address=address, detail={"ask": str(aid), "link": str(lid)})
+        # no row in access_log: rows of a request without a sign-in could never be pruned (the trigger of 0034)
     return {"state": "waiting"}
 
 
@@ -168,6 +169,16 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
     return {"id": str(aid), "state": "yes" if accept else "no", **({"role": role} if accept else {})}
 
 
+def prune(conn: psycopg.Connection) -> int:
+    """The hourly sweep of a team server: requests nobody answered in their 30 days, and answered or closed ones after
+    30 more days, go (their look then answers 404, which the asker's amemo shows as closed)."""
+    if conn.execute("SELECT to_regclass('access_ask')").fetchone()[0] is None:
+        return 0
+    return conn.execute(
+        "DELETE FROM access_ask WHERE (state = 'waiting' AND expires_at < now()) OR (state <> 'waiting' AND "
+        "coalesce(answered_at, created_at) < now() - %s)", (timedelta(days=DAYS),)).rowcount
+
+
 def waiting_count(conn: psycopg.Connection) -> int:
     return conn.execute("SELECT count(*) FROM access_ask WHERE state = 'waiting' AND expires_at > now()").fetchone()[0]
 
@@ -210,7 +221,7 @@ COLUMNS = "id, url, crystal, name, link, state, role, created_at, checked_at"
 def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None, via=None) -> dict:
     """«Попросить»: the page behind the link says whether the server takes requests; the code is made here and only
     its hash leaves. The crystal is connected here already — «Вы уже здесь» (409 member)."""
-    from . import api, identity, remote
+    from . import api, identity, remote, sync
     base, secret = api._about_link(link)
     page = remote.outside("POST", f"{base}/api/v1/about/look", {"link": secret})
     if not isinstance(page, dict) or not isinstance(page.get("crystal"), dict):
@@ -218,19 +229,33 @@ def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None
     if "ask" not in (page.get("features") or []):
         raise AskError("the server is older and takes no requests", code="server_old", status=409)
     crystal = page["crystal"].get("id")
-    if crystal and conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> ''",
-                                (crystal,)).fetchone():
+    # a revoked or detached connection keeps its token, but its person is not there any more: they may ask
+    if crystal and conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> '' "
+                                "AND coalesce(sync_state, '') <> ALL(%s)", (crystal, list(sync.STOPPED))).fetchone():
         raise AskError("you are connected to this crystal already", code="member", status=409)
     who = name if isinstance(name, str) and name.strip() else identity.show(conn, agent)["name"]
-    code, hashed = new_code()
-    remote.outside("POST", f"{base}/api/v1/asks", {"link": secret, "code_hash": hashed, "name": who,
-                                                   **({"note": note} if isinstance(note, str) and note else {})})
-    aid = uuid7()
-    row = conn.execute(f"INSERT INTO asked (id, url, crystal, name, link, code, via, next_at) VALUES "
-                       f"(%s, %s, %s, %s, %s, %s, %s, now() + interval '5 minutes') RETURNING {COLUMNS}",
-                       (aid, base, crystal, page["crystal"].get("name"), link, code,
-                        uuid.UUID(str(via)) if via else None)).fetchone()
-    return _view(row)
+    # the row with the code is written before the request leaves (asks-pair-6): when the answer is lost, the server may
+    # hold the request, and the next press sends the same hash again (the server changes nothing) instead of a new one
+    kept = conn.execute("SELECT id, code FROM asked WHERE url = %s AND crystal IS NOT DISTINCT FROM %s "
+                        "AND state = 'waiting' AND checked_at IS NULL ORDER BY created_at DESC LIMIT 1",
+                        (base, crystal)).fetchone()
+    if kept is not None:
+        aid, code = kept
+    else:
+        aid, code = uuid7(), new_code()[0]
+        conn.execute("INSERT INTO asked (id, url, crystal, name, link, code, via, next_at) VALUES "
+                     "(%s, %s, %s, %s, %s, %s, %s, now() + interval '5 minutes')",
+                     (aid, base, crystal, page["crystal"].get("name"), link, code,
+                      uuid.UUID(str(via)) if via else None))
+    try:
+        remote.outside("POST", f"{base}/api/v1/asks", {"link": secret, "code_hash": team.digest(code), "name": who,
+                                                       **({"note": note} if isinstance(note, str) and note else {})})
+    except remote.RemoteError as e:
+        # a clear refusal: the server holds nothing of a new request. No answer: the row stays, its look says
+        if kept is None and e.code not in ("unreachable", "bad_answer") and e.status < 500:
+            conn.execute("DELETE FROM asked WHERE id = %s", (aid,))
+        raise
+    return _view(conn.execute(f"SELECT {COLUMNS} FROM asked WHERE id = %s", (aid,)).fetchone())
 
 
 def _check(conn, aid, url, code, created, now) -> str:
@@ -245,6 +270,7 @@ def _check(conn, aid, url, code, created, now) -> str:
             state = "closed"
     if state not in ("waiting", "yes", "no", "closed"):
         state = "waiting"
+    role = role if isinstance(role, str) and role in ROLES else None    # a hostile server sends anything (asks-pair-5)
     conn.execute("UPDATE asked SET state = %s, role = %s, checked_at = now(), next_at = %s WHERE id = %s",
                  (state, role, due(state, created, now, now), aid))
     return state

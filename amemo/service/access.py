@@ -140,7 +140,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("POST", f"{V}/merges/{{id}}/undo"): _r(MEMBER, person=True, scope="own_merge"),
     ("POST", f"{V}/records/{{ref}}/merge/undo"): _r(MEMBER, person=True, scope="own_merge_record"),
     # только администратор: виды записей, имя и состав кристаллов, структура папок, импорт, обновления, копии
-    ("POST", f"{V}/crystals"): A, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
+    ("POST", f"{V}/crystals"): A, ("POST", f"{V}/crystals/defaults"): OWN, ("PATCH", f"{V}/crystals/{{id}}"): A, ("POST", f"{V}/crystals/{{id}}/atoms"): A,
     ("POST", f"{V}/crystals/{{id}}/merge"): A, ("POST", f"{V}/folders"): A,
     # разрешённые и личные виды кристалла (участники получают список с синхронизацией, GET /sync/state)
     ("GET", f"{V}/crystals/{{id}}/kinds"): A, ("PUT", f"{V}/crystals/{{id}}/kinds"): A,
@@ -212,14 +212,18 @@ HTTP: dict[tuple[str, str], Rule] = {
     # копии по нажатию (lit-10a): «Хранить копию», «Убрать копию», «Убрать копии»
     ("POST", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN, ("DELETE", f"{V}/objects/{{id}}/versions/{{n}}/copy"): OWN,
     ("POST", f"{V}/documents/copies/remove"): OWN,
+    # копии в настройках и бэкап с файлами (lit-10b): счёт, «Убрать копии», «Сделать бэкап» с экрана
+    ("GET", f"{V}/documents/copies"): OWN, ("GET", f"{V}/documents/copies/preview"): OWN,
+    ("GET", f"{V}/backups/outside"): OWN, ("POST", f"{V}/backups/snapshot"): OWN,
     **{("POST", f"{V}/documents/{end}"): OWN for end in ("lookup", "lookup/apply", "retractions/check")},
+    ("POST", f"{V}/documents/fill"): OWN,
     # таблица «Стили» (литература 8.7): своя вещь этого компьютера, на сервере команды нет
     ("GET", f"{V}/references/styles/find"): LOC, ("POST", f"{V}/references/styles"): LOC,
     ("POST", f"{V}/references/styles/fetch"): LOC, ("POST", f"{V}/references/styles/restore"): LOC,
     # экспорт карточек (литература 8.1): файлы и пути этого компьютера, на сервере команды нет
     ("POST", f"{V}/references/export"): LOC, ("GET", f"{V}/references/files"): LOC,
-    ("POST", f"{V}/references/files"): LOC, ("DELETE", f"{V}/references/files/{{id}}"): LOC,
-    ("POST", f"{V}/references/files/{{id}}/refresh"): LOC,
+    ("POST", f"{V}/references/files"): LOC, ("DELETE", f"{V}/references/files/{{id:uuid}}"): LOC,
+    ("POST", f"{V}/references/files/{{id:uuid}}/refresh"): LOC,
     ("DELETE", f"{V}/references/styles/{{id}}"): LOC, ("POST", f"{V}/references/styles/{{id}}/undo"): LOC,
     ("GET", f"{V}/documents/{{id:uuid}}/atoms"): OWN, ("GET", f"{V}/documents/{{id:uuid}}/revisions/{{revision:uuid}}/candidates"): OWN,
     **{("POST", f"{V}/documents/{{id:uuid}}/{end}"): OWN for end in ("versions", "attachments", "preference", "open", "reveal",
@@ -689,12 +693,14 @@ class Limiter:
 
 AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса (IPv6 — /64) за 5 минут; верный токен не блокируется
 JOIN_ATTEMPTS = (10, 600.0)         # отказов в приглашении с адреса за 10 минут; удачный вход не считается
+ASK_REQUESTS = (30, 60.0)           # requests without a sign-in (POST /asks, /asks/look, /asks/withdraw) a minute
 
 
 class Limits:
     def __init__(self, clock=time.monotonic) -> None:
         self.auth = Limiter(*AUTH_FAILURES, clock=clock)
         self.join = Limiter(*JOIN_ATTEMPTS, clock=clock)
+        self.asks = Limiter(*ASK_REQUESTS, clock=clock)
 
 
 class RefusalBook:

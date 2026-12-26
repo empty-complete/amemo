@@ -2,7 +2,7 @@
 // «the notice was shown»: the notice «amemo больше не копирует файлы.» appears once.
 const PREFIX = "amemo.remember.";
 
-export type Remembered = "docs-notice";
+export type Remembered = "docs-notice" | "backup-notice";
 /** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app), the
  * choice «Файлы» of each Zotero library, the order and the language of the list window. */
 export type RememberedValue = "docs-folder" | `zotero-files:${string}` | RefsChoice | "export-program";

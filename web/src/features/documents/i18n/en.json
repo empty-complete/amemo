@@ -112,6 +112,8 @@
       "many_title_few": "{{count}} titles go to Crossref.",
       "many_title_many": "{{count}} titles go to Crossref.",
       "many_title_other": "{{count}} titles go to Crossref.",
+      "container": "The document is part of this publication.",
+      "asked": "Asked {{done}} of {{total}}",
       "nothing": "Nothing found.",
       "busy": "The service is busy.",
       "offline": "No connection."
@@ -269,6 +271,40 @@
     },
     "parts": {
       "pages": "Pages"
+    },
+    "fill": {
+      "do": {
+        "catalyst": "Catalyst",
+        "ask": "Ask"
+      },
+      "one": "First pages go to the model.",
+      "many_one": "First pages of {{count}} file go to the model.",
+      "many_few": "First pages of {{count}} files go to the model.",
+      "many_many": "First pages of {{count}} files go to the model.",
+      "many_other": "First pages of {{count}} files go to the model."
+    },
+    "copies": {
+      "count_one": "Copies: {{count}} file, {{size}}",
+      "count_other": "Copies: {{count}} files, {{size}}",
+      "count_few": "Copies: {{count}} files, {{size}}",
+      "count_many": "Copies: {{count}} files, {{size}}",
+      "do": {
+        "remove": "Remove copies",
+        "confirm": "Remove"
+      },
+      "will": "{{count}} will be removed.",
+      "nowhere": "{{count}} exist nowhere else.",
+      "drives": "They stay on drives: {{drives}}."
+    },
+    "backup": {
+      "do": {
+        "with_files": "With files",
+        "make": "Back up",
+        "ok": "Got it"
+      },
+      "outside": "Files outside the backup: {{count}}",
+      "text": "The backup holds document text.",
+      "notice": "Backup without files: {{count}}."
     },
     "export": {
       "latex": "LaTeX · .bib",
