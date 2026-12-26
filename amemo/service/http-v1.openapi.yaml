@@ -472,6 +472,15 @@ paths:
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["not_found", "changed"], "properties": {"not_found": {"type": "integer"}, "changed": {"type": "integer"}}}}}}
         default: { $ref: "#/components/responses/Problem" }
+  /documents/copies/remove:
+    post:
+      summary: "«Убрать копии»: a work with a count and «Стоп»; each copy goes by the rule of «Убрать копию», a copy that exists nowhere else is counted as failed and stays (lit-10a)"
+      operationId: documentCopiesRemove
+      tags: [maintenance]
+      requestBody: {"required": true, "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "properties": {"objects": {"type": "array", "minItems": 1, "maxItems": 10000, "items": {"type": "string", "format": "uuid"}}, "all": {"type": "boolean", "enum": [true]}}}}}}
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DocJob"}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /documents/text:
     get:
       summary: "Bytes of the stored text of pages: «Текст: 1,2 ГБ» (lit-11)"
@@ -3030,6 +3039,23 @@ paths:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ObjectView" } } } }
         default: { $ref: "#/components/responses/Problem" }
 
+  /objects/{id}/versions/{n}/copy:
+    post:
+      summary: "«Хранить копию»: the bytes from the place or a held file go into the store once, one store object per fingerprint; version 3 is kept without 1 and 2, two documents with the same bytes share one copy; later versions of the document are kept too (lit-10a)"
+      operationId: objectVersionKeepCopy
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"type": "string", "enum": ["copy"]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
+    delete:
+      summary: "«Убрать копию»: only when the same fingerprint, read again now, lies in a place that counts (not amemo's folders, a temporary folder, a trash or an address); otherwise 409 copy_nowhere «Больше нигде нет.» (lit-10a)"
+      operationId: objectVersionRemoveCopy
+      tags: [objects]
+      parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
+      responses:
+        "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "object", "additionalProperties": false, "required": ["state"], "properties": {"state": {"oneOf": [{"type": "null"}, {"type": "string", "enum": ["copy", "in_place", "not_found", "no_place"]}]}}}}}}
+        default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/versions/{n}/place:
     post:
       summary: "«Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9)"
@@ -7427,7 +7453,7 @@ components:
     DocumentReplacement: {"type": "object", "additionalProperties": false, "required": ["expected_version", "attachment"], "properties": {"expected_version": {"type": "integer"}, "attachment": {"type": "string", "format": "uuid"}}}
     DocumentVersion: {"type": "object", "additionalProperties": false, "required": ["version", "object", "action"], "properties": {"version": {"type": "integer"}, "object": {"type": "string", "format": "uuid"}, "action": {"type": "string", "enum": ["append", "unchanged"]}}}
     DocumentPreference: {"type": "object", "additionalProperties": false, "required": ["action", "expected_version"], "properties": {"action": {"type": "string", "enum": ["remote", "archive"]}, "url": {"type": "string"}, "expected_version": {"type": "integer"}, "fingerprint": {"type": "string"}}}
-    DocumentConsequences: {"type": "object", "additionalProperties": false, "required": ["fingerprint", "allowed", "url", "version", "revisions", "bytes_freed"], "properties": {"fingerprint": {"type": "string"}, "allowed": {"type": "boolean"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "revisions": {"type": "integer"}, "bytes_freed": {"type": "integer"}}}
+    DocumentConsequences: {"type": "object", "additionalProperties": false, "required": ["fingerprint", "allowed", "url", "version", "revisions"], "properties": {"fingerprint": {"type": "string"}, "allowed": {"type": "boolean"}, "url": {"type": ["string", "null"]}, "version": {"type": "integer"}, "revisions": {"type": "integer"}}}
     DocumentCandidates: {"type": "object", "additionalProperties": false, "required": ["version", "items"], "properties": {"version": {"type": "integer"}, "items": {"type": "array", "items": {"oneOf": [{"type": "object", "additionalProperties": false, "required": ["page", "start", "end"], "properties": {"page": {"type": "integer"}, "start": {"type": "integer"}, "end": {"type": "integer"}}}, {"type": "null"}]}}}}
     DialogueSource:
       type: object

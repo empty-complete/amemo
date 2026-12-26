@@ -1795,7 +1795,10 @@
       "personal_reference": "A link to a personal record cannot go here.",
       "bad_link": "Paste the link again.",
       "nothing_connected": "No cloud crystal.",
-      "other_file": "This is another file."
+      "other_file": "This is another file.",
+      "copy_nowhere": "Not found anywhere else.",
+      "no_copy": "There is no copy.",
+      "file_not_here": "The file is not here."
     }
   },
   "roles": {

@@ -503,6 +503,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/copies/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Убрать копии»: a work with a count and «Стоп»; each copy goes by the rule of «Убрать копию», a copy that exists nowhere else is counted as failed and stays (lit-10a) */
+        post: operations["documentCopiesRemove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/text": {
         parameters: {
             query?: never;
@@ -2843,6 +2860,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/objects/{id}/versions/{n}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Хранить копию»: the bytes from the place or a held file go into the store once, one store object per fingerprint; version 3 is kept without 1 and 2, two documents with the same bytes share one copy; later versions of the document are kept too (lit-10a) */
+        post: operations["objectVersionKeepCopy"];
+        /** «Убрать копию»: only when the same fingerprint, read again now, lies in a place that counts (not amemo's folders, a temporary folder, a trash or an address); otherwise 409 copy_nowhere «Больше нигде нет.» (lit-10a) */
+        delete: operations["objectVersionRemoveCopy"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6984,7 +7019,6 @@ export interface components {
             url: string | null;
             version: number;
             revisions: number;
-            bytes_freed: number;
         };
         DocumentCandidates: {
             version: number;
@@ -12526,6 +12560,35 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    documentCopiesRemove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    objects?: string[];
+                    /** @enum {boolean} */
+                    all?: true;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     documentText: {
         parameters: {
             query?: never;
@@ -17087,6 +17150,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ObjectView"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectVersionKeepCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        state: "copy";
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    objectVersionRemoveCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                n: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        state: null | ("copy" | "in_place" | "not_found" | "no_place");
+                    };
                 };
             };
             default: components["responses"]["Problem"];

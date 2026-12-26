@@ -19,6 +19,7 @@ import "./source.css";
 
 const DocxView = lazy(() => import("./DocxView"));
 const PdfPage = lazy(() => import("./PdfPage"));
+const KeepCopy = lazy(() => import("./KeepCopy"));
 
 type Source = components["schemas"]["SourceView"];
 type Selector = { type: string; value?: unknown; label?: string };
@@ -179,6 +180,8 @@ export function SourcePanel({
   onActive: (i: number) => void;
 }) {
   const { t, i18n } = useTranslation();
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
   if (!sources.length) {
     return (
       <aside className="srcpanel" aria-label={t("source.panel")}>
@@ -238,6 +241,11 @@ export function SourcePanel({
           </span>
         </div>
         <VerdictText verdict={s.verdict} />
+        {own && s.verdict === "no_text" && (
+          <Suspense fallback={null}>
+            <KeepCopy key={`${s.object}-${s.object_version}`} id={s.object} version={s.object_version} />
+          </Suspense>
+        )}
         {s.verdict === "no_file" && <span className="muted">{t("source.check.unchecked")}</span>}
       </header>
       <div className="srcpanel__view">

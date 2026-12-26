@@ -27,10 +27,14 @@
         "ai": "For AI",
         "forget": "Forget text",
         "locate": "Locate",
-        "find": "Find"
+        "find": "Find",
+        "keep": "Keep copy",
+        "drop": "Remove copy"
       },
       "fingerprint": "Fingerprint",
-      "other": "This is another file."
+      "other": "This is another file.",
+      "kept": "Copy kept.",
+      "nowhere": "Not found anywhere else."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",

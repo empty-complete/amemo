@@ -17,7 +17,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from . import cards
+from . import cards, copies
 from .catalyst import credits
 
 import psycopg
@@ -847,11 +847,13 @@ def _ensure_objects(conn, store, state_dir, objects_: list[dict], wanted: set[tu
                 # a record that cites version 2 of a file whose version 1 never left the person's computer: the store
                 # keeps versions in a row, so the same file stands under the missing numbers (stored once, no row
                 # names them) and version n follows (review paths-4)
-                for gap in range(head + 1, n):
-                    store.add_version(object_id, gap, path, o.get("original_name") or "file", digest, user=agent,
-                                      message=f"amemo sync: obj:{object_id}, place of version {gap}")
-            store.add_version(object_id, n, path, o.get("original_name") or "file", digest, user=agent,
-                              message=f"amemo sync: obj:{object_id}")
+                kept = copies.add_in_row(conn, store, object_id, n, path, o.get("original_name") or "file",
+                                         digest, user=agent, message=f"amemo sync: obj:{object_id}", origin="fetched")
+            else:
+                kept = False
+            if not kept:
+                copies.add(conn, store, object_id, n, path, o.get("original_name") or "file", digest, user=agent,
+                           message=f"amemo sync: obj:{object_id}", origin="fetched")
             used.append(path)
         else:
             conn.execute("INSERT INTO object_version (object_id, kind, n, recorded_at) VALUES (%s, %s, %s, now())",
