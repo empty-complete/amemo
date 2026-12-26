@@ -202,13 +202,15 @@ def adopt(conn: psycopg.Connection, agent: str, uid) -> dict:
 
 def _move_keys(conn, old: uuid.UUID, new: uuid.UUID) -> None:
     """Ключи человека (person_key, 0061, без внешнего ключа на person) идут за его uid; строка, которая у нового uid
-    уже есть, остаётся одна. Новый uid больше не «другой» (person_was)."""
+    уже есть, остаётся одна. Новый uid больше не «другой», прежний — «другой» (person_was), в транзакции adopt:
+    каким бы путём adopt ни позвали (окно, amemo identity adopt, POST /identity/adopt)."""
     if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] is None:
         return
     conn.execute("DELETE FROM person_key o USING person_key n WHERE o.person = %s AND n.person = %s "
                  "AND o.crystal IS NOT DISTINCT FROM n.crystal AND o.id = n.id", (old, new))
     conn.execute("UPDATE person_key SET person = %s WHERE person = %s", (new, old))
     conn.execute("DELETE FROM person_was WHERE uid = %s", (new,))
+    conn.execute("INSERT INTO person_was (uid, crystal) VALUES (%s, NULL) ON CONFLICT DO NOTHING", (old,))
 
 
 def _move_read_marks(conn, old: uuid.UUID, new: uuid.UUID) -> None:
