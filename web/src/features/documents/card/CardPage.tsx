@@ -13,6 +13,7 @@ import { q } from "../../../api/queries";
 import type { components } from "../../../api/schema";
 import { pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
+import { MergedBar } from "../../record/MergedBar";
 import { fileType } from "../../source/SourcePanel";
 import { useRemoteOf } from "../../team/state";
 import { FileBlock } from "../FileBlock";
@@ -73,12 +74,14 @@ export default function CardPage({ view }: { view: View }) {
   // the service writes the origin of each field (bib_by) itself: the body does not carry it
   const { bib_by: _origins, ...rest } = payload;
   const isCard = !!payload.bib && typeof payload.bib === "object";
+  // a card joined into another has no card of its own any more: its page leads to the card that stays
+  const joined = !!view.merge?.into;
   const session = useQuery(q.session());
   const owner = !!session.data?.owner && !session.data?.role;
   const types = useTypes();
   const card = useQuery({
     queryKey: cardKey(id),
-    enabled: isCard,
+    enabled: isCard && !joined,
     queryFn: async () =>
       data(
         await api.GET("/documents/{id}", { params: { path: { id } } }),
@@ -120,6 +123,18 @@ export default function CardPage({ view }: { view: View }) {
     onSuccess: refresh,
   });
 
+  if (joined)
+    return (
+      <article className="card-page" aria-labelledby="card-title">
+        <nav className="crumbs" aria-label={t("docs.title")}>
+          <Link to="/documents">{t("docs.title")}</Link>
+        </nav>
+        <h1 id="card-title" className="title">
+          {pickText(payload.label as never, i18n.language) || view.ref}
+        </h1>
+        <MergedBar merge={view.merge} person={owner} recordRef={view.ref} />
+      </article>
+    );
   if (types.isPending || (isCard && card.isPending)) return <RegionState state="loading" />;
   const failed = types.error ?? card.error;
   if (failed)
@@ -171,6 +186,7 @@ export default function CardPage({ view }: { view: View }) {
       <nav className="crumbs" aria-label={t("docs.title")}>
         <Link to="/documents">{t("docs.title")}</Link>
       </nav>
+      <MergedBar merge={view.merge} person={owner} recordRef={view.ref} />
       <CardHeader
         card={info}
         label={label}
