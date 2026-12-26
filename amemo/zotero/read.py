@@ -232,20 +232,31 @@ def _body(bib: dict, label: str, own: tuple | None, ref: str) -> dict:
     return body
 
 
-def _write_cards(conn, store, docs, plans: list[dict], *, agent: str) -> list[uuid.UUID | None]:
-    """Карточки пакетами: пакет отклонён — каждую карточку пакета отдельно, чтобы одна не держала другие."""
+def _write_cards(conn, store, docs, plans: list[dict], *, agent: str, keep=None) -> list[uuid.UUID | None]:
+    """Карточки пакетами: пакет отклонён — каждую карточку пакета отдельно, чтобы одна не держала другие. keep(plan) —
+    ключи Zotero карточки в той же транзакции, что сама карточка: прерванное чтение не оставляет карточек без ключей,
+    и следующее «Прочитать» их узнаёт, а не пишет второй раз."""
     out: list[uuid.UUID | None] = []
     for start in range(0, len(plans), BATCH):
         chunk = plans[start:start + BATCH]
-        result = check.submit(conn, store, docs, [check.Proposal("atom", p["body"]) for p in chunk], agent=agent,
-                              card_origin="zotero", reason="Zotero")
-        if result.state == "approved":
-            out.extend(uuid.UUID(str(r["record_id"])) for r in result.records)
+        with conn.transaction():
+            result = check.submit(conn, store, docs, [check.Proposal("atom", p["body"]) for p in chunk], agent=agent,
+                                  card_origin="zotero", reason="Zotero")
+            ids = [uuid.UUID(str(r["record_id"])) for r in result.records] if result.state == "approved" else []
+            for p, atom in zip(chunk, ids):
+                if keep is not None:
+                    keep(p, atom)
+        if ids:
+            out.extend(ids)
             continue
         for p in chunk:
-            one = check.submit(conn, store, docs, [check.Proposal("atom", p["body"])], agent=agent,
-                               card_origin="zotero", reason="Zotero")
-            out.append(uuid.UUID(str(one.records[0]["record_id"])) if one.state == "approved" else None)
+            with conn.transaction():
+                one = check.submit(conn, store, docs, [check.Proposal("atom", p["body"])], agent=agent,
+                                   card_origin="zotero", reason="Zotero")
+                atom = uuid.UUID(str(one.records[0]["record_id"])) if one.state == "approved" else None
+                if atom is not None and keep is not None:
+                    keep(p, atom)
+            out.append(atom)
     return out
 
 
@@ -385,7 +396,12 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
                           "files": [(c, _known_file(conn, c["data"].get("md5"))) for c in children], "seen": True})
     new = [p for p in plans if p["atom"] is None]
     failed = False
-    for plan, atom in zip(new, _write_cards(conn, store, docs, new, agent=agent)):
+    at = _now()
+
+    def keep(plan: dict, atom: uuid.UUID) -> None:
+        plan.update(atom=atom, kept=True)
+        _remember(conn, library, plan, at=at, totals=totals)
+    for plan, atom in zip(new, _write_cards(conn, store, docs, new, agent=agent, keep=keep)):
         plan["atom"] = atom
         if atom is None:
             failed = True
@@ -394,10 +410,9 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             totals["new"] += 1
     totals["changed"] += _follow(conn, store, docs, [p for p in plans if p.get("changed") or p.get("again")],
                                  agent=agent)
-    at = _now()
     with conn.transaction():
         for plan in plans:
-            if plan["atom"] is None:
+            if plan["atom"] is None or plan.get("kept"):
                 continue
             _remember(conn, library, plan, at=at, totals=totals)
         # an item that gave no card is asked again: after a failure the next reading takes all that is picked
