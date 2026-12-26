@@ -267,6 +267,21 @@
     },
     "parts": {
       "pages": "Pages"
+    },
+    "export": {
+      "latex": "LaTeX · .bib",
+      "zotero": "Zotero · .json",
+      "ris": "EndNote, Mendeley · .ris",
+      "pandoc": "Pandoc, Obsidian · .json",
+      "paths": "With paths",
+      "changed": "The file was changed elsewhere.",
+      "do": {
+        "export": "Export",
+        "save": "Save",
+        "refresh": "Refresh",
+        "replace": "Replace",
+        "beside": "Save beside"
+      }
     }
   }
 }

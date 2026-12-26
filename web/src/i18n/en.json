@@ -1811,7 +1811,8 @@
       "file_not_here": "The file is not here.",
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
-      "asks_off": "Requests are not accepted"
+      "asks_off": "Requests are not accepted",
+      "export_changed": "The file was changed elsewhere."
     }
   },
   "roles": {

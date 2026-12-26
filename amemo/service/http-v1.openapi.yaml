@@ -299,6 +299,74 @@ paths:
         "422": { $ref: "#/components/responses/Problem" }
         "503": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
+  /references/export:
+    post:
+      summary: "«Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server"
+      operationId: exportReferences
+      tags: [references]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/ExportRequest" } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFile" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files:
+    get:
+      summary: "The remembered export files, newest first. Only the person of this amemo; off on a team server"
+      operationId: listExportFiles
+      tags: [references]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/ExportFileRemembered" } } } } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+    post:
+      summary: "Remember an export file in a folder the person chose: {ticket} of the folder dialog of the app, or {path} typed in the browser (the rule of the path, 6.2; the service the app started takes only a ticket — 403 ticket_required). amemo names the file and writes it the first time; a file of that name already in the folder is not touched. Only the person of this amemo"
+      operationId: rememberExportFile
+      tags: [references]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/ExportRequest"
+                - type: object
+                  properties:
+                    ticket: { type: string }
+                    path: { type: string }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFileRemembered" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files/{id}:
+    delete:
+      summary: "amemo no longer writes this file; the file stays on the disk. Only the person of this amemo"
+      operationId: forgetExportFile
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: Forgotten }
+        "403": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/files/{id}/refresh:
+    post:
+      summary: "«Обновить»: the file is written again, through a temporary file. 409 export_changed — the file was changed elsewhere (line ends do not count): send how replace («Заменить») or beside («Сохранить рядом», a new name). Only the person of this amemo"
+      operationId: refreshExportFile
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { how: { type: string, enum: [replace, beside] } } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ExportFileRemembered" } } } }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
   /references/styles/restore:
     post:
       summary: "«Вернуть исходные»: every removed shipped style is back; a person's styles are not touched. Only the person of this amemo"
@@ -11933,6 +12001,41 @@ components:
         updated: { type: [string, "null"] }
         parent: { type: [string, "null"], description: "The independent parent of a dependent style" }
         here: { type: boolean }
+    ExportRequest:
+      type: object
+      required: [source]
+      properties:
+        source:
+          type: object
+          description: "Exactly one of refs, folder, tag, keys or text"
+          properties:
+            refs: { type: array, items: { type: string } }
+            folder: { type: string }
+            tag: { type: string }
+            keys: { type: array, items: { type: string } }
+            text: { type: string }
+        format: { type: string, enum: [bibtex, ris, csl], default: bibtex }
+        paths: { type: boolean, default: false }
+    ExportFile:
+      type: object
+      required: [text, name, mime, count]
+      properties:
+        text: { type: string }
+        name: { type: string }
+        mime: { type: string }
+        count: { type: integer }
+    ExportFileRemembered:
+      type: object
+      required: [id, name, folder, format, paths, reachable]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        folder: { type: string }
+        format: { type: string, enum: [bibtex, ris, csl] }
+        paths: { type: boolean }
+        source: { type: object, additionalProperties: true }
+        written_at: { type: [string, "null"], format: date-time }
+        reachable: { type: boolean, description: "false — this computer cannot reach the folder (another side)" }
     StyleTableChange:
       type: object
       required: [styles, last]
