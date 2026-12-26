@@ -1,0 +1,247 @@
+"""Ключ на сервере и компьютеры (net-6; спецификация 2026-12-24-amemo-person-keys-design, «Ключ на сервере»,
+«Компьютеры», «Сбои»): таблица how × состояние id, 7 дней, замены, которые не принимаются, один id у двух uid,
+21-й и шестой за сутки компьютер, PUT без изменений не пишет sync_log, отзыв закрывает токены, «Принять» и
+«Отклонить», поле keys документа person."""
+import uuid
+from datetime import timedelta
+
+import pytest
+
+from amemo import keys, limits, person_keys, sync_docs, team
+from test_team_service import world  # noqa: F401 — фикстура: режим команды и по участнику каждой роли
+
+pytest_plugins = ["test_service_write"]          # фикстура kb
+
+AT = "2026-12-26T10:00:00Z"
+
+
+class Who:
+    """Человек с секретом и компьютерами: оболочки утверждений и открытые ключи."""
+
+    def __init__(self, seed: int):
+        self.pair = keys.derive(bytes([seed]) * 16, "identity")
+        self.id = self.pair.id()
+        self.computers: list = []
+
+    def computer(self, n: int = 0):
+        while len(self.computers) <= n:
+            self.computers.append(keys.derive(bytes([len(self.computers) + 7, self.id.encode()[0]]) * 16,
+                                              "computer"))
+        return self.computers[n]
+
+    def person(self, uid, n: int = 0) -> dict:
+        c = self.computer(n)
+        return keys.sign_claim(c, {"what": "person", "at": AT, "uid": str(uid), "id": self.id, "key": c.id()})
+
+    def vouch(self, n: int = 0) -> dict:
+        return keys.sign_claim(self.pair, {"what": "computer", "at": AT, "id": self.id, "key": self.computer(n).id()})
+
+    def cancel(self, n: int, at: str = AT) -> dict:
+        return keys.sign_claim(self.pair, {"what": "cancel", "at": at, "id": self.id, "key": self.computer(n).id()})
+
+    def public(self) -> dict:
+        out = {self.id: keys.b64url(self.pair.public())}
+        out.update({c.id(): keys.b64url(c.public()) for c in self.computers})
+        return out
+
+
+def replace(old: Who, new: Who, uid, why="lost") -> dict:
+    return keys.sign_claim(old.pair, {"what": "replace", "at": AT, "uid": str(uid), "from": old.id, "to": new.id,
+                                      "why": why}, pair_to=new.pair)
+
+
+def principal(kb, person: dict) -> team.Principal:
+    return team.Principal(token_id=uuid.UUID(person["token_id"]), person=uuid.UUID(person["uid"]),
+                          agent=person["agent"], name=None, role="member")
+
+
+def put(kb, person: dict, who: Who, *statements, n: int = 0, stolen: bool = False) -> dict:
+    who.computer(n)
+    body = {"statements": list(statements) or [who.person(person["uid"], n), who.vouch(n)], "public": who.public()}
+    if stolen:
+        body["stolen"] = True
+    return person_keys.put(kb, principal(kb, person), body, crystal=sync_docs.team_crystal(kb))
+
+
+def state_of(kb, uid, id_) -> str | None:
+    row = kb.execute("SELECT state FROM person_key WHERE person = %s AND id = %s AND crystal IS NOT NULL",
+                     (uuid.UUID(str(uid)), id_)).fetchone()
+    return row[0] if row else None
+
+
+def present(kb, uid, who: Who, how: str, n: int = 0) -> str:
+    who.computer(n)
+    person_keys.keep_public(kb, who.public())
+    with kb.transaction():
+        return person_keys.present(kb, uuid.UUID(str(uid)), {"person": who.person(uid, n), "computer": who.vouch(n)},
+                                   how, crystal=sync_docs.team_crystal(kb))
+
+
+@pytest.mark.parametrize("how,first,second_new,second_old", [
+    ("invite", "bound", "waiting", "bound"),
+    ("author", "bound", "bound", "barred"),
+    ("device_admin", "bound", "bound", "barred"),
+    ("device_own", "waiting", "waiting", "bound"),
+    ("put", "waiting", "waiting", "bound"),
+])
+def test_every_cell_of_how(kb, world, how, first, second_new, second_old):
+    """Новый id и id у человека с принятым: таблица how; тот же принятый id — добавляется компьютер; barred — отказ."""
+    uid = world["member"]["uid"]
+    a, b = Who(1), Who(2)
+    assert present(kb, uid, a, how) == first
+    if first != "bound":
+        kb.execute("UPDATE person_key SET state = 'bound' WHERE id = %s", (a.id,))
+    assert present(kb, uid, b, how) == second_new
+    assert state_of(kb, uid, a.id) == second_old
+    if state_of(kb, uid, a.id) == "bound":
+        assert present(kb, uid, a, how, n=1) == "bound"           # тот же id: второй компьютер
+        assert kb.execute("SELECT count(*) FROM computer_key WHERE id = %s", (a.id,)).fetchone()[0] == 2
+    else:
+        with pytest.raises(person_keys.KeysRefused) as e:
+            present(kb, uid, a, how, n=1)
+        assert e.value.code == "barred"
+
+
+def test_first_presentation_of_a_token_is_its_join(kb, world):
+    """Участник вошёл по обычному приглашению: первый PUT — bound сразу, ключ записан в токен; второй PUT без
+    изменений — same и ни одной строки sync_log."""
+    anna, who = world["member"], Who(3)
+    out = put(kb, anna, who)
+    assert out["results"] == ["kept", "kept"] and out["ids"][0]["state"] == "bound"
+    key = kb.execute("SELECT key FROM access_token WHERE id = %s", (anna["token_id"],)).fetchone()[0]
+    assert key == who.computer(0).id()
+    seq = kb.execute("SELECT max(seq) FROM sync_log").fetchone()[0]
+    again = put(kb, anna, who)
+    assert again["results"] == ["same", "same"] and not again["changed"]
+    assert kb.execute("SELECT max(seq) FROM sync_log").fetchone()[0] == seq
+
+
+def test_person_only_for_the_uid_of_the_token(kb, world):
+    vera, boris = world["reader"], world["member"]
+    who = Who(4)
+    out = put(kb, vera, who, who.person(boris["uid"]), who.vouch())
+    assert out["results"][0] == "refused" and state_of(kb, boris["uid"], who.id) is None
+
+
+def test_waiting_becomes_bound_after_seven_days_only_alone(kb, world):
+    uid = world["member"]["uid"]
+    a = Who(5)
+    assert present(kb, uid, a, "put") == "waiting"
+    crystal = sync_docs.team_crystal(kb)
+    assert person_keys.accept_by_time(kb, crystal) == 0
+    kb.execute("UPDATE person_key SET seen = now() - %s WHERE id = %s", (timedelta(days=limits.ID_AUTO_DAYS, hours=1),
+                                                                        a.id))
+    b = Who(6)
+    present(kb, uid, b, "put")                                   # второй id — ждут оба
+    assert person_keys.accept_by_time(kb, crystal) == 0
+    kb.execute("DELETE FROM person_key WHERE id = %s", (b.id,))
+    assert person_keys.accept_by_time(kb, crystal) == 1 and state_of(kb, uid, a.id) == "bound"
+    row = kb.execute("SELECT detail FROM access_log WHERE action = 'key_accept' ORDER BY id DESC LIMIT 1").fetchone()
+    assert row[0]["by"] == "time"
+
+
+def test_replaces_that_are_never_taken(kb, world):
+    """waiting и сразу replace — ждёт администратора; от barred — отказ; вторая другая замена — отказ."""
+    uid = uuid.UUID(world["member"]["uid"])
+    crystal = sync_docs.team_crystal(kb)
+    a, b, c = Who(7), Who(8), Who(9)
+    present(kb, uid, a, "invite")
+    present(kb, uid, b, "put")
+    person_keys.keep_public(kb, {**a.public(), **b.public(), **c.public()})
+    with kb.transaction():
+        assert person_keys.apply_replace(kb, uid, crystal, replace(a, b, uid)) == "kept"
+    assert state_of(kb, uid, a.id) == "bound" and state_of(kb, uid, b.id) == "waiting"   # b не «знали»
+    with kb.transaction():
+        assert person_keys.apply_replace(kb, uid, crystal, replace(a, c, uid)) == "refused"
+        assert person_keys.apply_replace(kb, uid, crystal, replace(b, a, uid)) == "refused"   # от waiting
+    kb.execute("UPDATE person_key SET state = 'barred' WHERE id = %s", (b.id,))
+    with kb.transaction():
+        assert person_keys.apply_replace(kb, uid, crystal, replace(b, c, uid)) == "refused"
+
+
+def test_one_id_for_two_uids_is_not_an_error(kb, world):
+    who = Who(10)
+    present(kb, world["member"]["uid"], who, "invite")
+    present(kb, world["reader"]["uid"], who, "invite")
+    same = person_keys.waiting(kb, sync_docs.team_crystal(kb))["same"]
+    assert same == [{"id": who.id, "uids": sorted([world["member"]["uid"], world["reader"]["uid"]])}]
+
+
+def test_twenty_first_computer_and_sixth_a_day(kb, world):
+    uid = world["member"]["uid"]
+    who = Who(11)
+    for n in range(limits.COMPUTERS):
+        if n and n % limits.COMPUTERS_A_DAY == 0:
+            with pytest.raises(person_keys.KeysRefused) as e:          # шестой за сутки
+                present(kb, uid, who, "invite", n=n)
+            assert e.value.code == "too_many"
+            kb.execute("UPDATE computer_key SET first_seen = first_seen - interval '2 days'")
+        present(kb, uid, who, "invite", n=n)
+    kb.execute("UPDATE computer_key SET first_seen = first_seen - interval '2 days'")
+    with pytest.raises(person_keys.KeysRefused) as e:                  # двадцать первый
+        present(kb, uid, who, "invite", n=limits.COMPUTERS)
+    assert e.value.code == "too_many"
+
+
+def test_cancel_closes_the_tokens_of_that_key_and_counts_from_the_earlier_time(kb, world):
+    anna, who = world["member"], Who(12)
+    put(kb, anna, who)
+    future = "2099-01-01T00:00:00Z"
+    out = put(kb, anna, who, who.cancel(0, at=future))
+    assert out["results"] == ["kept"]
+    revoked, closed = kb.execute("SELECT revoked_at IS NOT NULL, closed FROM access_token WHERE id = %s",
+                                 (anna["token_id"],)).fetchone()
+    assert revoked and closed
+    cancelled = kb.execute("SELECT cancelled < now() + interval '1 minute' FROM computer_key WHERE key = %s",
+                           (who.computer(0).id(),)).fetchone()[0]
+    assert cancelled                                             # не 2099: меньшее из at и времени сервера
+
+
+def test_accept_and_decline(kb, world):
+    uid = uuid.UUID(world["member"]["uid"])
+    crystal = sync_docs.team_crystal(kb)
+    admin = uuid.UUID(world["admin"]["uid"])
+    a, b, c = Who(13), Who(14), Who(15)
+    present(kb, uid, a, "invite")
+    present(kb, uid, b, "put")
+    rows = person_keys.waiting(kb, crystal)["waiting"]
+    assert [(r["id"], r["first"]) for r in rows] == [(b.id, False)]
+    assert person_keys.waiting_count(kb, crystal)["waiting"] == 1
+    person_keys.decide(kb, crystal, uid, b.id, True, actor=admin)
+    assert state_of(kb, uid, b.id) == "bound" and state_of(kb, uid, a.id) == "barred"
+    present(kb, uid, c, "put")
+    kb.execute("UPDATE access_token SET key = %s WHERE id = %s", (c.computer(0).id(), world["member"]["token_id"]))
+    person_keys.decide(kb, crystal, uid, c.id, False, actor=admin)
+    assert state_of(kb, uid, c.id) == "barred"
+    assert kb.execute("SELECT closed FROM access_token WHERE id = %s",
+                      (world["member"]["token_id"],)).fetchone()[0] is True
+
+
+def test_the_person_document_carries_keys_when_the_row_is_the_person(kb, world):
+    """Строка журнала — сам человек: документ person с полем keys; ожидающего id в нём нет; при записях (строка не о
+    человеке) документ прежний."""
+    anna, who = world["member"], Who(16)
+    uid = uuid.UUID(anna["uid"])
+    crystal = sync_docs.team_crystal(kb)
+    put(kb, anna, who)
+    other = Who(17)
+    put(kb, anna, other, other.person(anna["uid"]), other.vouch())           # ждёт: участникам не уходит
+    put(kb, anna, who, who.cancel(0))
+    assert kb.execute("SELECT count(*) FROM sync_log WHERE kind = 'person' AND ref = %s", (uid,)).fetchone()[0] >= 1
+    plain = sync_docs._person_rows(kb, [uid], [], crystal=crystal, journal=set())
+    assert "keys" not in plain[0]
+    doc = sync_docs._person_rows(kb, [uid], [], crystal=crystal, journal={uid})[0]
+    field = doc["keys"]
+    assert [i["id"] for i in field["ids"]] == [who.id]
+    whats = sorted(keys.parse_signed(e["signed"])["what"] for e in field["statements"])
+    assert whats == ["cancel", "computer", "person"]   # computer — ключа, подписавшего тексты, или отозванного
+    assert set(field["public"]) >= {who.id, who.computer(0).id()}
+
+
+def test_state_names_the_mark_and_the_waiting_for_an_administrator(kb, world):
+    anna, who = world["member"], Who(18)
+    put(kb, anna, who)
+    st = sync_docs.state(kb, "admin", None, person=uuid.UUID(anna["uid"]))
+    assert "keys" in st["features"] and st["key_sets"] == [keys.SET]
+    assert st["keys_mark"] == person_keys.mine(kb, uuid.UUID(anna["uid"]), sync_docs.team_crystal(kb))["keys_mark"]
+    assert st["team_ids"]["waiting"] == 0
