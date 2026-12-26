@@ -82,7 +82,7 @@ jobs:
         run: |
           python tools/test_shard.py "$PART" 4 > part.txt
           wc -l part.txt
-          mapfile -t files < part.txt
+          mapfile -t files < <(xargs -a part.txt ls -S)      # largest files first: none of them starts last
           pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -n auto --dist loadfile -m "not serial" "${files[@]}" | tee pytest.log
           set +e
           pytest -q -p no:cacheprovider -rA --durations=20 -o faulthandler_timeout=300 -m serial "${files[@]}" | tee -a pytest.log
