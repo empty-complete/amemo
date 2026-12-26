@@ -23,6 +23,7 @@ import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { usePeopleOn } from "../people/store";
 import { settingsWindow } from "../settings/store";
+import { TeamAsks } from "./Asks";
 import { Confirm } from "./Confirm";
 import {
   AiToken,
@@ -78,6 +79,7 @@ export function TeamSection({
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
   return (
     <div className="teamsec">
+      {admin && <TeamAsks place={place} />}
       {admin ? (
         <Members api={api} place={place} me={me} device={device} invites={invites} />
       ) : (

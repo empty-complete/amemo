@@ -92,6 +92,7 @@
       "find": "Find this id there or ask in person.",
       "same": "Same person",
       "no": "No"
-    }
+    },
+    "from_server": "Remove from server"
   }
 }
