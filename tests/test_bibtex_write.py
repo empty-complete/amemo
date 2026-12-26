@@ -91,3 +91,11 @@ def test_export_lists_7_an_edited_book_keeps_its_editors():
     assert "editor = {Varshneya, Arun}" in one(book)
     with_author = one({**book, "author": [{"family": "Smith", "given": "J."}]})
     assert "author = {Smith, J.}" in with_author and "editor" not in with_author
+
+
+def test_files_lists_6_another_name_of_a_card_is_written_once_more_unless_a_card_holds_it():
+    cards = [{"id": "atm:1", "bib": CARDS["article_ru"], "key": "petrov2019", "keys": ["petrov2019a", "ivanov2020"]},
+             {"id": "atm:2", "bib": CARDS["article_ru"], "key": "ivanov2020"}]
+    keys = re.findall(r"^@\w+\{([^,\n]+)", bibtex.write(cards), re.M)
+    assert keys == ["petrov2019", "petrov2019a", "ivanov2020"]
+    assert [i["id"] for i in json.loads(csljson.write(cards))] == ["petrov2019", "petrov2019a", "ivanov2020"]

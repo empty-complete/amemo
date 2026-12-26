@@ -1542,7 +1542,8 @@ def summary(conn: psycopg.Connection, crystal, *, agent: str | None = None) -> d
             "done": run.done if run is not None else 0, "total": total,
             "shared": plain + sum(1 for f in items if f.pair.different is None and f.cloud is not None),
             "counts": counts, "stamp": mark,
-            "documents": {k: documents[k] for k in ("changed", "newer", "look")},
+            "documents": {**{k: documents[k] for k in ("changed", "newer", "look")},
+                          **({"look_cards": documents["look_cards"]} if documents["look_cards"] else {})},
             "synced_at": synced[0].isoformat() if synced and synced[0] else None,
             "later": later(conn, cid),
             # the running or the last run, readable after a reload until the next run or its undo (decision 14)
