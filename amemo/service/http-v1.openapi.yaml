@@ -1421,7 +1421,7 @@ paths:
               required: [window, yes]
               properties:
                 window: { type: string, description: "The one-time value of POST /identity/window" }
-                yes: { type: boolean }
+                "yes": { type: boolean }
                 opener: { $ref: "#/components/schemas/KeyOpener" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: true } } } }
@@ -6249,7 +6249,7 @@ components:
         crystal: { type: string, format: uuid, description: "The crystal (the own amemo)" }
         tab: { type: string, description: "The tab that marks (the own amemo): its marks go off when it closes" }
         record: { type: string, description: "The id of the record (editing)" }
-        on: { type: boolean, description: "editing: true — I edit it, false — I stopped" }
+        "on": { type: boolean, description: "editing: true — I edit it, false — I stopped" }
     LiveDraft:
       type: object
       required: [payload]
