@@ -81,6 +81,12 @@ export interface RecordEditorProps {
   together?: Together;
 }
 
+/** A card whose bib has a title: the service names it by its rule, so a title typed here would not stay. */
+const cardTitled = (base: Record<string, unknown> | undefined) => {
+  const bib = base?.bib as { title?: unknown } | undefined;
+  return base?.kind === "document" && !!bib && typeof bib === "object" && !!bib.title;
+};
+
 type Cmd = { key: string; label: string; keys?: string; run: (e: BodyEditorApi) => void };
 
 /** Команды меню по правой кнопке — как в Obsidian: ссылка, «Формат», «Абзац», «Вставить», буфер обмена. */
@@ -525,6 +531,8 @@ export function RecordEditor(p: RecordEditorProps) {
       <textarea
         className="title title--edit"
         rows={1}
+        // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
+        readOnly={cardTitled(p.base)}
         aria-label={t("edit.title")}
         placeholder={t("edit.title_ph")}
         title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
