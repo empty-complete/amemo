@@ -907,7 +907,8 @@
       "conflict": "Not saved: its key belongs to another record",
       "rejected": "Not saved: the service refused it",
       "changed": "Not saved: a newer version exists",
-      "held": "Not saved"
+      "held": "Not saved",
+      "together": "Shared text not saved"
     }
   },
   "quick": {
