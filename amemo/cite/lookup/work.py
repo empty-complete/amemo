@@ -158,6 +158,14 @@ def results(conn, job_id) -> dict:
     return {"job": job, "results": cursor.get("results") or []}
 
 
+def close(conn, job_id) -> dict:
+    """«Убрать» (documents-pages-3): a look up that is not running leaves the bar of «Документы»; its answers stay."""
+    _job(conn, job_id)
+    conn.execute("UPDATE doc_job SET params = coalesce(params, '{}'::jsonb) || '{\"closed\": true}'::jsonb "
+                 "WHERE id = %s AND kind = %s AND state <> 'running'", (_uuid(job_id), KIND))
+    return results(conn, job_id)
+
+
 # --- запись ---
 
 def write(conn, store, atom_id: uuid.UUID, patch: dict, en_patch: dict, *, origin: str, agent: str) -> dict:
@@ -192,7 +200,7 @@ def write(conn, store, atom_id: uuid.UUID, patch: dict, en_patch: dict, *, origi
 
 def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
     """POST /documents/lookup/apply: «Верно» на одной карточке и «Принять» на списке с галочками."""
-    _, cursor = _job(conn, job_id)
+    job, cursor = _job(conn, job_id)
     by_card = {r["card"]: r for r in cursor.get("results") or [] if isinstance(r, dict)}
     chosen: dict[str, dict] = {}
     for pick in picks:
@@ -229,6 +237,8 @@ def apply(conn, store, job_id, picks: list, *, agent: str) -> dict:
         skipped += got["skipped"]
         if got["written"] or got["proposal"]:
             done.append(card)
+    if (job.get("total") or 0) > 1 and not refused:
+        close(conn, job_id)                 # «Принять» on a set: its row leaves the bar (documents-pages-3)
     return {"written": written, "proposals": proposals, "skipped": skipped, "cards": done, "refused": refused}
 
 

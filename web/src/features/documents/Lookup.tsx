@@ -105,6 +105,15 @@ export function Lookup({
       } else onClose();
     },
   });
+  // a set stopped by «Стоп» or a restart goes on from its window (documents-pages-3); what leaves was named at «Искать»
+  const resume = useMutation({
+    mutationFn: async () =>
+      data(await api.POST("/documents/jobs/{id}/continue", { params: { path: { id: job ?? "" } } })),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["lookup", job] });
+      void client.invalidateQueries({ queryKey: ["doc-jobs"] });
+    },
+  });
   const got = results.data;
   const running = got?.job.state === "running";
   const list = got?.results ?? [];
@@ -112,7 +121,7 @@ export function Lookup({
   const toggle = (card: string, candidate: number, on: boolean) =>
     setPicks([...chosen.filter((p) => p.card !== card), ...(on ? [{ card, candidate }] : [])]);
   const lines = plan.data?.recipients ?? [];
-  const failure = search.error ?? plan.error ?? results.error ?? accept.error ?? stop.error;
+  const failure = search.error ?? plan.error ?? results.error ?? accept.error ?? stop.error ?? resume.error;
   const single = one && list.length === 1 ? (list[0] ?? null) : null;
   const first = single?.candidates[0];
   const sureOne = single?.state === "found" && single.candidates.length === 1 && first?.sure === true;
@@ -251,6 +260,17 @@ export function Lookup({
                   <Button size="sm" variant="ghost" isPending={stop.isPending} onPress={() => stop.mutate()}>
                     <Icon name="pause" />
                     {t("docs.jobs.do.stop")}
+                  </Button>
+                )}
+                {got?.job.state === "stopped" && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    isPending={resume.isPending}
+                    onPress={() => resume.mutate()}
+                  >
+                    <Icon name="refresh" />
+                    {t("docs.jobs.do.continue")}
                   </Button>
                 )}
                 <Button

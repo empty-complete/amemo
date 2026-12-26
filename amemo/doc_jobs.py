@@ -114,7 +114,9 @@ def view(conn: psycopg.Connection, limit: int = 5) -> list[dict]:
     «Стоп» и «Продолжить», его счёт — в разделе Zotero."""
     # a list job is shown by its own window «Список», never in the bar of «Документы»
     rows = conn.execute("SELECT id, kind, state, total, done, failed, started_at, stopped_at, finished_at FROM doc_job "
-                        "WHERE kind = ANY(%s) AND kind <> 'list' ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
+                        "WHERE kind = ANY(%s) AND kind <> 'list' "
+                        # a look up put away («Убрать», «Принять» on a set) leaves the bar (documents-pages-3)
+                        "AND NOT (kind = 'lookup' AND coalesce(params->>'closed', '') = 'true') ORDER BY (state IN ('running', 'stopped')) DESC, started_at DESC "
                         "LIMIT %s", (list(STEPS), limit)).fetchall()
     return [_view(r) for r in rows]
 

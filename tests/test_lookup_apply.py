@@ -83,13 +83,14 @@ def test_p5_27_the_requests_of_a_set_match_the_lines(kb, store, docs, net):
     assert [sum(u.startswith(hosts[line["to"]]) for u in net) for line in lines] == [40, 2, 1] and len(net) == 43
 
 
-def test_a_set_with_a_card_that_is_gone_is_written_for_the_other_cards(kb, store, docs, net):
-    """documents-pages-7: «Принять» stopped at the first card that was gone (404 for all), every press again."""
+def _answered_set(kb, store, docs, first=0):
+    """Three cards and a finished look up of them, as the runner leaves it."""
     import uuid
     from datetime import datetime, timezone
     from psycopg.types.json import Jsonb
     from amemo.ids import uuid7
-    ids = cards_(kb, store, docs, *[{"type": "article-journal", "DOI": f"10.1038/nature{i}"} for i in range(3)])
+    ids = cards_(kb, store, docs, *[{"type": "article-journal", "DOI": f"10.1038/nature{first + i}"}
+                                    for i in range(3)])
     found = []
     for i in ids:
         payload = kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (i,)).fetchone()[0]
@@ -99,6 +100,22 @@ def test_a_set_with_a_card_that_is_gone_is_written_for_the_other_cards(kb, store
     kb.execute("INSERT INTO doc_job (id, kind, state, total, done, failed, cursor, params, by, started_at, "
                "finished_at) VALUES (%s, %s, 'done', 3, 3, 0, %s, %s, %s, %s, %s)",
                (job, work.KIND, Jsonb({"i": 3, "results": found}), Jsonb({"cards": ids}), PERSON, now, now))
+    return ids, job
+
+
+def test_documents_pages_3_a_finished_set_leaves_the_bar_only_by_accept_or_put_away(kb, store, docs, net):
+    ids, job = _answered_set(kb, store, docs)
+    assert [j["id"] for j in doc_jobs.view(kb)] == [str(job)]                 # its answers wait in the bar
+    work.apply(kb, store, job, [{"card": i, "candidate": 0} for i in ids], agent=PERSON)
+    assert doc_jobs.view(kb) == []
+    _, other = _answered_set(kb, store, docs, first=10)
+    work.close(kb, other)
+    assert doc_jobs.view(kb) == [] and work.results(kb, other)["results"]    # «Убрать»: the answers stay
+
+
+def test_a_set_with_a_card_that_is_gone_is_written_for_the_other_cards(kb, store, docs, net):
+    """documents-pages-7: «Принять» stopped at the first card that was gone (404 for all), every press again."""
+    ids, job = _answered_set(kb, store, docs)
     kb.execute("UPDATE atom SET status = 'deprecated' WHERE id = %s", (ids[1],))      # removed before «Принять»
     applied = work.apply(kb, store, job, [{"card": i, "candidate": 0} for i in ids], agent=PERSON)
     assert applied["refused"] == [ids[1]] and applied["skipped"] == 1

@@ -853,7 +853,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job */
+        /** «В сети»: {cards} — one line per recipient, no network; {cards, search: true} — the press «Искать» (one card at once, several as a job lookup); {job} — the results of a job; {job, close: true} — «Убрать»: the job leaves the bar (also after «Принять» on a set) */
         post: operations["documentLookup"];
         delete?: never;
         options?: never;
@@ -14086,6 +14086,8 @@ export interface operations {
                     search?: boolean;
                     /** Format: uuid */
                     job?: string;
+                    /** @enum {boolean} */
+                    close?: true;
                 };
             };
         };

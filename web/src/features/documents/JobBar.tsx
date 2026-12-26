@@ -1,8 +1,8 @@
 // Jobs with a count on the page «Документы» (lit-7): «Прочитано 214 из 3 000», «Стоп» and «Продолжить». A folder is
 // read one file at a time by the service; the page asks again each second while a job runs and refreshes the list
 // when it ends. A job a restart interrupted waits stopped until the person continues it. A look up of a set (lit-28)
-// is named by its own count, which opens its window: the answers wait there for «Принять». It is not continued from
-// here, where nothing names what would leave the computer.
+// is named by its own count, which opens its window: the answers wait there for «Принять», also after it ended, until
+// «Убрать». It is not continued from here, where nothing names what would leave the computer: its window does that.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
@@ -41,9 +41,22 @@ export function JobBar() {
       ),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["doc-jobs"] }),
   });
-  const shown = items.filter((j) => j.state === "running" || j.state === "stopped");
+  const away = useMutation({
+    mutationFn: async (job: string) =>
+      data(await api.POST("/documents/lookup", { body: { job, close: true } })),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["doc-jobs"] }),
+  });
+  // a finished look up of a set waits here with its answers until «Принять» or «Убрать» (documents-pages-3); one card
+  // is answered in its own window
+  const answered = items.find(
+    (j) => j.kind === "lookup" && (j.state === "done" || j.state === "failed") && (j.total ?? 0) > 1,
+  );
+  const shown = [
+    ...items.filter((j) => j.state === "running" || j.state === "stopped"),
+    ...(answered ? [answered] : []),
+  ];
   // the last finished job that could not read some files says how many, until the next job
-  const last = items.find((j) => j.state !== "running" && j.state !== "stopped");
+  const last = items.find((j) => j.kind !== "lookup" && j.state !== "running" && j.state !== "stopped");
   const missed = last && last.failed > 0 ? last : undefined;
   if (!shown.length && !missed && !act.error && !opened) return null;
   const n = (v: number) => v.toLocaleString(i18n.language);
@@ -59,7 +72,12 @@ export function JobBar() {
           ) : (
             <span>{t("docs.jobs.read", { done: n(j.done + j.failed), total: n(j.total ?? 0) })}</span>
           )}
-          {j.kind === "lookup" && j.state === "stopped" ? null : j.state === "running" ? (
+          {j.kind === "lookup" && j.state !== "running" ? (
+            <Button size="sm" variant="ghost" isPending={away.isPending} onPress={() => away.mutate(j.id)}>
+              <Icon name="cross" />
+              {t("docs.do.remove")}
+            </Button>
+          ) : j.state === "running" ? (
             <Button size="sm" variant="ghost" onPress={() => act.mutate({ id: j.id, to: "stop" })}>
               <Icon name="pause" />
               {t("docs.jobs.do.stop")}
@@ -77,7 +95,9 @@ export function JobBar() {
           <span>{t("docs.jobs.failed", { count: missed.failed })}</span>
         </div>
       )}
-      {act.error && <p role="alert">{errorText(act.error, t("chat.offline"))}</p>}
+      {(act.error ?? away.error) && (
+        <p role="alert">{errorText(act.error ?? away.error, t("chat.offline"))}</p>
+      )}
       {opened && <Lookup cards={[]} job={opened} onClose={() => setOpened(null)} />}
     </div>
   );
