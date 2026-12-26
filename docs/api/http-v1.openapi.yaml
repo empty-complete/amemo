@@ -8937,6 +8937,7 @@ components:
               want: { type: boolean }
               result: { type: [string, "null"], description: "The last word of the server: kept, same, seen, old, wait, other, removed, later, bad; null — waiting for connection" }
               older: { type: boolean, description: "The server has no business cards (no feature people): «older server»" }
+              crystal_id: { type: [string, "null"], format: uuid, description: "The crystal of this connection" }
         name_changed: { type: boolean }
         before:
           type: array
@@ -9264,6 +9265,7 @@ components:
       type: object
       required: [url, crystal, role, label, device, expires_at, name, connected, detached]
       properties:
+        people: { type: boolean, description: "The server keeps business cards: «Show business card» in the connect dialog" }
         url: { type: string, description: "The address as it will be stored: https://host[:port]" }
         crystal:
           type: object

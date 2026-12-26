@@ -8347,6 +8347,11 @@ export interface components {
                 result: string | null;
                 /** @description The server has no business cards (no feature people): «older server» */
                 older?: boolean;
+                /**
+                 * Format: uuid
+                 * @description The crystal of this connection
+                 */
+                crystal_id?: string | null;
             }[];
             name_changed: boolean;
             /** @description Own former ids this base knows (replaced, barred), not answered «No»: «You were: Anna · K7QF» */
@@ -8689,6 +8694,8 @@ export interface components {
             };
         };
         RemotePreview: {
+            /** @description The server keeps business cards: «Show business card» in the connect dialog */
+            people?: boolean;
             /** @description The address as it will be stored: https://host[:port] */
             url: string;
             crystal: {

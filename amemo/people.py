@@ -713,12 +713,13 @@ def _clouds(conn) -> list[dict]:
     """Облачные кристаллы этой базы и где стоит своя визитка: [{remote, crystal, want, result}]."""
     kid = _own_id(conn)
     rows = conn.execute(
-        "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), t.result FROM remote r "
+        "SELECT r.id, coalesce(r.crystal_name, r.name), coalesce(t.want, false), t.result, r.crystal FROM remote r "
         "LEFT JOIN people_there t ON t.remote = r.id AND t.id = %s ORDER BY 2", (kid or "",)).fetchall()
     from . import people_net
     has = people_net.servers_with_cards(conn)
     return [{"remote": str(rid), "crystal": name, "want": want, "result": result,
-             "older": has.get(str(rid)) is False} for rid, name, want, result in rows]
+             "older": has.get(str(rid)) is False, "crystal_id": str(cid) if cid else None}
+            for rid, name, want, result, cid in rows]
 
 
 def mine(conn: psycopg.Connection, uid: str, name: str | None) -> dict:
