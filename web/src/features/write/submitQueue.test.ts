@@ -77,7 +77,7 @@ test("an action without onIssues that fails leaves a line with the reason (audit
     revert: () => Promise.resolve(),
   });
   await vi.waitFor(() => expect(failures.result.current).toHaveLength(1));
-  expect(failures.result.current[0]?.text).toBe("Не вышло: Нет связи с сервером");
+  expect(failures.result.current[0]?.text).toBe("Нет связи с сервером");
 });
 
 test("a caller's onIssues still gets the refusal, and no line is added", async () => {

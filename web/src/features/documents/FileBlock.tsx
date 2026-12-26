@@ -36,6 +36,7 @@ type ObjectView = components["schemas"]["ObjectView"];
 
 /** States of a file that is not on this computer: the card offers the work's link instead. */
 const AWAY = new Set(["not_here", "no_file", "not_found", "in_cloud"]);
+const GONE = new Set(["no_file", "not_found"]);
 
 export function FileBlock({
   o,
@@ -134,12 +135,14 @@ export function FileBlock({
       {o.cloud && <CloudFile o={o} owner={owner} />}
       <div className="file-block__do">
         {/* a file of a cloud crystal that is not here opens by «Открыть» of CloudFile: it brings the bytes first */}
-        {o.cloud && last.state === "in_cloud" && !o.cloud.cached ? null : app ? (
+        {/* a file that is not found has nothing to open */}
+        {(o.cloud && last.state === "in_cloud" && !o.cloud.cached) ||
+        GONE.has(last.state ?? "") ? null : app ? (
           <Button size="sm" variant="secondary" onPress={() => open.mutate(last.n)}>
             {t("docs.file.do.open")}
           </Button>
         ) : (
-          <FileLink href={contentUrl(o.id, last.n)} target="_blank" rel="noreferrer">
+          <FileLink className="navlink" href={contentUrl(o.id, last.n)} target="_blank" rel="noreferrer">
             {t("docs.file.do.open")}
           </FileLink>
         )}

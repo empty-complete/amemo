@@ -486,6 +486,17 @@
       "depends_on": "depends on",
       "merged_into": "merged into"
     },
+    "rel_in": {
+      "about": "mentioned in",
+      "derived_from": "basis for",
+      "part_of": "made of",
+      "depends_on": "affects",
+      "refines": "refined by",
+      "supersedes": "superseded by",
+      "example_of": "has example",
+      "answers": "answer",
+      "merged_into": "took in"
+    },
     "foot": "version {{revision}}",
     "source_view": "Record source",
     "agent_view": "The record as AI receives it",
@@ -533,7 +544,7 @@
     "open_file": "Open file",
     "show_in_folder": "Show in folder",
     "quote_missing": "Could not find the quote on the page",
-    "no_preview": "No preview for this file. Open it instead.",
+    "no_preview": "No preview",
     "which": "Source {{n}}",
     "none": "This record has no sources.",
     "loading_pdf": "Opening the page",
@@ -774,7 +785,7 @@
     "saved": "Saved: {{what}}",
     "undo": "Undo",
     "close": "Close",
-    "failed": "Did not work: {{why}}"
+    "failed": "{{why}}"
   },
   "edit": {
     "remove": "Remove {{what}}",
@@ -789,6 +800,7 @@
     "object_unconfirmed": "Creation not confirmed. Look for the object in the list.",
     "add_record": "+ Record",
     "add_tag": "+ Tag",
+    "add_code": "+ Code",
     "add_prop": "Property",
     "prop_name": "Property name",
     "quantity": "Quantity",
@@ -935,7 +947,7 @@
     "send_public": "Save without private text",
     "public_saved": "The public part is in the crystal; the original in drafts.",
     "device_saving": "Saving…",
-    "device_saved": "Saved on device",
+    "device_saved": "Saved",
     "device_failed": "Not saved on this device. The text stays in the editor.",
     "retry_device": "Retry saving on this device",
     "hint": "@ {{kind}}, # tag, [[ link to a note"
@@ -1008,8 +1020,8 @@
   },
   "kinds": {
     "title": "My kinds",
-    "intro": "Changes are turned on in “Crystal ontology”.",
     "to_crystal": "Add to a crystal",
+    "none": "No own kinds",
     "new": "Kind",
     "records_one": "{{count}} record",
     "records_few": "{{count}} records",
@@ -2082,8 +2094,7 @@
   },
   "kind": {
     "title": "Kind",
-    "pinned": "pinned by you — AI leaves it",
-    "open": "AI may suggest another kind after review",
+    "pinned": "pinned",
     "change": "Change kind…",
     "pin": "Pin this kind",
     "unpin": "Let AI suggest",
@@ -2405,7 +2416,6 @@
     "find": "Find a record of the same kind",
     "none": "No records of the same kind found.",
     "keep": "Keep",
-    "other_superseded": "“{{label}}” becomes superseded.",
     "name": "Name",
     "aliases": "Other names, one per line",
     "text": "Description",

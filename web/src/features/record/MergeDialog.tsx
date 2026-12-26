@@ -18,6 +18,7 @@ import {
 } from "../../api/queries/duplicates";
 import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
+import { FirstLine } from "./FirstLine";
 import "../write/write.css";
 import "./merge.css";
 
@@ -214,12 +215,12 @@ export function MergeDialog({
                         </span>
                         <When ref_={ref} />
                         {isSelected && <Icon name="check" />}
+                        <FirstLine recordRef={ref} className="merge__line" />
                       </>
                     )}
                   </Radio>
                 ))}
               </RadioGroup>
-              <p className="muted">{t("merge.other_superseded", { label: names[retired] })}</p>
               {preview.isError && <p className="fielderr">{errorText(preview.error, t("region.offline"))}</p>}
               <label className="merge__field">
                 <span className="merge__lbl">{t("merge.name")}</span>

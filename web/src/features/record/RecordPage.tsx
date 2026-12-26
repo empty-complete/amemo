@@ -144,7 +144,8 @@ const WHOLE_RECORD = 4000;
 function Crumbs({ view }: { view: View }) {
   const { t } = useTranslation();
   const chain = [...(view.ancestors ?? []), ...(view.about ?? []).slice(0, 1)];
-  if (!chain.length) return <span />;
+  // the empty place keeps its width, so the status and the buttons stay at the right edge
+  if (!chain.length) return <span className="crumbs" />;
   return (
     <nav className="crumbs" aria-label={t("record.about")}>
       {chain.map((c, i) => (

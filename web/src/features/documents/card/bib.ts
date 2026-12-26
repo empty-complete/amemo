@@ -204,7 +204,11 @@ export function referenceText(bib: Bib): string {
     [plainText(bib.publisher), yearOf(bib)].filter(Boolean).join(", "),
     plainText(bib.page),
   ];
-  return parts.filter(Boolean).join(". ");
+  // a part that ends with its own full stop (an initial: «Smith A.») does not get a second one
+  return parts
+    .map((p) => p.trim().replace(/\.+$/, ""))
+    .filter(Boolean)
+    .join(". ");
 }
 
 /** The address that opens the work in a browser: the DOI at doi.org, else an http(s) address of the card. */

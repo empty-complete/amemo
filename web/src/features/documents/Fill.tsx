@@ -57,7 +57,7 @@ export function Fill({ cards, onClose }: { cards: string[]; onClose: () => void 
               isPending={ask.isPending}
               onPress={() => ask.mutate()}
             >
-              <Icon name="agent" />
+              <Icon name="chat" />
               {t("docs.fill.do.ask")}
             </Button>
           </div>

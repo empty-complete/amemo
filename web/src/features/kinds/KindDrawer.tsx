@@ -349,12 +349,7 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
     <>
       {!d ? (
         <div className="drawer__body">
-          <p className="muted">
-            {t("kinds.intro")}{" "}
-            <Button size="sm" variant="ghost" onPress={() => settingsWindow.open(ONTOLOGY_LIBRARY)}>
-              {t("kinds.to_crystal")}
-            </Button>
-          </p>
+          {mine.length === 0 && <p className="muted">{t("kinds.none")}</p>}
           <ul className="kinds">
             {mine.map((x) => (
               <li key={x.code}>
@@ -367,10 +362,15 @@ export function KindDrawer({ page = false }: { page?: boolean } = {}) {
               </li>
             ))}
           </ul>
-          <Button className="pillbtn" onPress={startNew}>
-            <Icon name="plus" />
-            {t("kinds.new")}
-          </Button>
+          <div className="kinds__acts">
+            <Button className="pillbtn" onPress={startNew}>
+              <Icon name="plus" />
+              {t("kinds.new")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => settingsWindow.open(ONTOLOGY_LIBRARY)}>
+              {t("kinds.to_crystal")}
+            </Button>
+          </div>
         </div>
       ) : (
         <div className="drawer__body">

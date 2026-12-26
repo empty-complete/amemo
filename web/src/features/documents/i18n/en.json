@@ -301,7 +301,7 @@
         "confirm": "Remove"
       },
       "will": "{{count}} will be removed.",
-      "nowhere": "{{count}} exist nowhere else.",
+      "nowhere": "{{count}} will stay.",
       "drives": "They stay on drives: {{drives}}."
     },
     "backup": {
