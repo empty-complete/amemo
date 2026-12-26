@@ -1580,6 +1580,7 @@
     },
     "code": {
       "key_needed": "The private key is needed.",
+      "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",

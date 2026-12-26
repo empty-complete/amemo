@@ -77,3 +77,17 @@ export async function showCard(opener?: KeyOpener) {
 export async function removeCard() {
   return data(await api.POST("/people/me/remove"));
 }
+
+// net-13: «Передавать», «Получать», «Очистить»; «Это не я»; «Нет» у «Раньше вы были».
+export async function peopleSettings(body: { pass?: boolean; get?: boolean }) {
+  return data(await api.PUT("/people/settings", { body }));
+}
+export async function clearNotMet() {
+  return data(await api.POST("/people/clear"));
+}
+export async function denyClaims(opener?: KeyOpener) {
+  return data(await api.POST("/people/me/deny", { body: opener ? { opener } : {} }));
+}
+export async function notBefore(id: string) {
+  done(await api.DELETE("/people/me/before", { body: { id } }));
+}

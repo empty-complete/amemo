@@ -230,8 +230,8 @@ def test_the_exchange_reads_cards_only_from_a_server_with_people_and_keeps_them(
     assert kb.execute("SELECT people_after FROM remote WHERE id = %s", (rid,)).fetchone()[0] == 7
     people_net.exchange(kb, remote, server, {**old, "features": ["keys", "people"]})
     assert len(server.calls) == 1                                   # список не вырос: читать нечего
-    row = next(r for r in people.listing(kb, None)["met"] if r["who"] == anna.id)
-    assert row["met"] == [{"crystal": "Лаборатория", "host": None}]
+    listed = people.listing(kb, None)                               # её id здесь никому не принадлежит
+    assert [r["who"] for r in listed["not_met"]] == [anna.id] and listed["not_met_count"] == 1
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"
     kb.execute("DELETE FROM remote WHERE id = %s", (rid,))
     assert people.person(kb, anna.id, None)["card"]["about"] == "anna.example.org"
