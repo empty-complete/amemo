@@ -188,7 +188,7 @@ class _Writer:
         self.remember = False
 
     def ask(self) -> Grant:
-        self.grant = client.authorize(base=self.base)
+        self.grant = client.authorize(server_id=self.server_id, base=self.base)
         self.used = False
         self.remember = self.grant.remember
         return self.grant

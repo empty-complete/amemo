@@ -310,13 +310,13 @@ class Grant:
 
 
 def _post(path: str, body: bytes, *, base: str, content_type: str, headers: dict | None = None,
-          server_id: str | None = None, url: str | None = None) -> _Answer:
+          server_id: str | None = None, url: str | None = None, timeout: float = TIMEOUT) -> _Answer:
     target = url or _url(base, path, None)
     request = urllib.request.Request(target, data=body, method="POST", headers={
         "Host": HOST, "User-Agent": USER_AGENT, "Accept": "application/json", "Zotero-API-Version": API_VERSION,
         "Content-Type": content_type, **(headers or {})})
     try:
-        response = _OPENER.open(request, timeout=TIMEOUT)
+        response = _OPENER.open(request, timeout=timeout)
     except urllib.error.URLError as e:
         raise ZoteroError("closed", f"Zotero is closed ({type(e.reason).__name__})") from None
     except (http.client.HTTPException, OSError) as e:
@@ -345,11 +345,16 @@ def _post(path: str, body: bytes, *, base: str, content_type: str, headers: dict
     return answer
 
 
-def authorize(*, base: str = ZOTERO_URL) -> Grant:
-    """Окно разрешения Zotero (POST /api/local/authorize). Человек отказал — WriteError denied; нет адреса (Zotero
-    старше 10.0.6) — update; больше пяти окон за минуту — wait."""
+WINDOW = 300.0      # секунд ждать ответа окна разрешения: ответ приходит только после нажатия человека
+
+
+def authorize(*, server_id: str, base: str = ZOTERO_URL) -> Grant:
+    """Окно разрешения Zotero (POST /api/local/authorize, документация местного API: тело с appName и заголовок
+    Zotero-Server-ID, без него 428). Ответ ждёт нажатия человека, поэтому срок — WINDOW, а не обычный. Человек
+    отказал — WriteError denied; нет адреса (Zotero старше 10.0.6) — update; больше пяти окон за минуту — wait."""
     try:
-        answer = _post("local/authorize", b"{}", base=base, content_type="application/json")
+        answer = _post("local/authorize", json.dumps({"appName": "amemo"}).encode(), base=base,
+                       content_type="application/json", headers={"Zotero-Server-ID": server_id}, timeout=WINDOW)
     except WriteError as e:
         if e.kind == "key":
             raise WriteError("denied", "the person refused in Zotero", status=403) from None

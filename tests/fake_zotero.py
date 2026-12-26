@@ -500,6 +500,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             return self._upload_bytes(request)
         rest = request.path[len("/api/"):] if request.path.startswith("/api/") else None
         if rest == "local/authorize":
+            # документация: тело с appName и заголовок Zotero-Server-ID; без заголовка — 428
+            if "zotero-server-id" not in request.headers:
+                return self._send(428, "Zotero-Server-ID required")
+            try:
+                app = json.loads(request.body or b"{}").get("appName")
+            except (ValueError, AttributeError):
+                app = None
+            if not isinstance(app, str) or not app:
+                return self._send(400, "appName required")
             return self._authorize()
         library, rest = self._library(rest or "")
         if library is None:

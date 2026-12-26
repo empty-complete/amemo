@@ -48,6 +48,18 @@ def test_p2_4_only_send_writes_to_zotero_and_never_with_put_patch_or_delete():
     assert callers == {"amemo/zotero/send.py"}
 
 
+def test_the_window_of_permission_is_asked_as_documented_and_waited_for(tmp_path):
+    """together-send-7: the request had an empty body, no Zotero-Server-ID and the common 10 seconds, though its
+    answer comes only after the person presses in Zotero's window."""
+    with fake_zotero.serve(tmp_path) as zotero, zotero.sending():
+        grant = client.authorize(server_id=zotero.server_id, base=zotero.base)
+        assert len(grant.key) == 32
+        asked = zotero.seen("POST", "/api/local/authorize")[-1]
+        assert asked.headers["zotero-server-id"] == zotero.server_id
+        assert b'"appName"' in asked.body
+    assert client.WINDOW >= 120
+
+
 def test_zotero_10_0_5_is_too_old_to_send():
     assert not send._version_ok("10.0.5") and send._version_ok("10.0.6") and send._version_ok("11.0")
     assert not send._version_ok(None)
