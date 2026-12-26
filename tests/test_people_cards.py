@@ -255,6 +255,41 @@ class _Server:
         return _Answer(200, {"results": ["kept"]})
 
 
+class _Refusing:
+    """Сервер, который на PUT отвечает словом word, а DELETE /people/cards/me — status."""
+
+    def __init__(self, word, status=204):
+        self.word, self.status, self.calls = word, status, []
+
+    def request(self, method, path, json_body=None):
+        self.calls.append((method, path))
+        if method == "PUT":
+            return _Answer(200, {"results": [self.word]})
+        return _Answer(self.status, {})
+
+
+def test_a_revocation_the_server_did_not_take_goes_by_the_token_and_waits_until_it_does(kb):
+    """signatures-4: «Убрать» дал ответ later (десятая версия дня) — визитку убирает DELETE /people/cards/me; строка
+    уходит только после 200/204/404, иначе остаётся для следующего обмена."""
+    from amemo import ids, people_net
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')",
+               (uuid.uuid4(), ID))
+    today = date.today()
+    env = people.sign_own(PAIR, ID, gone=True, n=people.next_n(today, None), today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'remove')",
+               (remote.id, ID))
+    broken = _Refusing("later", status=503)
+    assert people_net._send_own(kb, remote, broken) == 0
+    assert broken.calls[-1] == ("DELETE", "/api/v1/people/cards/me")
+    assert kb.execute("SELECT result FROM people_there WHERE id = %s", (ID,)).fetchone() == ("remove",)
+    assert people_net._send_own(kb, remote, _Refusing("later")) == 1
+    assert kb.execute("SELECT count(*) FROM people_there WHERE id = %s", (ID,)).fetchone()[0] == 0
+
+
 def test_the_exchange_reads_cards_only_from_a_server_with_people_and_keeps_them(kb, monkeypatch):
     """Без отметки people — ни одного запроса; с ней — список читается после people_after, визитка проверена и
     лежит дома, у «Людей» строка с кристаллом и «О себе»; сервер ушёл — визитка осталась; список с начала (журнал
