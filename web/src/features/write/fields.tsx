@@ -39,7 +39,7 @@ const ICON: Record<FormField["type"], IconName> = {
 };
 
 /** Ссылки на объекты или записи: плашки с крестиком и поле с подсказками (React Aria ComboBox). */
-function RefField({
+export function RefField({
   f,
   value,
   labels,
@@ -108,7 +108,8 @@ function RefField({
         selectedKey={null}
         menuTrigger={restoreFocus ? "input" : "focus"}
         allowsCustomValue
-        allowsEmptyCollection
+        // an empty list stays open only for a typed query: after a pick it closes and leaves the page to a reader
+        allowsEmptyCollection={!!text.trim()}
         onSelectionChange={(k) => {
           if (k === "create") {
             setNewName(text.trim());

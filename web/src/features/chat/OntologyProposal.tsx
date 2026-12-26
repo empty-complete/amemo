@@ -1,0 +1,59 @@
+// The answer of /ontology in plain words: the ontologist's schema in the wizard's preview. Nothing changes in the
+// crystal until the person presses «Применить» here; an answer that is not a schema is one short line.
+import { Button } from "@heroui/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { errorText } from "../../api/errors";
+import { ontology, type Preview } from "../../api/queries/ontology";
+import { OntologyImpact } from "../crystals/OntologyImpact";
+
+export type OntologyAnswer = { crystal: string; invalid?: true; preview?: Preview };
+
+export function OntologyProposal({ answer }: { answer: OntologyAnswer }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const [error, setError] = useState("");
+  if (answer.invalid || !answer.preview) return <p role="status">{t("dialogue.ontology_invalid")}</p>;
+  const preview = answer.preview;
+  const apply = async () => {
+    if (!preview.preview) return;
+    setState("busy");
+    setError("");
+    try {
+      const applied = await ontology.apply(answer.crystal, preview.preview);
+      for (const key of [
+        "ontology",
+        "crystals",
+        "templates",
+        "vocab",
+        "records",
+        "record",
+        "graph",
+        "search",
+      ])
+        await qc.invalidateQueries({ queryKey: [key] });
+      setState("done");
+      if (applied.materialized === false) setError(t("ontology.disk"));
+    } catch (e) {
+      setState("idle");
+      setError(errorText(e, t("chat.offline")));
+    }
+  };
+  return (
+    <section className="cat-ontology" aria-label={t("ontology.title")}>
+      <OntologyImpact preview={preview} />
+      {state === "done" ? (
+        <p role="status">{t("dialogue.ontology_applied")}</p>
+      ) : (
+        preview.preview && (
+          <Button size="sm" isDisabled={state === "busy"} onPress={() => void apply()}>
+            {t("dialogue.ontology_apply")}
+          </Button>
+        )
+      )}
+      {error && <p role="alert">{error}</p>}
+    </section>
+  );
+}

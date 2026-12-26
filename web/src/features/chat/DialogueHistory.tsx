@@ -14,6 +14,7 @@ import { BrowserPanel, type Citation } from "./BrowserPanel";
 import { launchContext, type Source } from "./context";
 import type { DialogueJob } from "./DialogueComposer";
 import { codeWord, messageTitle, stateText } from "./jobState";
+import { type OntologyAnswer, OntologyProposal } from "./OntologyProposal";
 import { ResearchOffer } from "./ResearchOffer";
 import { ResourceDecision, stepName } from "./ResourceDecision";
 import { RevisionReport } from "./RevisionReport";
@@ -224,8 +225,16 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
   );
   const last =
     reviewed ??
-    job.steps.find((s) => s.state === "completed" && (s.role === "dialectician" || s.step === "specialist"));
+    job.steps.find(
+      (s) =>
+        s.state === "completed" &&
+        (s.role === "dialectician" || s.step === "specialist" || s.step === "ontologist"),
+    );
   const result = last?.result as { findings?: Finding[]; sources?: Source[] } | undefined;
+  // /ontology in plain words: the ontologist's proposal in the wizard's preview
+  const proposal = job.steps.find((s) => s.step === "ontologist" && s.state === "completed")?.result as
+    | OntologyAnswer
+    | undefined;
   const cited = result?.findings?.some((f) => f.citations?.length);
   return (
     <>
@@ -277,6 +286,7 @@ export function Result({ job, thread, refresh }: { job: DialogueJob; thread: str
               items={(s.result as { bibliography?: Citation[] })?.bibliography ?? []}
             />
           ))}
+      {proposal && <OntologyProposal answer={proposal} />}
       {result?.sources && <Sources items={result.sources} />}
       {result?.findings?.map((item, i) => (
         <FindingCard
