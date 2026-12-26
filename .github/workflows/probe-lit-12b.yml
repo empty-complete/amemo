@@ -1,0 +1,36 @@
+name: probe-lit-12b
+# temporary: runs only the test files of lit-5, lit-12a and lit-12b on the branch probe/lit-12b; the branch is deleted afterwards
+on:
+  push:
+    branches: [probe/lit-12b]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      AMEMO_TEST_DSNS: postgresql://test:test@localhost:5433/test
+    defaults:
+      run:
+        shell: bash
+    services:
+      db-test:
+        image: pgvector/pgvector:0.8.1-pg18
+        env: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U test -d test"
+          --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: PostgreSQL 18 client for the backup tests
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq postgresql-client-18
+          echo "AMEMO_PG_BIN=/usr/lib/postgresql/18/bin" >> "$GITHUB_ENV"
+      - run: pip install -e ".[dev]"
+      - run: pytest -q -p no:cacheprovider -rfE tests/test_cards.py tests/test_cards_rebuild.py tests/test_card_schema.py tests/test_no_file.py tests/test_db.py tests/test_sync_tables.py tests/test_check_level2.py tests/test_check_level4.py tests/test_merges.py tests/test_versions_merge.py tests/test_packs.py tests/test_ontology_core.py tests/test_pack_upgrade.py tests/test_v1_schema.py tests/test_v1_generated.py tests/test_service_lib.py tests/test_literature_road.py tests/test_service_write.py tests/test_bundle_export.py tests/test_sync_server.py
