@@ -35,5 +35,5 @@ test("a refused file is named and the files after it are still sent", async () =
   expect(sent).toEqual(["а.pdf", "скан.pdf", "б.pdf"]);
   expect(got.added).toBe(2);
   expect(got.refused.map((r) => r.name)).toEqual(["скан.pdf"]);
-  expect((got.refused[0].error as ApiError).code).toBe("document_too_large");
+  expect((got.refused[0]?.error as ApiError).code).toBe("document_too_large");
 });
