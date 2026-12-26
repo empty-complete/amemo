@@ -3733,7 +3733,12 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
                 "SELECT DISTINCT p.crystal FROM version_pair p WHERE p.mine = %s AND p.crystal <> %s "
                 "AND p.cloud IS NOT NULL AND p.different IS NULL", (a, remote.crystal)) if c in names]
             if family.marks_for(conn, a, remote.crystal):
-                out["same"] = sorted(also)
+                # the own mark of a record that lay in another cloud crystal names that crystal too
+                also += [names[c] for (c,) in conn.execute(
+                    f"SELECT DISTINCT cr.id FROM crystal_log l JOIN crystal cr ON cr.id IN (l.crystal, l.source) "
+                    f"WHERE l.atom_id = %s AND cr.id <> %s AND {family.store.CLOUD_CRYSTAL}", (a, remote.crystal))
+                    if c in names]
+                out["same"] = sorted(set(also))
         if refers:
             out["refers"] = [f"atm:{t}" for t in sorted(targets(a), key=str)]
         return out
