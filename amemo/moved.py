@@ -127,11 +127,9 @@ def recheck(conn: psycopg.Connection, store: ObjectStore, digest: str, *, agent:
     from .check.report import Report
 
     checked, revisions = 0, set()
-    for t in ("atom", "entity"):
-        kind_col = "kind" if t == "atom" else "entity_class"
-        crystal_col = "x.crystal" if t == "atom" else "NULL::uuid"         # an entity belongs to no crystal
+    for t in ("atom",):                 # entities became records in 0029: their tables and columns are gone
         rows = conn.execute(
-            f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.{kind_col}, {crystal_col} "
+            f"SELECT s.{t}_revision_id, s.position, r.payload -> 'sources' -> s.position, x.kind, x.crystal "
             f"FROM source s JOIN {t}_revision r ON r.id = s.{t}_revision_id JOIN {t} x ON x.id = r.{t}_id "
             "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
             "WHERE v.digest = %s AND s.verdict IS DISTINCT FROM 'ok' ORDER BY 1, 2", (digest,)).fetchall()
