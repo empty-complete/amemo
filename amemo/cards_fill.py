@@ -349,3 +349,92 @@ def second_file(conn, store, card, object_id: str, version: int | None = None, *
     if result.state != "approved":
         raise Refused("card_rejected", 422)
     return True
+
+
+# --- «Каталист» (5.6, lit-20): по нажатию «Спросить» первые страницы уходят модели ---
+
+ASK = ("Read the pages of one document below (its first two pages and its last page) and return only one JSON object "
+       "with the CSL-JSON fields printed there: type, title, author and editor as lists of {\"family\", \"given\"}, "
+       "issued as {\"date-parts\": [[year]]}, container-title, publisher, publisher-place, volume, issue, page, "
+       "number, DOI, ISBN. Leave out every field these pages do not show; invent nothing.")
+ASK_CARDS = 40                  # карточек одного нажатия: столько называет строка «Первые страницы 40 файлов…»
+FILL = "fill"
+
+
+def _asked(reply: str) -> dict:
+    """Ответ модели → поля bib: только переменные CSL, очищенные как ответ сети; type — только названный."""
+    from .cite import lookup
+    text = (reply or "").strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        raw = json.loads(text[text.find("{"):text.rfind("}") + 1]) if "{" in text else None
+    except ValueError:
+        raw = None
+    if not isinstance(raw, dict):
+        return {}
+    fields = lookup.clean(raw)
+    if not str(raw.get("type") or "").strip():
+        fields.pop("type", None)
+    return fields
+
+
+def ask(conn, store, atom_id, *, agent: str, generate) -> dict:
+    """«Спросить» (5.6; П11.5): модели уходит текст только первой, второй и последней страницы собственного файла
+    карточки, и только из этого вызова. generate(prompt) -> текст ответа. Пустые поля пишутся с происхождением agent,
+    остальное — предложение agent; поле человека не меняется никогда. Ответ: {"written": [поля], "proposal": id}."""
+    from . import card_proposals
+    atom_id = uuid.UUID(str(atom_id))
+    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom_id,)).fetchone()
+    if row is None or not cards.is_card(row[0].get("kind"), row[0]):
+        raise Refused("not_found", 404)
+    first, second, last, _xmp, _title = _pages(conn, store, row[0], None)
+    pages = [p for p in (first, second, last) if p.strip()]
+    if not pages:
+        return {"written": [], "proposal": None}
+    fields = _asked(generate(ASK + "\n\n" + json.dumps({"pages": pages}, ensure_ascii=False)))
+    bib = row[0].get("bib") or {}
+    empty = {k: v for k, v in fields.items() if bib.get(k) in (None, "", [])}
+    rest = {k: {"value": v} for k, v in fields.items() if k not in empty and bib.get(k) != v}
+    got = card_proposals.machine(conn, store, atom_id, empty, "agent", agent=agent) if empty \
+        else {"written": [], "proposal": None}
+    if rest:
+        with conn.transaction():
+            pid = card_proposals.offer(conn, atom_id, rest, "agent")
+        got["proposal"] = got["proposal"] or (str(pid) if pid else None)
+    return got
+
+
+def model(conn):
+    """generate(prompt) Каталиста, которого человек подключил в настройках (связующий); не подключён — отказ."""
+    import os
+
+    from .agents import accounts, chat
+    from .maintenance import runs
+    env = os.environ
+    keeper = next((a for a in chat._agents(conn, env, runs.state(conn)) if a["slot"] == "linker" and a["connected"]),
+                  None)
+    if keeper is None or not keeper.get("available"):
+        raise Refused("agent_not_connected", 409)
+    effective = accounts.effective(conn, env)
+    return lambda prompt: chat.completion(keeper["client"], keeper["model"], prompt, effective)
+
+
+def ask_step(conn, ctx, params: dict, cursor):
+    """Шаг работы fill: одна карточка за шаг; сбой одной карточки — шаг неудачный, работа идёт дальше."""
+    ids = params.get("cards") or []
+    i = cursor if isinstance(cursor, int) else 0
+    if i >= len(ids):
+        return i, None
+    try:
+        ask(conn, ctx.store, ids[i], agent=params["by"], generate=model(conn))
+    except Exception:                               # noqa: BLE001 — одна карточка не валит работу
+        log.info("a card was not filled by the Catalyst", exc_info=True)
+        return i + 1, False
+    return i + 1, True
+
+
+def _register() -> None:
+    from . import doc_jobs
+    doc_jobs.register(FILL, ask_step)
+
+
+_register()
