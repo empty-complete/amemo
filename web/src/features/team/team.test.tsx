@@ -92,7 +92,8 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
   ["history_changed", { state: "history_changed" }, /Подключитесь по новому приглашению/],
   ["format_newer", { state: "format_newer" }, /Обновите amemo/],
   ["conflict", { state: "conflict", error: "the base differs" }, /не подошёл\. Обмен повторится сам/],
-  ["detached", { state: "detached", sync: false }, /подключите кристалл снова/],
+  // the log-in by key (net-10): two words and the button «Подключить»
+  ["detached", { state: "detached", sync: false }, /Не подключён.*Подключить/],
   ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите схему сервера/],
   ["off", { sync: false, state: null }, /Кратко\./],
 ];

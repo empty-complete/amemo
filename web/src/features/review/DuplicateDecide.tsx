@@ -4,7 +4,7 @@ import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { markDistinct, refreshAfterMerge } from "../../api/queries/duplicates";
 import { Icon } from "../../ui/icons";
@@ -25,6 +25,8 @@ export function DuplicateDecide({
   const qc = useQueryClient();
   const v = useQuery(q.reviewItem(itemId));
   const [merging, setMerging] = useState(false);
+  // «Другая редакция» refused because the cards hold other values: the same choice window, the choice goes along
+  const [choosing, setChoosing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pair = v.data?.pair;
   const record = v.data?.record;
@@ -37,20 +39,25 @@ export function DuplicateDecide({
     !!record &&
     ["standard", "legislation"].includes(bibType(record.payload) ?? "") &&
     bibType(record.payload) === bibType(pair.other.payload);
-  const different = async (answer?: "edition") => {
+  const send = async (answer?: "edition", choices?: Record<string, "survivor" | "retired">) => {
     if (!pair || !record) return;
+    await markDistinct({
+      a: pair.other.ref,
+      b: record.ref,
+      review_item: itemId,
+      ...(answer ? { answer } : {}),
+      ...(choices ? { choices } : {}),
+    });
+    refreshAfterMerge(qc);
+    onDone(answer ? t("docs.pair.edition_done") : t("dup.done_different"));
+  };
+  const different = async (answer?: "edition") => {
     setError(null);
     try {
-      await markDistinct({
-        a: pair.other.ref,
-        b: record.ref,
-        review_item: itemId,
-        ...(answer ? { answer } : {}),
-      });
-      refreshAfterMerge(qc);
-      onDone(answer ? t("docs.pair.edition_done") : t("dup.done_different"));
+      await send(answer);
     } catch (e) {
-      setError(errorText(e, t("region.offline")));
+      if (answer && e instanceof ApiError && e.code === "merge_choice_required") setChoosing(true);
+      else setError(errorText(e, t("region.offline")));
     }
   };
   return (
@@ -102,6 +109,15 @@ export function DuplicateDecide({
           reviewItem={itemId}
           onClose={() => setMerging(false)}
           onMerged={() => onDone(t("dup.done_merged"))}
+        />
+      )}
+      {choosing && pair && record && (
+        <MergeDialog
+          current={{ ref: record.ref, label: name(record.payload, record.ref) }}
+          other={{ ref: pair.other.ref, label: name(pair.other.payload, pair.other.ref) }}
+          kind={String((record.payload as { kind?: string }).kind ?? "")}
+          onClose={() => setChoosing(false)}
+          edition={(choices) => send("edition", choices)}
         />
       )}
     </fieldset>
