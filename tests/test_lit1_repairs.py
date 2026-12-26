@@ -182,6 +182,7 @@ def test_an_export_goes_through_without_an_edition_that_is_gone_and_names_it(kb,
     from amemo import bundle, notes_md, records
     from amemo.records import Item
     v1 = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    store.init(create=True)                                         # корень, как после amemo init
     (docs / MD).write_text("# Узел\n\n## Кронштейн\n\nВторая редакция.\n", encoding="utf-8")
     v2 = objects.ingest(kb, store, docs, MD, agent=PERSON)
     payload = {"kind": "fact", "label": {"ru": "Узел"}, "sources": [
@@ -214,3 +215,51 @@ def test_team_init_copies_the_files_in_place_and_names_what_it_could_not(kb, sto
     assert objects.file_state(kb, store, kept.object_id, 1) == "copy"
     # версия до режима команды читается по известному пути
     assert objects.file_state(kb, store, new.object_id, 2) == "in_place"
+
+
+# --- lost-10, readers-8: init следует had_copies ---
+
+@pytest.fixture
+def cli_env(dsn, tmp_path, docs, monkeypatch):
+    import os
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    return {"AMEMO_DSN": dsn, "HOME": str(tmp_path / "home"), "USER": "ann", "AMEMO_DATA": str(tmp_path / "objects"),
+            "AMEMO_STATE": str(tmp_path / "state"), "AMEMO_BACKUPS": str(tmp_path / "backups"),
+            "AMEMO_DOCS": str(docs), "PATH": os.environ.get("PATH", "")}
+
+
+def test_init_makes_the_store_for_files_in_place_and_asks_a_person_when_copies_are_gone(kb, store, docs, cli_env,
+                                                                                         capsys):
+    from amemo import api, cli
+    objects.ingest(kb, store, docs, MD, agent=PERSON)               # файл на месте, корня хранилища нет
+    assert cli.main(["init"], env=cli_env) == 0                     # 0.1.0a18 здесь отказывал
+    assert (store.root / api.STORE_MARK).is_file()
+    capsys.readouterr()
+    (docs / "отчёт.md").write_text("# Отчёт\n\nТекст.\n", encoding="utf-8")
+    objects.ingest(kb, store, docs, "отчёт.md", agent=PERSON)
+    (docs / "отчёт.md").unlink()
+    import shutil
+    shutil.rmtree(store.root)                                       # копий нет, и файла нет: том не подключён?
+    assert cli.main(["init"], env=cli_env) != 0
+    assert "--new-store" in capsys.readouterr().err
+    assert cli.main(["init", "--new-store"], env=cli_env) == 0      # человек выбрал: копии и правда ушли
+    assert (store.root / api.STORE_MARK).is_file()
+
+
+# --- readers-10: сверка цитат с новой редакцией без файла ---
+
+def test_candidates_without_the_file_say_so_and_do_not_fail(kb, store, docs, monkeypatch):
+    from amemo import documents, records
+    from amemo.catalyst import scope
+    from amemo.catalyst.dispatch import Refused
+    version = objects.ingest(kb, store, docs, MD, agent=PERSON)
+    pin = {"object": version.ref, "object_version": 1, "digest": version.digest, "quote": QUOTE}
+    rec = records.commit(kb, [records.Item("atom", {"kind": "note", "label": {"ru": "Узел"}, "body": {"ru": QUOTE},
+                                                     "sources": [pin]})], agent=PERSON).revisions[0]
+
+    def gone(*_a, **_k):
+        raise objects.NotHere("the file is not here")
+    monkeypatch.setattr(objects, "text", gone)
+    with scope.operation(kb, PERSON), pytest.raises(Refused) as e:
+        documents.candidates(kb, store, PERSON, version.object_id, rec.revision_id)
+    assert e.value.code == "file_not_here"
