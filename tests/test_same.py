@@ -213,4 +213,5 @@ def test_a_mark_with_another_text_does_not_lend_its_links_to_the_named_record(kb
     family.settle(kb, [u])
     assert kb.execute("SELECT count(*) FROM atom_family WHERE folded_at IS NULL").fetchone()[0] == 1
     assert view.versions_of(kb, [h]) == {}
-    assert kb.execute(f"SELECT count(*) FROM ({view._same_record_select('%s')}) x", (h,)).fetchone()[0] == 0
+    others = view._same_record_select(f"'{h}'::uuid")
+    assert kb.execute(f"SELECT count(*) FROM ({others}) x").fetchone()[0] == 0
