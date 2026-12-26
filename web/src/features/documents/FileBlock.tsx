@@ -1,8 +1,10 @@
 // The block «Файл» on the page of a document (literature, lit-6): what the file is (type, pages, size), «Открыть»,
 // «В папке» in the desktop app (the service finds the file at its place and hands it over by a ticket), «Для AI» (the
 // box object_agents: programs read a file the person added from their own folder only while it is ticked) and under
-// «Ещё» the fingerprint. A file from Zotero (lit-35) has «В Zotero» (zotero://select opens its item in Zotero) and,
-// while the item lies in Zotero's trash, the line «В корзине Zotero.».
+// «Ещё» the fingerprint and «Забыть текст» (lit-11: the text of pages goes for good, quotes stay). A file from Zotero
+// (lit-35) has «В Zotero» (zotero://select opens its item in Zotero) and, while the item lies in Zotero's trash, the
+// line «В корзине Zotero.». On a card (lit-18), when the file is not here, the DOI or the address of the work as a
+// link: it opens in the browser on a press, nothing is asked before (П6.32).
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -30,7 +32,21 @@ function zoteroLink(z: ZoteroPlace): string {
   return `zotero://select/${library}/items/${z.item}`;
 }
 
-export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; owner: boolean }) {
+/** States of a file that is not on this computer: the card offers the work's link instead. */
+const AWAY = new Set(["not_here", "no_file", "not_found", "in_cloud"]);
+
+export function FileBlock({
+  o,
+  type,
+  owner,
+  link,
+}: {
+  o: ObjectView;
+  type: string;
+  owner: boolean;
+  /** The DOI or address of the work, shown when the file is not here. */
+  link?: string | null;
+}) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const [more, setMore] = useState(false);
@@ -56,11 +72,33 @@ export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; own
       data(await api.PUT("/objects/{id}/agents", { params: { path: { id: o.id } }, body: { allowed } })),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["object", o.id] }),
   });
-  if (o.kind !== "file" || !last?.digest) return null;
+  const [forgetting, setForgetting] = useState(false);
+  const forget = useMutation({
+    mutationFn: async () =>
+      data(await api.POST("/objects/{id}/forget-text", { params: { path: { id: o.id } } })),
+    onSuccess: () => {
+      setForgetting(false);
+      void client.invalidateQueries({ queryKey: ["object", o.id] });
+      void client.invalidateQueries({ queryKey: ["around"] });
+    },
+  });
+  const linkLine = link ? (
+    <a className="file-block__link" href={link} target="_blank" rel="noreferrer noopener">
+      {link}
+    </a>
+  ) : null;
+  if (o.kind !== "file" || !last?.digest)
+    return linkLine ? (
+      <section className="widget file-block" aria-label={t("docs.file.title")}>
+        <h2>{t("docs.file.title")}</h2>
+        {linkLine}
+      </section>
+    ) : null;
+  const cited = (o.cited_by?.length ?? 0) > 0;
   const size = formatSize(last.size, i18n.language);
   const info = o.pages ? t("docs.file.info", { type, pages: o.pages, size }) : `${type} · ${size}`;
   const app = Boolean(desktop()) && owner;
-  const err = open.error ?? reveal.error ?? agents.error;
+  const err = open.error ?? reveal.error ?? agents.error ?? forget.error;
   return (
     <section className="widget file-block" aria-label={t("docs.file.title")}>
       <h2>{t("docs.file.title")}</h2>
@@ -100,6 +138,7 @@ export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; own
           {t("docs.file.do.more")}
         </Button>
       </div>
+      {AWAY.has(last.state ?? "") && linkLine}
       {o.zotero?.trash && <p className="file-block__trash">{t("zotero.trash")}</p>}
       {more && (
         <dl className="file-block__more">
@@ -108,6 +147,27 @@ export function FileBlock({ o, type, owner }: { o: ObjectView; type: string; own
             <code className="code">{last.digest}</code>
           </dd>
         </dl>
+      )}
+      {more && owner && (
+        <div className="file-block__do">
+          <Button size="sm" variant="ghost" onPress={() => setForgetting(!forgetting)}>
+            <Icon name="trash" />
+            {t("docs.file.do.forget")}
+          </Button>
+          {forgetting && (
+            <>
+              {cited && <span>{t("docs.text.stay")}</span>}
+              <Button
+                size="sm"
+                variant="danger"
+                onPress={() => forget.mutate()}
+                isDisabled={forget.isPending}
+              >
+                {t("docs.text.do.forget")}
+              </Button>
+            </>
+          )}
+        </div>
       )}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </section>

@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
 import { lazy, Suspense, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { Icon, type IconName } from "../../ui/icons";
@@ -134,6 +135,36 @@ function SheetSource({ s }: { s: Source }) {
 }
 
 /** Панель источника справа от записи: что за файл, где цитата, нашлась ли — и сама страница. */
+/** The quote with the text around it (lit-11): about 300 characters on each side, cut from the stored page text when
+ * shown; only for the person of this service, by its own address. Text forgotten, or none: the quote alone. */
+function Quote({ s }: { s: Source }) {
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
+  const file = s.object_kind !== "web" && s.object_kind !== "message";
+  const around = useQuery({
+    queryKey: ["around", s.object, s.object_version, s.page ?? null, s.quote],
+    enabled: own && file && !!s.quote && !s.prefix && !s.suffix,
+    queryFn: async () =>
+      data(
+        await api.GET("/objects/{id}/around", {
+          params: {
+            path: { id: s.object },
+            query: { version: s.object_version, quote: s.quote ?? "", ...(s.page ? { page: s.page } : {}) },
+          },
+        }),
+      ).around,
+    staleTime: 60_000,
+  });
+  const got = around.data;
+  return (
+    <blockquote className="srcpanel__quote">
+      {s.prefix ?? (got?.before ? <span className="srcpanel__around">…{got.before}</span> : null)}
+      <q>{s.quote}</q>
+      {s.suffix ?? (got?.after ? <span className="srcpanel__around">{got.after}…</span> : null)}
+    </blockquote>
+  );
+}
+
 export function SourcePanel({
   revision,
   sources,
@@ -213,11 +244,7 @@ export function SourcePanel({
         <Viewer key={`${s.object}-${active}`} s={s} />
       </div>
       {s.quote && (s.prefix || s.suffix || (s.object_kind !== "web" && s.object_kind !== "message")) && (
-        <blockquote>
-          {s.prefix}
-          <q>{s.quote}</q>
-          {s.suffix}
-        </blockquote>
+        <Quote s={s} />
       )}
       {link ? (
         <a href={link.href} target="_blank" rel="noreferrer">

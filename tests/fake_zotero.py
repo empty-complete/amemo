@@ -651,8 +651,12 @@ if __name__ == "__main__":      # e2e (web/e2e/service/zotero-read.spec.ts): Ð¿Ð
 
     parser = argparse.ArgumentParser(description="the fake local Zotero API of the tests, until it is stopped")
     parser.add_argument("--port", type=int, default=23119)
+    parser.add_argument("--window", choices=("allow", "always", "deny"), default="allow",
+                        help="what the person presses in the window of permission (zotero-send.spec.ts)")
+    parser.add_argument("--wrong-md5", action="store_true", help="a sent file gets another md5")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder, serve(Path(folder), port=args.port) as running:
+        running.window, running.wrong_md5 = args.window, args.wrong_md5
         print(f"fake Zotero on {running.base}", flush=True)
         try:
             threading.Event().wait()

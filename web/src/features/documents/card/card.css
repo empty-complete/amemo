@@ -1,0 +1,164 @@
+/* The screen of a document card (lit-18): one column, the width of a record page; the phone keeps one column too */
+.card-page {
+  display: grid;
+  gap: var(--s-md);
+  max-width: 48rem;
+  margin-inline: auto;
+  padding: var(--s-md);
+  min-width: 0;
+}
+.card-head {
+  display: grid;
+  gap: var(--s-xs);
+}
+.card-head .title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.card-head__marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  margin: 0;
+  font-size: 0.85em;
+}
+.card-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 var(--s-xs);
+  border: 1px solid var(--separator);
+  border-radius: var(--radius);
+}
+.card-mark-checked {
+  border-color: var(--success, var(--separator));
+}
+.card-head__line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.card-head__do,
+.card-form__do,
+.card-proposal__do {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs);
+}
+
+.card-form {
+  display: grid;
+  gap: var(--s-xs);
+}
+.card-form__list,
+.card-form__type dl,
+.card-proposal__fields {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.card-form__list .card-form__row,
+.card-form__type dl,
+.card-proposal__field {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(0, 1fr);
+  gap: var(--s-sm, var(--s-xs));
+}
+.card-form dt,
+.card-proposal__field dt {
+  color: var(--muted);
+}
+.card-form dd,
+.card-proposal__field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.card-form > .card-form__row:not(:has(dl)),
+.card-form .uifold__panel > .card-form__row {
+  display: grid;
+  gap: 2px;
+}
+.card-form input.fld,
+.card-form textarea.fld,
+.card-proposal input.fld {
+  width: 100%;
+  min-width: 0;
+}
+.card-form__label {
+  margin: 0;
+}
+
+.card-names {
+  display: grid;
+  gap: var(--s-xs);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.card-names legend {
+  padding: 0;
+  margin-bottom: 2px;
+}
+.card-names__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-xs);
+}
+.card-names__row:has(> input:only-of-type) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.card-names__add {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.card-proposals {
+  display: grid;
+  gap: var(--s-sm, var(--s-xs));
+}
+.card-proposals__all {
+  justify-self: start;
+}
+.card-proposals__list,
+.card-records__list {
+  display: grid;
+  gap: var(--s-sm, var(--s-xs));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.card-proposal {
+  display: grid;
+  gap: var(--s-xs);
+  padding-block: var(--s-xs);
+  border-top: 1px solid var(--separator);
+}
+.card-proposal__head {
+  display: flex;
+  gap: var(--s-xs);
+  margin: 0;
+}
+.card-records h2 {
+  margin: 0 0 var(--s-xs);
+}
+.file-block__link {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 40rem) {
+  .card-form__list .card-form__row,
+  .card-form__type dl,
+  .card-proposal__field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+}

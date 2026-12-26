@@ -1,0 +1,399 @@
+// «Вместе» (spec «Сейчас», «Общий редактор»): ask the one who edits the same record, answer a question, and the
+// line of the shared text above the editor. The shared text itself is collab.ts, loaded only when a room opens.
+// Nothing of a person's text goes to the server before both said «Вместе».
+import { Button } from "@heroui/react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useTranslation } from "react-i18next";
+import { api } from "../../api/client";
+import { draftFile } from "../write/drafts";
+import type { SharedText } from "./collab";
+import { userOf } from "./cursors";
+import { Left } from "./Left";
+import { liveStream, useLive } from "./stream";
+import "./i18n/load";
+
+/** «Вместе» is on screen (it came last, after the return after a break, the drafts and the end of access). */
+export const SHOWN = true;
+const RETRY = 5000; // ms: offline, the room is asked again this often
+const KEEP = 1000; // ms: the draft of this computer follows the text this often
+
+/** The draft of a shared text on this computer (GET/PUT/DELETE /api/v1/live/drafts/{ref}). */
+export interface SharedDraft {
+  ref: string;
+  crystal?: string | null;
+  room?: string | null;
+  key?: string | null;
+  base?: { id: string; n: number } | null;
+  payload: Record<string, unknown>;
+  slot?: string | null;
+  version?: number | null;
+  dirty?: boolean | null;
+  left?: unknown[] | null;
+  at?: string | null;
+}
+
+type Question = { conn: string; name: string | null };
+type Base = { id: string; n: number };
+
+export interface TogetherInput {
+  crystal: string | undefined;
+  record: string; // atm:… or a bare id, local
+  base: Base | null;
+  slot: string;
+  /** The draft as it is now: its payload — the first text of a room, or the text merged after a break. */
+  draft: () => Record<string, unknown>;
+  enabled: boolean;
+}
+
+export interface Together {
+  shared: SharedText | null;
+  /** Changes with every event of the room: the editor and the line read it. */
+  tick: number;
+  question: Question | null;
+  waiting: boolean;
+  apart: string | null;
+  ask: (() => void) | null;
+  answer: (yes: boolean) => void;
+  save: (payload: Record<string, unknown>) => Promise<"saved" | "same" | "moved" | "failed">;
+  leave: () => void;
+  refused: string | null;
+  /** A draft of a shared text left on this computer: «Есть незаписанный текст». */
+  unsaved: SharedDraft | null;
+  goOn: () => void;
+  drop: () => void;
+}
+
+const id = (record: string) => record.replace(/^(atm|ent):/, "");
+
+export function useTogether(i: TogetherInput): Together {
+  const { t } = useTranslation();
+  const [shared, setShared] = useState<SharedText | null>(null);
+  const [tick, setTick] = useState(0);
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [apart, setApart] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
+  const [unsaved, setUnsaved] = useState<SharedDraft | null>(null);
+  const key = useRef<{ room: string; key: string } | null>(null);
+  const input = useRef(i);
+  input.current = i;
+  const current = useRef<SharedText | null>(null);
+  current.current = shared;
+  const version = useSyncExternalStore(liveStream.subscribe, liveStream.getVersion);
+  const you = useLive(i.crystal)?.you?.name ?? null;
+  const youRef = useRef(you);
+  youRef.current = you;
+  const crystal = i.crystal;
+  const record = id(i.record);
+  const can = !!crystal && i.enabled && liveStream.together(crystal);
+
+  const make = useCallback(
+    async (room: string, roomKey: string) => {
+      const { SharedText } = await import("./collab");
+      const me = userOf(youRef.current, 0, t("live.someone"));
+      const inst: SharedText = new SharedText({
+        crystal: crystal ?? "",
+        record,
+        room,
+        key: roomKey,
+        me,
+        post: (body) => liveStream.room(crystal ?? "", body),
+        share: () => ({
+          base: input.current.base?.id ?? "",
+          payload: input.current.draft(),
+          slot: input.current.slot,
+        }),
+        onChange: () => setTick((n) => n + 1),
+        onRefused: (code) => setRefused(code),
+        onRebuild: () => {
+          void make(room, roomKey).then((next) => {
+            setShared(next);
+            void next.enter("join");
+          });
+        },
+      });
+      key.current = { room, key: roomKey };
+      current.current = inst; // a room.open that comes before the next render reaches it
+      return inst;
+    },
+    [crystal, record, t],
+  );
+
+  // the events of shared texts for this record
+  useEffect(() => {
+    if (!crystal) return;
+    return liveStream.onRoom((event, data) => {
+      const same = id(String(data.record ?? "")) === record;
+      if (event === "ask" && same) {
+        const from = data.from as { name?: string | null } | undefined;
+        setQuestion({ conn: String(data.conn ?? ""), name: from?.name ?? null });
+      } else if (event === "answer" && same) {
+        setWaiting(false);
+        const from = data.from as { name?: string | null } | undefined;
+        if (data.yes === true && typeof data.room === "string" && typeof data.key === "string") {
+          void make(data.room, data.key).then((inst) => {
+            setShared(inst);
+            void inst.enter("resume");
+          });
+        } else setApart(from?.name ?? t("live.someone"));
+      } else if (current.current && (data.room === key.current?.room || same)) {
+        current.current.receive(event, data);
+      }
+    });
+  }, [crystal, record, make, t]);
+
+  // back after a break: the stream is open again, or every few seconds while offline
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick (a failed try) and version (the stream) ask again
+  useEffect(() => {
+    const inst = shared;
+    if (inst?.state !== "offline" || !crystal) return;
+    const timer = setTimeout(() => void inst.enter("join"), liveStream.get(crystal)?.open ? 1000 : RETRY);
+    return () => clearTimeout(timer);
+  }, [shared, tick, version, crystal]);
+
+  // leaving the page: the room is told; the text stays in the draft of this computer
+  useEffect(() => () => current.current?.leave(), []);
+
+  // the draft of this computer: a closed tab, a lost connection or a restart do not lose a letter
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tick is every change of the shared text
+  useEffect(() => {
+    const inst = shared;
+    if (!inst || !key.current?.room || inst.state === "joining") return;
+    const timer = setTimeout(() => {
+      const share = { payload: input.current.draft(), slot: input.current.slot };
+      const body: SharedDraft = {
+        ref: record,
+        crystal: crystal ?? null,
+        room: key.current?.room ?? null,
+        key: key.current?.key ?? null,
+        base: input.current.base,
+        payload: inst.payload(share),
+        slot: input.current.slot,
+        version: inst.version,
+        dirty: inst.dirty,
+        left: inst.left,
+        at: new Date().toISOString(),
+      };
+      void api.PUT("/live/drafts/{ref}", { params: { path: { ref: record } }, body: body as never });
+    }, KEEP);
+    return () => clearTimeout(timer);
+  }, [shared, tick, record, crystal]);
+
+  // a draft left here before: offered once the editor opens
+  useEffect(() => {
+    if (!i.enabled || shared) return;
+    let gone = false;
+    void api.GET("/live/drafts/{ref}", { params: { path: { ref: record } } }).then(({ data }) => {
+      if (!gone && data && typeof data === "object") setUnsaved(data as unknown as SharedDraft);
+    });
+    return () => {
+      gone = true;
+    };
+  }, [i.enabled, record, shared]);
+
+  const goOn = () => {
+    const d = unsaved;
+    setUnsaved(null);
+    if (!d?.room || !d.key) return;
+    const saved = { payload: d.payload, slot: d.slot ?? input.current.slot };
+    void make(d.room, d.key).then((inst) => {
+      // the text of the draft is merged on the server, never put in place of the room's
+      inst.o.share = () => ({ base: d.base?.id ?? input.current.base?.id ?? "", ...saved });
+      // the document stays empty until room.open brings the room with the draft merged in: a letter typed here first
+      // would come twice
+      setShared(inst);
+      void inst.enter("resume");
+    });
+  };
+
+  const drop = () => {
+    setUnsaved(null);
+    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } });
+  };
+
+  const ask =
+    can && !shared && !waiting
+      ? () => {
+          setApart(null);
+          setWaiting(true);
+          void liveStream.room(crystal ?? "", { type: "ask", record }).then((a) => {
+            if (!a.ok) setWaiting(false);
+          });
+        }
+      : null;
+
+  const answer = (yes: boolean) => {
+    const q = question;
+    setQuestion(null);
+    if (!q || !crystal) return;
+    if (!yes) {
+      void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: false });
+      return;
+    }
+    // the first yes makes the room from this draft: the server opens it to this stream (room.open)
+    void make("", "").then(async (inst) => {
+      setShared(inst);
+      const a = await liveStream.room(crystal, {
+        type: "answer",
+        record,
+        to: q.conn,
+        yes: true,
+        share: {
+          base: input.current.base?.id ?? "",
+          payload: input.current.draft(),
+          slot: input.current.slot,
+          client: inst.doc.clientID,
+        },
+      });
+      if (a.ok && a.json && typeof a.json.room === "string" && typeof a.json.key === "string") {
+        key.current = { room: a.json.room, key: a.json.key };
+        Object.assign(inst.o, { room: a.json.room, key: a.json.key });
+      } else {
+        inst.leave();
+        setShared(null);
+      }
+    });
+  };
+
+  const save = async (payload: Record<string, unknown>) => {
+    const inst = current.current;
+    if (!inst || !key.current) return "failed" as const;
+    const frozen = await inst.freeze();
+    if (!frozen.ok || typeof frozen.json?.version !== "number") return "failed" as const;
+    const { data, error, response } = await api.POST("/submit", {
+      body: {
+        proposals: [
+          {
+            target: "atom",
+            record_id: record,
+            payload: payload as never,
+            together: { room: key.current.room, version: frozen.json.version },
+          },
+        ],
+      },
+    });
+    if (error) return response.status === 409 ? ("moved" as const) : ("failed" as const);
+    // saved: the draft of this computer goes (rules 1 and 2 of the deletion also run on the service)
+    void api.DELETE("/live/drafts/{ref}", { params: { path: { ref: record } } });
+    return (data as { same?: string } | undefined)?.same === "main" ? ("same" as const) : ("saved" as const);
+  };
+
+  const leave = () => {
+    current.current?.leave();
+    setShared(null);
+    key.current = null;
+  };
+
+  return { shared, tick, question, waiting, apart, ask, answer, save, leave, refused, unsaved, goOn, drop };
+}
+
+/** The line of «Вместе» above the editor: the question, the waiting, the people, the state of the connection. */
+export function TogetherBar({ together }: { together: Together }) {
+  const { t } = useTranslation();
+  const { shared, question, waiting, apart, ask, answer, refused, unsaved } = together;
+  const [asking, setAsking] = useState(false);
+  if (unsaved && !shared)
+    return (
+      <div className="recsync together" role="alert">
+        <span>{t("live.unsaved")}</span>
+        {asking ? (
+          <>
+            <span>{t("live.delete_ask")}</span>
+            <Button size="sm" variant="danger" onPress={together.drop}>
+              {t("live.delete")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => setAsking(false)}>
+              {t("live.keep")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button size="sm" variant="primary" onPress={together.goOn}>
+              {t("live.go_on")}
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => setAsking(true)}>
+              {t("live.delete")}
+            </Button>
+          </>
+        )}
+      </div>
+    );
+  if (shared?.ended) return <Ended together={together} />;
+  if (question)
+    return (
+      <div className="recsync together" role="alert">
+        <span>{t("live.ask", { name: question.name || t("live.someone") })}</span>
+        <Button size="sm" variant="primary" onPress={() => answer(true)}>
+          {t("live.together")}
+        </Button>
+        <Button size="sm" variant="ghost" onPress={() => answer(false)}>
+          {t("live.no")}
+        </Button>
+      </div>
+    );
+  if (shared) {
+    const others = shared.people.filter((p) => p.n !== shared.you);
+    const line =
+      shared.state === "offline"
+        ? t("live.offline")
+        : shared.state === "closed"
+          ? t("live.alone")
+          : others.map((p) => p.name || t("live.someone")).join(", ");
+    return (
+      <div className="recsync together" aria-live="polite">
+        <span>{line}</span>
+        {refused === "private" && <span className="muted">{t("live.private")}</span>}
+        {refused === "too_large" && <span className="muted">{t("live.too_long")}</span>}
+        {shared.left.length > 0 && <Left left={shared.left} />}
+      </div>
+    );
+  }
+  if (waiting)
+    return (
+      <div className="recsync together" aria-live="polite">
+        <span>{t("live.waiting_any")}</span>
+      </div>
+    );
+  if (apart)
+    return (
+      <div className="recsync together">
+        <span>{t("live.apart", { name: apart })}</span>
+      </div>
+    );
+  if (ask)
+    return (
+      <div className="recsync together">
+        <Button size="sm" variant="ghost" onPress={ask}>
+          {t("live.together")}
+        </Button>
+      </div>
+    );
+  return null;
+}
+
+/** «Доступ закрыт, текст здесь»: the text stays on the screen and in the draft; copy it or take it as a file. */
+function Ended({ together }: { together: Together }) {
+  const { t } = useTranslation();
+  const shared = together.shared;
+  if (!shared?.ended) return null;
+  const text = shared.text.toString();
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([text], { type: "text/markdown" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = draftFile(text.split("\n")[0] ?? "");
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  return (
+    <div className="recsync together" role="alert">
+      <span>{t(`live.${shared.ended}`)}</span>
+      <Button size="sm" variant="ghost" onPress={() => void navigator.clipboard?.writeText(text)}>
+        {t("live.copy")}
+      </Button>
+      <Button size="sm" variant="ghost" onPress={download}>
+        {t("live.download")}
+      </Button>
+    </div>
+  );
+}

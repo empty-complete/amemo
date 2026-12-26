@@ -1,10 +1,12 @@
 // One row of «Документы» (lit-17a): the icon of the type, the short reference (title; author and year when known),
 // the icon and word of the state of the file, and the number of records that cite it. A file without a card is a row
-// by its file name. A box before it puts the row into the choice of the selection bar (lit-17b).
+// by its file name. A document with a card opens its card, a file without one opens its own page. A box
+// before it puts the row into the choice of the selection bar (lit-17b).
 import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Check } from "../../ui/Check";
 import { Icon, type IconName } from "../../ui/icons";
+import { recordPath } from "../record/ref";
 import { FileState } from "../source/FileState";
 import { RemoveHeld } from "./RemoveHeld";
 import type { DocumentRowData } from "./useDocuments";
@@ -49,7 +51,11 @@ export function DocumentRow({
   return (
     <li className="docs-row" data-card={doc.card ? "yes" : "no"} data-chosen={chosen || undefined}>
       {onChoose && <Check checked={!!chosen} onChange={onChoose} label={doc.label} />}
-      {doc.object ? (
+      {doc.card ? (
+        <Link {...recordPath(`atm:${doc.card}`)} className="docs-row__name">
+          {name}
+        </Link>
+      ) : doc.object ? (
         <Link to="/object/$id" params={{ id: doc.object }} className="docs-row__name">
           {name}
         </Link>

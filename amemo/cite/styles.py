@@ -2,7 +2,7 @@
 
 Девять стилей из коробки: шесть файлов CSL в amemo/packs/csl/styles и три редакции своего форматтера ГОСТ. Стиль
 gost-… печатает amemo/cite/gost.py, остальные — amemo/cite/csl.py. Ответ один и тот же: строка (текст, HTML,
-LaTeX) и пометки. Пометки (no_year, draft) видны в окне и в скопированный текст не попадают: в тексте строки их нет.
+LaTeX) и пометки. Пометки (no_year, draft, translit) видны в окне и в скопированный текст не попадают: в тексте строки их нет.
 
 Таблица bib_style (0075): строка стиля из коробки появляется, когда его убрали или когда им сделали список;
 added — стиль человека, с тем же id закрывает стиль из коробки. Последний выбор — самый поздний used_at среди
@@ -13,8 +13,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from importlib.resources import files
+from typing import Callable
 
-from . import csl, gost
+from . import csl, gost, translit
+from .rich import Rich, thebibliography
 
 DEFAULT = "elsevier-with-titles"
 
@@ -124,33 +126,75 @@ def _marks(card: dict) -> list[str]:
     return marks
 
 
-def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "en", conn=None) -> dict:
-    """Список карточек стилем style. cards — [{id, bib, status?}] в порядке цитирования; order — cited или alpha
-    (у стиля, который сортирует сам, не действует); lang — en или ru, язык слов стиля CSL без своего языка (стили
-    ГОСТ берут язык каждой карточки). Ответ: {style, sorts, lines: [{id, text, html, latex, marks}]}."""
+def render(cards: list[dict], style: str, *, order: str = "cited", lang: str = "en", latin: bool = False, conn=None,
+           added: dict | None = None, progress: Callable[[int], None] | None = None) -> dict:
+    """Список карточек стилем style. cards — [{id, bib, bib_en?, key?, status?}] в порядке цитирования; order — cited
+    или alpha (у стиля, который сортирует сам, не действует); lang — en или ru, язык слов стиля CSL без своего языка
+    (стили ГОСТ берут язык каждой карточки); latin — «Латиницей» (только стиль CSL, раздел 8.5). added — стиль
+    человека {id, body, sorts}, когда таблицы нет (отдельный процесс, amemo/cite/worker.py); progress(n) — сколько
+    строк готово. Ответ: {style, sorts, cyrillic, lines: [{id, text, html, latex, marks}], latex}."""
     style = ALIASES.get(style, style)
     table = {c["id"]: c for c in choices(conn)}
+    if added:
+        table[added["id"]] = {"id": added["id"], "origin": "added", "sorts": bool(added.get("sorts"))}
     if style not in table:
         raise StyleUnknown(style, list(table))
     picked = table[style]
     by_id = {str(c["id"]): c for c in cards}
-    if style.startswith("gost-") and picked["origin"] == "shipped":
+    gost_style = style.startswith("gost-") and picked["origin"] == "shipped"
+    cyrillic = any(translit.cyrillic_card(c.get("bib") or {}) for c in cards)
+    extra: dict[str, str] = {}
+    machine: set[str] = set()
+    if gost_style:
         ordered = gost.order(cards, order, style) if order == "alpha" else list(cards)
-        lines = [(str(c["id"]), gost.line(c["bib"], style)) for c in ordered]
+        lines = []
+        for c in ordered:
+            lines.append((str(c["id"]), gost.line(c["bib"], style)))
+            if progress and len(lines) % 100 == 0:
+                progress(len(lines))
     else:
-        entries = [(str(c["id"]), c["bib"]) for c in cards]
+        entries = []
+        for c in cards:
+            bib = c["bib"]
+            if latin:
+                bib, by_machine, note = translit.romanize(bib, c.get("bib_en"))
+                if by_machine:
+                    machine.add(str(c["id"]))
+                if note:
+                    extra[str(c["id"])] = note
+            entries.append((str(c["id"]), bib))
         if order == "alpha" and not picked["sorts"]:
             entries.sort(key=lambda e: gost.sort_key(_sort_text(e[1])))
-        if picked["origin"] == "shipped":
+        if added:
+            source, own = added["body"].encode("utf-8"), bool(csl.default_locale(added["body"]))
+        elif picked["origin"] == "shipped":
             source, own = str(path(BY_ID[style])), BY_ID[style].own_locale
         else:
             body = next(r[4] for r in _rows(conn) if r[0] == style and r[1] == "added")
             source, own = body.encode("utf-8"), bool(csl.default_locale(body))
         locale = None if own else ("ru-RU" if lang == "ru" else "en-US")
         lines = csl.render(entries, source, style_id=style, locale=locale)
-    return {"style": style, "sorts": picked["sorts"],
+        lines = [(key, _with_note(r, extra[key]) if key in extra else r) for key, r in lines]
+    if progress:
+        progress(len(lines))
+    keyed = [(_key(by_id[key]), r) for key, r in lines]
+    return {"style": style, "sorts": picked["sorts"], "cyrillic": cyrillic,
             "lines": [{"id": key, "text": r.text(), "html": r.html(), "latex": r.latex(),
-                       "marks": _marks(by_id[key])} for key, r in lines]}
+                       "marks": _marks(by_id[key]) + (["translit"] if key in machine else [])} for key, r in lines],
+            "latex": thebibliography(keyed)}
+
+
+def _with_note(line: Rich, note: str) -> Rich:
+    """«(In Russ.)» в конце строки, после точки стиля."""
+    out = Rich(list(line.parts))
+    return out.add(f" ({note})" if out.text().rstrip().endswith(".") else f". ({note})")
+
+
+def _key(card: dict) -> str:
+    """Метка карточки для \\bibitem; карточка без метки (старше lit-22) — метка по правилу, без записи в базу."""
+    from . import citekeys
+    bib = card.get("bib") or {}
+    return str(card.get("key") or bib.get("citation-key") or citekeys.make(bib, set()))
 
 
 def _sort_text(bib: dict) -> str:

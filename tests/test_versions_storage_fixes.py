@@ -484,3 +484,16 @@ def test_an_unticked_box_sends_no_marks_left_from_an_earlier_publishing(two):
                  transport=b.transport, mark=False)
     assert crystal_of(b.conn, m) == str(b.crystal)
     assert b.conn.execute("SELECT same FROM atom WHERE id = %s", (m,)).fetchone()[0] is None
+
+
+def test_a_record_that_lay_in_another_cloud_crystal_shows_the_box_with_its_name(two):
+    """network-7: its own mark leaves with it, so the preview names that crystal and the dialog shows the box."""
+    from versions_support import cloud_crystal, personal_crystal, write
+
+    b = two["b"]
+    m = write(b.conn, doc("Была в облаке"), agent=b.agent)
+    y = cloud_crystal(b.conn, "y")
+    b.conn.execute("INSERT INTO crystal_log (agent, action, crystal, source, atom_id) VALUES (%s, 'move', %s, %s, %s)",
+                   (b.agent, y, personal_crystal(b.conn), m))
+    preview = sync.publish_preview(b.conn, "team", [f"atm:{m}"])
+    assert preview["records"][0]["same"] == ["y"]
