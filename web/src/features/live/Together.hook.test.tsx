@@ -94,3 +94,33 @@ it("a refused save answers «not saved» and never throws", async () => {
   act(() => result.current.shared?.receive("room.open", { room: "R", version: 1 }));
   await expect(result.current.save({ body: { ru: "текст" } })).resolves.toBe("moved");
 });
+
+it("a text begun on an older revision neither asks nor takes «Вместе» until the merge (read-3 together-send-1)", async () => {
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const room = vi
+    .spyOn(liveStream, "room")
+    .mockResolvedValue({ ok: true, status: 200, json: { room: "R", key: "K" } });
+  const input = {
+    crystal: "c",
+    record: "atm:r",
+    base: { id: "rev6", n: 6 },
+    slot: "ru",
+    enabled: true,
+    fresh: false,
+    draft: () => ({ body: { ru: "набрано на пятой" } }),
+  };
+  const { result, rerender } = renderHook((p) => useTogether(p), { initialProps: input });
+  expect(result.current.ask).toBeNull();
+  act(() => listener("ask", { record: "r", conn: "boris", from: { name: "Борис" } }));
+  expect(result.current.question).toBeNull();
+  act(() => result.current.answer(true));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(room).not.toHaveBeenCalled();
+  rerender({ ...input, fresh: true }); // the merge is taken
+  expect(result.current.ask).not.toBeNull();
+});

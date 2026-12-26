@@ -45,6 +45,9 @@ export interface TogetherInput {
   /** The draft as it is now: its payload — the first text of a room, or the text merged after a break. */
   draft: () => Record<string, unknown>;
   enabled: boolean;
+  /** The text in the editor began from base. false (another saved meanwhile, the merge not taken yet): a room
+   * made from it would take every line of the newer revision as deleted, so «Вместе» waits for the merge. */
+  fresh?: boolean;
 }
 
 export interface Together {
@@ -91,6 +94,7 @@ export function useTogether(i: TogetherInput): Together {
   const crystal = i.crystal;
   const record = id(i.record);
   const can = !!crystal && i.enabled && liveStream.together(crystal);
+  const fresh = i.fresh !== false;
 
   const make = useCallback(
     async (room: string, roomKey: string) => {
@@ -233,7 +237,7 @@ export function useTogether(i: TogetherInput): Together {
   };
 
   const ask =
-    can && !shared && !waiting
+    can && fresh && !shared && !waiting
       ? () => {
           setApart(null);
           setWaiting(true);
@@ -258,6 +262,7 @@ export function useTogether(i: TogetherInput): Together {
       void liveStream.room(crystal, { type: "answer", record, to: q.conn, yes: true });
       return;
     }
+    if (!input.current.fresh && input.current.fresh !== undefined) return; // after the merge only
     // the first yes makes the room from this draft: the server opens it to this stream (room.open)
     void make("", "").then(async (inst) => {
       setShared(inst);
@@ -325,7 +330,23 @@ export function useTogether(i: TogetherInput): Together {
     key.current = null;
   };
 
-  return { shared, tick, question, waiting, apart, ask, answer, save, leave, refused, unsaved, goOn, drop };
+  // a question this text cannot take («Вместе» after the merge) is not shown: another one in the editor answers
+  const shown = question && (fresh || (shared && shared.state !== "closed")) ? question : null;
+  return {
+    shared,
+    tick,
+    question: shown,
+    waiting,
+    apart,
+    ask,
+    answer,
+    save,
+    leave,
+    refused,
+    unsaved,
+    goOn,
+    drop,
+  };
 }
 
 /** The line of «Вместе» above the editor: the question, the waiting, the people, the state of the connection. */
