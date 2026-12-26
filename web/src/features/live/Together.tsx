@@ -140,6 +140,17 @@ export function useTogether(i: TogetherInput): Together {
     [crystal, record, t],
   );
 
+  // a yes that came while the text was not fresh: entered once the merge is taken (read-6 live-moved-2)
+  const later = useRef<{ room: string; key: string } | null>(null);
+  const enterRoom = useCallback(
+    (room: string, roomKey: string) =>
+      void make(room, roomKey).then((inst) => {
+        setShared(inst);
+        void inst.enter("resume");
+      }),
+    [make],
+  );
+
   // the events of shared texts for this record
   useEffect(() => {
     if (!crystal) return;
@@ -152,16 +163,22 @@ export function useTogether(i: TogetherInput): Together {
         setWaiting(false);
         const from = data.from as { name?: string | null } | undefined;
         if (data.yes === true && typeof data.room === "string" && typeof data.key === "string") {
-          void make(data.room, data.key).then((inst) => {
-            setShared(inst);
-            void inst.enter("resume");
-          });
+          // a text begun on an older revision than its base would take every newer line as deleted: it waits
+          if (input.current.fresh === false) later.current = { room: data.room, key: data.key };
+          else enterRoom(data.room, data.key);
         } else setApart(from?.name ?? t("live.someone"));
       } else if (current.current && (data.room === key.current?.room || same)) {
         current.current.receive(event, data);
       }
     });
-  }, [crystal, record, make, t]);
+  }, [crystal, record, enterRoom, t]);
+
+  useEffect(() => {
+    const wait = later.current;
+    if (!fresh || !wait || shared) return;
+    later.current = null;
+    enterRoom(wait.room, wait.key);
+  }, [fresh, shared, enterRoom]);
 
   // back after a break: the stream is open again, or every few seconds while offline
   // biome-ignore lint/correctness/useExhaustiveDependencies: tick (a failed try) and version (the stream) ask again
@@ -190,7 +207,7 @@ export function useTogether(i: TogetherInput): Together {
         crystal: crystal ?? null,
         room: key.current?.room ?? null,
         key: key.current?.key ?? null,
-        base: input.current.base,
+        base: input.current.base ? { id: input.current.base.id, n: input.current.base.n } : null,
         payload: inst.payload(share),
         slot: input.current.slot,
         version: inst.version,

@@ -301,3 +301,38 @@ it("a title changed by both: nothing is written, the person is told and saves ag
   expect(bodies[0]).toMatchObject({ together: { room: "R" }, payload: { label: { ru: "Аннино" } } });
 });
 
+it("a yes that comes while the text is not fresh enters only after the merge, from its base (read-6 live-moved-2)", async () => {
+  let listener: RoomListener = () => {};
+  vi.spyOn(liveStream, "onRoom").mockImplementation((l) => {
+    listener = l;
+    return () => {};
+  });
+  vi.spyOn(liveStream, "together").mockReturnValue(true);
+  const sent: Record<string, unknown>[] = [];
+  vi.spyOn(liveStream, "room").mockImplementation(async (_c, body) => {
+    sent.push(body);
+    return { ok: true, status: 200, json: { room: "R", key: "K" } };
+  });
+  const rev5 = { kind: "note", body: { ru: "строка" } };
+  const input = {
+    crystal: "c",
+    record: "atm:r",
+    base: { id: "rev5", n: 5, payload: rev5 },
+    slot: "ru",
+    enabled: true,
+    fresh: true,
+    draft: () => ({ ...rev5, body: { ru: "строка\nнабрано" } }),
+  };
+  const { result, rerender } = renderHook((p) => useTogether(p), { initialProps: input });
+  act(() => result.current.ask?.());
+  rerender({ ...input, fresh: false }); // another saved meanwhile, the merge not taken yet
+  act(() => listener("answer", { record: "r", yes: true, room: "R", key: "K", from: { name: "Борис" } }));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(sent.some((b) => b.type === "room.resume")).toBe(false);
+  rerender({ ...input, base: { id: "rev6", n: 6, payload: rev5 } }); // the merge is taken: the text is of 6 now
+  await waitFor(() => expect(sent.some((b) => b.type === "room.resume")).toBe(true));
+  expect(sent.find((b) => b.type === "room.resume")).toMatchObject({
+    key: "K",
+    share: { base: "rev6", payload: { body: { ru: "строка\nнабрано" } } },
+  });
+});
