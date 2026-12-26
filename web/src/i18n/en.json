@@ -1772,6 +1772,7 @@
       "version_conflict": "It changed. Open it again.",
       "version_moved": "The version changed. Open it again.",
       "version_there": "The version is already there.",
+      "cloud_elsewhere": "A record of another cloud crystal: publish your own version.",
       "role_forbidden": "Your role does not allow this.",
       "insufficient_scope": "This chat only reads.",
       "off_in_team": "Off on a team server.",

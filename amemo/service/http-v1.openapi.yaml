@@ -12091,6 +12091,7 @@ components:
                 parts: { type: integer, minimum: 0, description: "My record was split: its parts do not follow the cloud" }
         dot: { type: boolean, description: "The versions icon carries a dot: the cloud changed after «Оставить мою», or two rows folded by «Одна запись» differ now" }
         family: { type: array, items: { $ref: "#/components/schemas/FamilyMember" }, description: "A cloud row: the rows of other cloud crystals that are the same record (net-2)" }
+        held: { type: array, items: { type: string, format: uuid }, description: "The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others" }
         exposes: { $ref: "#/components/schemas/VersionExposure" }
         can:
           type: object

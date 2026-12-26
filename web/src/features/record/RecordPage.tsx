@@ -311,25 +311,36 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     create: writeGate(team.remote).create,
     allowed: allowedHere,
   });
-  // «Опубликовать в кристалл…»: a personal record, and a team crystal that takes new records
+  // «Опубликовать в кристалл…»: a cloud crystal that takes new records from this person and holds no version of the
+  // record yet (net-2: a record of one cloud crystal goes into a second one as its own version; both rows stay)
   const [publishing, setPublishing] = useState(false);
-  // a record that already has a version in a cloud crystal is sent from «Версии», not published again
+  const held = view.versions?.held ?? [];
+  const writer = !!session.data?.can_write && !!session.data?.agent.startsWith("person:");
+  const ownOfCloud = team.remote && view.versions?.other?.mine ? view.versions.other.ref : null;
+  const [publishRef, setPublishRef] = useState<string | null>(null);
   const canPublish =
-    person && !team.remote && !view.versions?.other && publishTargets(crystals as never).length > 0;
+    publishTargets(crystals as never, held).length > 0 &&
+    (team.remote ? writer && (!!ownOfCloud || !!view.versions?.can.own) : person);
   // «Вести свою версию» (replaces «Сделать личную копию»): a record of a cloud crystal that has no own version yet;
   // the own version is a record of the main personal crystal paired with this one. Every role, a person of the app
   const canOwn =
     !!session.data?.agent.startsWith("person:") &&
     (view.versions ? view.versions.can.own : !!team.remote && live && !!session.data?.can_write);
   // the cloud text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
-  const [askOwn, setAskOwn] = useState(false);
-  const ownVersion = async () => {
+  const [askOwn, setAskOwn] = useState<false | "own" | "publish">(false);
+  const ownVersion = async (then?: "publish") => {
     try {
       const made = data(
         await api.POST("/records/{ref}/versions/own", { params: { path: { ref: view.ref } }, body: {} }),
       );
       // новая запись — в списках, папках, счётчиках и на карте сразу, без ожидания перечитывания (M5, M10)
       void qc.invalidateQueries();
+      if (then === "publish") {
+        // the own version goes into the second crystal; this cloud row stays in its own
+        setPublishRef(made.ref);
+        setPublishing(true);
+        return;
+      }
       copyNote = {
         ref: made.ref,
         text: [
@@ -610,9 +621,15 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                     if (key === "md") copy(doc, t("record.copied"));
                     if (key === "move") setMoving(true);
                     if (key === "crystal") setToCrystal(true);
-                    if (key === "publish") setPublishing(true);
+                    if (key === "publish") {
+                      if (!team.remote || ownOfCloud) {
+                        setPublishRef(ownOfCloud);
+                        setPublishing(true);
+                      } else if (needsExposure(view.versions?.exposes)) setAskOwn("publish");
+                      else await ownVersion("publish");
+                    }
                     if (key === "own-version") {
-                      if (needsExposure(view.versions?.exposes)) setAskOwn(true);
+                      if (needsExposure(view.versions?.exposes)) setAskOwn("own");
                       else await ownVersion();
                     }
                     if (key === "split" || key === "group") setDerived(key);
@@ -702,7 +719,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 editing={editing}
                 onOwn={
                   person && canOwn && !serverPage
-                    ? () => (needsExposure(view.versions?.exposes) ? setAskOwn(true) : void ownVersion())
+                    ? () => (needsExposure(view.versions?.exposes) ? setAskOwn("own") : void ownVersion())
                     : undefined
                 }
               />
@@ -727,7 +744,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
             onCancel={() => setAskOwn(false)}
             onOk={() => {
               setAskOwn(false);
-              void ownVersion();
+              void ownVersion(askOwn === "publish" ? "publish" : undefined);
             }}
           />
         )}
@@ -917,9 +934,13 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         <Suspense fallback={null}>
           {publishing && (
             <PublishDialog
-              refs={[view.ref]}
+              refs={[publishRef ?? view.ref]}
               label={pickText(p.label, lang) || view.ref}
-              onClose={() => setPublishing(false)}
+              held={held}
+              onClose={() => {
+                setPublishing(false);
+                setPublishRef(null);
+              }}
               onDone={setNote}
             />
           )}

@@ -11941,6 +11941,8 @@ export interface components {
             dot: boolean;
             /** @description A cloud row: the rows of other cloud crystals that are the same record (net-2) */
             family?: components["schemas"]["FamilyMember"][];
+            /** @description The cloud crystals that already hold a version of this record (net-2): «Опубликовать» offers only the others */
+            held?: string[];
             exposes?: components["schemas"]["VersionExposure"];
             can: {
                 update: boolean;
