@@ -163,6 +163,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     # меняет администратор-человек; страница за ссылкой — без входа, под общим пределом
     ("GET", f"{V}/about"): R, ("PUT", f"{V}/about"): A, ("GET", f"{V}/about/links"): A,
     ("POST", f"{V}/about/links"): A, ("DELETE", f"{V}/about/links/{{lid}}"): A, ("PUT", f"{V}/about/owner"): A,
+    ("PUT", f"{V}/about/moved"): A, ("GET", f"{V}/about/moved"): PUBLIC,
     ("POST", f"{V}/about/look"): PUBLIC, ("GET", "/about"): PUBLIC,
     # заявки (net-14, amemo/service/http_asks.py): просят без входа, под общим пределом; отвечает администратор
     ("POST", f"{V}/asks"): PUBLIC, ("POST", f"{V}/asks/look"): PUBLIC, ("POST", f"{V}/asks/withdraw"): PUBLIC,
@@ -306,6 +307,7 @@ HTTP: dict[tuple[str, str], Rule] = {
     ("GET", f"{V}/crystals/{{id}}/about"): LOC, ("PUT", f"{V}/crystals/{{id}}/about"): LOC,
     ("GET", f"{V}/crystals/{{id}}/about/links"): LOC, ("POST", f"{V}/crystals/{{id}}/about/links"): LOC,
     ("DELETE", f"{V}/crystals/{{id}}/about/links/{{lid}}"): LOC, ("PUT", f"{V}/crystals/{{id}}/about/owner"): LOC,
+    ("POST", f"{V}/crystals/{{id}}/about/moved"): LOC, ("POST", f"{V}/crystals/{{id}}/moved"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours"): LOC, ("DELETE", f"{V}/crystals/{{id}}/neighbours/{{nid}}"): LOC,
     ("POST", f"{V}/crystals/{{id}}/neighbours/{{nid}}/look"): LOC,
     # «кратко» (net-9, amemo/service/http_far.py): a crystal kept without its copy, read by a person's click

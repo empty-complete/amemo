@@ -300,6 +300,8 @@ async def remote_finish(request: Request) -> JSONResponse:
     from .http_v1 import _body
     body = await _body(request)
     done = await _call(request, lambda conn: api.remote_finish(conn, body.get("name"), agent=request.state.agent))
+    if done.get("keep") == "brief":                  # «кратко»: no copy, no first exchange (far-5)
+        return JSONResponse(done)
     sync.BUSY.add(done["name"])
     threading.Thread(target=_first_exchange, args=(request.app, done["name"]), daemon=True,
                      name=f"amemo-first-exchange-{done['name']}").start()

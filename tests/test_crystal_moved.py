@@ -1,0 +1,167 @@
+"""«Кристалл переехал» (net-17; spec «Кристаллы»): only a statement signed by the owner's remembered id moves the row;
+an older one, one about another crystal, one to a plain http address or dated after tomorrow does not count; the
+server keeps the owner's statement and gives it without sign-in; a server never replaces the remembered owner id;
+«Перейти» connects the same copy at the new address and its unsent edits stay. Nothing moves by itself."""
+import secrets
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from amemo import about, keys
+
+pytest_plugins = ["test_service_write"]       # фикстура kb
+
+CRYSTAL = uuid.UUID("0190a000-0000-7000-8000-000000000001")
+
+
+def _pair():
+    return keys.derive(secrets.token_bytes(16), "identity")
+
+
+def _at(delta=timedelta(0)) -> str:
+    return (datetime.now(timezone.utc) + delta).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def statement(pair, *, crystal=CRYSTAL, url="https://new.example.org", n=1, at=None, id_=None) -> dict:
+    env = keys.sign_claim(pair, {"what": "crystal", "at": at or _at(), "crystal": str(crystal), "url": url, "n": n,
+                                 "id": id_ or pair.id()})
+    return {**env, "public": keys.b64url(pair.public())}
+
+
+# --- no database ---
+
+def test_the_owners_statement_fits():
+    owner = _pair()
+    claim = about.judge_moved(statement(owner), owner_id=owner.id(), crystal=CRYSTAL, moved_n=None)
+    assert claim["url"] == "https://new.example.org" and claim["n"] == 1
+
+
+def test_a_statement_of_another_key_is_refused_even_when_it_names_the_owner():
+    owner, other = _pair(), _pair()
+    with pytest.raises(about.AboutError) as e:
+        about.judge_moved(statement(other), owner_id=owner.id(), crystal=CRYSTAL, moved_n=None)
+    assert e.value.code == "not_owner"
+    forged = {**statement(other, id_=owner.id()), "public": keys.b64url(owner.public())}
+    with pytest.raises(about.AboutError) as e:
+        about.judge_moved(forged, owner_id=owner.id(), crystal=CRYSTAL, moved_n=None)
+    assert e.value.code == "bad_signature"
+
+
+def test_without_a_remembered_owner_nothing_counts():
+    owner = _pair()
+    with pytest.raises(about.AboutError) as e:
+        about.judge_moved(statement(owner), owner_id=None, crystal=CRYSTAL, moved_n=None)
+    assert e.value.code == "owner_unknown"
+
+
+@pytest.mark.parametrize("change, code", [
+    ({"n": 3}, "moved_old"),
+    ({"crystal": uuid.UUID("0190a000-0000-7000-8000-000000000002")}, "other_crystal"),
+    ({"url": "http://new.example.org"}, "bad_request"),
+    ({"url": "https://new.example.org/path"}, "bad_request"),
+    ({"at": _at(timedelta(days=3))}, "clock"),
+])
+def test_an_old_a_foreign_a_plain_or_a_future_statement_is_refused(change, code):
+    owner = _pair()
+    with pytest.raises(about.AboutError) as e:
+        about.judge_moved(statement(owner, **{"n": 4, **change}), owner_id=owner.id(), crystal=CRYSTAL, moved_n=3)
+    assert e.value.code == code
+
+
+def test_a_pasted_address_must_be_the_one_of_the_statement():
+    owner = _pair()
+    with pytest.raises(about.AboutError) as e:
+        about.judge_moved(statement(owner), owner_id=owner.id(), crystal=CRYSTAL, moved_n=None,
+                          url="https://elsewhere.example.org")
+    assert e.value.code == "other_address"
+
+
+# --- a database ---
+
+def _connected(kb, owner_id=None):
+    from versions_support import cloud_crystal
+    lab = cloud_crystal(kb)
+    rid = kb.execute("SELECT uuidv7()").fetchone()[0]
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync, sync_state) VALUES "
+               "(%s, 'lab', 'https://old.example.org', 't', %s, 'member', true, 'in_sync')", (rid, lab))
+    if owner_id:
+        about.store(kb, lab, {"hash": "h", "crystal": {"id": str(lab), "name": "lab"},
+                              "owner": {"uid": str(uuid.uuid4()), "name": "Anna", "id": owner_id}})
+    return lab, rid
+
+
+def test_the_owner_id_is_remembered_once_and_a_later_page_does_not_replace_it(kb):
+    owner, thief = _pair(), _pair()
+    lab, _ = _connected(kb, owner.id())
+    about.store(kb, lab, {"hash": "h2", "owner": {"uid": str(uuid.uuid4()), "name": "X", "id": thief.id()}})
+    assert kb.execute("SELECT owner_id FROM remote WHERE crystal = %s", (lab,)).fetchone()[0] == owner.id()
+    about.store(kb, lab, {"hash": "h3", "moved": statement(thief, crystal=lab)})
+    assert about.moved(kb, lab) is None
+
+
+def test_a_checked_statement_from_the_server_shows_the_row_and_moves_nothing(kb):
+    owner = _pair()
+    lab, _ = _connected(kb, owner.id())
+    about.store(kb, lab, {"hash": "h2", "owner": {"uid": str(uuid.uuid4()), "name": "Anna", "id": owner.id()},
+                          "moved": statement(owner, crystal=lab)})
+    assert about.moved(kb, lab) == {"url": "https://new.example.org", "host": "new.example.org", "n": 1,
+                                    "from": "server"}
+    assert kb.execute("SELECT url, token FROM remote WHERE crystal = %s", (lab,)).fetchone() == \
+        ("https://old.example.org", "t")
+
+
+def test_a_pasted_statement_counts_only_while_the_former_address_is_silent(kb):
+    owner = _pair()
+    lab, _ = _connected(kb, owner.id())
+    env = statement(owner, crystal=lab)
+    kb.execute("UPDATE remote SET about = about || jsonb_build_object('moved_seen', %s::jsonb) WHERE crystal = %s",
+               (__import__("json").dumps(env), lab))
+    assert about.moved(kb, lab) is None                        # in_sync: the old server still answers
+    kb.execute("UPDATE remote SET sync_state = 'offline' WHERE crystal = %s", (lab,))
+    assert about.moved(kb, lab)["from"] == "pasted"
+
+
+def test_moving_keeps_the_row_and_the_unsent_edits(kb):
+    from amemo import remote
+    owner = _pair()
+    lab, rid = _connected(kb, owner.id())
+    about.store(kb, lab, {"hash": "h2", "owner": {"uid": str(uuid.uuid4()), "name": "Anna", "id": owner.id()},
+                          "moved": statement(owner, crystal=lab)})
+    unsent = kb.execute("SELECT count(*) FROM sync_outbox WHERE remote = %s AND state = 'unsent'", (rid,)).fetchone()[0]
+    assert remote.taken(kb, "https://new.example.org", lab) is not None          # without «Перейти» — a refusal
+    assert remote.taken(kb, "https://new.example.org", lab, moved=True) is None
+    assert remote.taken(kb, "https://other.example.org", lab, moved=True) is not None
+    stored = remote._store(kb, "https://new.example.org", {"crystal": {"id": str(lab), "name": "lab"},
+                                                           "token": "new", "member": {"role": "member"}}, None,
+                           moved=True)
+    assert stored is not None
+    row = kb.execute("SELECT id, url, token FROM remote WHERE crystal = %s", (lab,)).fetchone()
+    assert row == (rid, "https://new.example.org", "new")
+    assert kb.execute("SELECT count(*) FROM sync_outbox WHERE remote = %s AND state = 'unsent'",
+                      (rid,)).fetchone()[0] == unsent
+    assert about.moved(kb, lab) is None                        # at the new address the statement is done
+
+
+def test_the_server_keeps_the_owners_statement_and_refuses_another(kb):
+    from amemo import person_keys, team
+    made = team.init(kb)
+    anna = team.join(kb, made["invitation"]["code"], name="Anna", device="laptop")
+    uid = uuid.UUID(anna["member"]["uid"])
+    about.set_owner(kb, uid, actor=uid)
+    crystal, _ = about._crystal(kb)
+    owner, other = _pair(), _pair()
+    kb.execute("INSERT INTO key_public (id, set, public) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+               (owner.id(), keys.SET, owner.public()))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, since) VALUES (%s, %s, %s, 'bound', "
+               "'here', now())", (uid, crystal, owner.id()))
+    assert person_keys.public(kb, owner.id()) is not None
+    assert about.page(kb)["owner"]["id"] == owner.id()
+    with pytest.raises(about.AboutError):
+        about.moved_put(kb, statement(other, crystal=crystal), actor=uid)
+    kept = about.moved_put(kb, statement(owner, crystal=crystal), actor=uid)
+    assert kept == about.moved_get(kb) and about.page(kb)["moved"] == kept
+    with pytest.raises(about.AboutError) as e:
+        about.moved_put(kb, statement(owner, crystal=crystal), actor=uid)       # the same n again
+    assert e.value.code == "moved_old"
+    assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'moved_put'").fetchone()[0] == 1

@@ -31,7 +31,7 @@
     "disconnect_unsent": "Not on the server ({{count}}). They go when you connect again:",
     "disconnect_do": "Disconnect",
     "disconnected": "The crystal “{{name}}” is disconnected.",
-    "sync_off_done": "Synchronisation of “{{name}}” is off.",
+    "sync_off_done": "“{{name}}” is kept in brief.",
     "publish": {
       "mark": "Mark: also in crystal “{{crystal}}”",
       "title": "Publish to a cloud crystal",
@@ -170,7 +170,8 @@
         "key_add": "computer added",
         "people_close": "card removed",
         "people_open": "card allowed",
-        "people_brought": "cards from outside"
+        "people_brought": "cards from outside",
+        "moved_put": "new address"
       },
       "confirm": "Confirm",
       "failed": "That did not work. {{error}}",
@@ -319,6 +320,7 @@
       "by_link": "by the link “{{label}}”",
       "calls": "Calls themselves: {{name}}",
       "no_addresses": "The server does not see addresses"
-    }
+    },
+    "ask_invite": "Ask for an invitation"
   }
 }

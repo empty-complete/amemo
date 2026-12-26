@@ -5009,6 +5009,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/about/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** net-17: the kept statement of a new address, or 404 until the owner made one. Without sign-in */
+        get: operations["getAboutMoved"];
+        /** net-17: the owner's statement of a new address {signed, sig, public}: kept when the owner's id signed it, it names this crystal (or it in was), n is greater than the kept one, the address is https and the date is not after tomorrow. 409 owner_unknown, moved_old, other_crystal, clock; 403 not_owner, bad_signature. An administrator, a person */
+        put: operations["putAboutMoved"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/neighbours": {
         parameters: {
             query?: never;
@@ -5108,6 +5126,40 @@ export interface paths {
         /** PUT /about/owner of the server. Only a person */
         put: operations["putCrystalAboutOwner"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** net-17: the person pasted the new address of a connected crystal: its statement is read there without a token and kept when it is checked by the remembered id of the owner. Answer: the checked new address or null. Only a person */
+        post: operations["lookCrystalMoved"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/crystals/{id}/about/moved": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** net-17 «Подписать»: the owner signs the new address with the private key of this amemo (window as for /identity/…, opener when the key is locked) and puts the statement on the server when it answers. Answer: the statement for «Скопировать» and whether the server took it. 403 not_owner — the remembered owner is someone else. Only a person */
+        post: operations["signCrystalMoved"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5456,7 +5508,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
+        /** «Connect a crystal», step 2: accept the invitation (amemo remote add), make the crystal here under label and start the first exchange in the background (busy in GET /crystals). Everything is checked before the code is spent: a crystal connected already — 409 already_connected; keep brief while a copy with records is here — 409 copy_here; a server naming a crystal of this device — 409 crystal_taken; a label taken here — 409 crystal_exists. After the code is spent: the device cannot record the connection — 500 connect_failed (nothing is kept, the new token is revoked); the crystal cannot be set up — 409 connect_unfinished, or 409 server_old when the server runs an older amemo without synchronisation (the connection is listed as unfinished either way). The same errors as /remotes/preview. Only a person. Off on a team server */
         post: operations["connectRemote"];
         delete?: never;
         options?: never;
@@ -6547,6 +6599,8 @@ export interface components {
             opened_at?: string | null;
             /** @description The own version here, atm:<UUID> */
             own?: string | null;
+            /** @description Who would read the text after «Своя версия» takes it into the main personal crystal; empty lists — no question */
+            exposes?: components["schemas"]["VersionExposure"];
         };
         FarOwn: {
             ref: string;
@@ -7981,6 +8035,13 @@ export interface components {
                 no_address: boolean;
             }[];
         };
+        MovedStatement: {
+            /** @description The canonical claim crystal {crystal, url, was, n, id} */
+            signed: string;
+            sig: string;
+            /** @description The public key of the owner's id */
+            public: string;
+        };
         /** @description The page of a crystal (net-8) */
         AboutPage: {
             /** @description Kept in brief (net-9): connected, no copy here; topics and records are read by clicks */
@@ -7998,6 +8059,7 @@ export interface components {
                 uid: string;
                 name: string | null;
                 id?: string | null;
+                public?: string;
             };
             moved?: Record<string, never> | null;
             hash?: string | null;
@@ -9055,6 +9117,14 @@ export interface components {
             name: string;
             /** @description An exchange with the server runs now (the first one after connecting, exchange now, the background one) */
             busy?: boolean;
+            /** @description net-17: the new address of the crystal from a statement checked by the remembered id of the owner; from — its own server or an address the person pasted. Nothing moves until «Перейти» */
+            moved?: {
+                url: string;
+                host: string;
+                n: number;
+                /** @enum {string} */
+                from: "server" | "pasted";
+            } | null;
             /**
              * Format: uuid
              * @description The uid of this person on the team server
@@ -15174,7 +15244,7 @@ export interface operations {
             content: {
                 "application/json": {
                     /** @enum {string} */
-                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine";
+                    for: "save" | "words" | "enter" | "new" | "revoke" | "mine" | "moved";
                 };
             };
         };
@@ -21792,6 +21862,52 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getAboutMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedStatement"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putAboutMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovedStatement"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovedStatement"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     listNeighbours: {
         parameters: {
             query?: never;
@@ -22027,6 +22143,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AboutPage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    lookCrystalMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        moved: Record<string, never> | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    signCrystalMoved: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                    window: string;
+                    opener?: components["schemas"]["KeyOpener"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        statement: string;
+                        put: boolean;
+                    };
                 };
             };
             default: components["responses"]["Problem"];
@@ -22303,6 +22484,8 @@ export interface operations {
             content: {
                 "application/json": {
                     q: string;
+                    /** @description The crystals the hint named (GET /search/far): only those of them still kept in brief are asked */
+                    crystals?: string[];
                 };
             };
         };
@@ -22829,6 +23012,11 @@ export interface operations {
                     "application/json": {
                         name: string;
                         crystal: components["schemas"]["CrystalRef"];
+                        /**
+                         * @description As chosen in the connect window: brief starts no first exchange
+                         * @enum {string}
+                         */
+                        keep?: "full" | "brief";
                     };
                 };
             };
