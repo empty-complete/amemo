@@ -24,7 +24,7 @@ test("«Хранить копию» and «Убрать копию» on the page 
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
   await page.getByRole("link", { name: "glazing-test", exact: true }).click();
   const block = page.getByRole("region", { name: "Файл" });
-  await block.getByRole("button", { name: "Ещё" }).click();
+  await block.getByRole("button", { name: "Ещё", exact: true }).click();
   const kept = page.waitForResponse(
     (r) => r.url().endsWith("/copy") && r.request().method() === "POST" && r.ok(),
   );
