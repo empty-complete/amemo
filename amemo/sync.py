@@ -1854,7 +1854,7 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             for i in range(0, len(rest), PUSH_LINKS):
                 new.append({"agent": agent, "changeset": cs, "records": [], "revisions": [],
                             "links": rest[i:i + PUSH_LINKS]})
-        new = _in_reference_order(conn, new)
+        new = _in_reference_order(conn, new, remote.crystal)
         used: set = set()
         for u in new:
             # id единицы — id локального пакета, если он ещё не занят (у сервера пакет с тем же id); иначе новый
@@ -1869,9 +1869,26 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
     return len(new)
 
 
-def _in_reference_order(conn, units: list[dict]) -> list[dict]:
+def _as_rows(conn, crystal, ids) -> dict:
+    """id → строка кристалла, под которой ссылка на него уходит (ids.body_out): своя карточка — её копия, двойник —
+    строка кристалла (held). Чего кристалл не держит, остаётся как есть."""
+    from .sync_ids import held
+
+    ids = {i for i in ids if i is not None}
+    out = {i: i for i in ids}
+    wires = held(conn, crystal, ids, outside=True)
+    if wires:
+        rows = dict(conn.execute("SELECT coalesce(origin, id), id FROM atom WHERE crystal = %s "
+                                 "AND coalesce(origin, id) = ANY(%s)", (crystal, sorted(set(wires.values()), key=str)))
+                    .fetchall())
+        out.update({a: rows[w] for a, w in wires.items() if w in rows})
+    return out
+
+
+def _in_reference_order(conn, units: list[dict], crystal) -> list[dict]:
     """Единицы так, чтобы единица с записями, на которые ссылаются тела или связи другой, шла раньше неё (иначе
-    сервер отверг бы ссылку как ведущую вне кристалла). Цикл — порядок создания."""
+    сервер отверг бы ссылку как ведущую вне кристалла). Цикл — порядок создания. Ссылка на свою карточку — ссылка
+    на её копию в кристалле (_as_rows)."""
     home = {atom: i for i, u in enumerate(units) for atom in u["records"]}
     refs = _refs_of(conn, [r for u in units for r in u["revisions"]])
     ends = {}
@@ -1886,6 +1903,7 @@ def _in_reference_order(conn, units: list[dict]) -> list[dict]:
             wanted |= refs.get(atom, set())
         for link_id in u["links"]:
             wanted |= ends.get(link_id, set())
+        wanted = set(_as_rows(conn, crystal, wanted).values())
         needs.append({home[a] for a in wanted if a in home and home[a] != i})
     order, state = [], {}
 
@@ -2095,7 +2113,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     # one that went home because the server already has it (_Apply._move_back) is there: the unit may leave
     blocked -= set(held(conn, remote.crystal, blocked, outside=True))
     for unit_id, agent, recs, revs, links, before in rows:
-        waits = _depends_on(conn, recs, revs, links) & blocked
+        waits = _depends_on(conn, recs, revs, links, remote.crystal) & blocked
         if waits:
             conn.execute("UPDATE sync_outbox SET reason = %s WHERE id = %s", (Jsonb(_local_report(
                 "depends_on_rejected", "not sent: it refers to a record the server refused (" +
@@ -2266,15 +2284,16 @@ def _retry_after_answer(conn, remote: Remote) -> None:
 BUSY: set[str] = set()                # имена подключений, у которых сейчас идёт обмен (для интерфейса: «обмен идёт»)
 
 
-def _depends_on(conn, recs, revs, links) -> set:
-    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий."""
+def _depends_on(conn, recs, revs, links, crystal) -> set:
+    """Записи вне единицы, на которые она ссылается: концы её связей и ссылки тел её ревизий; своя карточка — её
+    копия в кристалле (_as_rows)."""
     own = set(recs)
     out = set()
     for src, dst in conn.execute("SELECT src_atom, dst_atom FROM link WHERE id = ANY(%s)", (list(links),)).fetchall():
         out |= {src, dst}
     for refs in _refs_of(conn, list(revs)).values():
         out |= set(refs)
-    return out - own
+    return set(_as_rows(conn, crystal, out).values()) - own
 
 
 def exchange(conn: psycopg.Connection, name: str, transport: Transport | None = None, *, store=None) -> dict:

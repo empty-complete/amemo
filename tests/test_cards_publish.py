@@ -70,6 +70,17 @@ def test_p10_30_the_record_leaves_with_a_copy_of_its_card_and_the_own_card_stays
     assert a.conn.execute("SELECT count(*) FROM version_pair WHERE mine = %s", (card,)).fetchone()[0] == 2
 
 
+def test_the_copy_of_the_card_leaves_before_the_record_that_cites_it(two):
+    a = two["a"]
+    card, note = own_card_and_fact(a)
+    [copy] = [c[4:] for c in publish(a, [note])["documents"]]
+    sync.queue_units(a.conn, sync.get(a.conn, a.name))
+    order = [str(r) for (units,) in a.conn.execute("SELECT records FROM sync_outbox ORDER BY created_at, id")
+             for r in units]
+    assert order.index(copy) < order.index(note)
+    a.exchange()
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE state = 'rejected'").fetchone()[0] == 0
+
 def test_no_lit_12b_gate_is_left():
     for module in (cards, outgoing, bundle):
         assert "lit-14b" not in inspect.getsource(module)
