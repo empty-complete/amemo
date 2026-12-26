@@ -17,7 +17,8 @@
       "refresh": "Обновить",
       "open": "В Zotero",
       "read_files": "Прочитать файлы",
-      "send": "Отправить"
+      "send": "Отправить",
+      "menu": "Zotero"
     },
     "changed": "Изменено: {{count}}",
     "gone": "Ушло: {{count}}",

@@ -17,7 +17,8 @@
       "refresh": "Refresh",
       "open": "In Zotero",
       "read_files": "Read files",
-      "send": "Send"
+      "send": "Send",
+      "menu": "Zotero"
     },
     "changed": "Changed: {{count}}",
     "gone": "Gone: {{count}}",
