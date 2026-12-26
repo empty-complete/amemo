@@ -143,7 +143,7 @@ other records.
   Library → **Drafts**.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
-  the map picks one crystal or **All crystals**. New records go to «Входящие» (inbox), AI records to «От AI» (From AI).
+  the map picks one crystal or **All crystals**. New records go to **Inbox**, AI records to **From AI**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
   will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
@@ -157,18 +157,18 @@ other records.
 ## Documents and sources
 
 The **Documents** section is in the left column. Press **Add** or **Folder**: the file stays where it lies, and amemo
-keeps its card, place, fingerprint and quotes. A copy of a file appears only after **Keep copy**.
+keeps its card, place, fingerprint and quotes. A copy of a file appears only after **Keep copy**; Settings → Documents
+and search counts and removes copies. A backup with files: **About this crystal** → **With files** → **Back up**.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
-  only the file name is known; **Create** makes one without a file. Fields come from the file, from a pattern and from
-  **Look up**. What a machine may not write by itself waits for **Accept** or **No**.
+  only the file name is known; **Create** makes one without a file. Fields come from the file, a pattern, **Look up**
+  and **Catalyst** → **Ask**. What a machine may not write by itself waits for **Accept** or **No**.
 - **Quotes.** The text of the pages stays on this computer and shows a quote without the file. **Forget text** erases
   it; the quotes stay. amemo knows a moved file by its fingerprint and says **Not found** when it cannot find it.
-- **Reference list.** Choose documents, press **List**, then **Copy** or **For LaTeX**. Elsevier comes first; beside it
-  are Elsevier author–date, APA 7, IEEE, Vancouver, Chicago 18 and three GOST styles. Your own CSL styles are in
+- **Reference list.** Choose documents, press **List**, then **Copy** or **For LaTeX**. Elsevier comes first; beside
+  it are Elsevier author–date, APA 7, IEEE, Vancouver, Chicago 18 and three GOST styles. Your own CSL styles are in
   Settings → **Styles**: **From file**, **More styles**, **Restore defaults**.
-- **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote, Mendeley,
-  Zotero, Pandoc and Obsidian.
+- **Reference files.** **Export** saves the chosen cards as BibTeX, RIS or CSL-JSON for LaTeX, EndNote and Zotero.
 - **Zotero if you want it.** Turn it on in Settings → Zotero and press **Read**: amemo reads the library through
   Zotero's local API and changes nothing in it. The Zotero icon of the chosen documents adds them to Zotero.
 
@@ -320,6 +320,7 @@ A cloud crystal shared by two computers has not been tried on a real server on t
   leaves** shows it first. The text of the pages and the place of a file never leave.
 - To the members: the id of a record after the pencil; your draft after **Together**; your card after **Show**.
 - To the internet: a DOI, arXiv number, ISBN or title after **Look up**; a **Search in others** query to its crystals.
+  To the model: the first pages of a file after **Catalyst** → **Ask**.
 - To Zotero on this computer: cards and files after **Send to Zotero**. Your private key: only as a file or the words.
 
 ## How it works
@@ -363,8 +364,7 @@ Record statuses, search recipes and the atom format are in the [library referenc
 - [x] Moving notes from Obsidian, Notion and Evernote.
 - [x] Connecting Claude Code, Claude Desktop, Codex, Gemini CLI, Cursor, Kimi Code, OpenCode and cloud chats.
 - [x] Catalyst: answers from your records, checking drafts, duplicates, deep revision, research, your own specialists.
-- [x] Documents without copies of files, cards, reference lists in several styles, BibTeX, RIS, CSL-JSON, Zotero.
-- [x] Your own id and private key, a directory of people, writing one record together, crystals on several servers.
+- [x] Documents without copies, cards, reference lists, BibTeX, RIS, CSL-JSON, Zotero; own id, people, writing together.
 - [ ] Testing on real data: a cloud crystal on a server on the internet and two computers, cloud chats through
   Tailscale, moving from Notion and Evernote, Catalyst's jobs on real subscriptions and keys.
 - [ ] A new look of the app: one frame that the panels come out of.

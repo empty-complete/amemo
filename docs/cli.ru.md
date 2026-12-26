@@ -127,10 +127,11 @@ remote list --check` спрашивает у каждого сервера ро�
 ## Бэкапы
 
 `amemo backup create` делает копию базы, с `--snapshot` — вместе с хранилищем файлов: в нём копии, которые хранит
-amemo, а не файлы, лежащие на своём месте. `amemo backup verify` восстанавливает копию во временную базу и проверяет
-её. `amemo backup restore ФАЙЛ` восстанавливает в пустую базу; `--objects ПАПКА` кладёт хранилище файлов снимка туда
-вместо `AMEMO_DATA`. Бэкапу нужен клиент PostgreSQL 18 (`pg_dump`, `pg_restore`, `psql`) в `PATH`, в папке
-`AMEMO_PG_BIN` или в `pg_bin` из `amemo.toml`.
+amemo, а не файлы, лежащие на своём месте; `--snapshot --with-files` уносит и их, а после восстановления они
+становятся копиями. `amemo backup verify` восстанавливает копию во временную базу и проверяет её. `amemo backup
+restore ФАЙЛ` восстанавливает в пустую базу; `--objects ПАПКА` кладёт хранилище файлов снимка туда вместо
+`AMEMO_DATA`. Бэкапу нужен клиент PostgreSQL 18 (`pg_dump`, `pg_restore`, `psql`) в `PATH`, в папке `AMEMO_PG_BIN` или
+в `pg_bin` из `amemo.toml`.
 
 ## Настройки и окружение
 

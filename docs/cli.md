@@ -89,8 +89,8 @@ installs OCR languages, turns on semantic search, changes crystals and issues to
 ## Crystals
 
 One database holds several crystals, and every record belongs to one of them. In the app they are in Settings →
-Crystals. A record you write without choosing a crystal goes to «Входящие» (inbox), and a record of a connected agent
-over MCP or HTTP goes to «От AI» (from AI). amemo creates these crystals itself; you can choose others in
+Crystals. A record you write without choosing a crystal goes to **Inbox**, and a record of a connected agent over MCP
+or HTTP goes to **From AI** («Входящие» and «От AI» when the screen is Russian). amemo creates these crystals itself; you can choose others in
 Settings → Catalyst → Where notes go. `amemo submit` writes new records to the main crystal.
 
 `amemo crystal list` shows the crystals with record counts. `create NAME` adds one, `rename ID NAME` renames it,
@@ -128,10 +128,11 @@ does not read this file: `amemo team invite` invites people there ([team-server.
 ## Backups
 
 `amemo backup create` makes a copy of the database; with `--snapshot` it also copies the file store: the copies of
-files amemo keeps, not the files that stay in their place. `amemo backup verify` restores the copy into a temporary
-database and checks it. `amemo backup restore FILE` restores into an empty database; `--objects DIR` puts the
-snapshot's file store there instead of `AMEMO_DATA`. A backup needs the PostgreSQL 18 client (`pg_dump`, `pg_restore`,
-`psql`) in `PATH`, in the folder `AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
+files amemo keeps, not the files that stay in their place; `--snapshot --with-files` carries those too, and restored
+they become copies. `amemo backup verify` restores the copy into a temporary database and checks it. `amemo backup
+restore FILE` restores into an empty database; `--objects DIR` puts the snapshot's file store there instead of
+`AMEMO_DATA`. A backup needs the PostgreSQL 18 client (`pg_dump`, `pg_restore`, `psql`) in `PATH`, in the folder
+`AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
 
 ## Settings and environment
 
