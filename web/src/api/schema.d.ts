@@ -8424,6 +8424,15 @@ export interface components {
             label: string;
             media_type: string | null;
         };
+        /** @description net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый id · date». The text is shown either way */
+        AuthorCheck: {
+            /** @enum {string} */
+            mark: "unconfirmed" | "new_id";
+            /** @enum {string} */
+            why: "bad" | "other_id" | "revoked" | "not_yours" | "waiting";
+            /** Format: date */
+            date: string | null;
+        };
         RecordView: {
             ref: string;
             /** @enum {string} */
@@ -8432,6 +8441,7 @@ export interface components {
             /** Format: uuid */
             revision_id?: string;
             credit?: components["schemas"]["RevisionCredit"];
+            check?: components["schemas"]["AuthorCheck"];
             /** @description тело amem.atom/1 или сущности как есть */
             payload: Record<string, never>;
             status: components["schemas"]["Status"];
@@ -10406,6 +10416,13 @@ export interface components {
             /** Format: date-time */
             at: string;
             who: components["schemas"]["VersionPerson"];
+            /** @description net-11: «подписано 3 марта» (on, the signature is more than a day older or newer than the record), «без подписи» (none) or the reason of the mark at the name; absent — nothing to say */
+            sign?: {
+                /** @enum {string} */
+                state: "on" | "none" | "bad" | "other_id" | "revoked" | "not_yours";
+                /** Format: date */
+                date: string | null;
+            };
             current: boolean;
             /** @description The shared revision: the versions went apart here */
             shared: boolean;
