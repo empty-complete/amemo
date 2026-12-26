@@ -319,6 +319,21 @@ def test_a_file_whose_place_another_cloud_crystal_holds_is_sent(two):
     _sent_with_its_file(a, server, http, world, made["records"][0]["record_id"], text)
 
 
+def test_a_file_whose_place_an_object_of_another_server_holds_is_sent(two):
+    # review-train-1 [files]: the holder came from the other server (pulled), push found no bytes and the unit was refused
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    text = _team_md("Анкер ставится до заливки.")
+    (a.docs / "b.md").write_text(text, encoding="utf-8")
+    first = objects.ingest(a.conn, a.store, a.docs, "b.md", agent=a.agent)
+    other = uuid7()
+    a.conn.execute("INSERT INTO remote (id, name, url, token) VALUES (%s, 'other', 'https://other.example', 'amt_x')",
+                   (other,))
+    a.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled')",
+                   (first.object_id, other))
+    made = a.write(_team_fact("Командная", ("b.md", "Анкер ставится до заливки.")))
+    _sent_with_its_file(a, server, http, world, made["records"][0]["record_id"], text)
+
+
 def test_a_place_moved_to_a_new_version_leaves_the_old_one_outside_the_snapshot(pgdb, tmp_path, docs):
     src = pgdb()
     store = ObjectStore(tmp_path / "objects", docs)

@@ -1605,8 +1605,8 @@ def _kin(conn, object_id, digest, remote_id) -> list:
     on this computer (review privacy-3).
 
     An object written on this computer into this crystal (origin local) also takes the bytes of an object that holds
-    the live place of its file and was never delivered by a server (lit-3): the place stays with whoever noted the path
-    first (a personal cite, another cloud crystal), and its digest was taken from the bytes here."""
+    the live place of its file (lit-3): the place stays with whoever noted the path first (a personal cite, another
+    cloud crystal, an object another server delivered), and its digest was taken from the bytes here."""
     return [r[0] for r in conn.execute(
         "SELECT DISTINCT v.object_id FROM object_version v WHERE v.digest = %(d)s AND v.object_id <> %(o)s AND ("
         "EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.remote = %(r)s "
@@ -1614,12 +1614,12 @@ def _kin(conn, object_id, digest, remote_id) -> list:
         "AND remote = %(r)s) OR (" + _HOLDS_PLACE + "))", {"d": digest, "o": object_id, "r": remote_id}).fetchall()]
 
 
-# the object is local for this remote, and version v holds a live place of a path and has no pulled row (lit-3)
+# the object is local for this remote, and version v holds a live place of a path (lit-3). A holder another server
+# delivered counts too: the path's bytes are here, and a local object never takes a version from a server
 _HOLDS_PLACE = (
     "EXISTS (SELECT 1 FROM sync_object me WHERE me.object_id = %(o)s AND me.remote = %(r)s AND me.origin = 'local') "
     "AND EXISTS (SELECT 1 FROM object_place q WHERE q.object_id = v.object_id AND q.n = v.n AND q.kind = 'path' "
-    "AND q.gone_at IS NULL) "
-    "AND NOT EXISTS (SELECT 1 FROM sync_object sp WHERE sp.object_id = v.object_id AND sp.origin = 'pulled')")
+    "AND q.gone_at IS NULL)")
 
 
 def _refs_of(conn, revisions: list) -> dict:
