@@ -22,7 +22,7 @@ amemo ocr install|list|remove             languages for recognising scans
 amemo embed enable|status                 semantic search
 
 # records
-amemo search QUERY [--kind --limit]       search, step 1
+amemo search QUERY [--kind --limit --about --author]   search, step 1
 amemo timeline REF                        what is around a record, step 2
 amemo get REF...                          full records, step 3
 amemo card REF                            properties of a record
@@ -40,7 +40,7 @@ amemo crystal [list]|create|rename|move|merge|publish|kinds   crystals of this d
 amemo news [CRYSTAL] [--topic --read]     what others wrote since you last read
 amemo project bind|show|trust|untrust     bind a repository to a crystal
 amemo remote add|list|sync|status|remove  connected cloud crystals
-amemo team init|invite|members|role|remove|log   the server of a cloud crystal (run on the server)
+amemo team init|invite|members|role|remove|log|admit   the server of a cloud crystal (run on the server)
 amemo identity [adopt UID] [--name NAME]  your permanent id and name
 amemo token create|list|revoke            tokens of a shared service
 
@@ -89,8 +89,8 @@ installs OCR languages, turns on semantic search, changes crystals and issues to
 ## Crystals
 
 One database holds several crystals, and every record belongs to one of them. In the app they are in Settings →
-Crystals. A record you write without choosing a crystal goes to «Входящие» (inbox), and a record of a connected agent
-over MCP or HTTP goes to «От AI» (from AI). amemo creates these crystals itself; you can choose others in
+Crystals. A record you write without choosing a crystal goes to **Inbox**, and a record of a connected agent over MCP
+or HTTP goes to **From AI** («Входящие» and «От AI» when the screen is Russian). amemo creates these crystals itself; you can choose others in
 Settings → Catalyst → Where notes go. `amemo submit` writes new records to the main crystal.
 
 `amemo crystal list` shows the crystals with record counts. `create NAME` adds one, `rename ID NAME` renames it,
@@ -99,6 +99,24 @@ crystal and closes the first one. There is no delete. The main crystal and the c
 cannot be merged away. `publish ID REF...` moves personal records into a connected cloud crystal, `kinds ID` shows
 and sets the kinds of records a crystal accepts. Only a person changes crystals. The main crystal and the database
 share one name: `amemo base name NAME` changes both.
+
+## Cloud crystals
+
+`amemo remote add ADDRESS CODE` accepts an invitation (`-` reads the code from stdin). An invitation made for another
+id, such as one for a second computer of the same person, is refused with `409 identity_mismatch` before the code is
+used; `--this-is-me` takes that id, and the own records of this computer move to it. `--rebuilt` or `--not-rebuilt`
+answers whether a crystal the server names is the same crystal made again from the copy kept here.
+
+`amemo remote sync [NAME]` exchanges now. `--off --confirm` keeps the crystal in brief: the connection stays and the
+copy on this computer is removed; `--move-to CRYSTAL` takes the records that were not sent into a personal crystal.
+`--on` makes the copy again. `--resend-lost` sends again the revisions a server lost when it was restored from a
+backup. `amemo remote list --check` asks each server for the role and the state of the connection.
+
+`amemo search --about atm:…` keeps to a record and its parts; `--author` chooses whose records: `mine`, `agents`,
+`keeper` (Catalyst's own notes) or `ai`.
+
+Documents, reference lists, styles and Zotero have no commands: they are in the app and in the MCP tools
+`amemo_references` and `amemo_document` ([agents.md](agents.md)).
 
 ## Tokens
 
@@ -109,10 +127,12 @@ does not read this file: `amemo team invite` invites people there ([team-server.
 
 ## Backups
 
-`amemo backup create` makes a copy of the database; with `--snapshot` it also copies the source files.
-`amemo backup verify` restores the copy into a temporary database and checks it. `amemo backup restore FILE` restores
-into an empty database. A backup needs the PostgreSQL 18 client (`pg_dump`, `pg_restore`, `psql`) in `PATH`, in the
-folder `AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
+`amemo backup create` makes a copy of the database; with `--snapshot` it also copies the file store: the copies of
+files amemo keeps, not the files that stay in their place; `--snapshot --with-files` carries those too, and restored
+they become copies. `amemo backup verify` restores the copy into a temporary database and checks it. `amemo backup
+restore FILE` restores into an empty database; `--objects DIR` puts the snapshot's file store there instead of
+`AMEMO_DATA`. A backup needs the PostgreSQL 18 client (`pg_dump`, `pg_restore`, `psql`) in `PATH`, in the folder
+`AMEMO_PG_BIN` or in `pg_bin` of `amemo.toml`.
 
 ## Settings and environment
 

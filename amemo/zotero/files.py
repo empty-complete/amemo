@@ -214,7 +214,10 @@ def _in_storage(folder: Path, digest: str, *, forbidden: tuple) -> Path | None:
 
 
 def _seen(conn, place_id, library: str, key: str, file: Path) -> None:
-    """Запомнить путь как подсказку и размер и время файла у места (следующая встреча — без чтения)."""
+    """Запомнить путь как подсказку и размер и время файла у места (следующая встреча — без чтения). In a read-only
+    transaction (the dump of a full snapshot) nothing is written: the path is only a hint."""
+    if conn.execute("SELECT current_setting('transaction_read_only')").fetchone()[0] == "on":
+        return
     try:
         st = file.stat()
     except OSError:
@@ -320,31 +323,35 @@ def _step(conn, ctx, params: dict, cursor) -> tuple[object, bool | None]:
         version = objects.add_zotero_file(conn, ctx.store, file, agent=params["agent"], library=library, key=key)
     except (ZoteroError, FileRefused, objects.ObjectError, OSError, ValueError):
         return i + 1, False
+    # the attachment counts as read only when its card holds the file: a refused source is tried again (same-work-1)
+    if not _cite(conn, ctx.store, library, item_key, version, agent=params["agent"]):
+        return i + 1, False
     conn.execute("UPDATE zotero_item SET object_id = %s, n = %s, path_seen = %s WHERE library = %s AND item_key = %s "
                  "AND attachment_key = %s", (version.object_id, version.n, str(file), library, item_key, key))
-    _cite(conn, ctx.store, library, item_key, version, agent=params["agent"])
     return i + 1, True
 
 
-def _cite(conn, store, library: str, item_key: str, version, *, agent: str) -> None:
-    """Источник карточки элемента — прочитанный файл (новая ревизия), если его там ещё нет."""
-    from .. import check
+def _cite(conn, store, library: str, item_key: str, version, *, agent: str) -> bool:
+    """Источник карточки элемента — прочитанный файл (новая ревизия), если его там ещё нет. Карточка, объединённая с
+    другой, ведёт к остающейся. False — источник не записан (ревизию отклонили)."""
+    from .. import check, records
     atom = conn.execute("SELECT atom_id FROM zotero_item WHERE library = %s AND item_key = %s AND atom_id IS NOT NULL "
                         "LIMIT 1", (library, item_key)).fetchone()
     if atom is None:
-        return
-    row = conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (atom[0],)).fetchone()
+        return True
+    card = records.follow(conn, atom[0])
+    row = conn.execute("SELECT n, payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()
     if row is None:
-        return
+        return True
     n, payload = row
     ref = f"obj:{version.object_id}"
     if any(s.get("object") == ref for s in payload.get("sources") or []):
-        return
+        return True
     body = {k: v for k, v in payload.items() if k != "bib_by"}       # происхождение полей ставит сама запись
     body["sources"] = [*(payload.get("sources") or []),
                        {"object": ref, "object_version": version.n, "digest": version.digest}]
-    check.submit(conn, store, store.docs, [check.Proposal("atom", body, record_id=atom[0], base_revision=n)],
-                 agent=agent, card_origin="zotero", reason="Zotero")
+    return check.submit(conn, store, store.docs, [check.Proposal("atom", body, record_id=card, base_revision=n)],
+                        agent=agent, card_origin="zotero", reason="Zotero").state == "approved"
 
 
 doc_jobs.register("zotero_files", _step)

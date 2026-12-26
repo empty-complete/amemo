@@ -28,6 +28,7 @@ import { TeamAsks } from "./Asks";
 import { Confirm } from "./Confirm";
 import {
   AiToken,
+  CopyOf,
   DeviceFor,
   InvitedBy,
   inUse,
@@ -80,6 +81,7 @@ export function TeamSection({
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
   return (
     <div className="teamsec">
+      {admin && invites.held && <CopyOf api={invites.api} place={place} held={invites.held} />}
       {admin && <TeamAsks place={place} />}
       {admin ? (
         <Members api={api} place={place} me={me} device={device} invites={invites} />

@@ -3184,7 +3184,14 @@ def summary(conn: psycopg.Connection, crystal) -> dict | None:
             # revisions and whole records the server lost: «есть только у вас», sent again only on request
             "lost": len(lost_revisions(conn, remote)) + len(lost_records(conn, remote)) +
             len(lost_links(conn, remote)),
-            "synced_at": row[0].isoformat() if row[0] else None, "team": _team_state(conn, crystal)}
+            "synced_at": row[0].isoformat() if row[0] else None, "team": _team_state(conn, crystal),
+            "key": _key_note(conn, crystal)}
+
+
+def _key_note(conn: psycopg.Connection, crystal) -> str | None:
+    """What the login by key met (net-10): restored — the server waits for its administrator; closed — no more tries."""
+    from . import key_join
+    return key_join.noted(conn, crystal)
 
 
 def _team_state(conn: psycopg.Connection, crystal) -> dict | None:
@@ -3678,6 +3685,7 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
         # one work from two computers (lit-32): an own card whose work the cloud crystal holds already gets no copy;
         # it becomes a pair with that card, and the records cite it by that card's id (sync_ids.held)
         documents -= card_sync.meet_all(conn, remote.crystal, documents)
+        files = file_choice(conn, remote, chosen | documents, files)
         leaving = outgoing.batch(conn, sorted(chosen), crystal=remote.crystal, documents=documents, files=files)
         try:
             outgoing.require_allowed(leaving["items"])
@@ -3733,6 +3741,41 @@ def publish(conn: psycopg.Connection, name: str, refs: list[str], *, with_links:
     family.settle(conn, chosen)
     return {"name": name, "published": [m["ref"] for m in moved if m.get("moved")],
             "documents": [f"atm:{c}" for c in copies]}
+
+
+def take_back(conn: psycopg.Connection, name: str, digest: str, *, store=None,
+              transport: Transport | None = None) -> dict:
+    """«Забрать файл» (lit-31, литература 10.7): байты файла уходят с сервера облачного кристалла; записи и
+    свидетельства остаются. Только с сетью; отказ сервера (не отправитель и не администратор — not_yours) — как есть.
+    Своя копия и свой файл здесь остаются. Ответ сервера."""
+    remote = get(conn, name)
+    transport = transport or transport_for(conn, name)
+    answer = _call(transport, "DELETE", f"/api/v1/sync/objects/{digest}")
+    with conn.transaction():
+        conn.execute("INSERT INTO cloud_file (remote, digest, stored) VALUES (%s, %s, false) ON CONFLICT (remote, "
+                     "digest) DO UPDATE SET stored = false", (remote.id, digest))
+    try:                                           # the others learn it by the journal; here at once
+        pull(conn, name, transport, store=store)
+    except SyncError:
+        pass
+    return answer.json()
+
+
+def file_choice(conn, remote: Remote, ids, files: dict | None) -> dict | None:
+    """lit-31 (литература 10.7): файл документа уходит только со своей галочкой, а она выключена. Отпечатки файлов,
+    которые цитируют источники текущих ревизий ids и которых выбор files не называет, получают «нет», когда сервер
+    принимает версию без байт (files_optional). Старый сервер (0.1.0a18) получает файлы, как раньше; картинки из
+    заметок (вложения) — тоже, как раньше. Вернуть выбор для outgoing.batch."""
+    if not server_has(conn, remote.crystal, "files_optional"):
+        return files
+    out = dict(files or {})
+    for (digest,) in conn.execute(
+            "SELECT DISTINCT v.digest FROM source s JOIN atom_current c ON c.id = s.atom_revision_id "
+            "JOIN object_version v ON v.object_id = s.object_id AND v.n = s.object_version "
+            "JOIN object o ON o.id = v.object_id WHERE c.atom_id = ANY(%s) AND o.kind = 'file' "
+            "AND v.digest IS NOT NULL", (sorted(ids, key=str),)).fetchall():
+        out.setdefault(digest, False)
+    return out or None
 
 
 def _shown(conn, remote: Remote, items: list[dict]) -> dict:
@@ -3791,6 +3834,7 @@ def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, conne
     is held while the servers are waited for. Вернуть True."""
     import time
     now = time.monotonic() if now is None else now
+    _key_rejoin(conn, connect, now)
     query = ("SELECT name FROM remote WHERE sync AND (sync_state IS NULL OR sync_state <> ALL(%s)) ORDER BY name",
              (list(STOPPED),))
     if conn is None:
@@ -3819,6 +3863,20 @@ def exchange_all(conn: psycopg.Connection | None, *, store=None, now=None, conne
             except Exception as e:                   # noqa: BLE001 — no connection from the pool: the next round tries
                 log.warning("sync: %s: %s", type(e).__name__, e)
     return True
+
+
+def _key_rejoin(conn, connect, now: float) -> None:
+    """401 on a connected crystal: the login by key (net-10, key_join.retry_revoked) before the round; a crystal let in
+    again leaves the revoked state and exchanges in this round."""
+    from . import key_join
+    try:
+        if conn is None:
+            with connect() as own:
+                key_join.retry_revoked(own, now)
+        else:
+            key_join.retry_revoked(conn, now)
+    except Exception as e:                           # noqa: BLE001 — the exchange of the others goes on
+        log.info("key join: %s: %s", type(e).__name__, e)
 
 
 def _exchange_one(conn: psycopg.Connection, name: str, store, now: float) -> None:
@@ -4029,7 +4087,9 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
     with conn.transaction(force_rollback=True):
         met = card_sync.meet_all(conn, remote.crystal, docs_chain)
         docs_alone, docs_chain = docs_alone - met, docs_chain - met
-        # files — the choice of the bytes (lit-29): each file of outgoing carries send; until lit-31 shows a box, yes
+        # files — the choice of the bytes (lit-29, lit-31): each file of outgoing carries send; a document goes only
+        # with its own tick, which is off
+        files = file_choice(conn, remote, chain | docs_chain, files)
         leaving = outgoing.batch(conn, sorted(chain, key=str), crystal=remote.crystal, documents=docs_chain,
                                  files=files)
     alone = [i for i in leaving["items"]
@@ -4042,5 +4102,7 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
                           for i in leaving["items"] if i.get("document")],
             "already_there": [{"ref": f"atm:{d}", "label": doc_labels.get(d, "")} for d in sorted(met, key=str)],
             "server_cards": ("cards" in server[0]) if server else None,
+            # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить файл»
+            "server_files": server_has(conn, remote.crystal, "files_optional"),
             "outgoing": [outgoing.as_json(i) for i in leaving["items"]],
             "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}

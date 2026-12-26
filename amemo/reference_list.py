@@ -16,7 +16,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from . import records, visibility
+from . import cards, records, visibility
 from .cite import citekeys
 
 RETIRED = ("rejected", "deprecated", "superseded")
@@ -65,17 +65,20 @@ def _card_row(conn, atom_id) -> tuple | None:
 
 
 def _holder_card(conn, holder) -> uuid.UUID | None:
+    # a card joined into another (merged_into) leads to the card that stays: the quote still names the joined one
+    holder = records.follow(conn, holder)
     if _card_row(conn, holder):
         return holder
     row = conn.execute("SELECT edition_of FROM edition WHERE atom_id = %s", (holder,)).fetchone()
-    return row[0] if row and _card_row(conn, row[0]) else None
+    card = records.follow(conn, row[0]) if row else None
+    return card if card is not None and _card_row(conn, card) else None
 
 
 def _file_card(conn, object_id) -> uuid.UUID | None:
     rows = conn.execute(
         "SELECT DISTINCT a.id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
         "JOIN atom a ON a.id = r.atom_id WHERE a.kind = 'document' AND r.payload ? 'bib' AND a.status <> ALL(%s) "
-        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} LIMIT 2",
+        f"AND s.object_id = %s AND s.quote IS NULL AND {visibility.sql('a')} AND {cards.not_copy()} LIMIT 2",
         (list(RETIRED), object_id)).fetchall()
     return rows[0][0] if len(rows) == 1 else None
 
@@ -93,7 +96,8 @@ def cards_of_records(conn, ids: list[uuid.UUID]) -> list[uuid.UUID]:
         for object_id, holder in conn.execute(
                 "SELECT s.object_id, s.edition_id FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
                 "WHERE r.atom_id = %s ORDER BY s.position", (record_id,)).fetchall():
-            add(_holder_card(conn, holder) if holder is not None else _file_card(conn, object_id))
+            card = _holder_card(conn, holder) if holder is not None else None
+            add(card if card is not None or object_id is None else _file_card(conn, object_id))
     return out
 
 
@@ -171,12 +175,13 @@ def make(conn, *, style: str | None = None, order: str = "cited", language: str 
     _check(order, language)
     missing: list[str] = []
     cards = collect(conn, missing=missing, **source)
-    chosen = styles.ALIASES.get(style or styles.last(conn), style or styles.last(conn))
-    added = next((c for c in styles.choices(conn) if c["id"] == chosen and c["origin"] == "added"), None)
+    table = styles.choices(conn)
+    chosen = styles.pick(style or styles.last(conn), {c["id"] for c in table})
+    added = next((c for c in table if c["id"] == chosen and c["origin"] == "added"), None)
     # a person's style prints in its own process with «Стоп» (8.7): someone else's file does not hold the service
     if state is not None and (len(cards) > SYNC_MAX or added):
         return {"job": start_job(conn, chosen, order=order, language=language, latin=latin, by=by, source=source,
-                                 total=len(cards)), "missing": missing}
+                                 total=len(cards), missing=missing), "missing": missing}
     if added:
         from .cite import worker
         out = worker.run_now({"cards": cards, "style": chosen, "order": order, "language": language,
@@ -195,16 +200,21 @@ def _folder(state) -> Path:
 
 
 def start_job(conn, style: str, *, order: str, language: str, latin: bool, by: str | None, source: dict,
-              total: int) -> dict:
+              total: int, missing: list[str] | None = None) -> dict:
     """Работа со счётом: стиль проверен сразу (убранный — style_unknown до работы), печатает amemo/cite/worker.py."""
     from . import doc_jobs
     from .cite import styles
-    style = styles.ALIASES.get(style, style)
     names = [c["id"] for c in styles.choices(conn)]
+    style = styles.pick(style, names)
     if style not in names:
         raise styles.StyleUnknown(style, names)
+    # the labels of the article without a card travel with the job: its list warns of them like a quick one
     params = {"token": uuid.uuid4().hex, "style": style, "order": order, "language": language, "latin": latin,
-              "source": source}
+              "source": source, "missing": list(missing or [])}
+    # one window asks for one list at a time: the former list job (another option, a closed window) ends here, so a
+    # new one never meets «Эта работа уже идёт.» and no stopped list is left behind
+    conn.execute("UPDATE doc_job SET state = 'failed', finished_at = now(), cursor = %s "
+                 "WHERE kind = %s AND state IN ('running', 'stopped')", (Jsonb({"failed": "replaced"}), KIND))
     try:
         job = doc_jobs.start(conn, KIND, params=params, total=total, by=by)
     except doc_jobs.JobError as e:
@@ -279,7 +289,8 @@ def job_view(conn, job_id, *, state) -> dict:
         made = worker.result(_folder(state or _temp()), params["token"])
         if made is None:
             raise ListError("not_found", "the list of this job is gone")
-        out["list"] = finish(made, order=params["order"], language=params["language"])
+        out["list"] = finish(made, order=params["order"], language=params["language"],
+                             missing=params.get("missing"))
     elif job["state"] == "failed" and isinstance(cursor, dict):
         out["failed"] = cursor.get("failed", "style_broken")
     return out

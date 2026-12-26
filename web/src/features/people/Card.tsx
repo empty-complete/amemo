@@ -72,24 +72,49 @@ export default function Card({ name }: { name: string }) {
   const [failed, setFailed] = useState("");
   // «Это я»: the old key of this person is entered here, as in «Ввести ключ» of the Profile
   const [entering, setEntering] = useState(false);
+  // people-7: «Это не я» signs a new card: a key saved with a password asks for it here, as the card window does
+  const [denyPass, setDenyPass] = useState<string | null>(null);
+  const [denyError, setDenyError] = useState("");
+  const [removePass, setRemovePass] = useState("");
   if (!own.data) return null;
   const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
+  // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
+  // with the password removes it
+  const held = own.data.crystals.some((c) => c.result === "held");
   const remove = async () => {
     setBusy(true);
     setFailed("");
     try {
-      await removeCard();
+      await removeCard(held ? { password: removePass } : undefined);
       await qc.invalidateQueries({ queryKey: PEOPLE });
       setAsking(false);
     } catch (e) {
       // the window stays open and says why: the card is still where it was
       const code = e instanceof ApiError ? e.code : "";
-      setFailed(code === "later" ? t("people.card.tomorrow") : t("people.failed"));
+      setFailed(
+        code === "later"
+          ? t("people.card.tomorrow")
+          : held
+            ? t("people.card.wrong_password")
+            : t("people.failed"),
+      );
     } finally {
       setBusy(false);
     }
   };
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
+  const deny = async () => {
+    setDenyError("");
+    try {
+      await denyClaims(denyPass !== null ? { password: denyPass } : undefined);
+      setDenyPass(null);
+      await refresh();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : "";
+      if (code === "key_needed" && denyPass === null) setDenyPass("");
+      else setDenyError(denyPass !== null ? t("people.card.wrong_password") : t("people.failed"));
+    }
+  };
   const was = own.data.draft.was ?? [];
   const short = (id: string) => id.slice(0, 4).toUpperCase();
   return (
@@ -121,17 +146,26 @@ export default function Card({ name }: { name: string }) {
         <span className="people__claim">
           <span>{t("people.card.claims", { count: own.data.claims })}</span>
           {shown && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() =>
-                void denyClaims()
-                  .then(refresh)
-                  .catch(() => undefined)
-              }
-            >
-              {t("people.card.not_me")}
-            </Button>
+            <>
+              {denyPass !== null && (
+                <input
+                  className="fld"
+                  type="password"
+                  autoComplete="current-password"
+                  aria-label={t("people.card.password")}
+                  value={denyPass}
+                  onChange={(e) => setDenyPass(e.target.value)}
+                />
+              )}
+              <Button size="sm" variant="ghost" isDisabled={denyPass === ""} onPress={() => void deny()}>
+                {t("people.card.not_me")}
+              </Button>
+              {denyError && (
+                <span className="fielderr" role="alert">
+                  {denyError}
+                </span>
+              )}
+            </>
           )}
           <Button size="sm" variant="ghost" onPress={() => setEntering(true)}>
             {t("people.card.me")}
@@ -158,7 +192,20 @@ export default function Card({ name }: { name: string }) {
         </>
       ) : (
         <>
-          <span className="people__muted">{t("people.card.not_shown")}</span>
+          <span className="people__muted">{held ? t("people.card.held") : t("people.card.not_shown")}</span>
+          {held && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                setFailed("");
+                setRemovePass("");
+                setAsking(true);
+              }}
+            >
+              {t("people.card.remove")}
+            </Button>
+          )}
           <Button size="sm" variant="outline" onPress={() => setEditing(true)}>
             {t("people.card.show")}
           </Button>
@@ -175,6 +222,18 @@ export default function Card({ name }: { name: string }) {
           <Dialog className="modal__in">
             <Heading slot="title">{t("people.card.remove_title")}</Heading>
             <p>{t("people.card.remove_line")}</p>
+            {held && (
+              <label className="people__label">
+                <span>{t("people.card.password")}</span>
+                <input
+                  className="fld"
+                  type="password"
+                  autoComplete="current-password"
+                  value={removePass}
+                  onChange={(e) => setRemovePass(e.target.value)}
+                />
+              </label>
+            )}
             {failed && (
               <p className="fielderr" role="alert">
                 {failed}
@@ -184,7 +243,13 @@ export default function Card({ name }: { name: string }) {
               <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => setAsking(false)}>
                 {t("people.card.cancel")}
               </Button>
-              <Button size="sm" variant="danger" isPending={busy} onPress={() => void remove()}>
+              <Button
+                size="sm"
+                variant="danger"
+                isPending={busy}
+                isDisabled={held && !removePass}
+                onPress={() => void remove()}
+              >
                 {t("people.card.remove")}
               </Button>
             </div>

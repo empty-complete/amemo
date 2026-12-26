@@ -83,3 +83,11 @@ def test_a_zotero_proposal_made_before_the_person_changed_its_field_is_stale(kb,
     assert result.state == "approved", result.report["issues"]
     got = card_proposals.accept(kb, store, [{"id": offer["id"]}], agent=PERSON)
     assert got == {"accepted": 0, "stale": 1, "cards": []} and current(kb, atom_id)["bib"]["title"] == "C"
+
+
+def test_the_same_open_proposal_is_not_added_twice(kb, store, docs):
+    """programs-7: a repeated patch added one more open proposal with the same value each time."""
+    atom_id = card(kb, store, docs, title="Метеостанции")
+    for _ in range(2):
+        card_proposals.machine(kb, store, atom_id, {"title": "Метеостанции СССР"}, "agent", agent=PERSON)
+    assert len(card_proposals.open_(kb, atom_id)["items"]) == 1

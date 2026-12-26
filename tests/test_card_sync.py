@@ -174,3 +174,19 @@ def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_update
     home = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_b,)).fetchone()[0]
     assert home["bib"]["volume"] == "12" and home["bib"]["abstract"] == "at home"
     assert store.summary(b.conn, b_cloud, agent=b.agent)["documents"] == {"changed": 0, "newer": 0, "look": 0}
+
+
+def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):
+    """lit-31: the preview names the cited file with send false; the record leaves without the bytes; the tick on
+    sends them. An older server would get the file as before (file_choice asks files_optional)."""
+    from sync_support import publish
+    from amemo import sync
+    a, server = two["a"], two["server"]
+    _, note = _card_and_note(a)
+    preview = sync.publish_preview(a.conn, a.name, [f"atm:{note}"])
+    files = [f for item in preview["outgoing"] for f in item["files"]]
+    assert files and all(f["send"] is False for f in files) and preview["server_files"] is True
+    publish(a, [note])
+    a.exchange()
+    digest = files[0]["digests"][0]
+    assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchone() == (None,)

@@ -2,7 +2,7 @@
 восстановления ни один токен и ни одно приглашение не действуют, подключённые кристаллы (remote) в копию не попадают."""
 import pytest
 
-from amemo import backup, db, ids, team
+from amemo import backup, db, ids, key_join, team
 
 
 def test_restore_revokes_device_tokens_and_expires_invitations(pgdb, tmp_path):
@@ -20,6 +20,7 @@ def test_restore_revokes_device_tokens_and_expires_invitations(pgdb, tmp_path):
     dump = backup.create(src, tmp_path / "bk")
     report = backup.restore(dump["manifest"], dst)
     assert report["quiesced"]["access_token"] == 1 and report["quiesced"]["invitation"] == 1
+    assert report["quiesced"]["held"] == 1                     # net-10: the login by key waits for «Впустить»
     assert report["team"]["copied_at"] == dump["created_at"]
     assert report["team"]["members"] == [{"uid": anna["member"]["uid"], "name": "Anna", "role": "admin"}]
     with db.connect(dst) as conn:
@@ -28,6 +29,7 @@ def test_restore_revokes_device_tokens_and_expires_invitations(pgdb, tmp_path):
             team.join(conn, pending["code"], name="Vera")
         assert [m["role"] for m in team.members(conn)["members"]] == ["admin"]
         assert conn.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+        assert key_join.held(conn)["copied_at"] == dump["created_at"]
         assert team.initialised(conn)
     with db.connect(src) as conn:                                   # копия только читала рабочую базу
         assert team.authenticate(conn, anna["token"]) is not None

@@ -723,8 +723,11 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
                           code="update_required", status=409)
     crystal = seen.get("crystal") or {}
     _refuse_taken(conn, url, crystal.get("id"), moved)
-    held = conn.execute("SELECT name, CASE WHEN sync THEN sync_state ELSE 'detached' END FROM remote "
+    held = conn.execute("SELECT name, CASE WHEN sync THEN sync_state ELSE 'detached' END, url FROM remote "
                         "WHERE crystal = %s", (crystal.get("id"),)).fetchone() if crystal.get("id") else None
+    # the copy held for another address reaches here only when taken() let it move (moved, a checked statement of
+    # the owner): it is not «connected» here, it is connected again at this address (read-6 live-moved-1)
+    moving = held is not None and held[2] != url
     former = conn.execute("SELECT name, retired_at IS NOT NULL FROM crystal WHERE id = %s AND mirror IS NOT NULL",
                           (crystal.get("id"),)).fetchone() if crystal.get("id") and held is None else None
     wanted = _name(None, crystal.get("name") or urlsplit(url).hostname or "team")
@@ -755,8 +758,8 @@ def preview(conn: psycopg.Connection, address: str, code: str, *, agent: str | N
             **({"you": seen["you"]} if isinstance(seen.get("you"), dict) else {}),
             **({"member": seen["member"]} if isinstance(seen.get("member"), dict) else {}),
             # sync off (purge leaves sync_state NULL) counts as detached, not as connected (review life-15)
-            "connected": held is not None and held[1] not in sync.STOPPED,
-            "detached": (held is not None and held[1] in sync.STOPPED) or former is not None}
+            "connected": held is not None and not moving and held[1] not in sync.STOPPED,
+            "detached": (held is not None and (moving or held[1] in sync.STOPPED)) or former is not None}
 
 
 def free_label(conn: psycopg.Connection, wanted: str) -> str:

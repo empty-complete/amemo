@@ -393,16 +393,27 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
         boundary = scope.operation(conn, owner, granted=caller.scope.crystals if cloud else None, service=write)
     with boundary:
         visible = cloud_scope.Scope(visibility.current())
-        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS:
+        if not cloud and principal is None and name in access.CLOUD_NEVER and name not in _RUN_TOOLS \
+                and name not in access.CLOUD_NEVER_VISIBLE:
             modes, _ = scope.policy_for(conn, owner)
             if any(mode != "service" for mode in modes.values()) or visibility.current_atoms() is not None:
                 raise api.Forbidden("this tool requires device-wide access")
         limited = replace(caller, scope=visible) if cloud or name in {"amemo_news", "amemo_vocab"} else caller
+        refused = None
         with conn.transaction() if write else contextlib.nullcontext():
             if write:
                 conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
                 scope.recheck(conn)
-            return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
+            try:
+                return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
+            except problems.Problem as e:
+                # a batch refused by the check writes no record, but what it asks of the person (a file request,
+                # the proposals of a card) must reach them: the transaction commits, the refusal follows it. Only
+                # for amemo_submit: another tool may have written half of its work before a refusal
+                if name != "amemo_submit" or e.code != "check_rejected":
+                    raise
+                refused = e
+        raise refused
 
 
 def _cleaned_problem(conn, scope, exc: BaseException):

@@ -304,6 +304,8 @@ export const handlersD = [
       retrieval_id: null,
     });
   }),
+  // Unsaved shared texts of the own amemo (amemo/live_drafts.py): none in the demo.
+  http.get("/api/v1/live/drafts", () => HttpResponse.json({ drafts: [] })),
   // Drafts on the device (amemo/drafts.py): the mock keeps them in memory with the service's answers.
   http.get("/api/v1/drafts", () =>
     HttpResponse.json({
