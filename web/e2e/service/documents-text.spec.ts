@@ -22,7 +22,8 @@ test("«Забыть текст» on a document and «Забыть лишний�
   await page.getByLabel("Путь").fill(file);
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  await page.getByRole("link", { name: "wind-survey", exact: true }).click();
+  // the card is named by the largest text of its first page (lit-20)
+  await page.getByRole("link", { name: "Wind survey of the site, three winter months", exact: true }).click();
   const block = page.getByRole("region", { name: "Файл" });
   await block.getByRole("button", { name: "Ещё" }).click();
   await block.getByRole("button", { name: "Забыть текст" }).click();

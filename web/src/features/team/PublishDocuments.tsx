@@ -1,6 +1,7 @@
 // The cards the published records cite (literature 10.8): each leaves as a copy, the own card stays at home whole.
 // One line with their count, each card with the files that leave with it, one with the fields that stay at home, one
-// about what members and the server need.
+// about what members and the server need. A card whose work the cloud crystal holds already does not leave: one line
+// «Уже есть в облаке: N» (lit-32).
 import { useTranslation } from "react-i18next";
 import type { components } from "../../api/schema";
 import { OutgoingFile } from "./Outgoing";
@@ -17,17 +18,23 @@ export function PublishDocuments({
   documents,
   server,
   items = [],
+  already = 0,
 }: {
   documents: Doc[];
   server?: boolean | null;
   items?: Out[];
+  already?: number;
 }) {
   const { t } = useTranslation();
-  if (!documents.length) return null;
+  const there = already > 0 && (
+    <p data-testid="publish-already">{t("team.docs_cloud.already", { count: already })}</p>
+  );
+  if (!documents.length) return there ? <div className="teamdlg__docs">{there}</div> : null;
   const stays = FIELDS.filter((f) => documents.some((d) => d.stays.includes(f)));
   return (
     <div className="teamdlg__docs" data-testid="publish-documents">
       <p>{t("team.docs_cloud.count", { count: documents.length })}</p>
+      {there}
       <ul className="teamout">
         {documents.map((d) => {
           const files = items.find((o) => o.document && o.record === d.ref)?.files ?? [];

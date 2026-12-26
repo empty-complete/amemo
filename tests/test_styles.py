@@ -32,6 +32,8 @@ def test_p8_21_remove_undo_restore_keep_an_added_style_and_the_last_one_stays(kb
     assert ids(kb) == SHIPPED                      # «Вернуть исходные» does not bring back a person's style
     styles.undo(kb, "nature")
     assert ids(kb) == [*SHIPPED, "nature"]
+    styles.use(kb, "nature")
+    assert styles.last(kb) == "nature"             # a list made with a person's style is the last choice too
     with pytest.raises(styles.StyleRefused) as known:
         styles.add(kb, (HERE / "nature.csl").read_bytes())
     assert known.value.code == "style_known"

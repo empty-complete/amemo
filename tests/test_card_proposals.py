@@ -68,3 +68,18 @@ def test_a_proposal_of_tags_opens_beside_the_others_and_accept_adds_the_tags_to_
     assert got["accepted"] == 2
     body = current(kb, atom_id)
     assert body["bib"]["title"] == "Метеостанции СССР" and body["tags"] == ["фасады", "теплотехника"]
+
+
+def test_a_zotero_proposal_made_before_the_person_changed_its_field_is_stale(kb, store, docs):
+    """cards-page-7: zotero/read._offer stored no revision, so «Принять» wrote over the person's newer value."""
+    import uuid
+    from amemo.zotero import read
+    atom_id = card(kb, store, docs, title="A")
+    read._offer(kb, uuid.UUID(atom_id), {"title": {"value": "B"}})
+    [offer] = card_proposals.open_(kb, atom_id)["items"]
+    edited = {k: v for k, v in current(kb, atom_id).items() if k != "bib_by"}
+    edited["bib"] = {**edited["bib"], "title": "C"}
+    result = check.submit(kb, store, docs, [Proposal("atom", edited, atom_id, base_revision=1)], agent=PERSON)
+    assert result.state == "approved", result.report["issues"]
+    got = card_proposals.accept(kb, store, [{"id": offer["id"]}], agent=PERSON)
+    assert got == {"accepted": 0, "stale": 1, "cards": []} and current(kb, atom_id)["bib"]["title"] == "C"

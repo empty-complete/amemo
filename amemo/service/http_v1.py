@@ -916,14 +916,17 @@ async def submit(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "the service assigns revision credit")
     state = request.app.state
     team = getattr(request.state, "team", None)
-    room = None
+    room, shared = None, False
     if state.team and await run_in_threadpool(_replayed, request, body.get("client_key")):
-        if isinstance(body.get("proposals"), list):    # the receipt answers; the room is not asked again
+        given = body.get("proposals")                  # the receipt answers; the room is not asked again
+        shared = isinstance(given, list) and any(isinstance(p, dict) and "together" in p for p in given)
+        if shared:                                     # as save rewrote them; a plain batch repeats as it came
             body["proposals"] = [{k: v for k, v in p.items() if k not in ("together", "room")}
-                                 if isinstance(p, dict) else p for p in body["proposals"]]
+                                 if isinstance(p, dict) else p for p in given]
     elif state.team:
         from .http_live import save
         room = save(request, body)                 # a shared text: the room's checks, the proposal rewritten
+        shared = room is not None
         if room is not None and room[3]:
             rid = body["proposals"][0]["record_id"]
             return JSONResponse({"records": [{"ref": f"atm:{rid}", "record_id": rid, "same": "main"}],
@@ -932,7 +935,7 @@ async def submit(request: Request) -> JSONResponse:
     result = await _call(request, lambda conn: api.submit(
         conn, state.store, state.settings.docs, agent=request.state.agent, proposals=body.get("proposals"),
         links=body.get("links"), reason=body.get("reason"), provider=provider(request), together=together,
-        client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
+        room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
@@ -1022,6 +1025,17 @@ async def rename_crystal(request: Request) -> JSONResponse:
     body = await _body(request)
     return JSONResponse(await _call(request, lambda conn: api.crystal_rename(
         conn, request.path_params["id"], body.get("name"), agent=request.state.agent)))
+
+
+async def crystal_defaults(request: Request) -> JSONResponse:
+    """POST /crystals/defaults {lang}: the language of the screen is known; the default names of the person's own
+    crystals follow it (crystals.default_names). Only the person of this amemo."""
+    from .. import crystals as crystals_
+    session.person_only(request, "naming the own crystals")
+    body = await _body(request)
+    owner = request.state.agent
+    return JSONResponse({"renamed": await _call(request, lambda conn: crystals_.default_names(
+        conn, body.get("lang"), owner))})
 
 
 async def move_to_crystal(request: Request) -> JSONResponse:
@@ -1565,6 +1579,7 @@ ROUTES = [
     Route(f"{API}/similar", similar, methods=["GET"]),
     Route(f"{API}/crystals", get_crystals, methods=["GET"]),
     Route(f"{API}/crystals", create_crystal, methods=["POST"]),
+    Route(f"{API}/crystals/defaults", crystal_defaults, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}", rename_crystal, methods=["PATCH"]),
     Route(f"{API}/crystals/{{id}}/atoms", move_to_crystal, methods=["POST"]),
     Route(f"{API}/crystals/{{id}}/merge", merge_crystal, methods=["POST"]),

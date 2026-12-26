@@ -79,6 +79,33 @@ test("own requests: waiting — «Отозвать», accepted — «Подкл�
   expect(screen.getByRole("button", { name: A.withdraw })).toBeInTheDocument();
 });
 
+test("«Подключить» on a server made again asks «созданный заново?» and sends the answer", async () => {
+  const bodies: unknown[] = [];
+  server.use(
+    http.get("/api/v1/asks", () =>
+      HttpResponse.json({ asks: [asked("0193b7c2-0000-7000-8000-00000000f002", "yes")] }),
+    ),
+    http.post("/api/v1/asks/:aid/connect", async ({ request }) => {
+      const text = await request.text();
+      bodies.push(text ? JSON.parse(text) : null);
+      if (bodies.length === 1)
+        return HttpResponse.json(
+          { type: "about:blank", title: "q", status: 409, code: "rebuilt_question", name: "Кухня" },
+          { status: 409, headers: { "content-type": "application/problem+json" } },
+        );
+      return HttpResponse.json(
+        { name: "k", crystal: { id: "c", name: "Кухня" }, role: "reader" },
+        { status: 201 },
+      );
+    }),
+  );
+  await renderWithApp(<MyAsks />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText(ru.team.rebuilt_question.replace("{{name}}", "Кухня"))).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: ru.team.yes }));
+  await waitFor(() => expect(bodies).toEqual([null, { rebuilt: true }]));
+});
+
 test("«Заявки: 1»: who and by which link; «Принять» sends the role", async () => {
   const answered: unknown[] = [];
   server.use(

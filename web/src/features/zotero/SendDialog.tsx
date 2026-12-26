@@ -90,6 +90,27 @@ export function SendDialog({
           {p && !sent && (
             <>
               <p className="zsend__line">{t("zotero.send.there", { count: p.there })}</p>
+              {(p.waiting ?? 0) > 0 && (
+                // files of an earlier sending that did not go (a failed or cut off upload): reachable again
+                <div className="zsend__result">
+                  <p>{t("zotero.send.not_sent", { count: p.waiting })}</p>
+                  <div className="zsend__actions">
+                    {!group && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        isDisabled={busy}
+                        onPress={() => files.mutate("linked")}
+                      >
+                        {t("zotero.send.do.linked")}
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => files.mutate("none")}>
+                      {t("zotero.send.do.none")}
+                    </Button>
+                  </div>
+                </div>
+              )}
               {p.files > 0 && (
                 <div className="zsend__files">
                   <span id="zsend-files">{t("zotero.send.files")}</span>
@@ -107,7 +128,7 @@ export function SendDialog({
           )}
           {sent && (
             <div className="zsend__result" role="status">
-              <p>{t("zotero.send.created", { count: sent.created ?? 0 })}</p>
+              {sent.created !== undefined && <p>{t("zotero.send.created", { count: sent.created })}</p>}
               {sent.not_sent > 0 && <p>{t("zotero.send.not_sent", { count: sent.not_sent })}</p>}
               {sent.not_linked > 0 && <p>{t("zotero.send.not_linked", { count: sent.not_linked })}</p>}
               {sent.not_sent > 0 && (

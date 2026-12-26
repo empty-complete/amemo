@@ -597,7 +597,8 @@
       "unchecked": "Не сверено"
     },
     "page_printed": "с. {{n}}",
-    "page_file": "стр. файла {{n}}"
+    "page_file": "стр. файла {{n}}",
+    "page_text": "Текст страницы"
   },
   "card": {
     "tab_card": "Карточка",
@@ -1775,6 +1776,7 @@
       "zotero_off": "Zotero выключен.",
       "zotero_nothing_picked": "Отметьте коллекции.",
       "zotero_busy": "Zotero уже читается.",
+      "zotero_sending": "Отправка уже идёт.",
       "zotero_closed": "Zotero закрыт.",
       "zotero_silent": "Zotero не ответил.",
       "zotero_forbidden": "Включите доступ в Zotero.",

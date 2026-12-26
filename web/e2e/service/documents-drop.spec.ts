@@ -18,7 +18,11 @@ async function choose(page: Page, name: string, buffer: Buffer) {
   await (await picker).setFiles({ name, mimeType: "application/pdf", buffer });
 }
 
-const row = (page: Page, name: string) => page.locator(".docs-row").filter({ hasText: name });
+// a chosen file gets a card at once: the row reads its label, the file name without the extension (5.5)
+const row = (page: Page, name: string) =>
+  page
+    .locator(".docs-row")
+    .filter({ has: page.locator(".docs-row__label").getByText(name.replace(/\.pdf$/, ""), { exact: true }) });
 
 test("a chosen file is held until a place is known; «Указать папку», «Сохранить» and «Удалить»", async ({
   page,

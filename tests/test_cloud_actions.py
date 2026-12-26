@@ -274,6 +274,7 @@ def test_the_pause_ends_early_when_woken_but_not_before_the_gap(monkeypatch):
         slept.append(step)
 
     monkeypatch.setattr(service_app.anyio, "sleep", sleep)
+    monkeypatch.setattr(sync, "LOOK", {})          # an event another test left set would wake the pause too
     sync.WAKE.set()
     anyio.run(service_app.sync_pause, 30.0)
     assert sum(slept) == service_app.SYNC_WAKE_GAP
@@ -281,6 +282,10 @@ def test_the_pause_ends_early_when_woken_but_not_before_the_gap(monkeypatch):
     slept.clear()
     anyio.run(service_app.sync_pause, 30.0)
     assert sum(slept) == 30.0
+    slept.clear()
+    sync.look("lab")                               # a look of the channel ends it as an own write does
+    anyio.run(service_app.sync_pause, 30.0)
+    assert sum(slept) == service_app.SYNC_WAKE_GAP
 
 
 # --- the table: every function of amemo/api.py that writes records, and what it does for a cloud record ---

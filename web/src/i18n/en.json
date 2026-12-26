@@ -597,7 +597,8 @@
       "unchecked": "Not checked"
     },
     "page_printed": "p. {{n}}",
-    "page_file": "file page {{n}}"
+    "page_file": "file page {{n}}",
+    "page_text": "Page text"
   },
   "card": {
     "tab_card": "Card",
@@ -1775,6 +1776,7 @@
       "zotero_off": "Zotero is off.",
       "zotero_nothing_picked": "Pick collections.",
       "zotero_busy": "Zotero is being read.",
+      "zotero_sending": "A sending is already running.",
       "zotero_closed": "Zotero is closed.",
       "zotero_silent": "Zotero did not answer.",
       "zotero_forbidden": "Allow access in Zotero.",
