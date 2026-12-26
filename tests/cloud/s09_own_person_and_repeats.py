@@ -4,16 +4,16 @@ loss-3c: the server's base has its own person (it wrote records before the serve
 adopt on the server). An ordinary invitation refuses this id; only `amemo team invite --author <uid>` on the server
 makes an invitation that this id alone accepts, from its own amemo. loss-3d: the browser page sends no person id (the
 server gives one) and keeps the code and the name of the browser, so the same code again after a lost answer gives a
-new token. simple-5: a device invitation pasted into the
-amemo of a computer with another id is refused before the code is used; after «Это я на другой машине» (identity
-adopt) the same code works.
+new token. F3 («Доступ», lines 95 and 435): a device link pasted into an amemo of another id with no connections is
+taken with one press and the id comes from the server; with connections under its own id it is refused before the
+code is used (identity_remote).
 """
 import json
 import urllib.error
 import urllib.request
 import uuid
 
-from live import URL, HTTPError, check, health, step, wait
+from live import URL, HTTPError, check, health, log, step, wait
 
 
 def _browser_post(path: str, body: dict) -> tuple[int, dict]:
@@ -116,19 +116,32 @@ def run(world):
         check(status == 201 and again["member"]["uid"] == vera,
               "the browser page could not take a device invitation of a member", (status, again))
         world.report.append("- a removed member came back through the browser page; a device link works there too")
-    with step("a device link pasted into the amemo of another id: refused, the code is kept, adopt, then it works"):
+    with step("a device link in the amemo of another id: «Вы там: Оля», one press, the id comes from the server"):
+        # «Доступ», lines 95 and 435 (F3): a computer with no connections under its own id adopts the member's uid;
+        # its records made before move with the person
         petr = world.member("petr", "Петя")
+        before = petr.write("Запись Пети до ссылки", crystal=petr.personal)
         link = server.invite(member=olya.uid)
-        try:
-            petr.post("/api/v1/remotes", {"url": URL, "code": _code(link), "label": "Олин сервер"})
-            check(False, "a device invitation of Olya was accepted under another id")
-        except HTTPError as e:
-            check(e.code == "identity_mismatch", "the refusal does not name identity_mismatch", e.body)
-        unused = server.sql(f"SELECT count(*) FROM invitation WHERE member = '{olya.uid}' AND used_at IS NULL "
-                            "AND expires_at > now()").strip()
-        check(unused == "1", "the refused device invitation was used up", unused)
-        petr.post("/api/v1/identity/adopt", {"uid": olya.uid})
-        petr.connect(link)
+        made = petr.connect(link)
+        check((made["preview"].get("member") or {}).get("uid") == olya.uid,
+              "the preview of a device link does not name Olya", made["preview"])
+        me = petr.get("/api/v1/identity")
+        check(me.get("uid") == olya.uid, "the second computer did not take Olya's id from the server", me)
         tokens = server.sql(f"SELECT count(*) FROM access_token WHERE person = '{olya.uid}' "
                             "AND revoked_at IS NULL").strip()
         check(tokens == "2", "the second computer did not join as Olya's second device", tokens)
+        check(petr.has(before), "the record made before the link is gone", before)
+        log(f"the record made before: {json.dumps(petr.record(before), ensure_ascii=False)[:300]}")
+        world.report.append("- a device link in an amemo of another id: one press, the id came from the server")
+    with step("a device link in an amemo with connections under its own id: a short refusal, the code is kept"):
+        ruth = world.member("ruth", "Рут")
+        ruth.connect(server.invite(role="member"))
+        link = server.invite(member=olya.uid)
+        try:
+            ruth.post("/api/v1/remotes", {"url": URL, "code": _code(link), "label": "Олин сервер"})
+            check(False, "a device link of Olya was accepted by a computer with connections under its own id")
+        except HTTPError as e:
+            check(e.code == "identity_remote", "the refusal does not name identity_remote", e.body)
+        unused = server.sql(f"SELECT count(*) FROM invitation WHERE member = '{olya.uid}' AND used_at IS NULL "
+                            "AND expires_at > now()").strip()
+        check(unused == "1", "the refused device invitation was used up", unused)
