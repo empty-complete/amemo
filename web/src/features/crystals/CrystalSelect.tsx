@@ -1,6 +1,7 @@
 // The crystal switcher (Figma CrystalSelect and CrystalMenu): «Все кристаллы», then the main crystal, then the others
 // by name. It stands next to the author filter and looks like it; a long name is cut at 176 px with the full name in
 // a tooltip. More than seven entries scroll; typing the first letters moves to an entry (React Aria).
+import { Link } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useState } from "react";
 import { SelectValue } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -52,34 +53,48 @@ export function CrystalSelect({ className }: { className?: string }) {
     ...sortCrystals(crystals, i18n.language).map((c) => ({ id: c.id, name: c.name, remote: c.remote })),
   ];
   return (
-    <PillMenu
-      label={t("crystals.switcher")}
-      className={className}
-      items={items}
-      selectedKey={id ?? ALL}
-      onSelect={(key) => set(key === ALL ? null : key)}
-      tip={state ? `${name} · ${state}` : name}
-      tipDisabled={!cut && !state}
-      renderItem={(item, selected) => (
-        <>
-          <span className="crymenu__name">{item.name}</span>
-          {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
-          {selected && <Icon name="check" />}
-        </>
-      )}
-    >
-      <Icon name="crystal" />
-      <SelectValue className="crysel__value" ref={text}>
-        {({ selectedText }) => (
+    <>
+      <PillMenu
+        label={t("crystals.switcher")}
+        className={className}
+        items={items}
+        selectedKey={id ?? ALL}
+        onSelect={(key) => set(key === ALL ? null : key)}
+        tip={state ? `${name} · ${state}` : name}
+        tipDisabled={!cut && !state}
+        renderItem={(item, selected) => (
           <>
-            {selectedText || name}
-            {/* the trigger is named by its value: the exchange state is read with the crystal's name */}
-            {state && <span className="sr-only">{`, ${state}`}</span>}
+            <span className="crymenu__name">{item.name}</span>
+            {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
+            {selected && <Icon name="check" />}
           </>
         )}
-      </SelectValue>
-      {crystal?.remote && <LinkMark remote={crystal.remote} tip={false} />}
-      <Icon name="down" className="crysel__chev" />
-    </PillMenu>
+      >
+        <Icon name="crystal" />
+        <SelectValue className="crysel__value" ref={text}>
+          {({ selectedText }) => (
+            <>
+              {selectedText || name}
+              {/* the trigger is named by its value: the exchange state is read with the crystal's name */}
+              {state && <span className="sr-only">{`, ${state}`}</span>}
+            </>
+          )}
+        </SelectValue>
+        {crystal?.remote && <LinkMark remote={crystal.remote} tip={false} />}
+        <Icon name="down" className="crysel__chev" />
+      </PillMenu>
+      {/* «О кристалле» (net-8): one click from the switcher of a cloud crystal */}
+      {crystal?.remote && (
+        <Link
+          to="/crystal/$id"
+          params={{ id: crystal.id }}
+          className="crysel__about"
+          aria-label={t("crystals.about_page")}
+          title={t("crystals.about_page")}
+        >
+          <Icon name="info" />
+        </Link>
+      )}
+    </>
   );
 }

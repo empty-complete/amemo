@@ -269,8 +269,19 @@ def search(request: Request) -> JSONResponse:
                             target=_q(request, "target"), limit=_q(request, "limit"), provider=provider(request),
                             about=_q(request, "about"), author=_q(request, "author"), owner=_owner(request),
                             crystal=_q(request, "crystal"))
+        _people_names(request, conn, [(hit.get("credit") or {}).get("person") for hit in result["items"]])
     _journal(request, result, q, started)
     return JSONResponse(result, headers=_deprecated(request))
+
+
+def _people_names(request: Request, conn, persons: list) -> None:
+    """Только человеку своего приложения: номер у тёзок и «Имя у меня» рядом с именем (net-4, people.decorate).
+    Модели, агенту, токену и серверу команды имя — как сегодня."""
+    if request.app.state.team or not getattr(request.state, "cookie_person", False) \
+            or request.headers.get("x-amemo-agent") is not None:
+        return
+    from .. import people
+    people.decorate(conn, persons)
 
 
 def _deprecated(request: Request) -> dict | None:

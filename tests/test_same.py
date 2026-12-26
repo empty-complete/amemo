@@ -1,0 +1,172 @@
+"""One record in several crystals (net-2; spec «Кристаллы», «Один атом в нескольких кристаллах»): two cloud rows of
+one record are one row in lists, search and folder counts while their texts are equal; a server's word moves only its
+own row; «Одна запись» and «Разные записи» are the person's and are remembered."""
+import hashlib
+import uuid
+
+import pytest
+
+from amemo import api, db, folders, review
+from amemo.ids import uuid7
+from amemo.sync_docs import SyncError, _check_unit
+from amemo.versions import family
+from amemo.versions.errors import VersionError
+from check_support import CHECK_PACK
+from versions_support import cloud_crystal, cloud_edit, write
+
+PERSON = "person:ann"
+
+
+# --- the mark: no database ---
+
+def test_the_mark_is_the_hash_of_the_shared_id_and_never_the_id():
+    common = uuid.UUID("0190a4b2-7c3d-7e5f-8a9b-0c1d2e3f4a5b")
+    m = family.mark(common)
+    assert m == hashlib.sha256(b"amem.same/1\n" + common.bytes).hexdigest()
+    assert len(m) == 64 and str(common).replace("-", "") not in m
+
+
+@pytest.mark.parametrize("bad", [[], ["x" * 64], ["A" * 64], [family.mark(uuid7())] * 9, "a" * 64, [1]])
+def test_a_field_same_of_a_wrong_form_is_refused(bad):
+    with pytest.raises(VersionError):
+        family.valid_marks(bad)
+
+
+def test_a_push_unit_takes_same_only_with_a_new_record():
+    rec = {"id": str(uuid7()), "revision": str(uuid7()), "n": 1, "payload": {"kind": "note"},
+           "same": [family.mark(uuid7())]}
+    unit = _check_unit({"id": str(uuid7()), "records": [rec]})
+    assert unit["records"][0]["same"] == rec["same"]
+    with pytest.raises(SyncError):
+        _check_unit({"id": str(uuid7()), "records": [{**rec, "n": 2, "base": 1}]})
+    with pytest.raises(SyncError):
+        _check_unit({"id": str(uuid7()), "records": [{**rec, "same": ["no"]}]})
+
+
+# --- the fold: a database ---
+
+@pytest.fixture
+def kb(pg, monkeypatch):
+    monkeypatch.setenv("AMEMO_PACKS", str(CHECK_PACK))
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    monkeypatch.setattr(review, "AUDIT_RATE", 0.0)
+    db.prepare(pg)
+    return pg
+
+
+def note(text: str, **extra) -> dict:
+    return {"kind": "note", "label": {"ru": text}, "summary_plain": {"ru": text}, "basis": "author", **extra}
+
+
+def row(kb, crystal, body, common: uuid.UUID | None = None, *, same=None) -> uuid.UUID:
+    """A row of a cloud crystal as the exchange leaves it: origin is the server id when the id is taken here."""
+    rid = write(kb, body, crystal=crystal, agent="model:server", status="verified")
+    if common is not None and common != rid:
+        kb.execute("UPDATE atom SET origin = %s WHERE id = %s", (common, rid))
+    if same is not None:
+        kb.execute("UPDATE atom SET same = %s WHERE id = %s", (same, rid))
+    return rid
+
+
+def listed(kb, **kw) -> list[str]:
+    return [i["ref"] for i in api.record_list(kb, **kw)["items"]]
+
+
+def test_one_bundle_on_two_servers_is_one_row_in_either_order(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    common = uuid7()
+    ra = row(kb, a, note("Насос"), common)
+    rb = row(kb, b, note("Насос"), common)
+    family.settle(kb, [rb])
+    first = listed(kb)
+    assert len(first) == 1 and api.record_list(kb)["total"] == 1
+    family.settle(kb, [ra])                                  # the other order changes nothing
+    assert listed(kb) == first
+
+
+def test_texts_that_part_show_both_rows_and_meet_again(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    common = uuid7()
+    ra = row(kb, a, note("Насос"), common)
+    rb = row(kb, b, note("Насос"), common)
+    family.settle(kb, [ra, rb])
+    cloud_edit(kb, rb, {"summary_plain": {"ru": "Насос другой"}})
+    family.settle(kb, [rb])
+    assert sorted(listed(kb)) == sorted([f"atm:{ra}", f"atm:{rb}"])
+    cloud_edit(kb, rb, {"summary_plain": {"ru": "Насос"}})
+    family.settle(kb, [rb])
+    assert len(listed(kb)) == 1
+
+
+def test_a_false_claim_does_not_hide_the_text_of_another_crystal(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    ra = row(kb, a, note("Правильный текст"))
+    rb = row(kb, b, note("Чужой текст"), same=[family.mark(ra)])
+    family.settle(kb, [rb])
+    assert sorted(listed(kb)) == sorted([f"atm:{ra}", f"atm:{rb}"])
+    # a claim naming two records of one crystal, or counter claims, fold nothing either
+    rc = row(kb, b, note("Правильный текст"), same=[family.mark(ra)])
+    kb.execute("UPDATE atom SET same = %s WHERE id = %s", ([family.mark(rc)], ra))
+    family.settle(kb, [rc, ra])
+    assert f"atm:{ra}" in listed(kb) and f"atm:{rc}" in listed(kb)
+
+
+def test_a_named_record_with_the_same_text_is_one_row(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    ra = row(kb, a, note("Отметка"))
+    rb = row(kb, b, note("Отметка"), same=[family.mark(ra)])
+    family.settle(kb, [rb])
+    assert listed(kb) == [f"atm:{ra}"]
+
+
+def test_different_records_is_remembered_after_the_copy_goes_and_comes_back(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    common = uuid7()
+    ra = row(kb, a, note("Насос"), common)
+    rb = row(kb, b, note("Насос"), common)
+    family.settle(kb, [ra, rb])
+    family.different(kb, ra, rb)
+    assert len(listed(kb)) == 2
+    rb2 = row(kb, b, note("Насос"), uuid7())                 # an unrelated row does not disturb the answer
+    family.settle(kb, [rb2])
+    assert kb.execute("SELECT count(*) FROM atom_family WHERE apart IS NOT NULL").fetchone()[0] == 1
+    assert len(listed(kb)) == 3
+
+
+def test_one_record_folds_different_texts_and_an_edit_does_not_unfold(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    ra = row(kb, a, note("Первый"))
+    rb = row(kb, b, note("Второй"))
+    family.one(kb, ra, rb)
+    assert listed(kb) == [f"atm:{ra}"]
+    cloud_edit(kb, rb, {"summary_plain": {"ru": "Второй, правка"}})
+    family.settle(kb, [rb])
+    assert listed(kb) == [f"atm:{ra}"]
+    members = family.members(kb, ra)
+    assert members[0]["record"] == f"atm:{rb}" and not members[0]["same"] and members[0]["folded"]
+
+
+def test_folder_counter_list_length_and_search_agree_on_random_pairs(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    for i in range(6):
+        common = uuid7()
+        row(kb, a, note(f"Кронштейн {i}"), common)
+        row(kb, b, note(f"Кронштейн {i}" + (" иной" if i % 3 == 0 else "")), common)
+    kb.execute("UPDATE atom SET folder = 'Склад' WHERE crystal = ANY(%s)", ([a, b],))
+    family.settle(kb, None)
+    page = api.record_list(kb, folder="Склад")
+    count = {f["path"]: f["count"] for f in folders.tree(kb)["folders"]}["Склад"]
+    hits = api.search(kb, "кронштейн", agent=PERSON, limit=50)["items"]
+    assert page["total"] == len(page["items"]) == count == len(hits) == 8
+
+
+def test_python_heads_and_the_sql_fold_say_the_same(kb):
+    a, b = cloud_crystal(kb, "a"), cloud_crystal(kb, "b")
+    common = uuid7()
+    ra = row(kb, a, note("Одно"), common)
+    rb = row(kb, b, note("Одно"), common)
+    family.settle(kb, [ra, rb])
+    from amemo.versions import view
+    shown = {r[0] for r in kb.execute(f"SELECT a.id FROM atom a WHERE a.id = ANY(%s) AND {view.folded_sql('a')}",
+                                      ([ra, rb],))}
+    assert shown == {ra, rb} - set(family.heads(kb, [ra, rb]))

@@ -19,6 +19,7 @@ import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
+import { usePeopleOn } from "../people/store";
 import { settingsWindow } from "../settings/store";
 import { Confirm } from "./Confirm";
 import {
@@ -133,6 +134,8 @@ function Members({
   const tokens = useQuery({ queryKey: key(place, "tokens-all"), queryFn: () => api.tokens(true) });
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const [failure, setFailure] = useState("");
+  // «Люди» (net-4): the link opens the section of the own app; a server page has none
+  const peopleOn = usePeopleOn();
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
   if (members.isPending) return <RegionState state="loading" />;
   if (members.isError) return <Failure error={members.error} retry={() => members.refetch()} />;
@@ -154,7 +157,14 @@ function Members({
 
   return (
     <section className="teamsec__part" aria-label={t("team.section.members")}>
-      <h4 className="teamsec__head">{t("team.section.members")}</h4>
+      <h4 className="teamsec__head">
+        {t("team.section.members")}
+        {peopleOn && (
+          <Button size="sm" variant="ghost" onPress={() => settingsWindow.open("people")}>
+            {t("team.section.people")}
+          </Button>
+        )}
+      </h4>
       <ul className="teamsec__list">
         {active.map((m) => {
           const last = m.role === "admin" && admins === 1;

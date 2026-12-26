@@ -6,30 +6,40 @@ import { renderWithApp } from "../../test/render";
 import { DocumentsPage } from "./DocumentsPage";
 
 const ID = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
+const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c1";
 const TICKET = "0193b7c2-5e1a-7d40-9f2e-0000000000ff";
+// a card made on «Добавить» (lit-15): its title comes from the PDF properties, the file name stays beside it
 const ROW = {
-  id: ID,
-  kind: "file",
-  name: "статья.pdf",
-  url: null,
+  id: CARD,
+  card: CARD,
+  object: ID,
   version: 1,
-  size: 2400000,
-  count: 0,
-  manage: true,
-  archived: false,
+  label: "Ветер в городе",
+  name: "статья.pdf",
+  type: "document",
+  author: null,
+  year: null,
+  status: "draft",
   state: "in_place",
+  kind: "file",
+  size: 2400000,
+  pages: 14,
+  records: 0,
+  proposals: 0,
 };
 
 function mock(asked: unknown[]) {
   let rows: (typeof ROW)[] = [];
   server.use(
-    http.get("/api/v1/documents", () => HttpResponse.json({ items: rows, next: null })),
+    http.get("/api/v1/documents", () => HttpResponse.json({ items: rows, cursor: null, no_card: 0 })),
     http.get("/api/v1/documents/jobs", () => HttpResponse.json({ items: [] })),
     http.post("/api/v1/documents/add", async ({ request }) => {
       asked.push(await request.json());
       rows = [ROW];
       return HttpResponse.json({
-        added: [{ id: ID, version: 1, name: "статья.pdf", created: true, changing: false, pages: 14 }],
+        added: [
+          { id: ID, version: 1, name: "статья.pdf", created: true, changing: false, pages: 14, card: CARD },
+        ],
         refused: [],
       });
     }),
@@ -51,7 +61,7 @@ test("в браузере «Добавить» берёт путь, запоми
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(await screen.findByText("Добавлено: 1")).toBeInTheDocument();
   expect(asked).toEqual([{ paths: ["C:\\Docs\\статья.pdf"] }]);
-  expect(await screen.findByRole("link", { name: "статья.pdf" })).toBeInTheDocument();
+  expect(await screen.findByRole("link", { name: "Ветер в городе" })).toBeInTheDocument();
   expect(screen.getByText("На месте")).toBeInTheDocument();
   expect(localStorage.getItem("amemo.remember.docs-folder")).toBe("C:\\Docs\\");
 });

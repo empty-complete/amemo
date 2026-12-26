@@ -75,16 +75,57 @@ export const remoteApi = {
       }),
     ),
   /** digest — of the preview the person saw (digest; digest_with_links with withLinks): required. */
-  publish: async (crystal: string, refs: string[], withLinks: boolean, digest: string) =>
+  publish: async (crystal: string, refs: string[], withLinks: boolean, digest: string, mark = true) =>
     data(
       await api.POST("/crystals/{id}/publish", {
         ...path(crystal),
-        body: { refs, with_links: withLinks, digest },
+        body: { refs, with_links: withLinks, digest, ...(mark ? {} : { mark: false }) },
       }),
     ),
 };
 
+/** The page of a crystal (net-8): kept here, refreshed by a click, changed by an administrator on the server. */
+export const aboutApi = {
+  fresh: async (crystal: string) =>
+    data(await api.GET("/crystals/{id}/about", { params: { path: { id: crystal }, query: { fresh: "1" } } })),
+  put: async (crystal: string, about: string | null, topics: string[]) =>
+    data(await api.PUT("/crystals/{id}/about", { ...path(crystal), body: { about, topics } })),
+  links: async (crystal: string) => data(await api.GET("/crystals/{id}/about/links", path(crystal))),
+  makeLink: async (crystal: string, label: string | null) =>
+    data(await api.POST("/crystals/{id}/about/links", { ...path(crystal), body: { label } })),
+  closeLink: async (crystal: string, lid: string) =>
+    data(await api.DELETE("/crystals/{id}/about/links/{lid}", { params: { path: { id: crystal, lid } } })),
+  owner: async (crystal: string, uid: string) =>
+    data(await api.PUT("/crystals/{id}/about/owner", { ...path(crystal), body: { uid } })),
+  look: async (link: string) => data(await api.POST("/about/look", { body: { link } })),
+  addNeighbour: async (crystal: string, page: components["schemas"]["AboutPublic"]) =>
+    data(
+      await api.POST("/crystals/{id}/neighbours", {
+        ...path(crystal),
+        body: {
+          link: page.link ?? "",
+          crystal: page.crystal.id,
+          url: page.url ?? "",
+          name: page.crystal.name,
+          about: page.about ?? null,
+          topics: page.topics,
+          records: page.records,
+        },
+      }),
+    ),
+  removeNeighbour: async (crystal: string, nid: string) =>
+    data(await api.DELETE("/crystals/{id}/neighbours/{nid}", { params: { path: { id: crystal, nid } } })),
+  lookNeighbour: async (crystal: string, nid: string) =>
+    data(await api.POST("/crystals/{id}/neighbours/{nid}/look", { params: { path: { id: crystal, nid } } })),
+};
+
 export const teamQ = {
+  /** The page of a crystal as kept here. */
+  about: (crystal: string) =>
+    queryOptions({
+      queryKey: ["crystal-about", crystal],
+      queryFn: async () => data(await api.GET("/crystals/{id}/about", path(crystal))),
+    }),
   /** Records of a connected crystal that are not ordinary (unsent, rejected, diverged, lost). */
   records: (crystal: string) =>
     queryOptions({
