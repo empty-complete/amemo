@@ -275,6 +275,8 @@ test("a device link of another person says what to press first", async () => {
   expect(alert).toHaveTextContent(ru.team.error.identity_mismatch);
   expect(alert).not.toHaveTextContent("different person");
   expect(ru.team.error.identity_mismatch.length).toBeLessThanOrEqual(60);
+  // the text names what exists after net-5: the key file in Settings, not the removed «Это я на другой машине»
+  expect(alert).toHaveTextContent("Сначала введите файл ключа в Настройках.");
 });
 
 test("a crystal connected already is said before joining", async () => {
@@ -630,7 +632,9 @@ test("a member who is not an administrator sees only their own devices and can a
   expect(await within(mine).findByText("ноутбук")).toBeInTheDocument();
   expect(within(mine).queryByText("рабочий")).not.toBeInTheDocument();
   await user.click(within(mine).getByRole("button", { name: "Добавить устройство" }));
-  expect(await within(mine).findByText(ru.team.section.add_device_note)).toBeInTheDocument();
+  expect(
+    await within(mine).findByText("На втором устройстве введите файл ключа, затем код."),
+  ).toBeInTheDocument();
 });
 
 test("on the team server itself the section talks to /team/*", async () => {

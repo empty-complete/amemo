@@ -1,16 +1,15 @@
 // «Мой id» and «Личный ключ» in Settings, Profile (net-5): every state of the two rows and every window. No «Проверить»
 // in «Ввести ключ»; the page of a server has no field for a secret.
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../../mocks/db";
 import session from "../../../mocks/fixtures/session.json";
-import { SAMPLE_IDS, SAMPLE_PASSWORD, SAMPLE_WORDS } from "../../../mocks/keys";
+import { keyMock, SAMPLE_IDS, SAMPLE_PASSWORD, SAMPLE_WORDS, sampleKeyFile } from "../../../mocks/keys";
 import { server } from "../../../mocks/node";
 import { renderWithApp } from "../../../test/render";
 import { SettingsView } from "../SettingsView";
 import { shownId } from "./api";
-import { ServerKeyLine } from "./Identity";
 
 const asLocal = () =>
   server.use(
@@ -184,13 +183,9 @@ test("«Ввести ключ» by a file: the id of the file, the password, «�
   await user.click(await within(region).findByRole("button", { name: "Ещё" }));
   await user.click(await screen.findByRole("menuitem", { name: "Ввести ключ" }));
   const dialog = await screen.findByRole("dialog");
-  const file = new File(
-    [JSON.stringify({ format: "amem.secret/1", id: SAMPLE_IDS.renewed })],
-    "amemo-key.json",
-    {
-      type: "application/json",
-    },
-  );
+  const file = new File([JSON.stringify(sampleKeyFile(SAMPLE_IDS.renewed))], "amemo-key.json", {
+    type: "application/json",
+  });
   await user.upload(within(dialog).getByLabelText("Файл ключа"), file);
   expect(await within(dialog).findByText(shownId(SAMPLE_IDS.renewed))).toBeInTheDocument();
   await user.type(within(dialog).getByLabelText("Пароль"), "не-тот-пароль-1{Enter}");
@@ -242,8 +237,205 @@ test.each([
   expect(within(row).queryByRole("button", { name: "Сделать" })).not.toBeInTheDocument();
 });
 
-test("the page of a server says the key is entered in your own amemo and has no field for it", async () => {
-  await renderWithApp(<ServerKeyLine />);
-  expect(screen.getByText("Ключ вводят в своём amemo")).toBeInTheDocument();
-  expect(document.querySelector("input, textarea")).toBeNull();
+test("the page of a server: one line in Profile, no key row, no field for a secret", async () => {
+  // a session with a role and not local is a server page; Identity drawn there would fail this test
+  server.use(http.get("*/api/v1/session", () => HttpResponse.json({ ...session, role: "member" })));
+  await renderWithApp(<SettingsView />);
+  const region = screen.getByRole("region", { name: "Профиль" });
+  expect(await within(region).findByText("Ключ вводят в своём amemo")).toBeInTheDocument();
+  expect(within(region).queryByRole("button", { name: "Сделать" })).not.toBeInTheDocument();
+  expect(within(region).queryByText("Мой id")).not.toBeInTheDocument();
+  expect(within(region).queryByLabelText(/Пароль|12 слов|Файл ключа/)).not.toBeInTheDocument();
+  expect(keyMock.opened).toBe(0);
+});
+
+// --- review of net-5b: each repair has a test that fails without it ---
+
+async function enterWindow(user: ReturnType<typeof userEvent.setup>, region: HTMLElement) {
+  await user.click(await within(region).findByRole("button", { name: "Ввести" }));
+  return screen.findByRole("dialog");
+}
+
+const keyFile = (id = SAMPLE_IDS.file) =>
+  new File([JSON.stringify(sampleKeyFile(id))], "amemo-key.json", { type: "application/json" });
+
+test("the main path «ключ из файла»: the file, the password, Enter, the line, «Подключить»", async () => {
+  keyMock.crystals = ["Лаборатория"];
+  const user = userEvent.setup();
+  const region = await profile();
+  const dialog = await enterWindow(user, region);
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+  await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
+  const line = `Id ${shownId(SAMPLE_IDS.file)} · Анна · 412 записей`;
+  expect(await within(dialog).findByRole("status")).toHaveTextContent(line);
+  expect(within(dialog).queryByText("Лаборатория")).not.toBeInTheDocument(); // crystals come with net-10
+  expect(db.key.state).toBe("none");
+  await user.click(within(dialog).getByRole("button", { name: "Подключить" }));
+  expect(await within(region).findByText(shownId(SAMPLE_IDS.file))).toBeInTheDocument();
+  expect(db.key).toMatchObject({ state: "locked", id: SAMPLE_IDS.file });
+});
+
+test("a key file without a name: the line leaves the name out", async () => {
+  keyMock.name = null;
+  const user = userEvent.setup();
+  const region = await profile();
+  const dialog = await enterWindow(user, region);
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+  await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
+  expect(await within(dialog).findByRole("status")).toHaveTextContent(
+    new RegExp(`^Id ${shownId(SAMPLE_IDS.file)}$`),
+  );
+});
+
+test("«Это вы?» and «Да» take the key", async () => {
+  keyMock.isYou = true;
+  const user = userEvent.setup();
+  const region = await profile();
+  const dialog = await enterWindow(user, region);
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+  await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
+  expect(await within(dialog).findByText("Анна · 12 записей. Это вы?")).toBeInTheDocument();
+  expect(within(dialog).getByRole("button", { name: "Нет" })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Да" }));
+  await vi.waitFor(() => expect(db.key.id).toBe(SAMPLE_IDS.file));
+});
+
+test("the password checks itself a second after the last character, with the whole text", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const region = await profile();
+    const dialog = await enterWindow(user, region);
+    await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+    await user.type(within(dialog).getByLabelText("Пароль"), SAMPLE_PASSWORD); // no Enter, no leaving the field
+    await act(() => vi.advanceTimersByTimeAsync(1100));
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(`Id ${shownId(SAMPLE_IDS.file)}`);
+    expect(within(dialog).getByRole("button", { name: "Подключить" })).toBeEnabled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a pasted password checks itself with the pasted text", async () => {
+  const user = userEvent.setup();
+  const region = await profile();
+  const dialog = await enterWindow(user, region);
+  await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+  await user.click(within(dialog).getByLabelText("Пароль"));
+  await user.paste(SAMPLE_PASSWORD);
+  expect(await within(dialog).findByRole("status")).toHaveTextContent(`Id ${shownId(SAMPLE_IDS.file)}`);
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a quiet check refused because another one runs is tried again", async () => {
+  keyMock.refuse.enter = { status: 429, code: "busy" };
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const region = await profile();
+    const dialog = await enterWindow(user, region);
+    await user.upload(within(dialog).getByLabelText("Файл ключа"), keyFile());
+    await user.type(within(dialog).getByLabelText("Пароль"), SAMPLE_PASSWORD);
+    await act(() => vi.advanceTimersByTimeAsync(1100)); // busy
+    await act(() => vi.advanceTimersByTimeAsync(1100)); // the timer armed again
+    expect(await within(dialog).findByRole("status")).toHaveTextContent(`Id ${shownId(SAMPLE_IDS.file)}`);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("the one-time value is taken at the press, and a value that ran out is renewed without a line", async () => {
+  Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
+  picker("write");
+  const user = userEvent.setup();
+  const region = await profile();
+  await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(keyMock.opened).toBe(0); // nothing is asked while the window only opens
+  const [password, again] = within(dialog).getAllByDisplayValue("") as [HTMLElement, HTMLElement];
+  await user.type(password, SAMPLE_PASSWORD);
+  await user.type(again, SAMPLE_PASSWORD);
+  keyMock.refuse.saved = { status: 403, code: "window" }; // ten minutes in the system save window
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  await vi.waitFor(() => expect(db.key.state).toBe("locked"));
+  expect(screen.queryByText(/Только чтение|open the window/)).not.toBeInTheDocument();
+});
+
+test("five wrong passwords: «Подождите минуту», no English on the Russian screen", async () => {
+  keyMock.refuse.enter = { status: 429, code: "paused", extra: { seconds: 60 } };
+  const user = userEvent.setup();
+  const region = await profile();
+  const dialog = await enterWindow(user, region);
+  await user.click(within(dialog).getByRole("button", { name: "12 слов" }));
+  await user.type(within(dialog).getByRole("textbox", { name: "12 слов" }), SAMPLE_WORDS.join(" "));
+  await user.tab();
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/^Подождите минуту$/);
+});
+
+test("a key made in another tab: «Сделать» reads the Profile again and says nothing", async () => {
+  keyMock.refuse.make = { status: 409, code: "key_exists" };
+  const user = userEvent.setup();
+  const region = await profile();
+  const row = await keyRow(region);
+  Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made }); // the other tab
+  await user.click(within(row).getByRole("button", { name: "Сделать" }));
+  expect(await within(region).findByText("не сохранён")).toBeInTheDocument();
+  expect(within(region).queryByText(/Уже решено|already/)).not.toBeInTheDocument();
+});
+
+test("the ten minutes ran out while the words were written: back to the password, no line", async () => {
+  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-24T05:02:11Z" });
+  const user = userEvent.setup();
+  const region = await profile();
+  await user.click(await within(region).findByRole("button", { name: "Ещё" }));
+  await user.click(await screen.findByRole("menuitem", { name: "12 слов" }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText("Пароль"), `${SAMPLE_PASSWORD}{Enter}`);
+  await user.click(await within(dialog).findByRole("button", { name: "Дальше" }));
+  for (const n of [3, 7, 12])
+    await user.type(within(dialog).getByLabelText(`Слово ${n}`), SAMPLE_WORDS[n - 1] ?? "");
+  keyMock.refuse["words/check"] = { status: 403, code: "window" };
+  await user.click(within(dialog).getByRole("button", { name: "Готово" }));
+  expect(await within(dialog).findByLabelText("Пароль")).toBeInTheDocument();
+  expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+});
+
+test("a password the service finds simple opens no save window: no empty file is left", async () => {
+  Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made });
+  const written = picker("write");
+  const user = userEvent.setup();
+  const region = await profile();
+  await user.click(await within(region).findByRole("button", { name: "Сохранить" }));
+  const dialog = await screen.findByRole("dialog");
+  const [password, again] = within(dialog).getAllByDisplayValue("") as [HTMLElement, HTMLElement];
+  await user.type(password, "qwerty123456");
+  await user.type(again, "qwerty123456");
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent("Слишком простой");
+  expect(written).toEqual([]);
+});
+
+test("GET /identity fails: the error line with «Повторить» brings the rows back", async () => {
+  server.use(
+    http.get(
+      "*/api/v1/identity",
+      () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Forbidden", status: 403, code: "person_required" },
+          { status: 403, headers: { "content-type": "application/problem+json" } },
+        ),
+      { once: true },
+    ),
+  );
+  const user = userEvent.setup();
+  const region = await profile();
+  await user.click(await within(region).findByRole("button", { name: "Повторить" }));
+  expect(await keyRow(region)).toBeInTheDocument();
+});
+
+test("a saved date that is not a date shows nothing instead of failing the Profile", async () => {
+  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "yesterday" });
+  const region = await profile();
+  const row = await keyRow(region);
+  expect(within(row).getByText(/^сохранён\s*$/)).toBeInTheDocument();
 });

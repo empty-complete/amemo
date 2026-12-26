@@ -1,17 +1,56 @@
 // The private key addresses (net-5) on the sample: states change as the service changes them; no secret is kept.
+// Like the service, every address with the secret wants a one-time value from /identity/window, and «Ввести ключ»
+// takes only a document with the fields of a key file. Tests steer the rest through keyMock.
 import { HttpResponse, http } from "msw";
 import { shownId } from "../features/settings/identity/api";
 import { db } from "./db";
 
-/** Ids of the sample: the key made here, the one after «Новый ключ», the one entered by words. */
+/** Ids of the sample: the key made here, the one after «Новый ключ», the one entered by words, a key file. */
 export const SAMPLE_IDS = {
   made: "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0",
   renewed: "Qm9yaXNfQnJvd25fa2V5X2Zvcl90aGVfc2FtcGxlXzE",
   entered: "UdHpxOQjVGOYqCspVShRsP00DkAlaoiDmmeZrKs4SZM",
+  file: "H3YBM9knk9qkKm9egAPZB5VOVkOIUKTp4TvakOiGW7w",
 };
 /** The 12 words the sample shows (BIP-39 of 16 zero bytes). */
 export const SAMPLE_WORDS = [...Array(11).fill("abandon"), "about"];
 export const SAMPLE_PASSWORD = "липа-Кедр-47-ольха";
+
+/** A key file of the sample: the open fields of amem.secret/1 (tests/fixtures/amem-secret-1.json of the service). */
+export function sampleKeyFile(id = SAMPLE_IDS.file) {
+  return {
+    format: "amem.secret/1",
+    set: "mldsa44-ed25519",
+    id,
+    at: "2026-12-24T05:02:11Z",
+    kdf: { name: "argon2id", memory: 262144, passes: 3, lanes: 1, salt: "JVfZAX-jgwcS-K3QEsqpKA" },
+    nonce: "0LErr0GLdoiWoqJl",
+    box: "0VvOgf9UQbgMk6LSpJcpqUA8UwP",
+  };
+}
+
+/** What a test may set: the next answer of one address, the case and the person of a key file. */
+export const keyMock = {
+  windows: new Set<string>(),
+  /** POST /identity/window answered so far */
+  opened: 0,
+  /** the next answer of the address (a path after /identity/) is this refusal, once */
+  refuse: {} as Record<string, { status: number; code: string; extra?: Record<string, unknown> } | undefined>,
+  /** the key file belongs to «Анна» with records under another key here: «Это вы?» */
+  isYou: false,
+  /** crystals in the key file: the window must not list them (net-10) */
+  crystals: [] as string[],
+  /** the name in the key file; null — a file saved by a person without a name */
+  name: "Анна" as string | null,
+  reset() {
+    keyMock.windows.clear();
+    keyMock.opened = 0;
+    keyMock.refuse = {};
+    keyMock.isYou = false;
+    keyMock.crystals = [];
+    keyMock.name = "Анна";
+  },
+};
 
 const refused = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   HttpResponse.json(
@@ -34,35 +73,62 @@ export function identityView() {
   };
 }
 
-const keyFile = () => ({
-  format: "amem.secret/1",
-  set: "mldsa44-ed25519",
-  id: db.key.id,
-  at: "2026-12-24T05:02:11Z",
-  kdf: { name: "argon2id", memory: 262144, passes: 3, lanes: 1, salt: "c2FsdHNhbHRzYWx0c2FsdA" },
-  nonce: "bm9uY2Vub25jZW5v",
-  box: "Ym94",
-});
-
 const body = async (request: Request) => (await request.json()) as Record<string, unknown>;
+
+/** The refusal a test asked for, or `window` when the value is not one the mock gave. */
+function gate(end: string, data: Record<string, unknown>) {
+  const asked = keyMock.refuse[end];
+  if (asked) {
+    keyMock.refuse[end] = undefined;
+    return refused(asked.status, asked.code, asked.extra);
+  }
+  if (typeof data.window !== "string" || !keyMock.windows.has(data.window)) return refused(403, "window");
+  return null;
+}
+
+const FILE_FIELDS = ["at", "box", "format", "id", "kdf", "nonce", "set"];
+
+/** The document of a key file, as the service reads it: the seven fields and a known format, else not_file. */
+function keyFileOf(text: string | undefined): { id: string } | null {
+  try {
+    const file = JSON.parse(text ?? "");
+    if (Object.keys(file).sort().join() !== FILE_FIELDS.join() || file.format !== "amem.secret/1")
+      return null;
+    return shownId(file.id) ? file : null;
+  } catch {
+    return null;
+  }
+}
 
 export const keyHandlers = [
   http.get("/api/v1/identity", () => HttpResponse.json(identityView())),
-  http.post("/api/v1/identity/window", () => HttpResponse.json({ window: "w-sample" })),
+  http.post("/api/v1/identity/window", () => {
+    const value = `w-${++keyMock.opened}`;
+    keyMock.windows.add(value);
+    return HttpResponse.json({ window: value });
+  }),
   http.post("/api/v1/identity/make", () => {
+    const asked = keyMock.refuse.make;
+    if (asked) {
+      keyMock.refuse.make = undefined;
+      return refused(asked.status, asked.code, asked.extra);
+    }
     if (db.key.state !== "none") return refused(409, "key_exists");
     Object.assign(db.key, { state: "open", id: SAMPLE_IDS.made, saved: null });
     db.save();
     return HttpResponse.json(identityView());
   }),
   http.post("/api/v1/identity/save", async ({ request }) => {
-    const { password } = await body(request);
+    const data = await body(request);
+    const stop = gate("save", data);
+    if (stop) return stop;
+    const { password } = data;
     if (db.key.state === "open") {
       if (typeof password !== "string" || [...password].length < 12)
         return refused(400, "short", { count: 12 - [...String(password ?? "")].length });
       if (/^(qwerty|password|12345)/i.test(password)) return refused(400, "simple");
     } else if (db.key.state !== "locked") return refused(409, "not_open");
-    return HttpResponse.json(keyFile(), {
+    return HttpResponse.json(sampleKeyFile(db.key.id ?? SAMPLE_IDS.made), {
       headers: {
         "cache-control": "no-store",
         "content-disposition": `attachment; filename="amemo-key-${shownId(db.key.id).slice(0, 4)}.json"`,
@@ -70,16 +136,21 @@ export const keyHandlers = [
     });
   }),
   http.post("/api/v1/identity/saved", async ({ request }) => {
-    const { password } = await body(request);
-    if (password !== SAMPLE_PASSWORD) return refused(400, "wrong_password");
+    const data = await body(request);
+    const stop = gate("saved", data);
+    if (stop) return stop;
+    if (data.password !== SAMPLE_PASSWORD) return refused(400, "wrong_password");
+    keyMock.windows.delete(data.window as string);
     Object.assign(db.key, { state: "locked", saved: "2026-12-24T05:02:11Z" });
     db.save();
     return HttpResponse.json(identityView());
   }),
   http.post("/api/v1/identity/words", async ({ request }) => {
-    const { opener } = await body(request);
+    const data = await body(request);
+    const stop = gate("words", data);
+    if (stop) return stop;
     if (db.key.state !== "locked") return refused(409, "not_saved");
-    if ((opener as { password?: string } | undefined)?.password !== SAMPLE_PASSWORD)
+    if ((data.opener as { password?: string } | undefined)?.password !== SAMPLE_PASSWORD)
       return refused(400, "wrong_password");
     return HttpResponse.json({
       id: db.key.id,
@@ -89,19 +160,27 @@ export const keyHandlers = [
     });
   }),
   http.post("/api/v1/identity/words/check", async ({ request }) => {
-    const { words } = (await body(request)) as { words: Record<string, string> };
+    const data = await body(request);
+    const stop = gate("words/check", data);
+    if (stop) return stop;
+    const words = data.words as Record<string, string>;
     for (const n of [3, 7, 12])
       if ((words[String(n)] ?? "").trim().toLowerCase() !== SAMPLE_WORDS[n - 1])
         return HttpResponse.json({ ok: false, n });
+    keyMock.windows.delete(data.window as string);
     return HttpResponse.json({ ok: true });
   }),
   http.post("/api/v1/identity/enter", async ({ request }) => {
-    const { opener, yes, without } = (await body(request)) as {
+    const data = await body(request);
+    const stop = gate("enter", data);
+    if (stop) return stop;
+    const { opener, yes, without } = data as {
       opener: { words?: string; file?: string; password?: string };
       yes?: boolean;
       without?: boolean;
     };
     const personal = db.records.length;
+    const spend = () => keyMock.windows.delete(data.window as string);
     if (opener.words !== undefined) {
       const words = opener.words.trim().toLowerCase().split(/\s+/);
       const bad = words.findIndex((w) => !/^[a-z]+$/.test(w));
@@ -121,6 +200,7 @@ export const keyHandlers = [
       if (db.key.id) db.key.was = [db.key.id, ...db.key.was];
       Object.assign(db.key, { state: "open", id, saved: null });
       db.save();
+      spend();
       return HttpResponse.json({
         id,
         shown: shownId(id),
@@ -130,17 +210,13 @@ export const keyHandlers = [
         identity: identityView(),
       });
     }
-    let file: { id?: string } = {};
-    try {
-      file = JSON.parse(opener.file ?? "");
-    } catch {
-      return refused(400, "not_file");
-    }
-    const id = file.id ?? "";
-    if (!shownId(id)) return refused(400, "not_file");
+    const file = keyFileOf(opener.file);
+    if (!file) return refused(400, "not_file");
+    const id = file.id;
     if (without) {
       db.key.was = [id, ...db.key.was];
       db.save();
+      spend();
       return HttpResponse.json({
         id,
         shown: shownId(id),
@@ -152,25 +228,40 @@ export const keyHandlers = [
     }
     if (opener.password !== SAMPLE_PASSWORD) return refused(400, "wrong_password");
     if (id === db.key.id) return refused(409, "same_key");
-    const found = {
-      id,
-      shown: shownId(id),
-      case: "connect",
-      personal,
-      name: db.person.name,
-      count: personal,
-      crystals: [],
-    };
+    const found = keyMock.isYou
+      ? {
+          id,
+          shown: shownId(id),
+          case: "is_you",
+          personal,
+          name: "Анна",
+          count: 12,
+          crystals: keyMock.crystals,
+        }
+      : {
+          id,
+          shown: shownId(id),
+          case: "connect",
+          personal,
+          name: keyMock.name,
+          count: keyMock.name ? 412 : null,
+          crystals: keyMock.crystals,
+        };
     if (!yes) return HttpResponse.json(found);
     if (db.key.id) db.key.was = [db.key.id, ...db.key.was];
     Object.assign(db.key, { state: "locked", id, saved: "2026-12-24T05:02:11Z" });
     db.save();
+    spend();
     return HttpResponse.json({ ...found, done: true, identity: identityView() });
   }),
-  http.post("/api/v1/identity/new", () => {
+  http.post("/api/v1/identity/new", async ({ request }) => {
+    const data = await body(request);
+    const stop = gate("new", data);
+    if (stop) return stop;
     if (db.key.id) db.key.was = [db.key.id, ...db.key.was];
     Object.assign(db.key, { state: "open", id: SAMPLE_IDS.renewed, saved: null });
     db.save();
+    keyMock.windows.delete(data.window as string);
     return HttpResponse.json(identityView());
   }),
 ];
