@@ -22,7 +22,7 @@ test("«Импорт»: preview, cards with their labels, the same file adds not
   const file = { name: `list-${tag}.bib`, mimeType: "application/x-bibtex", buffer: Buffer.from(bib) };
 
   await page.goto("./documents");
-  await page.getByRole("button", { name: "Ещё" }).click();
+  await page.locator(".docs-page__head").getByRole("button", { name: "Ещё" }).click();
   await page.getByRole("button", { name: "Импорт", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Импорт" });
   await dialog.getByLabel("Выбрать").setInputFiles(file);
