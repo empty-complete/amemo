@@ -209,3 +209,23 @@ test("the property «Кристалл» names the record's crystal", async () =>
   const row = (await within(props).findByText("Кристалл")).closest(".prop") as HTMLElement;
   expect(within(row).getByTitle("Основной")).toHaveTextContent("Основной");
 });
+
+test("a record of kind document with a text of its own keeps the text, and its card is drawn under it", async () => {
+  const record = views[A3];
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...record,
+        payload: {
+          kind: "document",
+          label: { ru: "Отчёт об обследовании" },
+          body: { ru: "Две страницы текста обследования." },
+        },
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об обследовании" })).toBeInTheDocument();
+  expect(screen.getByText("Две страницы текста обследования.")).toBeInTheDocument();
+  expect(await screen.findByRole("region", { name: "Ссылка" })).toBeInTheDocument();
+});

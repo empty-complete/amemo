@@ -18,7 +18,8 @@ export function CardHeader({
   onEdit,
 }: {
   card: CardInfo;
-  label: string;
+  /** None inside the page of a record: the note has the title. */
+  label?: string;
   editing: boolean;
   busy?: boolean;
   onCorrect: () => void;
@@ -38,9 +39,11 @@ export function CardHeader({
           <span className="card-mark muted">{t("docs.card.incomplete")}</span>
         )}
       </p>
-      <h1 id="card-title" className="title">
-        {label}
-      </h1>
+      {label !== undefined && (
+        <h1 id="card-title" className="title">
+          {label}
+        </h1>
+      )}
       {onlyName ? (
         <p className="muted card-head__line">{t("docs.card.name_only")}</p>
       ) : (

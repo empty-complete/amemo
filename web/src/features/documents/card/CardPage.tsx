@@ -11,6 +11,7 @@ import { api, data } from "../../../api/client";
 import { errorText } from "../../../api/errors";
 import { q } from "../../../api/queries";
 import type { components } from "../../../api/schema";
+import { Icon } from "../../../ui/icons";
 import { pickText } from "../../../ui/lang";
 import { RegionState } from "../../../ui/RegionState";
 import { fileType } from "../../source/SourcePanel";
@@ -65,7 +66,8 @@ function NoFile({ link }: { link: string | null }) {
   );
 }
 
-export default function CardPage({ view }: { view: View }) {
+/** inNote: the card drawn inside the page of a record that has a text of its own; the note has the title and «Версии». */
+export default function CardPage({ view, inNote = false }: { view: View; inNote?: boolean }) {
   const { t, i18n } = useTranslation();
   const client = useQueryClient();
   const id = view.ref.replace(/^(atm|ent):/, "");
@@ -166,14 +168,20 @@ export default function CardPage({ view }: { view: View }) {
     "";
   const link = openLink(bib);
   const err = save.error ?? correct.error;
+  const Root = inNote ? "section" : "article";
   return (
-    <article className="card-page" aria-labelledby="card-title">
-      <nav className="crumbs" aria-label={t("docs.title")}>
-        <Link to="/documents">{t("docs.title")}</Link>
-      </nav>
+    <Root
+      className="card-page"
+      {...(inNote ? { "aria-label": t("docs.card.reference") } : { "aria-labelledby": "card-title" })}
+    >
+      {!inNote && (
+        <nav className="crumbs" aria-label={t("docs.title")}>
+          <Link to="/documents">{t("docs.title")}</Link>
+        </nav>
+      )}
       <CardHeader
         card={info}
-        label={label}
+        label={inNote ? undefined : label}
         editing={editing}
         busy={save.isPending || correct.isPending}
         onCorrect={() => correct.mutate()}
@@ -201,6 +209,13 @@ export default function CardPage({ view }: { view: View }) {
         // biome-ignore lint/suspicious/noArrayIndexKey: the slots are fixed when the module loads
         <Slot key={i} card={info} />
       ))}
-    </article>
+      {!inNote && (
+        <Link className="widget__row" to="/atom/$ref" params={{ ref: view.ref }} search={{ view: "versions" } as never}>
+          <Icon name="history" />
+          <span>{t("version.open")}</span>
+          <span className="count">{view.revision}</span>
+        </Link>
+      )}
+    </Root>
   );
 }
