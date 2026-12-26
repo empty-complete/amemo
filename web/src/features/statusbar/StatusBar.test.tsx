@@ -81,11 +81,37 @@ test("Catalyst shows its state and opens the panel; the model opens Catalyst set
   const user = userEvent.setup();
   const onChat = vi.fn();
   const { bar: footer } = await bar(onChat);
-  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: No agent connected/ });
-  expect(within(footer).getByRole("status")).toHaveTextContent("No agent connected");
+  const catalyst = await within(footer).findByRole("button", { name: /^Catalyst: AI not connected/ });
+  expect(within(footer).getByRole("status")).toHaveTextContent("AI not connected");
   await user.click(catalyst);
   expect(onChat).toHaveBeenCalledOnce();
   expect(within(footer).queryByRole("button", { name: /^Catalyst model/ })).toBeNull();
+});
+
+test("not connected, the bar names the program the Catalyst is set to run", async () => {
+  server.use(
+    http.get("/api/v1/chat/agents", () =>
+      HttpResponse.json({
+        activity: { state: "disconnected", reason: null },
+        enabled: false,
+        paused: false,
+        independent_review: false,
+        agents: [
+          {
+            slot: "linker",
+            connected: false,
+            client: "claude-code",
+            model: "claude-opus-5-5",
+            source: "settings",
+            available: false,
+            reason: "agent_not_connected",
+          },
+        ],
+      }),
+    ),
+  );
+  const { bar: footer } = await bar();
+  await within(footer).findByRole("button", { name: /^Catalyst: Claude Code not connected/ });
 });
 
 test("a working Catalyst names its step; a failed read is an error", async () => {

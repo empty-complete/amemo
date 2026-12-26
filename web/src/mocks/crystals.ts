@@ -62,7 +62,7 @@ const runs = new Map<string, Run>();
 const VAULT = { notes: 212, atoms: 208, folders: 14, tags: 37, links: 640, dangling: 12, files: 48 };
 
 const PURPOSES = ["inbox", "agent_inbox", "catalyst"] as const;
-const NAMES = { inbox: "Входящие", agent_inbox: "От агентов", catalyst: "Каталист" } as const;
+const NAMES = { inbox: "Входящие", agent_inbox: "От AI", catalyst: "Каталист" } as const;
 // like destinations.ensure: the first read creates every missing destination crystal, so all three are listed
 const destinations = () => {
   for (const purpose of PURPOSES)

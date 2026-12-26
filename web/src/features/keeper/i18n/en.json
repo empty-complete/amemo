@@ -8,7 +8,7 @@
     "server": "Server limit"
   },
   "keeper": {
-    "pick": "Agent and model",
+    "pick": "Model",
     "agent_none": "None",
     "model_pick": "Choose a model",
     "models_loading": "Loading models…",
@@ -98,8 +98,8 @@
     "destinations": "Where notes go",
     "destination_inbox": "Your new notes",
     "destination_inbox_hint": "Notes you write without choosing a crystal.",
-    "destination_agent_inbox": "Notes from agents",
-    "destination_agent_inbox_hint": "Notes from connected agents (Claude Code, Codex and others).",
+    "destination_agent_inbox": "Notes from AI",
+    "destination_agent_inbox_hint": "Notes from connected programs (Claude Code, Codex and others).",
     "destination_catalyst": "Catalyst's memory",
     "destination_catalyst_hint": "What Catalyst remembers about you and your agreements.",
     "resource_inherit": "Same as Catalyst",

@@ -19,14 +19,14 @@ test("от поиска к записи: заголовок, формула, ц�
   await expect(panel.locator(".pdf__note")).toHaveCount(0);
 });
 
-test("режимы записи: исходник и вид для агента", async ({ page }) => {
+test("режимы записи: исходник и вид для AI", async ({ page }) => {
   await page.goto(`./atom/${A3}`);
   await page.getByRole("button", { name: "Исходник" }).click();
   await expect(page).toHaveURL(/view=source/);
   await expect(page.getByLabel("Исходник записи")).toContainText("kind: parameter");
   await page.getByRole("button", { name: "Ещё" }).click();
-  await page.getByRole("menuitem", { name: "Как видит агент" }).click();
-  await expect(page.getByRole("region", { name: "Запись, как её получает агент" })).toContainText(
+  await page.getByRole("menuitem", { name: "Как видит AI" }).click();
+  await expect(page.getByRole("region", { name: "Запись, как её получает AI" })).toContainText(
     "verdict: ok",
   );
 });

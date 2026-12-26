@@ -2,6 +2,13 @@
   "about": "Words of the interface: what to write and, in do_not_write, what never to write in a text a person sees. do_not_write holds regular expressions (case-insensitive, Unicode); i18n/strings.test.ts checks every string bundle against them. The words of Catalyst's chat (what a term means, its forms) live in amemo/agents/glossary.json.",
   "terms": [
     {
+      "id": "ai",
+      "ru": "AI",
+      "en": "AI",
+      "note": "Who writes besides people: «AI» for what programs wrote, the name of the program (Claude Code, Codex) where a real one is meant, «программа» for the program itself.",
+      "do_not_write": { "ru": ["агент"], "en": ["(?<!\\{\\{)\\bagents?\\b(?!\\.md|\\}\\})"] }
+    },
+    {
       "id": "crystal",
       "ru": "кристалл",
       "en": "crystal",

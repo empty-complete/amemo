@@ -138,14 +138,14 @@ for (const scheme of ["light", "dark"] as const) {
       contentType: "image/png",
     });
 
-    // Home: the author dropdown dims the same full map; the sample's model facts are «Агентов»
+    // Home: the author dropdown dims the same full map; the sample's model facts are «AI»
     await page.goto("./?view=map");
     const app = page.getByRole("application");
     await expect(app.locator("canvas").first()).toBeVisible();
     const name = await app.getAttribute("aria-label");
     const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
     await expect(author).toHaveText(/Все/);
-    await pickAuthor(page, "Мои");
+    await pickAuthor(page, "Я");
     await expect(page).toHaveURL(/author=mine/);
     await expect(app).not.toHaveAttribute("aria-label", name ?? ""); // counts of the visible induced graph
 
@@ -163,7 +163,7 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(value("Не на концах цепочек")).toHaveText(String(mine.totals.two_core_atoms));
     await expect(value("В плотных узлах")).toHaveText(String(mine.totals.tight_core_atoms));
     await expect(value("Мостов между кругами")).toHaveText(String(mine.bridges.length));
-    await expect(stats).toContainText("Мои · считаются только подтверждённые связи");
+    await expect(stats).toContainText("Я · считаются только подтверждённые связи");
     await info.attach(`home-${scheme}`, {
       body: await page.screenshot({ path: info.outputPath(`home-${scheme}.png`) }),
       contentType: "image/png",

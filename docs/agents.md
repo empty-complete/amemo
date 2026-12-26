@@ -19,7 +19,7 @@ hooks, the panel in the chat and Catalyst's background work; an agent does not n
 | `amemo_get(refs)` | Step 3: full records with body, sources, status and open items; up to 20 references per call |
 | `amemo_browse(query? \| ref?, revision?, crystal?)` | Find records, or open one with its neighbours |
 | `amemo_card(ref)` | Properties of a record by its kind's profile, `amem.card/2` |
-| `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through the automatic check. Without `crystal` it goes to the crystal the project is bound to (`.amemo.toml`), otherwise to the crystal for notes from agents (named «От агентов» by default; change it in Settings → Catalyst → Where notes go) |
+| `amemo_submit(proposals, links?, reason?, crystal?)` | Write a batch through the automatic check. Without `crystal` it goes to the crystal the project is bound to (`.amemo.toml`), otherwise to the crystal for notes from agents (named «От AI», From AI, by default; change it in Settings → Catalyst → Where notes go) |
 | `amemo_news(crystal?, topic?, limit?, everything?)` | What other people and their models did since the person last read the crystal; never marks it read |
 | `amemo_helpful(retrieval_id, refs)` | Mark the records that helped |
 | `amemo_move(ref, folder)` | Move a record to an existing folder |

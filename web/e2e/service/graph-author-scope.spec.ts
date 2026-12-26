@@ -83,7 +83,7 @@ for (const scheme of ["light", "dark"] as const) {
     ).length;
 
     const author = page.locator("main").getByRole("button", { name: /Чьи записи/ });
-    await pickAuthor(page, "Мои");
+    await pickAuthor(page, "Я");
     await expect(page).toHaveURL(/author=mine/);
     expect(await hidden(page)).toEqual(others.map((n) => n.ref).sort());
     await expect(map).toHaveAccessibleName(new RegExp(`${owner.length} .*${linksMine} `));
@@ -149,7 +149,7 @@ for (const scheme of ["light", "dark"] as const) {
       page,
       nodes.map((n) => n.ref),
     );
-    await pickAuthor(page, "Агентов");
+    await pickAuthor(page, "AI");
     await expect(page).toHaveURL(/author=agents/);
     expect(await hidden(page)).toEqual(
       nodes
@@ -186,7 +186,7 @@ test("3D keeps the same world positions for visible nodes in Mine", async ({ pag
     page.evaluate((ids) => (window as unknown as { __amemoMap: Handle }).__amemoMap.positions(ids), ownerIds);
   const all = await read();
   expect(Object.keys(all).length).toBeGreaterThan(0);
-  await pickAuthor(page, "Мои");
+  await pickAuthor(page, "Я");
   expect((await hidden(page)).length).toBe(nodes.length - ownerIds.length);
   const mine = await read();
   for (const id of Object.keys(all)) {

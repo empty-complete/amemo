@@ -10,6 +10,7 @@ import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
 import { migrationQuery } from "../../api/queries/migrations";
 import type { components } from "../../api/schema";
+import { agentTitle } from "../../ui/format";
 import { Tip } from "../../ui/IconButton";
 import { Icon, type IconName } from "../../ui/icons";
 import { ProviderMark } from "../../ui/ProviderMark";
@@ -126,13 +127,22 @@ function Catalyst({ onChat }: { onChat: () => void }) {
   const own =
     state === "idle" && ["listening", "thinking", "attention", "done", "sleeping"].includes(crystal.state);
   const word = t(`crystal.state.${crystal.state}`);
+  // not connected: the program the Catalyst is set to run (Claude Code, Codex), else just «AI»
+  const linker = query.data?.agents.find((a) => a.slot === "linker");
+  const known = linker?.client && linker.source !== "default" ? linker : undefined;
+  const program = known ? agentTitle(known.client === "codex-api" ? "codex" : known.client) : "";
+  const disconnected = program
+    ? t("chat.activity.disconnected_program", { name: program })
+    : t("chat.activity.disconnected");
   const label = passing
     ? (pass as string)
     : !paused && !error && query.isPending
       ? t("chat.loading")
       : own
         ? word.charAt(0).toLocaleUpperCase() + word.slice(1)
-        : t(`chat.activity.${state}`);
+        : state === "disconnected"
+          ? disconnected
+          : t(`chat.activity.${state}`);
   const reason = activity?.reason ? t(`maintenance.reason.${activity.reason}`, { defaultValue: "" }) : "";
   const provider = keeper ? (PROVIDER[keeper.client] ?? keeper.client) : null;
   const name = provider ? (NAME[provider] ?? provider) : "";
