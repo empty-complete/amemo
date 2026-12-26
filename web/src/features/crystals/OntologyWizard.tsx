@@ -5,8 +5,10 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { ontology, type Preview, type Proposal } from "../../api/queries/ontology";
 import { FileButton } from "../../ui/FileButton";
+import { FileLink } from "../../ui/FileLink";
 import { Fold } from "../../ui/Fold";
 import { IconButton } from "../../ui/IconButton";
+import { Icon } from "../../ui/icons";
 import { Select } from "../../ui/Select";
 import { Fingerprint, OntologyImpact } from "./OntologyImpact";
 import "../chat/dialogue-i18n/CatalystTexts";
@@ -30,6 +32,8 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
   const [preview, setPreview] = useState<Preview>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // a full copy that left files out: the person sees what is missing before the download
+  const [copied, setCopied] = useState<{ download: string; warnings: string[] }>();
 
   async function submit() {
     setBusy(true);
@@ -210,6 +214,24 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
         </Fold>
       </fieldset>
       {preview && <OntologyImpact preview={preview} />}
+      {copied && (
+        <div className="ontology-copied">
+          <h3>{t("bundles.warnings")}</h3>
+          <ul className="issues">
+            {copied.warnings.map((w) => (
+              <li key={w}>
+                <span className="status" data-tone="wait">
+                  <Icon name="warn" />
+                </span>
+                {w}
+              </li>
+            ))}
+          </ul>
+          <FileLink className="pillbtn" href={copied.download}>
+            {t("bundles.download")}
+          </FileLink>
+        </div>
+      )}
       {(error || state.isError) && <p role="alert">{error || errorText(state.error, t("region.offline"))}</p>}
       {/* one main button; cancel is plain, the two downloads are icons with a tooltip */}
       <div className="cat-finding__buttons ontology-acts">
@@ -239,7 +261,9 @@ export function OntologyWizard({ id, close }: { id: string; close: () => void })
               setBusy(true);
               try {
                 const result = await ontology.fullCopy(id);
-                window.location.assign(result.download);
+                const warnings = (result.summary as { warnings?: string[] }).warnings ?? [];
+                if (warnings.length) setCopied({ download: result.download, warnings });
+                else window.location.assign(result.download);
               } catch (e) {
                 setError(errorText(e, t("region.offline")));
               } finally {

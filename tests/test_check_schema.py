@@ -14,6 +14,7 @@ CHECK_CODES = {
     "kind_not_allowed", "personal_kind", "cross_crystal", "already_replaced",
     "source_unresolved", "version_missing", "digest_mismatch", "pdf_page_required", "pdf_quote_required",
     "quote_not_found", "quote_fuzzy", "quote_ocr", "number_not_found", "page_moved", "place_unresolved", "no_text",
+    "source_unchecked",
     "external_source", "source_error", "numbers_unchecked", "label_long", "edition_filled",
     "unknown_property", "out_of_range", "unit_mismatch", "conflict",
     "duplicate", "related",

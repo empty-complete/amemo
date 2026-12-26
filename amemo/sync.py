@@ -1242,6 +1242,11 @@ def fetch_files(conn: psycopg.Connection, remote: Remote, transport: Transport, 
                                                     or _local(conn, object_id, remote.id))):
             conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
             continue
+        # _find gives a kin's copy before the documents folder: a version kept earlier under its own path (in
+        # «Загрузки») is done, not kept again at every exchange (second reading r2-sync-2)
+        if how == "copy" and objects._in_docs(conn, store.docs, digest, None, [object_id]) is not None:
+            conn.execute("DELETE FROM sync_fetch WHERE remote = %s AND digest = %s", (remote.id, digest))
+            continue
         if how == "copy":
             kin_copy = found
         error = None

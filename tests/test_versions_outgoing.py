@@ -657,6 +657,7 @@ def test_sending_lost_records_again_takes_their_files(two, monkeypatch, readable
         def unreadable(object_id, n):
             raise OSError("the store lost it")
         monkeypatch.setattr(a.store, "content", unreadable)
+        (a.docs / "Чертёж.md").unlink()                # lit-1: the file lies in place, without a copy
     done = sync.resend_lost(a.conn, "team", agent=a.agent, transport=a.transport, store=a.store)
     on_server = server.execute("SELECT 1 FROM atom WHERE id = %s", (gone,)).fetchone()
     if readable:

@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { db } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
 import { renderWithApp } from "../../test/render";
 import { ObjectPage, unparsed } from "./ObjectPage";
@@ -54,7 +55,9 @@ test("«Скопировать путь» пишет в буфер и говор
 test("PDF: страница с цитатами и бриф из заметки о файле", async () => {
   await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
   expect(await screen.findByText("PDF, страница 2, цитат 3")).toBeInTheDocument();
-  expect(await screen.findByRole("region", { name: "О файле" })).toHaveTextContent("раздел 4.2");
+  // the label comes first, the body of the note with a second request
+  const brief = await screen.findByRole("region", { name: "О файле" });
+  await waitFor(() => expect(brief).toHaveTextContent("раздел 4.2"));
 });
 
 test("нет объекта — ошибка словами", async () => {
@@ -71,4 +74,19 @@ test("each version says where its file is: in place, copy, not found", async () 
   const missing = (await screen.findAllByText("Не найден")).at(-1);
   expect(missing).toHaveAttribute("data-state", "not_found");
   expect(missing).toHaveClass("file-state-not_found");
+});
+
+test("a version whose file is not here gets no preview of its bytes", async () => {
+  const sheet = db.objects[SHEET] as unknown as { versions: { state?: string }[] };
+  const kept = sheet.versions.map((v) => v.state);
+  for (const v of sheet.versions) v.state = "not_found";
+  try {
+    await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
+    const preview = await screen.findByRole("region", { name: "Превью" });
+    expect(within(preview).queryByRole("table")).toBeNull();
+  } finally {
+    sheet.versions.forEach((v, i) => {
+      v.state = kept[i];
+    });
+  }
 });

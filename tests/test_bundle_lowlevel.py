@@ -149,7 +149,8 @@ def test_adopt_new_version_queues_source_changed(pg, store, docs, tmp_path):
     record = {**oid, "versions": [*oid["versions"], {"n": 2, "digest": digest, "size": file.stat().st_size,
                                                      "recorded_at": "2026-01-02T00:00:00+00:00"}]}
     objects.adopt(pg, store, record, files={digest: file}, agent=AGENT)
-    assert store.head(oid["id"]) == 2
+    # lit-1: version 1 lies in place without a copy, so version 2 is kept in «Загрузки», not in the store
+    assert objects.locate(pg, store, oid["id"], 2).read_bytes() == file.read_bytes()
     reasons = [r for (r,) in pg.execute("SELECT reason FROM review_item WHERE closed_at IS NULL")]
     assert "source_changed" in reasons, result
 
@@ -213,7 +214,7 @@ def test_adopt_retry_after_failed_copy(pg, store, tmp_path, monkeypatch):
 def test_adopt_checks_paths_numbers_and_id(pg, store, tmp_path):
     db.prepare(pg)
     _, digest = _file(tmp_path, "a.txt", b"a")
-    for path in ("/etc/a.txt", "../a.txt", "notes/../../a.txt"):
+    for path in ("/etc/a.txt", "../a.txt", "notes/../../a.txt", r"\\host\share\x.pdf"):
         with pytest.raises(objects.ObjectError, match="path|«..»"):
             objects.adopt(pg, store, {**_record(uuid7(), (1, digest, 1)), "logical_paths": [path]}, files={},
                           agent=AGENT)

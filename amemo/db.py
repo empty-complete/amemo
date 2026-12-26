@@ -338,6 +338,9 @@ def prepare(conn: psycopg.Connection, *, owner: str | None = None) -> list[str]:
                             "RETURNING key", (Jsonb(str(ids.uuid7())),)).fetchone()
         if born is not None:
             folders.seed_defaults(conn)
+            # a new base keeps files in place (lit-1): until it makes a store root, it has no copies to lose
+            conn.execute("INSERT INTO meta (key, value) VALUES ('files_in_place', 'true'::jsonb) "
+                         "ON CONFLICT (key) DO NOTHING")
         from .ontology import registry
         registry.prepare(conn)
         crystals.ensure_main(conn)             # 0032: основной кристалл новой базы — id = base_id

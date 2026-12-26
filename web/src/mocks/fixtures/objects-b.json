@@ -99,6 +99,14 @@
         "recorded_at": "2026-11-06T08:30:00Z",
         "cited_by": 1,
         "state": "not_found"
+      },
+      {
+        "n": 2,
+        "digest": "sha256:91a4…07e",
+        "size": 18560,
+        "recorded_at": "2026-11-20T08:30:00Z",
+        "cited_by": 0,
+        "state": "copy"
       }
     ],
     "cited_by": [

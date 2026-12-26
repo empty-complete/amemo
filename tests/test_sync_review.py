@@ -557,6 +557,37 @@ def test_objects_of_a_rejected_unit_are_not_kept(two):
     assert server.execute("SELECT 1 FROM object WHERE id = %s", (oid,)).fetchone() is None
 
 
+def _rejected_then_sent_again(two, files):
+    """files: [(n, bytes)] of one new object; the first unit is refused by the check, the second is right."""
+    from test_team_service import auth
+    http, world, server = two["http"], two["world"], two["server"]
+    oid = uuid7()
+    versions, sources = [], []
+    for n, data in files:
+        digest = "sha256:" + hashlib.sha256(data).hexdigest()
+        http.put(f"{V1}/sync/objects/{digest}", content=data,
+                 headers=auth(world, "member", **{"Content-Type": "application/octet-stream"}))
+        versions.append({"n": n, "digest": digest, "size": len(data)})
+        sources.append({"object": f"obj:{oid}", "object_version": n, "digest": digest,
+                        "quote": data.decode().split()[0]})
+    objects_ = [{"id": str(oid), "kind": "file", "original_name": "f.txt", "versions": versions}]
+    bad = _record({**doc("Отклонится", kind="no_such_kind_code"), "sources": sources})
+    assert _push(two, _unit(bad, objects=objects_)).json()["units"][0]["state"] == "rejected"
+    good = _record({**doc("Принята"), "sources": sources})
+    got = _push(two, _unit(good, objects=objects_)).json()["units"][0]
+    assert got["state"] == "accepted", got
+    rows = server.execute("SELECT n, digest FROM object_version WHERE object_id = %s ORDER BY n", (oid,)).fetchall()
+    assert rows == [(v["n"], v["digest"]) for v in versions]
+
+
+def test_a_file_of_a_refused_unit_can_be_sent_again(two):
+    # second reading r2-sync-1: the store kept the version of the refused unit; the same bytes are taken again
+    _rejected_then_sent_again(two, [(1, "первая редакция файла".encode())])
+
+
+def test_two_versions_of_a_refused_unit_can_be_sent_again(two):
+    _rejected_then_sent_again(two, [(1, "первая редакция".encode()), (2, "вторая редакция".encode())])
+
 # --- M6: один плохой файл не мешает остальным ---
 
 def test_one_failing_file_does_not_stop_the_others(two):
