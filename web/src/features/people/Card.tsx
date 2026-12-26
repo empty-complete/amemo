@@ -72,6 +72,9 @@ export default function Card({ name }: { name: string }) {
   const [failed, setFailed] = useState("");
   // «Это я»: the old key of this person is entered here, as in «Ввести ключ» of the Profile
   const [entering, setEntering] = useState(false);
+  // people-7: «Это не я» signs a new card: a key saved with a password asks for it here, as the card window does
+  const [denyPass, setDenyPass] = useState<string | null>(null);
+  const [denyError, setDenyError] = useState("");
   if (!own.data) return null;
   const shown = !!own.data.card && !own.data.card.gone && own.data.crystals.some((c) => c.want);
   const remove = async () => {
@@ -90,6 +93,18 @@ export default function Card({ name }: { name: string }) {
     }
   };
   const refresh = () => qc.invalidateQueries({ queryKey: PEOPLE });
+  const deny = async () => {
+    setDenyError("");
+    try {
+      await denyClaims(denyPass !== null ? { password: denyPass } : undefined);
+      setDenyPass(null);
+      await refresh();
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : "";
+      if (code === "key_needed" && denyPass === null) setDenyPass("");
+      else setDenyError(denyPass !== null ? t("people.card.wrong_password") : t("people.failed"));
+    }
+  };
   const was = own.data.draft.was ?? [];
   const short = (id: string) => id.slice(0, 4).toUpperCase();
   return (
@@ -121,17 +136,26 @@ export default function Card({ name }: { name: string }) {
         <span className="people__claim">
           <span>{t("people.card.claims", { count: own.data.claims })}</span>
           {shown && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onPress={() =>
-                void denyClaims()
-                  .then(refresh)
-                  .catch(() => undefined)
-              }
-            >
-              {t("people.card.not_me")}
-            </Button>
+            <>
+              {denyPass !== null && (
+                <input
+                  className="fld"
+                  type="password"
+                  autoComplete="current-password"
+                  aria-label={t("people.card.password")}
+                  value={denyPass}
+                  onChange={(e) => setDenyPass(e.target.value)}
+                />
+              )}
+              <Button size="sm" variant="ghost" isDisabled={denyPass === ""} onPress={() => void deny()}>
+                {t("people.card.not_me")}
+              </Button>
+              {denyError && (
+                <span className="fielderr" role="alert">
+                  {denyError}
+                </span>
+              )}
+            </>
           )}
           <Button size="sm" variant="ghost" onPress={() => setEntering(true)}>
             {t("people.card.me")}

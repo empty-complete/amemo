@@ -1,19 +1,19 @@
 // lit-18: the screen of a document card against the real service. A file added by its path gets a card that knows only
 // the file name; the person corrects it («Править», names, «Ещё поля», «Сохранить», «Отмена»), takes or refuses
 // proposals («Принять», «Нет», «Принять все»), marks it right («Верно»). With the file gone the card offers the DOI as a
-// link, and nothing goes to doi.org before the press (П6.32).
+// link, and nothing goes to doi.org before the press (П6.32). The PDF has no text: a text on its page would give the
+// card a title by pattern (lit-20), and the card would know more than the file name. A document keeps its authors
+// and the DOI under «Ещё поля».
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 
-const pdf = (text: string) =>
+const pdf = () =>
   Buffer.from(
     "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
-      "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj " +
-      `4 0 obj<</Length ${text.length + 30}>>stream\nBT /F1 12 Tf 20 100 Td (${text}) Tj ET\nendstream endobj ` +
-      "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+      "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
   );
 const UUID = /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/;
 
@@ -22,7 +22,7 @@ test("a card is read, corrected, takes proposals and is marked right; its DOI op
 }) => {
   const folder = mkdtempSync(join(tmpdir(), "amemo-card-"));
   const file = join(folder, "wind-facade.pdf");
-  writeFileSync(file, pdf("Wind loads on facades"));
+  writeFileSync(file, pdf());
   await page.goto("./documents");
   await page.getByLabel("Путь").fill(file);
   await page.getByRole("button", { name: "Добавить" }).click();
@@ -43,20 +43,22 @@ test("a card is read, corrected, takes proposals and is marked right; its DOI op
   await page.getByRole("button", { name: "Отмена" }).click();
   await expect(page.getByRole("heading", { name: "wind-facade", level: 1 })).toBeVisible();
 
-  // the title, an author, the DOI under «Ещё поля»; an empty second author is removed by «Убрать»
+  // the title; an author and the DOI under «Ещё поля»; an empty second author is removed by «Убрать»
   await page.getByRole("button", { name: "Править" }).click();
   await page.getByLabel("Название").fill("Wind loads on facades");
+  await page.getByRole("button", { name: "Ещё поля" }).click();
   const authors = page.getByRole("group", { name: "Авторы" });
   await authors.getByRole("button", { name: "Добавить" }).click();
   await authors.getByLabel("Фамилия").fill("Ivanov");
   await authors.getByLabel("Имя").fill("Petr");
   await authors.getByRole("button", { name: "Добавить" }).click();
   await authors.getByRole("button", { name: "Убрать" }).last().click();
-  await page.getByRole("button", { name: "Ещё поля" }).click();
+  await expect(authors.getByLabel("Фамилия")).toHaveCount(1);
   await page.getByLabel("DOI").fill("10.1234/wind.2019");
   await page.getByRole("button", { name: "Сохранить" }).click();
   await expect(page.getByRole("heading", { name: "Wind loads on facades", level: 1 })).toBeVisible();
   await expect(page.getByText("Неполная: нет года")).toBeVisible();
+  await page.getByRole("button", { name: "Ещё поля" }).click();
   await expect(page.getByText("Ivanov Petr")).toBeVisible();
 
   // proposals: «Нет» closes one, «Принять» takes one, «Принять все» the rest

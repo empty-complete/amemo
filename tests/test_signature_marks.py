@@ -97,14 +97,18 @@ def test_my_text_from_this_computer_stays_mine(signing):
 def _unsigned(monkeypatch, member, label):
     from test_text_signatures import _published
     from sync_support import doc
-    monkeypatch.setattr(text_signatures, "sign", lambda *a, **k: None)
-    _published(member, doc(label))
-    monkeypatch.undo()
+    with monkeypatch.context() as m:                    # undo() снял бы и подмены фикстур
+        m.setattr(text_signatures, "sign", lambda *a, **k: None)
+        _published(member, doc(label))
 
 
 def test_unsigned_is_written_once_on_receipt_when_the_id_was_known(signing, monkeypatch):
+    from test_text_signatures import _published
+    from sync_support import doc
     a, b = signing["a"], signing["b"]
+    _published(a, doc("С подписью"))                    # id человека доходит, когда у него есть текст в кристалле
     b.exchange()                                        # id a здесь известен, полное чтение дошло до конца
+    assert b.conn.execute("SELECT 1 FROM person_key WHERE person = %s", (a.uid,)).fetchone()
     _unsigned(monkeypatch, a, "Без подписи")
     b.exchange()
     rev = _revision_of(b.conn, "Без подписи")
@@ -115,10 +119,13 @@ def test_unsigned_is_written_once_on_receipt_when_the_id_was_known(signing, monk
 
 
 def test_the_first_full_read_writes_no_unsigned_for_older_texts(signing, monkeypatch):
+    from amemo import sync
     a, b = signing["a"], signing["b"]
     _unsigned(monkeypatch, a, "Старый текст")
-    b.conn.execute("UPDATE remote SET complete = false")
-    b.exchange()                                        # первое чтение: id a приходит позже текста
+    b.conn.execute("UPDATE remote SET cursor = 0, cursor_mark = NULL, complete = true")    # строка от remote.add
+    sync.attach(b.conn, b.name, b.transport)
+    b.exchange()                                        # первое чтение: id a приходит вместе со старым текстом
+    assert b.conn.execute("SELECT 1 FROM person_key WHERE person = %s", (a.uid,)).fetchone()
     rev = _revision_of(b.conn, "Старый текст")
     assert not b.conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s", (rev,)).fetchone()
     assert text_signatures.sign_line(b.conn, rev) is None
@@ -235,3 +242,52 @@ def test_a_barred_id_marks_only_texts_first_seen_after_the_barring(signing):
                                                             "since": "2026-02-03T04:05:06Z"}]})
     assert a.conn.execute("SELECT since::date::text FROM person_key WHERE id = %s", (old,)).fetchone()[0] \
         == "2026-02-03"
+
+
+def test_the_word_of_another_crystal_or_a_bundle_does_not_change_the_marks_here(signing):
+    """people-3: the person's id barred in another crystal B leaves her texts in this crystal unmarked; an id that
+    only an imported bundle names (waiting, import) does not count as hers here."""
+    import uuid
+    b, rev = _published_to_b(signing)
+    uid = signing["a"].uid
+    first, id_ = b.conn.execute("SELECT first_seen, id FROM revision_signature WHERE revision = %s "
+                                "AND role <> 'none'", (rev,)).fetchone()
+    b.conn.execute("UPDATE person_key SET since = %s - interval '1 day' WHERE person = %s AND id = %s",
+                   (first, uid, id_))
+    b.conn.execute("INSERT INTO person_key (person, crystal, id, state, by, since) VALUES (%s, %s, %s, 'barred', "
+                   "'server', %s - interval '1 second')", (uid, uuid.uuid4(), id_, first))
+    assert text_signatures.check(b.conn, rev) is None
+    stranger = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBQ"
+    b.conn.execute("INSERT INTO person_key (person, crystal, id, state, by) SELECT %s, crystal, %s, 'waiting', "
+                   "'import' FROM person_key WHERE person = %s AND id = %s AND state = 'bound'",
+                   (uid, stranger, uid, id_))
+    b.conn.execute("INSERT INTO computer_key (id, key, signed, sig) VALUES (%s, 'ck1-X', 'x', '\\x00')", (stranger,))
+    b.conn.execute("UPDATE revision_signature SET id = %s, key = 'ck1-X' WHERE revision = %s AND role <> 'none'",
+                   (stranger, rev))
+    assert text_signatures.check(b.conn, rev) == {"mark": "unconfirmed", "why": "other_id", "date": None}
+
+
+def test_a_reference_to_a_record_whose_id_was_taken_here_still_fits(signing):
+    """people-4: a record arrives under a new local id L (its id W was taken here, origin = W), and the body of a
+    signed text that names atm:W is stored with atm:L. The signature was made over atm:W and still fits."""
+    import uuid
+    from sync_support import doc
+    from test_text_signatures import _published
+    a, b = signing["a"], signing["b"]
+    wire = str(uuid.uuid4())
+    _published(a, doc(f"Ссылка на atm:{wire}"))
+    _published(a, doc("Запись с занятым id"))
+    b.exchange()
+    rev = _revision_of(b.conn, f"Ссылка на atm:{wire}")
+    local = b.conn.execute("SELECT r.atom_id FROM atom_revision r WHERE r.id = %s",
+                           (_revision_of(b.conn, "Запись с занятым id"),)).fetchone()[0]
+    with b.conn.transaction():
+        b.conn.execute("SET LOCAL session_replication_role = replica")
+        b.conn.execute("UPDATE atom SET origin = %s WHERE id = %s", (wire, local))
+        b.conn.execute("UPDATE atom_revision SET payload = jsonb_set(payload, '{label,ru}', to_jsonb(%s::text)) "
+                       "WHERE id = %s", (f"Ссылка на atm:{local}", rev))
+        b.conn.execute("UPDATE revision_signature SET fits = NULL WHERE revision = %s", (rev,))
+    text_signatures.verify(b.conn, rev)
+    assert b.conn.execute("SELECT fits FROM revision_signature WHERE revision = %s AND role <> 'none'",
+                          (rev,)).fetchone()[0] is True
+    assert text_signatures.check(b.conn, rev) is None

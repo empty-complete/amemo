@@ -538,3 +538,51 @@ def test_dump_taken_before_0029_restores_and_migrates(pgdb, tmp_path, migrations
         assert conn.execute("SELECT kind FROM atom WHERE id = %s", (rid,)).fetchone() == ("project",)
         assert conn.execute("SELECT schema_version FROM atom_current WHERE atom_id = %s",
                             (rid,)).fetchone() == ("amem.atom/1",)
+
+
+def test_p10_17_with_files_carries_the_files_and_they_are_copies_after_restore(pgdb, tmp_path, docs):
+    """П10.17 (lit-10b): без «С файлами» отчёт называет «Файлов вне бэкапа»; с ней файл версии без копии едет в
+    снимке, а после восстановления он «Копия» и строка object_copy с origin backup; файла на месте уже нет."""
+    src, dst = pgdb(), pgdb()
+    fill(src, tmp_path / "objects", docs)
+    old = (docs / PDF).read_bytes()
+    with db.connect(src) as conn:
+        store_src = ObjectStore(tmp_path / "objects", docs)
+        objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+        (docs / PDF).write_bytes(old + "\n% ред. 2".encode())
+        newer = objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+    plain = backup.snapshot(src, tmp_path / "objects", tmp_path / "plain", now=NOW, docs=docs)
+    assert plain["objects"]["outside_files"] == 1 and plain["objects"]["carried"] == []
+    snap = backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW, docs=docs, with_files=True)
+    assert snap["objects"]["outside_files"] == 0 and len(snap["objects"]["carried"]) == 1
+
+    report = backup.restore(snap["path"], dst, objects_root=tmp_path / "restored" / "objects")
+    assert report["carried"] == 1
+    ok, log = validate(tmp_path / "restored" / "objects")
+    assert ok, log
+    (docs / PDF).unlink()
+    store = ObjectStore(tmp_path / "restored" / "objects", docs)
+    with db.connect(dst) as conn:
+        assert objects.file_state(conn, store, newer.object_id, 2) == "copy"
+        assert objects.locate(conn, store, newer.object_id, 2).read_bytes() == old + "\n% ред. 2".encode()
+        assert conn.execute("SELECT origin FROM object_copy WHERE digest = %s",
+                            (newer.digest,)).fetchone() == ("backup",)
+
+
+def test_a_written_down_copy_that_is_gone_fails_the_snapshot(pgdb, tmp_path, docs):
+    """lit-10b: строгий _check_store — копия, записанная в object_copy, обязана быть в снимке; пропала — отказ, а не
+    «файл на месте»."""
+    from amemo import copies
+
+    src = pgdb()
+    fill(src, tmp_path / "objects", docs)
+    old = (docs / PDF).read_bytes()
+    with db.connect(src) as conn:
+        store_src = ObjectStore(tmp_path / "objects", docs)
+        objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+        (docs / PDF).write_bytes(old + "\n% ред. 2".encode())
+        newer = objects.ingest(conn, store_src, docs, PDF, agent=AGENT)
+        copies.keep(conn, store_src, newer.object_id, 2, by=AGENT)
+    assert store_src.drop(newer.digest)
+    with pytest.raises(BackupError):
+        backup.snapshot(src, tmp_path / "objects", tmp_path / "snap", now=NOW, docs=docs)

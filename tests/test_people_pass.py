@@ -145,3 +145,33 @@ def test_not_met_cards_at_home_keep_their_limits(kb, monkeypatch):
     assert people_net.trim_home(kb) == 2
     alive = {r[0] for r in kb.execute("SELECT id FROM people_card WHERE signed IS NOT NULL").fetchall()}
     assert alive == {kept[1], kept[2], kept[3]}
+
+
+def test_a_card_gone_by_age_can_come_back_and_each_list_is_read_again_after_30_days(kb):
+    """people-6: a «Не встречались» card that no server showed for 60 days goes without a threshold, so the same
+    version is taken again when a server lists it; every 30 days the list of a server is read from the start (only
+    people_after goes back to NULL), which renews the day of every card it still shows."""
+    from datetime import date, timedelta
+
+    from amemo import ids
+    rid = ids.uuid7()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name, people_after) VALUES (%s, 'lab', "
+               "'https://lab.example.org', 'amt_x', 'Лаборатория', 40)", (rid,))
+    kid, env = _card(130)
+    public = keys.unb64url(env["public"][kid])
+    fields = people.judge_card(env, public)[1]
+    people.keep_card(kb, env, public, fields, source=rid)
+    kb.execute("INSERT INTO people_there (remote, id, n, at) VALUES (%s, %s, 1, current_date - 61)", (rid, kid))
+    assert people_net.trim_home(kb) == 1
+    assert kb.execute("SELECT count(*) FROM people_card WHERE id = %s", (kid,)).fetchone()[0] == 0
+    people.keep_card(kb, env, public, fields, source=rid)
+    assert kb.execute("SELECT signed IS NOT NULL FROM people_card WHERE id = %s", (kid,)).fetchone()[0]
+
+    assert people_net._read_again(kb, rid, 40) == 40                    # the count starts today
+    assert people_net._read_again(kb, rid, 40) == 40
+    long_ago = (date.today() - timedelta(days=people_net.READ_AGAIN_DAYS + 1)).isoformat()
+    people_net._note_server(kb, rid, read_from_start=long_ago)
+    kb.execute("INSERT INTO people_there (remote, id, n) VALUES (%s, %s, 1)", (rid, kid))
+    assert people_net._read_again(kb, rid, 40) is None
+    assert kb.execute("SELECT people_after FROM remote WHERE id = %s", (rid,)).fetchone()[0] is None
+    assert kb.execute("SELECT count(*) FROM people_there WHERE remote = %s", (rid,)).fetchone()[0] == 1

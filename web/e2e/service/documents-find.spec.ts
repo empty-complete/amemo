@@ -31,7 +31,8 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   mkdirSync(join(root, "far", "deep"), { recursive: true });
   renameSync(file, join(root, "far", "deep", `${name}-moved.pdf`));
   renameSync(join(root, "old"), join(root, "gone"));
-  await page.getByRole("link", { name, exact: true }).click();
+  // the card is named by the largest text of its first page (lit-20)
+  await page.getByRole("link", { name: `Survey ${name}`, exact: true }).click();
   const block = page.getByRole("region", { name: "Файл" });
   await expect(block.getByText("Не найден")).toBeVisible();
 

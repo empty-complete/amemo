@@ -166,6 +166,25 @@ export const handlersCrystals = [
     db.save();
     return HttpResponse.json(view(made), { status: 201 });
   }),
+  // the default names follow the language (the service renames only a name the person never changed)
+  http.post("/api/v1/crystals/defaults", async ({ request }) => {
+    const { lang } = (await request.json()) as { lang?: string };
+    const names: Record<string, Record<string, string>> = {
+      ru: { Main: "Основной", Inbox: "Входящие", "From AI": "От AI", Catalyst: "Каталист" },
+      en: { Основной: "Main", Входящие: "Inbox", "От AI": "From AI", Каталист: "Catalyst" },
+    };
+    const table = names[lang ?? ""];
+    if (!table) return problem(400, "bad_request", "lang: ru or en");
+    const renamed = [];
+    for (const c of db.crystals) {
+      const to = table[c.name];
+      if (c.retired || c.remote || !to || taken(to)) continue;
+      renamed.push({ id: c.id, from: c.name, to });
+      c.name = to;
+    }
+    if (renamed.length) db.save();
+    return HttpResponse.json({ renamed });
+  }),
   http.patch("/api/v1/crystals/:id", async ({ params, request }) => {
     const c = db.crystals.find((x) => x.id === params.id);
     if (!c) return problem(404, "crystal_not_found", `no crystal ${params.id}`);

@@ -238,11 +238,16 @@ def link_create(conn: psycopg.Connection, label=None, *, actor, address=None) ->
 
 
 def link_close(conn: psycopg.Connection, link_id, *, actor, address=None) -> None:
+    from . import asks
+
     lid = _uuid(link_id, "link")
-    n = conn.execute("UPDATE about_link SET closed_at = now() WHERE id = %s AND closed_at IS NULL", (lid,)).rowcount
-    if not n:
-        raise AboutError("no open link with this id", code="not_found", status=404)
-    team._log(conn, "link_close", actor=actor, address=address, detail={"link": str(lid)})
+    with conn.transaction():                          # its waiting requests close with it (asks-pair-3)
+        n = conn.execute("UPDATE about_link SET closed_at = now() WHERE id = %s AND closed_at IS NULL",
+                         (lid,)).rowcount
+        if not n:
+            raise AboutError("no open link with this id", code="not_found", status=404)
+        asks.link_closed(conn, lid, keep=False)
+        team._log(conn, "link_close", actor=actor, address=address, detail={"link": str(lid)})
 
 
 def _uuid(value, what: str) -> uuid.UUID:

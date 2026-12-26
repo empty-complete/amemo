@@ -394,3 +394,22 @@ def test_six_long_records_fit_a_research_after_consent(monkeypatch):
     assert orchestrator.sent(snap["inputs"]) <= resources.CONTEXT_BYTES["balanced"]
     assert snap["inputs"]["cut"] == 6
     jobs.build(registry, "research", snap, {"mode": "balanced"})
+
+
+def test_p11_6_a_research_source_with_a_doi_or_an_address_makes_or_finds_a_card(pg, store, docs, monkeypatch):
+    from amemo import db
+    from amemo.catalyst.research import card_for
+    from test_service_write import PERSON
+
+    monkeypatch.setenv("AMEMO_BACKEND", "none")
+    db.prepare(pg)
+    kb = pg
+    crystal = kb.execute("SELECT id FROM crystal ORDER BY created_at LIMIT 1").fetchone()[0]
+    first = card_for(kb, store, docs, "https://doi.org/10.1234/Wind.7", agent=PERSON, crystal=crystal)
+    assert first and card_for(kb, store, docs, "doi:10.1234/wind.7", agent=PERSON, crystal=crystal) == first
+    bib = kb.execute("SELECT payload -> 'bib' FROM atom_current WHERE atom_id = %s", (first[4:],)).fetchone()[0]
+    assert bib["DOI"] == "10.1234/wind.7"
+    page = card_for(kb, store, docs, "https://example.org/wind-loads", agent=PERSON, crystal=crystal)
+    assert page and page != first
+    assert card_for(kb, store, docs, "https://example.org/wind-loads", agent=PERSON, crystal=crystal) == page
+    assert card_for(kb, store, docs, "a page of a book", agent=PERSON, crystal=crystal) is None

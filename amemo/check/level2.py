@@ -294,9 +294,12 @@ class _Level2:
             return {**{k: v for k, v in source.items() if k != "digest"}, "object": found.ref,
                     "object_version": found.n, **({"digest": found.digest} if found.digest else {})}
         local = not self.agent.startswith("model:cloud-")
+        refused = local and file_requests.document_name(path) and file_requests.declined(self.conn, path)
         asked = file_requests.ask(self.conn, path, self.agent) \
-            if local and file_requests.document_name(path) else None
+            if local and file_requests.document_name(path) and not refused else None
         self.add("violation", "add_in_amemo", where,
+                 "The file is not in amemo: the person answered No to this file — do not ask for it again"
+                 if refused else
                  "The file is not in amemo: the person is asked to add it in Documents — repeat after their answer"
                  if asked else "The file is not in amemo: a path from the root of the documents folder or obj: is "
                  "required; the person adds other files in Documents", path=path)
@@ -370,7 +373,7 @@ class _Level2:
         key = (src["object"], src["object_version"])
         if key not in self.texts:
             try:
-                got = objects.extraction(self.conn, self.store, src["object"], src["object_version"])
+                got = objects.extraction(self.conn, self.store, src["object"], src["object_version"], from_file=True)
             except FileNotFoundError as e:             # файл ушёл между поиском и чтением — его здесь нет
                 raise objects.NotHere(f"{where}: the file is gone ({e})") from e
             except (StoreError, psycopg.Error):
@@ -465,7 +468,8 @@ class _Level2:
                 self.add(quote_sev, "quote_fuzzy", f"{where}.quote",
                          f"The quote is found only approximately (similarity {v.score:.0f}%) on page {v.page}",
                          page=v.page, score=round(v.score, 1))
-            return SourceCheck(i, "fuzzy", v.page, v.anchor)
+            # nor through the anchor kept in the source, which amemo_get gives back (programs-3)
+            return SourceCheck(i, "fuzzy", v.page, v.anchor if self.may_read(src) else None)
         if v.verdict == "not_found":
             if p.page in doc.image:
                 self.add(quote_sev, "quote_not_found", f"{where}.quote", f"Page {p.page} has no text "

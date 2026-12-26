@@ -38,8 +38,10 @@ def _stale(payload: dict, revision: uuid.UUID, base: uuid.UUID | None, fields: d
     """Основа устарела: карточка с тех пор получила ревизию, и предложенное поле в ней изменилось или уже равно
     предложенному значению."""
     bib = payload.get("bib") or {}
+    # tags (Zotero) are a list for the record's tags, not a field of bib: they are merged and never stale
+    fields = {name: offer for name, offer in fields.items() if name != "tags" and isinstance(offer, dict)}
     for name, offer in fields.items():
-        if bib.get(name) == (offer or {}).get("value"):
+        if bib.get(name) == offer.get("value"):
             return True
     if base is None or base == revision or base_bib is None:
         return False
@@ -90,8 +92,9 @@ def offer(conn, atom_id: uuid.UUID, fields: dict, origin: str) -> uuid.UUID | No
     """Предложение машины: без значений, которые человек уже отклонил из того же источника; пустое — None."""
     revision, payload, _ = _card(conn, atom_id)
     bib = payload.get("bib") or {}
+    # declined: not offered again; open: the same value already waits for the person (programs-7)
     declined = conn.execute("SELECT fields FROM card_proposal WHERE atom_id = %s AND origin = %s "
-                            "AND state = 'declined'", (atom_id, origin)).fetchall()
+                            "AND state IN ('declined', 'open')", (atom_id, origin)).fetchall()
     keep = {}
     for name, value in fields.items():
         if bib.get(name) == value.get("value"):
@@ -127,6 +130,7 @@ def accept(conn, store, items: list, *, agent: str) -> dict:
     for atom_id, props in by_card.items():
         revision, payload, _ = _card(conn, atom_id)
         bib, origins, used = dict(payload.get("bib") or {}), {}, []
+        tags = list(payload.get("tags") or [])
         for pid, _, base, origin, fields, state in props:
             if state != "open" or _stale(payload, revision, base, fields, _base_bib(conn, base)):
                 stale_n += 1
@@ -142,10 +146,12 @@ def accept(conn, store, items: list, *, agent: str) -> dict:
                 else:
                     bib[name] = fields[name].get("value")
                     origins[name] = origin                          # без правки: происхождение предложения
+            if isinstance(fields.get("tags"), list) and (not item.get("fields") or "tags" in item["fields"]):
+                tags += [t for t in map(str, fields["tags"]) if t not in tags]   # теги записи, без повторов
             used.append(pid)
         if not used:
             continue
-        body = {**{k: v for k, v in payload.items() if k != "bib_by"}, "bib": bib}
+        body = {**{k: v for k, v in payload.items() if k != "bib_by"}, "bib": bib, **({"tags": tags} if tags else {})}
         n = conn.execute("SELECT n FROM atom_revision WHERE id = %s", (revision,)).fetchone()[0]
         result = check.submit(conn, store, None, [Proposal("atom", body, atom_id, base_revision=n)], agent=agent,
                               origins=origins)

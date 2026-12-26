@@ -597,7 +597,8 @@
       "unchecked": "Не сверено"
     },
     "page_printed": "с. {{n}}",
-    "page_file": "стр. файла {{n}}"
+    "page_file": "стр. файла {{n}}",
+    "page_text": "Текст страницы"
   },
   "card": {
     "tab_card": "Карточка",
@@ -1587,6 +1588,7 @@
       "507": "Место исчерпано"
     },
     "code": {
+      "card_home_field": "Это поле не уходит в облачный кристалл",
       "kept_in_full": "Кристалл хранится целиком.",
       "not_opened": "Сначала откройте запись.",
       "left_out": "Не всё войдёт в свою версию.",
@@ -1774,6 +1776,7 @@
       "zotero_off": "Zotero выключен.",
       "zotero_nothing_picked": "Отметьте коллекции.",
       "zotero_busy": "Zotero уже читается.",
+      "zotero_sending": "Отправка уже идёт.",
       "zotero_closed": "Zotero закрыт.",
       "zotero_silent": "Zotero не ответил.",
       "zotero_forbidden": "Включите доступ в Zotero.",
@@ -1813,6 +1816,7 @@
       "member": "Вы уже здесь",
       "not_accepted": "Заявку ещё не приняли.",
       "asks_off": "Заявки не принимаются",
+      "backup_failed": "Бэкап не сделан.",
       "owner_unknown": "Владелец кристалла здесь неизвестен.",
       "not_owner": "Подписать может только владелец.",
       "bad_signature": "Подпись не сошлась.",
