@@ -88,3 +88,14 @@ def test_check_files_adds_no_version_to_a_file_of_a_cloud_crystal(pg, store, tmp
     make_pdf(file, ["<p>Общий отчёт облачного кристалла, исправленный.</p>"])
     assert moved.check_all(pg, store, agent="person:ann")["changed"] == 0
     assert pg.execute("SELECT count(*) FROM object_version WHERE object_id = %s", (v.object_id,)).fetchone()[0] == 1
+
+
+def test_p6_5_open_through_the_address_finds_a_file_renamed_in_its_folder(serve, pg, tmp_path):
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    file = make_pdf(tmp_path / "away" / "отчёт.pdf", [PAGE])
+    added = client.post("/api/v1/documents/add", json={"paths": [str(file)]}).json()["added"][0]
+    shutil.move(file, tmp_path / "away" / "отчёт-январь.pdf")
+    got = client.post(f"/api/v1/documents/{added['id']}/open", json={"version": added["version"]})
+    assert got.status_code == 200, got.text
+    assert got.json()["extension"] == ".pdf"
