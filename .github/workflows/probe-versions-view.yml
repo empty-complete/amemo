@@ -63,7 +63,7 @@ jobs:
           python3 - <<'PY'
           p = "after/tests/test_versions_scale.py"
           s = open(p).read()
-          old = '    full = api.graph(kb, limit="all")\n'
+          old = '    times["  full map (limit all, with links and folders)"] = time.perf_counter() - start\n'
           assert old in s
           s = s.replace(old, old + '    import cProfile, pstats\n    prof = cProfile.Profile()\n    prof.runcall(api.graph, kb, limit="all")\n    pstats.Stats(prof).sort_stats("cumulative").print_stats(25)\n')
           open(p, "w").write(s)
