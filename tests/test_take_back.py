@@ -141,3 +141,17 @@ def test_read7_files_lists_1_taking_back_leaves_the_same_file_another_member_sen
     assert sync_docs.stored(server, crystal, digest)
     b_uid = b.conn.execute("SELECT uid FROM person WHERE agent = %s", (b.agent,)).fetchone()[0]
     assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (digest,)).fetchone() == (b_uid,)
+
+
+def test_read7_files_lists_2_a_taken_file_gives_no_text_and_no_bytes(two):
+    from test_team_service import auth
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    _, digest = _sent_file(two)
+    [(oid, n)] = server.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (digest,)).fetchall()
+    reader = auth(world, "reader")
+    assert http.get(f"/api/v1/objects/{oid}/versions/{n}/content", headers=reader).status_code == 200
+    sync.take_back(a.conn, a.name, digest, store=a.store)
+    assert server.execute("SELECT count(*) FROM object_text WHERE digest = %s", (digest,)).fetchone() == (0,)
+    for what in ("content", "text"):
+        answer = http.get(f"/api/v1/objects/{oid}/versions/{n}/{what}", headers=reader)
+        assert answer.status_code == 404 and answer.json()["code"] == "not_sent", (what, answer.text)

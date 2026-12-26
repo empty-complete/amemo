@@ -1005,6 +1005,12 @@ def take_back(conn: psycopg.Connection, store, digest: str, *, person, role: str
         elif row[1] is None:
             conn.execute("UPDATE sync_file SET removed_by = %s, removed_at = now() WHERE crystal = %s AND digest = %s",
                          (person, crystal, digest))
+        if not others:
+            # the text of its pages goes with the file: page text never stays on the server for others (read-7
+            # files-lists-2, literature 10.2)
+            conn.execute("SELECT set_config('amemo.text_forget', 'on', true)")
+            conn.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
+            conn.execute("SELECT set_config('amemo.text_forget', 'off', true)")
         # the bytes go with an object whose every version with bytes is taken back or never sent; a repeated
         # taking back still drops bytes that lie in the store
         drop = [r[0] for r in conn.execute(

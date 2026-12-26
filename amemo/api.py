@@ -1297,6 +1297,14 @@ def _copy(conn, store: ObjectStore, oid: uuid.UUID, n: int) -> Path:
 
 def _check_object_version(conn, oid, version):
     from . import visibility
+    if team.initialised(conn):
+        # a file taken back or never sent: no bytes, no text of its pages and no sheet for anybody (read-7
+        # files-lists-2); one check for every version, also when the store could not drop the bytes
+        from . import sync_docs
+        row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                           (oid, version)).fetchone()
+        if row is not None and row[0] and not sync_docs.stored(conn, sync_docs.team_crystal(conn), row[0]):
+            raise objects.ObjectError("the file was taken back or never sent to the server", code="not_sent")
 
     if visibility.current() is not None and not conn.execute(
         "SELECT 1 FROM object_version v WHERE v.object_id=%s AND v.n=%s "
