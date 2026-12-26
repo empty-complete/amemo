@@ -5843,12 +5843,25 @@ paths:
             schema:
               type: object
               properties:
-                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10)" }
+                code: { type: string, description: "Without it and with key true — what the server can do for the login by key: {features, key_sets}, no name or id of the crystal (net-10)" }
                 key: { type: boolean }
                 uid: { type: string, format: uuid, description: "The person id that would join; with device it lets a code that this id used from this device within 15 minutes, while the token of that join was never used, show as a repeat" }
                 device: { type: string, description: "The device name that the join sends" }
       responses:
-        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/TeamInvitationPreview" } } } }
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/TeamInvitationPreview"
+                  - type: object
+                    description: "With key true and no code: what the server can do for the login by key; no name or id of the crystal"
+                    additionalProperties: false
+                    required: [features, key_sets]
+                    properties:
+                      features: { type: array, items: { type: string } }
+                      key_sets: { type: array, items: { type: string } }
         "403": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }

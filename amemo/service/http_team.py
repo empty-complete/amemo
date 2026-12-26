@@ -125,11 +125,11 @@ async def join_preview(request: Request) -> Response:
     _team_only(request)
     body = await _body(request)
     if body.get("key") is True and body.get("code") in (None, ""):
-        # что умеет сервер для входа по ключу — без кода и без доказательства (net-10)
+        # что умеет сервер для входа по ключу — без кода и без доказательства (net-10). Ни имени, ни id кристалла:
+        # их даёт только ссылка или код (read-7 keys-people-4)
         from .. import keys, sync_docs
-        seen = await _team_call(request, lambda conn: {"crystal": team.crystal(conn), "features": list(
-            sync_docs.FEATURES), "key_sets": [keys.SET]})
-        return JSONResponse(seen, headers={"Cache-Control": "no-store"})
+        return JSONResponse({"features": list(sync_docs.FEATURES), "key_sets": [keys.SET]},
+                            headers={"Cache-Control": "no-store"})
     try:
         seen = await _call(request, lambda conn: team.preview(conn, body.get("code"), uid=body.get("uid"),
                                                               device=body.get("device")))

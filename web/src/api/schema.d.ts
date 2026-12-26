@@ -23283,7 +23283,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /** @description Without it and with key true — what the server can do for the login by key: {crystal, features, key_sets} (net-10) */
+                    /** @description Without it and with key true — what the server can do for the login by key: {features, key_sets}, no name or id of the crystal (net-10) */
                     code?: string;
                     key?: boolean;
                     /**
@@ -23303,7 +23303,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TeamInvitationPreview"];
+                    "application/json": components["schemas"]["TeamInvitationPreview"] | {
+                        features: string[];
+                        key_sets: string[];
+                    };
                 };
             };
             403: components["responses"]["Problem"];
