@@ -29,7 +29,8 @@ use `world.member(key, name)` for a new person.
 `world.second()` starts a second team server beside the first (`live.SecondServer`, the network of crystals, s28):
 its own compose project `amemo-team2`, network, volumes, Caddy authority and domain `CLOUD_SECOND_DOMAIN` on
 `CLOUD_SECOND_ADDRESS` (127.0.0.5, a line in `/etc/hosts`); the clients trust both authorities. It is taken down at the
-end of the run; its memory is not counted in the limits of the first.
+end of the run; its memory is not counted in the limits of the first. s18 loads the database of the first into it (the
+server moved) and takes it down at its end, so s28 starts a new one.
 
 `CLOUD_ONLY=s01_connect,s02_publish` runs only those scenarios (they still run in order).
 
