@@ -1,8 +1,8 @@
-import { ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { TFunction } from "i18next";
-import { lazy, Suspense, useMemo } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { contentUrl, q } from "../../api/queries";
@@ -94,6 +94,7 @@ function Viewer({ s }: { s: Source }) {
   const page = Number(sel(s, "page")?.value ?? sel(s, "slide")?.value ?? 0) || undefined;
   const kind = fileKind(s);
   const quotes = useMemo(() => (s.quote ? [s.quote] : []), [s.quote]);
+  const [asText, setAsText] = useState(false);
   if (s.object_kind === "web" || s.object_kind === "message" || s.verdict === "no_file") {
     return s.quote ? (
       <blockquote className="quote">{s.quote}</blockquote>
@@ -102,10 +103,28 @@ function Viewer({ s }: { s: Source }) {
     );
   }
   if (kind === "pdf") {
+    // «Текст страницы» (spec, chapter 12): the words of the page instead of its picture; for a document from Zotero
+    // the service takes Zotero's text, then the file, and keeps neither (6.8)
     return (
-      <Suspense fallback={<RegionState state="loading" />}>
-        <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
-      </Suspense>
+      <>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="srcpanel__as-text"
+          aria-pressed={asText}
+          onPress={() => setAsText((v) => !v)}
+        >
+          <Icon name="text" />
+          {t("source.page_text")}
+        </Button>
+        {asText ? (
+          <TextFragment id={s.object} version={s.object_version} page={page ?? 1} quotes={quotes} />
+        ) : (
+          <Suspense fallback={<RegionState state="loading" />}>
+            <PdfPage url={contentUrl(s.object, s.object_version)} page={page ?? 1} quotes={quotes} />
+          </Suspense>
+        )}
+      </>
     );
   }
   if (sel(s, "range") || sel(s, "sheet")) return <SheetSource s={s} />;
