@@ -62,6 +62,7 @@ const PRELUDE = [
  * depend on them. */
 const SECONDS = {
   "107-people-connect-card": 8,
+  "99-about-link": 5,
   "108-people-not-here": 5,
   "109-team-outside-cards": 7,
   "00-connection-wizard-quiet": 5,
