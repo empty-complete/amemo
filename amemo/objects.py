@@ -743,6 +743,14 @@ def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, pla
             version = Version(object_id, 1, digest, "file", created=True)
         if place is not None:
             places.note(conn, version.object_id, version.n, place, added_by=agent, at=at)
+        elif not conn.execute("SELECT 1 FROM object_place WHERE object_id = %s AND n = %s AND kind = 'path' LIMIT 1",
+                              (version.object_id, version.n)).fetchone():
+            # a place that is already gone: the version is a file of the person without a copy (the backup looks
+            # for it outside the store, person_only keeps it from programs), «Без места» while the bytes are held
+            # and «Не найден» after «Удалить»; places.live never opens it
+            conn.execute("INSERT INTO object_place (id, object_id, n, kind, host, value, key, added_by, added_at, "
+                         "gone_at) VALUES (%s, %s, %s, 'path', 'posix', %s, %s, %s, %s, %s)",
+                         (uuid7(), version.object_id, version.n, f"held/{digest}", f"held/{digest}", agent, at, at))
         pages = _keep_text(conn, digest, got, at) if got is not None else None
     return AddedFile(version, got is None, pages)
 

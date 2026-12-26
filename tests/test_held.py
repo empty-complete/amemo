@@ -141,3 +141,16 @@ def test_p10_36_the_snapshot_carries_the_held_bytes(serve, pg, dsn, tmp_path, mo
     assert len(held) == 1 and made["objects"]["missing"] == []
     copied = os.path.join(made["path"], "held", held[0]["file"])
     assert open(copied, "rb").read() == _pdf("nowhere")
+
+
+def test_a_held_file_deleted_later_does_not_stop_the_snapshot(serve, pg, dsn, tmp_path, monkeypatch):
+    """no-path-1: a file «Без места» is a file outside the store, also after «Удалить»: listed as missing."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    dropped = _drop(client, "удалённый.pdf", _pdf("deleted"))
+    digest = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[dropped["id"]]["digest"]
+    assert client.delete(f"/api/v1/documents/held/{digest}").json() == {"deleted": 1}
+    made = backup.snapshot(dsn, tmp_path / "objects", tmp_path / "snapshots", docs=tmp_path / "docs",
+                           held=tmp_path / "state")
+    assert made["held"] == [] and len(made["objects"]["missing"]) == 1
