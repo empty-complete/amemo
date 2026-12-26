@@ -500,6 +500,9 @@ class _Page:
     def __init__(self, conn, crystal, docs):
         recs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "record"} - {None}
         revs = {_safe_uuid(d.get("id")) for d in docs if d.get("type") == "revision"} - {None}
+        # records a revision of the page names, also those made by an earlier page (a first read brings a record and
+        # its revision on different pages)
+        named = recs | ({_safe_uuid(d.get("record")) for d in docs if d.get("type") == "revision"} - {None})
         logs = {(t, _safe_uuid(x.get("id"))) for d in docs if d.get("type") == "record"
                 for t in ("status_log", "folder_log") for x in (d.get(t) or []) if isinstance(x, dict)}
         logs = {(t, i) for t, i in logs if i is not None}
@@ -512,14 +515,38 @@ class _Page:
         self.rev_crystal: set = set()
         self.rev_taken: set = set()
         self.logs: dict = {}
+        self.scope: set = set()           # existing records whose revisions the page read (see below)
         self.own: dict = {}
         self.waiting: set = set()
+        self.local: dict = {}             # wire id → local row of the crystal, for every record the page names
+        self.known_seq: dict = {}         # local row → its sync_known seq (None: a row without seq), until written
+        self.unknown: set = set()         # local rows with no sync_known row, until written
+        self.used_ns: set = set()         # (record, n) of every revision of these records
+        self.max_n: dict = {}             # record → its greatest n
         if not self.ok:
             return
         ids = list(recs)
-        found = {r[0] for r in conn.execute("SELECT coalesce(origin, id) FROM atom WHERE crystal = %s "
-                                            "AND coalesce(origin, id) = ANY(%s)", (crystal, ids)).fetchall()}
+        self.local = dict(conn.execute("SELECT coalesce(origin, id), id FROM atom WHERE crystal = %s "
+                                       "AND coalesce(origin, id) = ANY(%s)", (crystal, list(named))).fetchall())
+        found = set(self.local)
         self.absent = recs - found
+        if self.local:
+            # what a record or revision of an existing record asks one by one, asked once: known refs and their
+            # positions, the revisions and numbers in use (the same answers, kept up to date as the page writes)
+            existing = list(self.local.values())
+            known = dict(conn.execute("SELECT ref, seq FROM sync_known WHERE ref = ANY(%s)", (existing,)).fetchall())
+            self.known_seq = known
+            self.unknown = set(existing) - set(known)
+            for atom, wire, local, n, origin_n, confirmed in conn.execute(
+                    "SELECT r.atom_id, coalesce(r.origin, r.id), r.id, r.n, coalesce(r.origin_n, r.n), "
+                    "EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
+                    "FROM atom_revision r WHERE r.atom_id = ANY(%s)", (existing,)).fetchall():
+                self.new_revs[(atom, wire)] = local
+                self.used_ns.add((atom, n))
+                self.max_n[atom] = max(self.max_n.get(atom, 0), n)
+                if confirmed:
+                    self.new_ns.add((atom, origin_n))
+            self.scope = set(existing)
         self.atom_taken = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s)", (ids,)).fetchall()}
         from .versions.store import PERSONAL_CRYSTAL
         # own records with these wire ids, at home (the rule of _Apply._pair, exchange-r4-6)
@@ -545,6 +572,7 @@ class _Page:
 
     def created(self, wire, local) -> None:
         self.new_records.add(local)
+        self.local[wire] = local
         self.absent.discard(wire)
         self.atom_taken.add(local)
 
@@ -572,6 +600,9 @@ class _Apply:
         self._fresh: dict[tuple, uuid.UUID] = {}
         self._agent_cache: dict[tuple, str] = {}
         self.page = _Page(conn, remote.crystal, docs)       # what one statement per page knows (first read)
+        for wire, local in self.page.local.items():
+            self.ids._records_in[wire] = local
+            self.ids._records_out[local] = wire
         self.deferred: dict | None = None    # records to project at the end of the page's one savepoint
         self.seq: int | None = None          # отметка журнала, с которой пришёл применяемый документ
         self.page_next: int | None = None    # отметка, до которой дойдёт копия с этой порцией
@@ -674,7 +705,11 @@ class _Apply:
         """A row of this crystal with this id that was moved in from a personal crystal (publish) and that the server
         never accepted goes back to that crystal (plan, part 2 (g)): the server already holds a record with this id,
         so the cloud row is inserted beside it. Its text and history stay as they were."""
-        if self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
+        page = self.page
+        if page.ok and local in page.known_seq:     # the page read sync_known of its records
+            return False
+        if not (page.ok and local in page.unknown) and \
+                self.conn.execute("SELECT 1 FROM sync_known WHERE ref = %s", (local,)).fetchone():
             return False
         source = self.conn.execute(
             "SELECT l.source FROM crystal_log l WHERE l.atom_id = %s AND l.action IN ('move', 'merge') "
@@ -746,7 +781,12 @@ class _Apply:
             # документ, пришедший с журнала раньше уже применённого (отложенный и применённый позже), не возвращает
             # прежние статус и папку. Порядок — по отметке журнала сервера; время сервера с часами устройства не
             # сравнивается (у устройства с часами впереди иначе не дошёл бы ни один статус сервера)
-            stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (local,)).fetchone()
+            if page.ok and local in page.known_seq:
+                stored = (page.known_seq[local],)
+            elif page.ok and local in page.unknown:
+                stored = None
+            else:
+                stored = self.conn.execute("SELECT seq FROM sync_known WHERE ref = %s", (local,)).fetchone()
             # позиция дальше отметки копии — из другого (прежнего) журнала: она ничего не упорядочивает
             if stored is not None and stored[0] is not None and stored[0] > (self.page_next or 0):
                 stored = None
@@ -794,6 +834,8 @@ class _Apply:
 
     def known(self, ref, kind: str) -> None:
         # позиция из прежнего журнала (дальше отметки этой порции) заменяется, а не берётся наибольшей
+        self.page.known_seq.pop(ref, None)         # written now: the page asks the base again
+        self.page.unknown.discard(ref)
         self.conn.execute("INSERT INTO sync_known (ref, remote, kind, seq) VALUES (%s, %s, %s, %s) "
                           "ON CONFLICT (ref) DO UPDATE SET confirmed = true, seq = CASE "
                           "WHEN sync_known.seq IS NULL OR sync_known.seq > %s THEN EXCLUDED.seq "
@@ -820,9 +862,10 @@ class _Apply:
         if record_id is None:
             raise SyncError(f"revision {wire}: its record {d['record']} is not here")
         page = self.page
-        # a record made by this page has only the revisions this page wrote: what one statement per page read
-        # answers the questions below without a statement each (the same answers)
-        fast = page.ok and record_id in page.new_records
+        # a record made by this page has only the revisions this page wrote, and the revisions of an existing record
+        # the page names were read when the page began: what one statement per page read answers the questions below
+        # without a statement each (the same answers)
+        fast = page.ok and (record_id in page.new_records or record_id in page.scope)
         local = page.new_revs.get((record_id, wire)) if fast else self.ids.revision(record_id, wire)
         if local is None and (wire in page.rev_crystal if fast else self.conn.execute(
                 "SELECT 1 FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %s "
@@ -840,6 +883,7 @@ class _Apply:
                 self.project(record_id)
             self._credit(d, local)
             self.known(local, "revision")
+            page.new_ns.add((record_id, have[0]))       # now confirmed: what the page read of its numbers stays true
             return
         # the server's number held by another revision the server confirmed: two histories — not applied
         if ((record_id, d["n"]) in page.new_ns) if fast else self.conn.execute(
@@ -850,15 +894,17 @@ class _Apply:
         # backup, …): the new revision takes the next free number in order of arrival and keeps the server's
         # number beside it (origin_n), so its text is seen at once; the lost one stays «есть только у вас»
         n, origin_n = d["n"], None
-        if not fast and self.conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s",
-                                          (record_id, d["n"])).fetchone():
-            n = self.conn.execute("SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s",
-                                  (record_id,)).fetchone()[0]
+        if ((record_id, d["n"]) in page.used_ns) if fast else self.conn.execute(
+                "SELECT 1 FROM atom_revision WHERE atom_id = %s AND n = %s", (record_id, d["n"])).fetchone():
+            n = page.max_n[record_id] + 1 if fast else self.conn.execute(
+                "SELECT max(n) + 1 FROM atom_revision WHERE atom_id = %s", (record_id,)).fetchone()[0]
             origin_n = d["n"]
         local, origin = self.ids.fresh("atom_revision", wire,
                                        taken=(wire in page.rev_taken) if fast else None)
         page.new_revs[(record_id, wire)] = local
-        page.new_ns.add((record_id, n))
+        page.new_ns.add((record_id, d["n"]))             # coalesce(origin_n, n) of the revision written below
+        page.used_ns.add((record_id, n))
+        page.max_n[record_id] = max(page.max_n.get(record_id, 0), n)
         page.rev_crystal.add(wire)
         page.rev_taken.add(local)
         body = self.ids.body_in(d["payload"])

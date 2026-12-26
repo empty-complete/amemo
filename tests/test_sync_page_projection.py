@@ -1,6 +1,7 @@
-"""The projections of a first read written once for a page (records._refresh_many, search.refresh_records) are the
-same rows as the projection of each record alone: two members read the same server, one by pages and one record by
-record, and every projected table is compared by the wire ids of the records."""
+"""A first read by pages (sync._Page answers what each document asked, the projections written once for a page by
+records._refresh_many and search.refresh_records) writes the same rows as a read that asks the base for every
+document and projects each record alone: two members read the same server, one each way, and the tables are compared
+by the wire ids of their rows."""
 from amemo import records, sync
 
 BODIES = [
@@ -34,17 +35,31 @@ def projected(member) -> dict:
                        "JOIN atom a ON a.id = n.record_id WHERE a.crystal = %(c)s",
         "edition": "SELECT coalesce(a.origin, a.id)::text, e.edition_of::text, e.valid::text FROM edition e "
                    "JOIN atom a ON a.id = e.atom_id WHERE a.crystal = %(c)s",
-        "atom_revision": "SELECT coalesce(r.origin, r.id)::text, r.n, r.content_hash, r.origin_hash, r.payload::text "
-                         "FROM atom_revision r JOIN atom a ON a.id = r.atom_id WHERE a.crystal = %(c)s",
+        "atom_revision": "SELECT coalesce(r.origin, r.id)::text, r.n, r.origin_n, r.content_hash, r.origin_hash, "
+                         "r.payload::text, r.review_state FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+                         "WHERE a.crystal = %(c)s",
+        "sync_known": "SELECT coalesce(a.origin, a.id, r.origin, r.id)::text, k.kind, k.seq, k.confirmed "
+                      "FROM sync_known k LEFT JOIN atom a ON a.id = k.ref AND a.crystal = %(c)s "
+                      "LEFT JOIN atom_revision r ON r.id = k.ref WHERE k.kind IN ('atom', 'revision')",
+        "status_log": "SELECT coalesce(a.origin, a.id)::text, l.status, l.changed_at::text FROM status_log l "
+                      "JOIN atom a ON a.id = l.record_id WHERE a.crystal = %(c)s",
     }
     return {table: sorted(tuple(row) for row in member.conn.execute(sql, {"c": crystal}).fetchall())
             for table, sql in q.items()}
 
 
-def test_a_page_projects_the_same_rows_as_each_record_alone(two, monkeypatch):
+class _Asks(sync._Page):
+    """A page that knows nothing: every document asks the base, as before the page answered for it."""
+    def __init__(self, conn, crystal, docs):
+        super().__init__(conn, crystal, [])
+
+
+def test_a_read_by_pages_writes_the_rows_of_a_read_document_by_document(two, monkeypatch):
     server, a, b = two["server"], two["a"], two["b"]
     admin = two["world"]["admin"]["agent"]
-    records.commit(server, [records.Item("atom", x) for x in _bodies()], agent=admin)
+    bodies = _bodies()
+    records.commit(server, [records.Item("atom", x) for x in bodies[:30]], agent=admin)
+    records.commit(server, [records.Item("atom", x) for x in bodies[30:]], agent=admin)
     pages = []
     original = sync._Apply.project_all
 
@@ -54,7 +69,7 @@ def test_a_page_projects_the_same_rows_as_each_record_alone(two, monkeypatch):
     monkeypatch.setattr(sync._Apply, "project_all", by_page)
     b.exchange()
     assert pages and max(pages) > 1                     # b projected whole pages at once
-    # a: each record alone, as before the page projection
+    monkeypatch.setattr(sync, "_Page", _Asks)
     monkeypatch.setattr(sync._Apply, "project_all",
                         lambda self, ids: [self.project(record_id, quick=True) for record_id in ids])
     a.exchange()
