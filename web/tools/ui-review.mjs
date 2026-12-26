@@ -1408,7 +1408,6 @@ const vnode = (id, line, n, parents, h, over = {}) => ({
   only_yours: false,
   kept: false,
   has_text: true,
-  folded: 0,
   proposal: null,
   can: [],
   ...over,
@@ -1426,7 +1425,9 @@ const vline = (id, kind, crystal, head, over = {}) => ({
   synced_at: kind === "own" ? null : V_AT(1),
   connection: kind === "own" ? null : "online",
   answer: null,
-  can: kind === "own" ? ["send"] : ["compare"],
+  can: kind === "own" ? [] : ["compare"],
+  retired: false,
+  ...(kind === "own" ? {} : { exposes: { chats: [], catalyst: false } }),
   ...over,
 });
 /** The pictures of the screen «Версии»: one line, a fork, a merge, three branches, a folded run, two servers. */
@@ -1494,7 +1495,11 @@ function versionGraph(kind, ref) {
     folded: () => ({
       versions: [own(VREV(9))],
       nodes: [
-        vnode(VREV(9), "mine", 9, [VREV(3)], 1, { current: true, folded: 5 }),
+        // the browser folds the run 8…4 into «ещё 4»
+        vnode(VREV(9), "mine", 9, [VREV(8)], 1, { current: true }),
+        ...[8, 7, 6, 5, 4].map((n) =>
+          vnode(VREV(n), "mine", n, [VREV(n - 1)], 10 + (9 - n) * 3, { can: ["take"] }),
+        ),
         vnode(VREV(3), "mine", 3, [VREV(2)], 30, { can: ["take"] }),
         vnode(VREV(2), "mine", 2, [S], 40, { can: ["take"] }),
         { ...shared, shared: false },
@@ -1591,7 +1596,7 @@ async function fakeVersions(page, ref, st) {
       return json(route, { from: {}, to: {}, same, changes: same ? [] : V_CHANGES });
     },
   );
-  const preview = () => ({
+  const preview = (chosen = 0) => ({
     digest: "sha256:mock",
     base: st.noBase ? null : { id: VREV(1) },
     heads: { mine: VREV(3), other: VREV(13) },
@@ -1601,7 +1606,10 @@ async function fakeVersions(page, ref, st) {
         id: "p1",
         field: "body",
         slot: "ru",
+        name: null,
+        lang: "ru",
         part: 3,
+        own_text: true,
         base: st.noBase ? null : "Хомуты верхний и средний.",
         mine: "Хомуты верхний, средний и нижний.",
         other: "Хомуты верхний и средний, растяжки.",
@@ -1611,20 +1619,33 @@ async function fakeVersions(page, ref, st) {
         id: "p2",
         field: "label",
         slot: "ru",
+        name: null,
+        lang: null,
         part: null,
+        own_text: true,
         base: st.noBase ? null : "Проверить крепление мачты",
         mine: "Проверить крепление мачты после ветра",
         other: "Проверить мачту и растяжки",
         both_allowed: false,
       },
     ],
-    result: { payload: {}, changes: V_CHANGES },
+    result: {
+      payload: {},
+      changes: V_CHANGES,
+      digest: `sha256:result-${chosen}`,
+      open: Math.max(0, 2 - chosen),
+    },
     status: "verified",
     exposes: { chats: [], catalyst: false },
   });
   await page.route(
     (u) => under(u, "/merge/preview") || /\/versions\/proposals\/[^/]+\/preview$/.test(u.pathname),
-    (route) => json(route, { ...preview(), take_whole: V_CHANGES.slice(0, 1) }),
+    (route) => {
+      // asked again with the choices: the result of those choices and its digest
+      const body = route.request().postDataJSON() ?? {};
+      const chosen = Array.isArray(body.choices) ? body.choices.length : 0;
+      return json(route, { ...preview(chosen), take_whole: V_CHANGES.slice(0, 1) });
+    },
   );
   await page.route(
     (u) => under(u, "/send/preview"),
@@ -3482,6 +3503,12 @@ const scenes = {
       await page.locator(".vlist .vrow").first().waitFor();
       await shot(page, `61-versions-graph-${kind}`);
     }
+    // «ещё N» opens the folded run in place
+    st.graph = "folded";
+    await open(page, `/ui/atom/${encodeURIComponent(ref)}?view=versions`, 600);
+    await page.locator(".vrow--fold").first().click();
+    await page.waitForTimeout(300);
+    await shot(page, "61-versions-graph-folded-open");
   },
   // 62. the difference of a dot (on a phone the second step), the same text, a failed comparison
   async "62-versions-compare"(page) {
@@ -3553,6 +3580,15 @@ const scenes = {
       .click();
     await dialog.getByText(t("versions.send.blocked.reader")).waitFor();
     await shot(page, "64-versions-send-reader");
+    // places both changed: «Сначала объедините.» with «Объединить»
+    await page.keyboard.press("Escape");
+    st.blocked = "places_open";
+    await page
+      .locator(".vstrip")
+      .getByRole("button", { name: t("versions.strip.send") })
+      .click();
+    await dialog.getByText(t("versions.send.blocked.places_open")).waitFor();
+    await shot(page, "64-versions-send-places");
   },
   // 65. the summary of a cloud crystal against my records: one line in its row, then the rows, then a bulk run
   async "65-versions-summary"(page) {

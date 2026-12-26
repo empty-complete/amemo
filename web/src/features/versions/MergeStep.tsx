@@ -135,7 +135,9 @@ export function MergeStep({
   const open = p.places.filter(
     (x) => !choices[x.id] || (choices[x.id]?.take === "text" && !choices[x.id]?.text),
   );
-  const ready = open.length === 0 && !!shown && shown.result.open === 0;
+  // a draft is merged by its own call with the choices; the others wait for the result asked with them
+  const ready =
+    open.length === 0 && (aim.kind === "draft" || p.places.length === 0 || asked.data?.result.open === 0);
   const fieldName = (x: VersionPlace) => t(`review.field.${x.field}`, { defaultValue: x.field });
   // the field, then the property or value by its name, the language and the line: «Свойства · Цена · строка 2»
   const placeName = (x: VersionPlace) =>
