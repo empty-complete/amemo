@@ -307,7 +307,10 @@ class Server:
 
 
 def health(url: str = URL) -> bool:
-    with urllib.request.urlopen(f"{url}/health", timeout=10) as r:      # SSL_CERT_FILE: the test authority only
+    # SSL_CERT_FILE: the test authorities only. A context of its own for each call: urllib keeps the first one it made,
+    # and the file changes when the second server starts.
+    context = ssl.create_default_context(cafile=os.environ.get("SSL_CERT_FILE") or None)
+    with urllib.request.urlopen(f"{url}/health", timeout=10, context=context) as r:
         return r.read() == b"ok"
 
 
@@ -1075,8 +1078,12 @@ class World:
             second = SecondServer(self.server)
             second.prepare()
             with step("a second team server beside the first: init, up, its own authority"):
-                self.notes["second_admin_link"] = second.init()
-                second.up()
+                try:
+                    self.notes["second_admin_link"] = second.init()
+                    second.up()
+                except BaseException:       # its containers hold the addresses the next scenario needs
+                    second.down()
+                    raise
             self._second = second
         return self._second
 
