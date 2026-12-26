@@ -187,7 +187,9 @@ export function ConnectDialog({
   const seen = step.kind === "seen" ? step.seen : null;
   const pairing = readPair(text);
   const bare = splitLink(text) || splitAbout(text) || pairing ? "" : bareAddress(text);
-  const here = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
+  // a copy whose connection was revoked or detached is not «here»: its person may ask again
+  const held = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
+  const here = held?.remote?.state === "revoked" || held?.remote?.state === "detached" ? undefined : held;
   // «Вы там: Анна» — the name on the server stands in the field; otherwise the name of the Profile
   const shownName = name ?? (seen?.member?.name || profile.saved || "");
   const everywhere = !!seen && !seen.connected && !!shownName.trim() && shownName.trim() !== profile.saved;

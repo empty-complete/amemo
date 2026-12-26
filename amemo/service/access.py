@@ -692,12 +692,14 @@ class Limiter:
 
 AUTH_FAILURES = (10, 300.0)         # отказов во входе с адреса (IPv6 — /64) за 5 минут; верный токен не блокируется
 JOIN_ATTEMPTS = (10, 600.0)         # отказов в приглашении с адреса за 10 минут; удачный вход не считается
+ASK_REQUESTS = (30, 60.0)           # requests without a sign-in (POST /asks, /asks/look, /asks/withdraw) a minute
 
 
 class Limits:
     def __init__(self, clock=time.monotonic) -> None:
         self.auth = Limiter(*AUTH_FAILURES, clock=clock)
         self.join = Limiter(*JOIN_ATTEMPTS, clock=clock)
+        self.asks = Limiter(*ASK_REQUESTS, clock=clock)
 
 
 class RefusalBook:

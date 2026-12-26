@@ -4916,7 +4916,7 @@ export interface paths {
         /** Own amemo: the own requests; a waiting one whose time came is asked once (POST /asks/look of its server). Only a person. Off on a team server */
         get: operations["listAsked"];
         put?: never;
-        /** On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person */
+        /** On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person */
         post: operations["postAsk"];
         delete?: never;
         options?: never;
@@ -4933,7 +4933,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404 */
+        /** A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404; 30 requests a minute per address (429 too_many_requests) */
         post: operations["lookAsk"];
         delete?: never;
         options?: never;
@@ -4950,7 +4950,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A team server: «Отозвать» by the hash; an accepted request loses its unused invitation */
+        /** A team server: «Отозвать» by the hash; an accepted request loses its unused invitation; 30 requests a minute per address (429 too_many_requests) */
         post: operations["withdrawAsk"];
         delete?: never;
         options?: never;
@@ -4984,7 +4984,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person */
+        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted; 409 rebuilt_question (name) — the answer goes again as rebuilt true or false. Only a person */
         post: operations["connectAsked"];
         delete?: never;
         options?: never;
@@ -21902,6 +21902,7 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     keep?: "full" | "brief";
+                    rebuilt?: boolean | null;
                 };
             };
         };

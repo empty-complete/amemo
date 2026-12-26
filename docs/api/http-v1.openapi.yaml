@@ -5221,7 +5221,7 @@ paths:
       tags: [team]
       operationId: postAsk
       security: [{}]
-      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
+      summary: "On a team server: a request for access by a crystal link {link, code_hash, name, note} without a sign-in; the same hash again changes nothing; a wrong or closed link — 404 not_found; 30 requests a minute per address (429 too_many_requests) (net-14). In the own amemo: «Попросить» — {link (https://<address>/about#<code>), name?, note?, via?}; the code is made here and only its hash leaves through remote.outside(); 409 member, server_old. Only a person"
       requestBody:
         required: true
         content:
@@ -5250,7 +5250,7 @@ paths:
       tags: [team]
       operationId: lookAsk
       security: [{}]
-      summary: "A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404"
+      summary: "A team server: how a request stands by its hash — waiting, yes (with the role), no, closed; an unknown hash — 404; 30 requests a minute per address (429 too_many_requests)"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }
@@ -5263,7 +5263,7 @@ paths:
       tags: [team]
       operationId: withdrawAsk
       security: [{}]
-      summary: "A team server: «Отозвать» by the hash; an accepted request loses its unused invitation"
+      summary: "A team server: «Отозвать» by the hash; an accepted request loses its unused invitation; 30 requests a minute per address (429 too_many_requests)"
       requestBody:
         required: true
         content: { application/json: { schema: { type: object, required: [code_hash], properties: { code_hash: { type: string } } } } }
@@ -5285,9 +5285,9 @@ paths:
     post:
       tags: [team]
       operationId: connectAsked
-      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person"
+      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted; 409 rebuilt_question (name) — the answer goes again as rebuilt true or false. Only a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] } } } } } }
+      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] }, rebuilt: { type: [boolean, "null"] } } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal], properties: { name: { type: string }, crystal: { type: object }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
