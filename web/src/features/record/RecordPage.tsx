@@ -93,6 +93,9 @@ const filled = (v: unknown): boolean =>
   !(Array.isArray(v) && v.length === 0) &&
   !(typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0);
 
+/** The person's own service: the card addresses (/documents/…) are off on a team server and in a shared service. */
+const ownService = (s: { owner?: boolean; role?: unknown } | undefined) => !!s?.owner && !s.role;
+
 /** A record of kind document opens as the card screen alone only when that screen shows all of it: a text, a quote, a
  * tag or another part a person wrote keeps the note, and the card is drawn inside it (lit-18, «Не сломать»). */
 function cardOnly(view: View): boolean {
@@ -828,7 +831,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 )}
                 <PropertyView recordRef={view.ref} />
                 {/* a document with a text of its own: the note, and its bibliography under the text */}
-                {kind === "document" && (
+                {kind === "document" && ownService(session.data) && (
                   <Suspense fallback={null}>
                     <CardPage view={view} inNote />
                   </Suspense>
@@ -956,6 +959,7 @@ export function RecordPage({
   // the screen «Версии» replaces the history fold and the bare page of an old revision: ?revision=n opens that dot
   const versions = view === "versions" || !!revision;
   const rec = useQuery({ ...q.record(recordRef), enabled: !versions });
+  const session = useQuery(q.session());
   if (versions)
     return (
       <Suspense fallback={<RegionState state="loading" />}>
@@ -964,7 +968,7 @@ export function RecordPage({
         <VersionsView key={recordRef} recordRef={recordRef} at={at} atN={revision} step={step} base={base} />
       </Suspense>
     );
-  if (rec.isPending) return <RegionState state="loading" />;
+  if (rec.isPending || session.isPending) return <RegionState state="loading" />;
   if (rec.isError) {
     return (
       <RegionState
@@ -974,7 +978,8 @@ export function RecordPage({
       />
     );
   }
-  if (view === "human" && cardOnly(rec.data))
+  // the addresses of cards are the person's own: a server page and a shared service show the record as a note
+  if (view === "human" && cardOnly(rec.data) && ownService(session.data))
     return (
       <Suspense fallback={<RegionState state="loading" />}>
         <CardPage key={rec.data.ref} view={rec.data} />

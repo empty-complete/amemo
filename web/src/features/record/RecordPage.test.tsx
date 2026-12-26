@@ -2,6 +2,8 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import views from "../../mocks/fixtures/records-b.json";
+import session from "../../mocks/fixtures/session.json";
+import { problem } from "../../mocks/handlers-b";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "./RecordPage";
@@ -228,4 +230,29 @@ test("a record of kind document with a text of its own keeps the text, and its c
   expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об обследовании" })).toBeInTheDocument();
   expect(screen.getByText("Две страницы текста обследования.")).toBeInTheDocument();
   expect(await screen.findByRole("region", { name: "Ссылка" })).toBeInTheDocument();
+});
+
+test("on the page of a team server a record of kind document opens as a note: the card addresses are off there", async () => {
+  const record = views[A3];
+  let asked = false;
+  server.use(
+    http.get("/api/v1/session", () =>
+      HttpResponse.json({ ...session, owner: false, role: "member" }),
+    ),
+    http.get("*/api/v1/documents/types", () => {
+      asked = true;
+      return problem(403, "off_in_team");
+    }),
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json({
+        ...record,
+        sources: [],
+        payload: { kind: "document", label: { ru: "Отчёт об испытаниях" } },
+      }),
+    ),
+  );
+  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "Отчёт об испытаниях" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Повторить" })).not.toBeInTheDocument();
+  expect(asked).toBe(false);
 });
