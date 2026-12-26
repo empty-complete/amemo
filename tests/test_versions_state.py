@@ -93,3 +93,16 @@ def test_retired_statuses_are_statuses_of_the_schema():
     assert set(RETIRED) <= {s.value for s in model_v1.Status}
     assert retired("deprecated") and retired("rejected") and retired("superseded")
     assert not retired("verified") and not retired("outdated")
+
+
+def test_lit32_a_card_with_a_new_cite_label_an_abstract_or_another_origin_is_no_other_version():
+    """Литература 10.9: пара карточек сравнивается в виде для отправки (store.Keys.key через cards.wire)."""
+    from amemo import cards
+    from amemo.versions import content
+    bib = {"type": "book", "title": "Метеостанции", "DOI": "10.1234/x", "language": "ru"}
+    own = {"kind": "document", "label": {"ru": "Метеостанции"}, "bib": {**bib, "citation-key": "meteo2019",
+           "abstract": "дома"}, "bib_by": {"title": "zotero", "DOI": "agent"}}
+    cloud = {"kind": "document", "label": {"ru": "Метеостанции"}, "bib": bib, "bib_by": {}}
+    assert content.version_key(cards.wire(own)) == content.version_key(cards.wire(cloud))
+    moved = {**cloud, "bib": {**bib, "volume": "2"}}
+    assert content.version_key(cards.wire(own)) != content.version_key(cards.wire(moved))
