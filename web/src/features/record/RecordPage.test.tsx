@@ -219,7 +219,11 @@ test("a save refused for a stale revision shows the draft against the saved reco
     http.get("/api/v1/records/:ref", () =>
       HttpResponse.json(
         saved
-          ? { ...note, revision: 2, payload: { ...note.payload, label: { ru: "Крепление мачты после бури" } } }
+          ? {
+              ...note,
+              revision: 2,
+              payload: { ...note.payload, label: { ru: "Крепление мачты после бури" } },
+            }
           : note,
       ),
     ),

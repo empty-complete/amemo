@@ -29,7 +29,12 @@ test("a pasted text gives the list of its labels, in Latin script and for LaTeX"
   const sent = await page.request.post("/api/v1/submit", {
     headers,
     data: {
-      proposals: [{ target: "atom", payload: { ref: "@c", kind: "document", label: { ru: "Колмогоров 1941" }, bib: RU } }],
+      proposals: [
+        {
+          target: "atom",
+          payload: { ref: "@c", kind: "document", label: { ru: "Колмогоров 1941" }, bib: RU },
+        },
+      ],
     },
   });
   expect(sent.ok(), await sent.text()).toBe(true);

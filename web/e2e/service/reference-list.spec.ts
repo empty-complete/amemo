@@ -24,7 +24,10 @@ async function card(page: Page, tag: string, folder: string) {
     headers,
     data: {
       proposals: [
-        { target: "atom", payload: { ref: "@c", kind: "document", label: { en: "Watson 1953" }, bib: BIB, tags: [tag] } },
+        {
+          target: "atom",
+          payload: { ref: "@c", kind: "document", label: { en: "Watson 1953" }, bib: BIB, tags: [tag] },
+        },
       ],
     },
   });
