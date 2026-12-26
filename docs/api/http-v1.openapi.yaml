@@ -1578,7 +1578,10 @@ paths:
     post:
       tags: [session]
       operationId: makeKey
-      summary: "«Make»: a private key of the person, not saved yet (open). Only when there is none: a key in the base without its file here — 409 key_exists (enter it or make a new one); signatures do not work here — 503 no_work. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      summary: "«Make»: a private key of the person, not saved yet (open). Only when there is none: a key in the base without its file here — 409 key_exists (enter it or make a new one); a server already names an id of this person (the key is on another computer) — 409 key_elsewhere, unless anyway is true («Make new»); signatures do not work here — 503 no_work. Only the person signed in to the app (no X-Amemo-Agent, no token, not amemo mcp) — otherwise 403 person_required. Off on a team server"
+      requestBody:
+        required: false
+        content: { application/json: { schema: { type: object, properties: { anyway: { type: boolean, description: "Make a new id although a server names one of this person (everything is lost)" } } } } }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Identity" } } } }
         "400": { $ref: "#/components/responses/Problem" }

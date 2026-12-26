@@ -833,12 +833,17 @@ def deny(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     return show(conn, state, uid, name, opener, denies=True)
 
 
-def _no_key_elsewhere(conn, uid: str) -> None:
+def key_elsewhere(conn, uid: str) -> bool:
     """A computer without the person's key, while a server already names an id of this uid (or the exchange asked
     for the key, keys_ask): it makes no key of its own — a second id would bar the real one at the server. «Ввести
-    ключ» brings the key here."""
-    if conn.execute("SELECT 1 FROM person_key WHERE person::text = %s AND crystal IS NOT NULL AND by <> 'import'",
-                    (uid,)).fetchone() or conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%'").fetchone():
+    ключ» brings the key here. Used by «Показать» and by «Сделать» of the Profile (repairs-net-1)."""
+    return bool(conn.execute("SELECT 1 FROM person_key WHERE person::text = %s AND crystal IS NOT NULL "
+                             "AND by <> 'import'", (uid,)).fetchone()
+                or conn.execute("SELECT 1 FROM meta WHERE key LIKE 'keys_ask:%%'").fetchone())
+
+
+def _no_key_elsewhere(conn, uid: str) -> None:
+    if key_elsewhere(conn, uid):
         raise PeopleError("the key of this person is on another computer: enter it here", code="key_elsewhere",
                           status=409)
 
