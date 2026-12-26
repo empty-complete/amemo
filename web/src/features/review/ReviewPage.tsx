@@ -453,7 +453,10 @@ export function ReviewPage({
                   onSkip={skip}
                   onDone={(text) => {
                     setAlready(text);
-                    go(nextAfter(ordered, current, grouping)?.id ?? null);
+                    // /review is another route: leaving for it would drop the line that says what was done, so the
+                    // last pair of the queue stays open under that line
+                    const next = nextAfter(ordered, current, grouping)?.id;
+                    if (next) go(next);
                   }}
                 />
               </Suspense>

@@ -67,7 +67,8 @@ def test_p5_3_an_answer_of_the_net_does_not_change_a_field_of_a_person(kb, store
 
 def test_p5_27_the_requests_of_a_set_match_the_lines(kb, store, docs, net):
     bibs = [{"type": "article-journal", "DOI": f"10.1038/nature{i}"} for i in range(40)] + \
-        [{"type": "book", "ISBN": "9780262035613"}] * 2 + [{"type": "document", "title": "Deep learning"}]
+        [{"type": "book", "ISBN": isbn} for isbn in ("9780262035613", "9780262033848")] + \
+        [{"type": "document", "title": "Deep learning"}]     # две книги разные: один ISBN — одна карточка (5.8)
     ids = cards_(kb, store, docs, *bibs)
     lines = work.plan(kb, ids)["recipients"]
     job = work.start(kb, ids, by=PERSON)["job"]

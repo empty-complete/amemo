@@ -421,3 +421,6 @@ blockquote.quote {
 .srcpanel__around {
   color: var(--muted);
 }
+.srcpanel__as-text {
+  align-self: flex-start;
+}

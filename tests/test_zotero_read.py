@@ -75,6 +75,16 @@ def test_fields_of_an_item_become_the_card_by_amemo_s_own_table():
     assert zmap.bib({"itemType": "somethingNew", "title": "X"}) == {"type": "document", "title": "X", "language": "en"}
 
 
+def test_the_title_of_an_attachment_without_a_parent_is_the_file_name_without_its_extension():
+    def title(title, filename):
+        return zmap.attachment_title({"itemType": "attachment", "title": title, "filename": filename})
+    assert title("scan-07.pdf", "scan-07.pdf") == "scan-07"            # Zotero назвал его именем файла
+    assert title("Отчёт.PDF", "otchet-17-2024.pdf") == "Отчёт"
+    assert title("", "scan-07.pdf") == "scan-07"
+    assert title("Обзор фасадов", "scan-07.pdf") == "Обзор фасадов"
+    assert title("СП 20.13330.2016", "СП 20.13330.2016") == "СП 20.13330.2016"
+
+
 # --- с базой
 
 
@@ -108,7 +118,9 @@ def test_p9_1_the_whole_library_gives_cards_and_places_without_reading_a_file(kb
     assert kb.execute("SELECT count(*) FROM card_raw WHERE format = 'zotero'").fetchone()[0] == 4
     assert not [r for r in zotero.requests if "/file" in r.path or "fulltext" in r.path]
     again = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
-    assert (again["new"], again["known"]) == (0, 4)                   # второй раз карточек не даёт
+    assert (again["new"], again["known"], again["refresh"]) == (0, 0, True)      # «Обновить»: нового нет
+    assert set(cards(kb)) == set(made)                                # второй раз карточек не даёт
+    assert kb.execute("SELECT count(DISTINCT atom_id) FROM zotero_item").fetchone()[0] == 4
 
 
 def test_p9_1_a_picked_collection_brings_its_items_with_their_attachments(kb, store, docs, zotero):

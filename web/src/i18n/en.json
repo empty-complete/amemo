@@ -597,7 +597,8 @@
       "unchecked": "Not checked"
     },
     "page_printed": "p. {{n}}",
-    "page_file": "file page {{n}}"
+    "page_file": "file page {{n}}",
+    "page_text": "Page text"
   },
   "card": {
     "tab_card": "Card",
@@ -1814,6 +1815,7 @@
       "member": "You are here already",
       "not_accepted": "The request is not accepted yet.",
       "asks_off": "Requests are not accepted",
+      "backup_failed": "The backup is not made.",
       "owner_unknown": "The owner of the crystal is not known here.",
       "not_owner": "Only the owner can sign.",
       "bad_signature": "The signature does not match.",

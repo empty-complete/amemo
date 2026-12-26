@@ -9,7 +9,7 @@ import psycopg
 import pymupdf
 from psycopg.conninfo import make_conninfo
 
-from amemo import db, doc_jobs, objects, sources
+from amemo import db, doc_jobs, objects, places, sources
 
 ADD = "/api/v1/documents/add"
 JOBS = "/api/v1/documents/jobs"
@@ -60,6 +60,7 @@ def test_p6_6_p2_3_forty_files_by_one_folder_path_are_all_in_place_and_ask_no_ne
         return real(self, address)
 
     monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # the folder of the tests itself is a temporary one
     folder = tmp_path / "Статьи"
     for i in range(40):
         _pdf(folder / f"{i:02}.pdf", 1, f"article {i}")
@@ -131,6 +132,25 @@ def test_a_reading_of_zotero_in_its_own_thread_is_not_ended_stopped_or_listed_by
     assert pg.execute("SELECT state FROM doc_job WHERE id = %s", (job,)).fetchone()[0] == "running"
     assert doc_jobs.stop(pg, job)["state"] == "running"
     assert all(j["kind"] != "zotero" for j in doc_jobs.view(pg))
+
+
+def test_a_step_whose_place_the_base_refuses_fails_the_job_and_frees_the_runner(pg):
+    # text-lookup-5: a NUL in the cursor made the UPDATE raise outside the step; the job stayed running and its step
+    # was asked again for ever, ahead of every later job
+    asked = []
+
+    def bad(conn, ctx, params, cursor):
+        asked.append(cursor)
+        return {"answer": "a\x00b"}, True
+
+    doc_jobs.register("test_nul", bad)
+    try:
+        job = doc_jobs.start(pg, "test_nul", params={}, total=2, by=None)
+        doc_jobs.tick(pg, SimpleNamespace(), budget=0.5)
+        assert doc_jobs._row(pg, doc_jobs._uuid(job["id"]))["state"] == "failed"
+        assert asked == [0]
+    finally:
+        doc_jobs.STEPS.pop("test_nul", None)
 
 
 def test_running_jobs_are_stepped_in_turn_so_a_young_list_job_is_not_starved(monkeypatch):

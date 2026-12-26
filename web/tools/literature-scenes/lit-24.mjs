@@ -48,7 +48,11 @@ export default ({ t, open, shot }) => ({
       .click();
     const dialog = page.getByRole("dialog", { name: t("refs.title") });
     await dialog.locator(".refs__line").first().waitFor();
-    await dialog.getByRole("checkbox", { name: t("refs.latin") }).check();
+    // the app's Check keeps its input under the drawn box: the label is pressed, as a person does
+    await dialog
+      .getByRole("checkbox", { name: t("refs.latin") })
+      .locator("xpath=ancestor::label[1]")
+      .click();
     await dialog.getByRole("button", { name: t("refs.do.from_text") }).click();
     await shot(page, "lit24-latin", { marks: await dialog.locator(".refs__mark").count() });
   },

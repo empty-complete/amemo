@@ -1358,11 +1358,14 @@ def _facts_pages(conn, digest: str) -> tuple[int | None, list | None]:
     return (row[0], row[1]) if row else (None, None)
 
 
-def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int) -> sources.Extracted:
+def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUID | str, n: int, *,
+               from_file: bool = False) -> sources.Extracted:
     """Текст версии с отметками OCR (sources.Extracted; pages None — текста нет или объект без файла), в NFC.
     Кэш object_text по digest хранит и происхождение страницы (text_source): layer — текстовый слой, ocr —
     распознано, image — скан, который нечем было распознать, none — текста нет (только page 0). Кэш со страницами
-    image строится заново, как только OCR становится доступен (sources.ocr_languages)."""
+    image строится заново, как только OCR становится доступен (sources.ocr_languages).
+    from_file — документ из Zotero читается из своего файла, а не из текста Zotero (сверка: текст Zotero может только
+    подтвердить цитату, «не найдена» говорит файл)."""
     _require_autocommit(conn)
     object_id = object_uuid(object_id)
     row = conn.execute("SELECT v.digest, o.original_name FROM object_version v JOIN object o ON o.id = v.object_id "
@@ -1380,7 +1383,7 @@ def extraction(conn: psycopg.Connection, store: ObjectStore, object_id: uuid.UUI
     if cached and not partial and not (any(src == "image" for _, _, src in cached) and sources.ocr_languages()):
         return _from_cache(cached, total)
     held = _zotero_held(conn, digest)
-    if held and not cached:
+    if held and not cached and not from_file:
         # документ из Zotero (6.8): текст берётся для дела и не пишется — сначала текст Zotero, если он целый
         from .zotero import text as zotero_text
         whole = zotero_text.pages(conn, object_id, n)

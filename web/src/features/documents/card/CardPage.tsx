@@ -21,7 +21,7 @@ import { FileBlock } from "../FileBlock";
 import { type Bib, type CardType, openLink, typeOf } from "./bib";
 import { CardForm } from "./CardForm";
 import { CardHeader } from "./CardHeader";
-import { Proposals } from "./Proposals";
+import { Proposals, proposalsKey } from "./Proposals";
 import { Records } from "./Records";
 import { blockSlots, type CardInfo } from "./slots";
 import "../i18n/load";
@@ -93,7 +93,13 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
   const [editing, setEditing] = useState(false);
 
   const refresh = () => {
-    for (const key of [["record", view.ref], cardKey(id), ["documents"], ["card-records", id]])
+    for (const key of [
+      ["record", view.ref],
+      cardKey(id),
+      ["documents"],
+      ["card-records", id],
+      proposalsKey(id),
+    ])
       void client.invalidateQueries({ queryKey: key });
   };
   const save = useMutation({
@@ -141,7 +147,8 @@ export default function CardPage({ view, inNote = false }: { view: View; inNote?
       </article>
     );
   if (types.isPending || (isCard && card.isPending)) return <RegionState state="loading" />;
-  const failed = types.error ?? card.error;
+  // the Zotero button asks under the same key: its refusal says nothing about a record that has no card yet
+  const failed = types.error ?? (isCard ? card.error : null);
   if (failed)
     return (
       <RegionState
