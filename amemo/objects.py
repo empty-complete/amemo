@@ -346,10 +346,24 @@ def edition_file(conn: psycopg.Connection, docs: Path | None, object_id: uuid.UU
     файл папки документов по путям этого объекта (размер, потом отпечаток), или None. Никогда хранилище: «Показать в
     папке» не показывает копию. Файл из Zotero (lit-35) — по его месту Zotero, как у «Открыть»; forbidden —
     папки amemo (хранилище), которых этот путь не покажет."""
+    from . import same_text
+
     row = conn.execute("SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s",
                        (object_id, n)).fetchone()
     if row is None or row[0] is None:
         return None
+    found = _edition_file(conn, docs, object_id, row, forbidden)
+    for m in same_text.kin(conn, object_id, n) if found is None else ():
+        # a version with the same text (6.6: a highlight saved in the PDF) shows the source of version n
+        found = _edition_file(conn, docs, object_id, conn.execute(
+            "SELECT digest, size FROM object_version WHERE object_id = %s AND n = %s", (object_id, m)).fetchone(),
+            forbidden)
+        if found is not None:
+            break
+    return found
+
+
+def _edition_file(conn, docs: Path | None, object_id: uuid.UUID, row, forbidden: tuple) -> Path | None:
     if not _team_server(conn):
         for place in places.live(conn, row[0], among=[object_id]):
             found = places.reach(place, digest_of=_file_digest)
