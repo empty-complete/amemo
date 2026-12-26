@@ -589,7 +589,9 @@
       "no_access": "No access",
       "not_downloaded": "Not downloaded",
       "no_file": "No file",
-      "no_place": "No place"
+      "no_place": "No place",
+      "in_zotero": "In Zotero",
+      "in_cloud": "In cloud crystal"
     },
     "check": {
       "unchecked": "Not checked"

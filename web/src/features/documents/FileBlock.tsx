@@ -19,6 +19,7 @@ import { FileLink } from "../../ui/FileLink";
 import { formatSize } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { FileState } from "../source/FileState";
+import { ZoteroLink } from "../zotero/ZoteroLink";
 import { Parts } from "./card/Parts";
 import { FindFiles } from "./FindFiles";
 import "../zotero/i18n/load";
@@ -26,13 +27,6 @@ import "./i18n/load";
 import "./documents.css";
 
 type ObjectView = components["schemas"]["ObjectView"];
-type ZoteroPlace = NonNullable<ObjectView["zotero"]>;
-
-/** zotero://select of the item: «library» for the person's own library, «groups/<id>» for a group. */
-function zoteroLink(z: ZoteroPlace): string {
-  const library = z.library === "user" ? "library" : `groups/${z.library.split(":")[1]}`;
-  return `zotero://select/${library}/items/${z.item}`;
-}
 
 /** States of a file that is not on this computer: the card offers the work's link instead. */
 const AWAY = new Set(["not_here", "no_file", "not_found", "in_cloud"]);
@@ -119,12 +113,7 @@ export function FileBlock({
             {t("docs.file.do.open")}
           </FileLink>
         )}
-        {o.zotero && (
-          <a className="file-block__zotero" href={zoteroLink(o.zotero)}>
-            <Icon name="archive" />
-            {t("zotero.do.open")}
-          </a>
-        )}
+        {o.zotero && <ZoteroLink place={o.zotero} className="file-block__zotero" />}
         {app && (
           <Button size="sm" variant="ghost" onPress={() => reveal.mutate(last.n)}>
             <Icon name="folder" />
