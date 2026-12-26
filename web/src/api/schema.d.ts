@@ -8364,6 +8364,11 @@ export interface components {
                  * @enum {string}
                  */
                 known?: "author" | "removed";
+                /**
+                 * @description With a known uid: the role accepting it gives
+                 * @enum {string}
+                 */
+                role?: "reader" | "member" | "admin";
                 /** @description Records of that uid */
                 records?: number;
                 /** Format: date-time */

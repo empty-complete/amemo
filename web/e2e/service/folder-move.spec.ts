@@ -60,7 +60,7 @@ test("перенос ветки мышью и с клавиатуры сохра
     await expect.poll(() => new URL(page.url()).searchParams.get("folder")).toBe("Архив/Астралит/Листы");
     await expect(collapse("Астралит")).toHaveAttribute("aria-expanded", "true");
     await expect(link).toHaveAttribute("href", href as string);
-    await row("Астралит").dragTo(nav.getByText("Корень папок", { exact: true }));
+    await row("Астралит").dragTo(nav.getByText("Верхний уровень", { exact: true }));
     await expect.poll(readFolder).toBe("Астралит/Листы");
 
     await row("Астралит").focus();

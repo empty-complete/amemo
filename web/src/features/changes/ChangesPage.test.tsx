@@ -7,7 +7,7 @@ test("лента по дням: сегодня сверху; каждая стр
   await renderWithApp(<ChangesPage who="all" since="ever" />, "/changes");
   const today = await screen.findByRole("region", { name: "Сегодня" });
   // свои действия — «Вы …» (сессия в образцах — anna)
-  expect(within(today).getByText("Вы записали ревизию 2")).toBeInTheDocument();
+  expect(within(today).getByText("Вы записали версию 2")).toBeInTheDocument();
   expect(within(today).getByText("Вы добавили связь «см. также»")).toBeInTheDocument();
   expect(within(today).getByText("Вы приняли правку")).toBeInTheDocument();
   const yesterday = screen.getByRole("region", { name: "Вчера" });
