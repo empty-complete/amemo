@@ -172,13 +172,12 @@ def test_to_uploads_takes_the_file_it_kept_before(two, tmp_path):
     assert [f.name for f in (b.docs / objects.UPLOADS).iterdir()] == ["kept.md"]
 
 
-# --- second reading r2-lost-12-own-version: «Вести свою версию» waits for a file the exchange still owes ---
+# --- copies-files-2: «Вести свою версию» does not wait for the file of a document, the exchange never brings it ---
 
-def test_an_own_version_waits_for_a_file_that_the_exchange_has_not_brought(two):
+def test_an_own_version_of_a_record_citing_a_document_is_made_without_its_file(two):
     import shutil
 
     from amemo.versions import actions
-    from amemo.versions.errors import VersionError
     a, b = two["a"], two["b"]
     (a.docs / "облачный.md").write_bytes(b"# Cloud\n\nText of the file.\n")
     made = a.write(doc("Облачная с файлом", sources=[{"path": "облачный.md"}]))
@@ -191,9 +190,8 @@ def test_an_own_version_waits_for_a_file_that_the_exchange_has_not_brought(two):
     shutil.rmtree(b.store.object_dir(oid), ignore_errors=True)          # the file has not come yet
     b.conn.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
     assert objects.file_state(b.conn, b.store, oid, 1) == "not_found"
-    with pytest.raises(VersionError) as e:
-        actions.own(b.conn, f"atm:{cloud}", {}, agent=b.agent, objects=b.store)
-    assert (e.value.code, e.value.status) == ("copy_file_missing", 409)
+    assert not sync.brings(b.conn, oid, 1)                             # cited by a source: never fetched (lit-31)
+    assert actions.own(b.conn, f"atm:{cloud}", {}, agent=b.agent, objects=b.store)["created"] is True
 
 
 # --- second reading r2-tests-pass-without-repair: paths-3 through a real push ---
@@ -245,9 +243,9 @@ def test_push_does_not_send_a_file_that_changed_after_it_was_found(two, monkeypa
     assert not [s for s in a.transport.sent if s["method"] == "PUT" and digest in s["path"]]
 
 
-# --- lost-12, readers-13 through api.personal_copy ---
+# --- copies-files-2 through api.personal_copy: the file of a document is not waited for ---
 
-def test_a_personal_copy_of_a_record_whose_file_has_not_come_is_refused(two):
+def test_a_personal_copy_of_a_record_citing_a_document_is_made_without_its_file(two):
     import shutil
 
     from amemo import api
@@ -261,6 +259,23 @@ def test_a_personal_copy_of_a_record_whose_file_has_not_come_is_refused(two):
         "AND so.origin = 'pulled' WHERE v.digest IS NOT NULL").fetchone()
     shutil.rmtree(b.store.object_dir(oid), ignore_errors=True)
     b.conn.execute("DELETE FROM object_text WHERE digest = %s", (digest,))
-    with pytest.raises(api.Conflict) as e:
-        api.personal_copy(b.conn, b.store, b.docs, f"atm:{cloud}", agent=b.agent)
-    assert e.value.code == "copy_file_missing"
+    assert api.personal_copy(b.conn, b.store, b.docs, f"atm:{cloud}", agent=b.agent)["created"] is True
+
+
+def test_a_copy_does_not_wait_for_a_file_the_server_holds_no_bytes_of(two):
+    """copies-files-2: a version sent without its bytes (stored false) is never fetched, so the copy goes on."""
+    from amemo import api
+    b = two["b"]
+    r = sync.get(b.conn, "team")
+    data = b"# Cloud\n\nNever sent.\n"
+    cloud = uuid7()
+    b.conn.execute("INSERT INTO object (id, kind, original_name, created_at) VALUES (%s, 'file', 'облако.md', now())",
+                   (cloud,))
+    b.conn.execute("INSERT INTO object_version (object_id, kind, n, digest, size, recorded_at) "
+                   "VALUES (%s, 'file', 1, %s, %s, now())", (cloud, digest_of(data), len(data)))
+    b.conn.execute("INSERT INTO sync_object (object_id, remote, origin) VALUES (%s, %s, 'pulled')", (cloud, r.id))
+    payload = {"kind": "note", "sources": [{"object": f"obj:{cloud}", "object_version": 1, "digest": digest_of(data)}]}
+    with pytest.raises(api.Conflict):
+        api._files_arrived(b.conn, b.store, "atm:x", payload)                # the exchange still brings it
+    b.conn.execute("INSERT INTO cloud_file (remote, digest, stored) VALUES (%s, %s, false)", (r.id, digest_of(data)))
+    api._files_arrived(b.conn, b.store, "atm:x", payload)

@@ -2595,17 +2595,18 @@ def personal_copy(conn: psycopg.Connection, store: ObjectStore, docs: Path | Non
 
 def _files_arrived(conn, store: ObjectStore, source: str, payload: dict) -> None:
     """Файл, который обмен ещё должен принести (объект пришёл с сервера), без копии и без прочитанного текста —
-    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно."""
+    копия ждёт обмена, как в 0.1.0a18 (рецензия lost-12, readers-13). Прочитанный текст — и без файла можно. Файл,
+    которого обмен не принесёт (документ источника, lit-31; файл без байтов на сервере, lit-29), не ждут: цитата
+    получает вердикт «нет файла» (copies-files-2)."""
+    from . import sync
     for src in payload.get("sources") or []:
         ref, n = src.get("object"), src.get("object_version")
         if not isinstance(ref, str) or not ref.startswith("obj:") or not isinstance(n, int):
             continue
         oid = objects.object_uuid(ref)
-        row = conn.execute("SELECT v.digest FROM object_version v WHERE v.object_id = %s AND v.n = %s AND EXISTS ("
-                           "SELECT 1 FROM sync_object so WHERE so.object_id = v.object_id AND so.origin = 'pulled')",
-                           (oid, n)).fetchone()
-        if row is None or row[0] is None:
+        if not sync.brings(conn, oid, n):
             continue
+        row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s", (oid, n)).fetchone()
         if conn.execute("SELECT 1 FROM object_text WHERE digest = %s LIMIT 1", (row[0],)).fetchone() is not None:
             continue
         if objects.file_state(conn, store, oid, n) == "not_found":
