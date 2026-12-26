@@ -26,6 +26,7 @@ jobs:
       - name: profile of applying 2 000 records (empty base)
         run: PROBE_N=2000 pytest -q -s -p no:cacheprovider tests/test_probe_first_exchange.py -k "empty or rows_of_before" tests/test_sync_page_projection.py
       - name: plain first read of 20 000 records, base, V2 and now, on this runner
+        if: always()
         run: |
           for side in e7e2718d0a02e93a361e23dbe8248e77af76934d b5d76a66 HEAD; do
             rm -rf /tmp/side && git worktree add -q /tmp/side $side 2>/dev/null || { echo "no $side"; continue; }
