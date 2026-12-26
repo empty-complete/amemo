@@ -154,6 +154,16 @@ def _install(ctx, args, *, remove: bool) -> int:
         else:
             if remove:
                 report = install.uninstall(args.target, ctx.env, args.project, dry_run=args.dry_run)
+                if args.target == "claude-code" and args.project is None and not args.dry_run:
+                    # the plugin amemo installed from its catalogue goes too (the Windows uninstaller runs this)
+                    from ...agents import connections
+
+                    removed, error, more = connections.remove_plugin(ctx.env)
+                    report.notes.extend(more)
+                    if removed:
+                        report.notes.append("removed the amemo plugin of Claude Code")
+                    if error is not None:
+                        report.warnings.append(error)
             else:
                 report = install.install(args.target, ctx.env, args.project, dry_run=args.dry_run,
                                          replace=getattr(args, "replace", False))

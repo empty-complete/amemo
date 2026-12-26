@@ -640,3 +640,28 @@ def test_a_lock_that_cannot_be_taken_is_a_result_not_a_crash(env, home, tmp_path
     assert not result.ok and "connect lock" in result.error
     everything, = connections.connect_all(env, blocked)
     assert not everything.ok and "connect lock" in everything.error
+
+
+def test_disconnect_claude_code_removes_the_amemo_plugin_and_the_catalogue_amemo_added(env, home, claude):
+    """«Отключить» и удаление приложения: плагин из каталога amemo уходит, каталог — только если его добавил amemo."""
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])}
+    result = connections.disconnect("claude-code", env)
+    assert result.ok and result.changed, result.error
+    calls = claude()
+    assert ["plugin", "uninstall", "amemo@amemo", "--scope", "user"] in calls
+    assert ["plugin", "marketplace", "remove", cowork.MARKETPLACE, "--scope", "user"] in calls
+
+
+def test_disconnect_keeps_the_persons_own_amemo_catalogue(env, home, claude):
+    settings = home / ".claude" / "settings.json"
+    settings.parent.mkdir()
+    settings.write_text(json.dumps({"extraKnownMarketplaces": {"amemo": {"source": {"source": "directory",
+                                                                                    "path": "/src/amemo"}}}}))
+    root = plugin_dir(home / "cache" / "amemo", cowork.PLUGIN_API)
+    env = {**env, "STUB_PLUGINS": json.dumps([{"id": "amemo@amemo", "enabled": True, "installPath": str(root)}])}
+    assert connections.disconnect("claude-code", env).ok
+    calls = claude()
+    assert ["plugin", "uninstall", "amemo@amemo", "--scope", "user"] in calls
+    assert not [c for c in calls if c[:3] == ["plugin", "marketplace", "remove"]]
+    assert connections.disconnect("claude-app", env).ok is False

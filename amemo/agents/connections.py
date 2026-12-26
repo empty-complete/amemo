@@ -740,26 +740,36 @@ def disconnect(program: str, env: Mapping[str, str], state_dir: Path | None = No
             forget_plugins()
 
 
+def remove_plugin(env: Mapping[str, str]) -> tuple[bool, str | None, list[str]]:
+    """Убрать плагин amemo, поставленный из каталога amemo (`claude plugin uninstall`), и сам каталог, если его
+    добавил amemo, а не человек (`claude plugin marketplace remove`). Плагин, пришедший из аккаунта claude.ai, другой —
+    его убирает человек. Ответ: (убран ли плагин, ошибка или None, заметки)."""
+    claude = _which("claude", env)
+    if claude is None or not any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or []):
+        return False, None, []
+    code, text = _run([claude, "plugin", "uninstall", cowork.MARKETPLACE_ID, "--scope", "user"], env)
+    if code != 0:
+        return False, f"plugin uninstall: {text}".strip(), []
+    notes = []
+    path = _claude_settings(env)
+    current = install._load_json(path, install._read(path)) if path.exists() else {}
+    if other_marketplace(current) is None:
+        code, text = _run([claude, "plugin", "marketplace", "remove", cowork.MARKETPLACE, "--scope", "user"], env)
+        if code != 0:
+            notes.append(f"plugin marketplace remove: {text}".strip())
+    return True, None, notes
+
+
 def _disconnect(program: str, env: Mapping[str, str]) -> Result:
     if program not in AUTO:
         return Result(program, False, error="amemo does not write the settings of this program")
     changed, notes = False, []
     try:
         if program == "claude-code":
-            claude = _which("claude", env)
-            ours = any(p.get("id") == cowork.MARKETPLACE_ID for p in claude_plugins(env) or [])
-            if claude is not None and ours:
-                code, text = _run([claude, "plugin", "uninstall", cowork.MARKETPLACE_ID, "--scope", "user"], env)
-                if code != 0:
-                    return Result(program, False, error=f"plugin uninstall: {text}".strip())
-                changed = True
-                path = _claude_settings(env)
-                settings_now = install._load_json(path, install._read(path)) if path.exists() else {}
-                if other_marketplace(settings_now) is None:
-                    code, text = _run([claude, "plugin", "marketplace", "remove", cowork.MARKETPLACE, "--scope",
-                                       "user"], env)
-                    if code != 0:
-                        notes.append(f"plugin marketplace remove: {text}".strip())
+            removed, error, more = remove_plugin(env)
+            if error is not None:
+                return Result(program, False, error=error)
+            changed, notes = removed, more
             if install.inspect("claude-code", env) is None:
                 return Result(program, True, changed, notes=notes)
         report = install.uninstall(program, env)
