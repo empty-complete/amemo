@@ -38,7 +38,8 @@ def _base(bib: dict) -> str:
     year = ""
     if isinstance(issued, dict):
         parts = issued.get("date-parts") or []
-        year = str(parts[0][0]) if parts and parts[0] else str(issued.get("raw") or "")[:4]
+        good = isinstance(parts, list) and parts and isinstance(parts[0], list) and parts[0]
+        year = str(parts[0][0]) if good else str(issued.get("raw") or "")[:4]
     elif issued:
         year = str(issued)[:4]
     return stem + (year if re.fullmatch(r"\d{4}", year) else "")
