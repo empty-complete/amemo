@@ -194,3 +194,27 @@ def test_the_fields_of_a_room_event_come_in_as_local_ids():
     relay.tabs["t"] = tab
     relay.room_event(reader, "room.set", {"room": "r1", "key": "see_also", "value": [f"atm:{WIRE_REF}"]})
     assert tab.pushed[-1][1]["value"] == [f"atm:{LOCAL_REF}"]
+
+
+def test_a_closed_tab_is_removed_although_its_scope_is_cancelled():
+    """read-2 live-3: the disconnect of the browser cancels the stream; close_tab must still run."""
+    import asyncio
+
+    import anyio
+
+    from amemo.service import http_live
+
+    relay = _relay(Conn(ROW))
+
+    async def run():
+        tab = relay.open_tab([CRYSTAL])
+        tab.queue = asyncio.Queue()
+        async with anyio.create_task_group() as tg:
+            async def consume():
+                async for _ in http_live._tab_events(relay, tab):
+                    pass
+            tg.start_soon(consume)
+            await anyio.sleep(0.05)
+            tg.cancel_scope.cancel()
+    asyncio.run(run())
+    assert relay.tabs == {}
