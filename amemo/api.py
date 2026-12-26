@@ -3726,7 +3726,8 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             sign_as = None if shared_text else \
                 "author" if typed else "agent" if agent.startswith("model:") else "sender"
             result = sync.forward(conn, remote, "POST", "/api/v1/submit", body, agent=agent, sign_as=sign_as)
-            if isinstance(result, dict) and result.get("changeset_id") and not shared_text:
+            # sent from here, also a shared text (not signed): the copy that comes back is still this person's
+            if isinstance(result, dict) and result.get("changeset_id"):
                 from . import text_signatures
                 text_signatures.written(conn, _state_id(result["changeset_id"]), "sent")
             _catch_up(conn, remote, store)

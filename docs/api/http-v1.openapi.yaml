@@ -7081,9 +7081,10 @@ components:
         at: { type: [string, "null"] }
     LiveRoomAnswer:
       type: object
-      description: "POST /live answer and room.freeze: {room, key} or {room, version, base, with, touched, unknown}"
+      description: "POST /live answer, room.resume and room.freeze: {room, key}, {room, left} or {room, version, base, with, touched, unknown}"
       properties:
         room: { type: string }
+        left: { type: array, items: { type: string } }
         key: { type: string }
         version: { type: integer }
         base: { type: integer }

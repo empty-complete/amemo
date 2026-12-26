@@ -379,22 +379,6 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     ? view.crystal?.id
     : undefined;
   useEditingMark(liveCrystal, view.ref, editing && person);
-  // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
-  const bodySlot: string = slotOf(view.payload.body as never, lang) ?? lang ?? "ru";
-  const together = useTogether({
-    crystal: liveCrystal,
-    record: view.ref,
-    base: view.revision_id ? { id: view.revision_id, n: view.revision } : null,
-    slot: bodySlot,
-    enabled: editing && person && !!view.revision_id,
-    draft: () => {
-      const typed = loadDraft(editKey);
-      const payload = view.payload as Record<string, unknown>;
-      if (!typed) return payload;
-      const old = (payload.body as Record<string, string> | undefined) ?? {};
-      return { ...payload, body: { ...old, [bodySlot]: typed.body } };
-    },
-  });
   // the editor stays open when another saves meanwhile: «Запись изменилась: Анна» · «Объединить» takes the merge
   const [startRev, setStartRev] = useState<number | null>(null);
   const [mergeNow, setMergeNow] = useState(false);
@@ -404,6 +388,24 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setStartRev(editing ? saved.revision : null);
     setMergeNow(false);
   }, [editing]);
+  // «Вместе»: only in the open editor of a person, on a server that offers it; the first text goes out on «Вместе»
+  const bodySlot: string = slotOf(view.payload.body as never, lang) ?? lang ?? "ru";
+  const together = useTogether({
+    crystal: liveCrystal,
+    record: view.ref,
+    base: view.revision_id ? { id: view.revision_id, n: view.revision } : null,
+    slot: bodySlot,
+    enabled: editing && person && !!view.revision_id,
+    // the text in the editor began from this revision (read-3 together-send-1): a draft of an older one waits
+    fresh: (loadDraft(editKey)?.revision ?? startRev ?? view.revision) === view.revision,
+    draft: () => {
+      const typed = loadDraft(editKey);
+      const payload = view.payload as Record<string, unknown>;
+      if (!typed) return payload;
+      const old = (payload.body as Record<string, string> | undefined) ?? {};
+      return { ...payload, body: { ...old, [bodySlot]: typed.body } };
+    },
+  });
   const changedMeanwhile = editing && startRev !== null && saved.revision !== startRev;
   // a save refused for a stale revision opens the editor again, and that resets mergeNow before the record is read
   // again: the refusal itself asks for the comparison
