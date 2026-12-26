@@ -319,6 +319,21 @@ def test_this_is_the_author_works_when_the_maker_of_the_invitation_was_demoted_m
     assert team.join(kb, code, name="Ольга", uid=str(olga))["member"]["uid"] == str(olga)
 
 
+def test_the_role_of_a_maker_who_lost_the_right_does_not_come_back_with_this_is_the_author(kb, server):
+    # read-11: the invitation of a demoted administrator is given anew with the role of the answer, not with his
+    boris = team.join(kb, team.invite(kb, role="admin", actor=server["admin"])["code"], name="Boris")["member"]["uid"]
+    olga = _author(kb)
+    code = team.invite(kb, role="admin", actor=boris)["code"]
+    with pytest.raises(team.TeamError):
+        team.join(kb, code, name="Ольга", uid=str(olga))
+    assert asks.listing(kb)["asks"][0]["role"] == "admin"            # the window names what the click gives
+    team.set_role(kb, boris, "member", actor=server["admin"])
+    (row,) = asks.listing(kb)["asks"]
+    assert row["role"] == "reader"
+    asks.answer(kb, row["id"], {"accept": True, "as": "author"}, actor=server["admin"])
+    assert team.join(kb, code, name="Ольга", uid=str(olga))["member"]["role"] == "reader"
+
+
 def test_a_declined_refusal_does_not_come_back_by_itself(kb, server):
     olga = _author(kb)
     code = team.invite(kb, role="reader", actor=server["admin"])["code"]

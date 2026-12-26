@@ -187,7 +187,7 @@ test("a refused join of a known id: «по приглашению от …», «
     http.get(`/api/v1/crystals/${TEAM}/team/asks`, () =>
       HttpResponse.json({
         asks: [
-          row("0193b7c2-0000-7000-8000-00000000f00a", { known: "author" }),
+          row("0193b7c2-0000-7000-8000-00000000f00a", { known: "author", role: "member" }),
           row("0193b7c2-0000-7000-8000-00000000f00b", {
             name: "Ольга",
             known: "removed",
@@ -213,6 +213,7 @@ test("a refused join of a known id: «по приглашению от …», «
   await userEvent.click(screen.getByRole("button", { name: S.is_author }));
   let dialog = await screen.findByRole("alertdialog");
   expect(within(dialog).getByText("id: 0193b7c2-0000-7000-8000-00000000a0a0")).toBeInTheDocument();
+  expect(within(dialog).getByText(/участник/)).toBeInTheDocument(); // the role the click gives (read-11)
   expect(answered).toEqual([]);
   await userEvent.click(within(dialog).getByRole("button", { name: S.is_author }));
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
