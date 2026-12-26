@@ -7,9 +7,17 @@ import { chooseValue, selectButton } from "../select";
 const submitted = (page: Page) =>
   page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/api/v1/submit"));
 
+/** The owner's session cookie, granted to a same-origin request; page.request shares the context cookies. */
+async function owner(page: Page) {
+  await page.waitForLoadState("networkidle");
+  const session = await page.request.get("/api/v1/session", { headers: { "Sec-Fetch-Site": "same-origin" } });
+  expect((await session.json()).agent).toMatch(/^person:/);
+}
+
 async function write(page: Page, payload: Record<string, unknown>, crystal?: string) {
+  await owner(page);
   const res = await page.request.post("/api/v1/submit", {
-    headers: { Origin: new URL(page.url()).origin, "Sec-Fetch-Site": "same-origin" },
+    headers: { Origin: new URL(page.url()).origin },
     data: {
       proposals: [{ target: "atom", payload: { ref: "@n", basis: "author", ...payload } }],
       links: [],
@@ -71,8 +79,9 @@ test("a crystal with «Исследование» shows its own kinds and asks f
 }, testInfo) => {
   test.setTimeout(90_000);
   await page.goto("./");
+  await owner(page);
   const made = await page.request.post("/api/v1/crystals", {
-    headers: { Origin: new URL(page.url()).origin, "Sec-Fetch-Site": "same-origin" },
+    headers: { Origin: new URL(page.url()).origin },
     data: { name: "Лаборатория" },
   });
   expect(made.ok(), await made.text()).toBe(true);
