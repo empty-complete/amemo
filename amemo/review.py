@@ -701,12 +701,18 @@ def _take_divergent(conn, t: str, record_id: uuid.UUID, revision_id: uuid.UUID, 
         try:
             # tags renamed in this crystal since the proposal's base are not a change of every line (versions part 3)
             renamed = _renamed(conn, record_id, item.get("details") or {})
-            if choices:
-                # the choices were made on the places of one merge: its digest comes back with them (versions.merge)
-                result = versions_merge.merge_chosen(base, own, exact, choices=_clean_choices(choices),
-                                                     digest=(shown or {}).get("digest"), renames_own=renamed)
-            else:
-                result = versions_merge.merge3(base, own, exact, renames_own=renamed)
+            result = versions_merge.merge3(base, own, exact, choices=_clean_choices(choices) if choices else None,
+                                           renames_own=renamed)
+            # what was shown comes back: the digest of the places (this queue) or the result digest of the versions
+            # preview (the text that will be written, decision 5 of the review of PR 259); choices need one of them
+            digest = (shown or {}).get("digest")
+            if (choices or digest is not None) and digest not in (result.digest, versions_merge.result_digest(
+                    result.body, _wire(conn, t, current[0]), _wire(conn, t, revision_id))):
+                raise versions_merge.MergeError("the versions changed since the places were shown",
+                                                code="version_moved")
+            if result.unused:
+                raise versions_merge.MergeError(f"choices for no place: {', '.join(result.unused)}",
+                                                code="unknown_choice")
         except versions_merge.MergeError as e:
             if e.code == "version_moved":
                 raise ReviewError("the texts changed after the places were shown: look at them again — nothing is "

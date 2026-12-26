@@ -275,6 +275,34 @@ a.pill:hover {
 .fold__trigger:hover {
   color: var(--foreground);
 }
+/* «Версии и история · 5»: one row that opens the screen «Версии» (it replaces the history fold) */
+.widget__row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  min-height: 32px;
+  color: var(--muted);
+  font-size: var(--t-label);
+  font-weight: 500;
+  text-decoration: none;
+}
+.widget__row:hover {
+  color: var(--foreground);
+}
+/* the versions icon carries a dot when the cloud changed after «Оставить мою» */
+.note__versions[data-dot] {
+  position: relative;
+}
+.note__versions[data-dot]::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warning);
+}
 .srcs {
   display: grid;
   gap: var(--s-xs);

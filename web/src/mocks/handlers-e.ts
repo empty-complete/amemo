@@ -195,10 +195,11 @@ export const handlersE = [
     if (!it) return problem(404, "Пункта нет");
     if (it.state === "done" || it.state === "obsolete") {
       const d = db.decisions.find((x) => x.id === it.id);
-      return problem(
-        409,
-        "Уже решено",
-        `${(d?.by ?? it.author ?? "кто-то").replace(/^person:/, "")}, ${ago(d?.at ?? it.closed_at ?? it.created_at)}`,
+      // as the service: code review_closed, with who and when
+      const by = `${(d?.by ?? it.author ?? "кто-то").replace(/^person:/, "")}, ${ago(d?.at ?? it.closed_at ?? it.created_at)}`;
+      return HttpResponse.json(
+        { type: "about:blank", title: "Уже решено", status: 409, code: "review_closed", detail: by, by },
+        { status: 409, headers: { "content-type": "application/problem+json" } },
       );
     }
     const now = new Date().toISOString();

@@ -143,7 +143,9 @@ export function ReviewPage({
   const idx = current ? ordered.indexOf(current) : -1;
   const act = (outcome: Outcome) => {
     // пару «дубликат» решают «Объединить» и «Это разные», а не «верно / неверно»
-    if (!current || state === "done" || current.reason === "duplicate") return;
+    // a divergence is answered in its own merge step with the choices and what was shown: Y and N do nothing here
+    if (!current || state === "done" || current.reason === "duplicate" || current.reason === "divergence")
+      return;
     setAlready(null);
     // после решения — следующий пункт той же группы: документ разбирается подряд
     const n = nextAfter(ordered, current, grouping)?.id ?? null;
@@ -456,52 +458,62 @@ export function ReviewPage({
                 />
               </Suspense>
             )}
-            {state !== "done" && current && current.reason !== "duplicate" && (
-              <fieldset className="decide">
-                <legend className="sr-only">{t("review.title")}</legend>
-                <input
-                  className="fld decide__note"
-                  aria-label={t("review.note")}
-                  placeholder={t("review.note_ph")}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                />
-                <Button
-                  variant="ghost"
-                  onPress={skip}
-                  aria-label={t("review.skip_k")}
-                  aria-describedby="after-skip"
-                >
+            {state !== "done" && current?.reason === "divergence" && (
+              <div className="decide">
+                <Button variant="ghost" onPress={skip} aria-label={t("review.skip_k")}>
                   {t("review.skip")}
                 </Button>
-                <Button
-                  variant="outline"
-                  onPress={() => act("refuted")}
-                  aria-label={t("review.refute_k")}
-                  aria-describedby="after-refute"
-                >
-                  {t("review.refute")}
-                </Button>
-                <Button
-                  className="pillbtn"
-                  onPress={() => act("confirmed")}
-                  aria-label={t("review.confirm_k")}
-                  aria-describedby="after-confirm"
-                >
-                  {t("review.confirm")}
-                </Button>
-                {/* что будет после каждой кнопки — словами, под кнопками */}
-                <ul className="decide__after muted">
-                  <li id="after-confirm">
-                    {aboutEdit(current.reason) ? t("review.after_confirm_edit") : t("review.after_confirm")}
-                  </li>
-                  <li id="after-refute">
-                    {aboutEdit(current.reason) ? t("review.after_refute_edit") : t("review.after_refute")}
-                  </li>
-                  <li id="after-skip">{t("review.after_skip")}</li>
-                </ul>
-              </fieldset>
+              </div>
             )}
+            {state !== "done" &&
+              current &&
+              current.reason !== "duplicate" &&
+              current.reason !== "divergence" && (
+                <fieldset className="decide">
+                  <legend className="sr-only">{t("review.title")}</legend>
+                  <input
+                    className="fld decide__note"
+                    aria-label={t("review.note")}
+                    placeholder={t("review.note_ph")}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                  <Button
+                    variant="ghost"
+                    onPress={skip}
+                    aria-label={t("review.skip_k")}
+                    aria-describedby="after-skip"
+                  >
+                    {t("review.skip")}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onPress={() => act("refuted")}
+                    aria-label={t("review.refute_k")}
+                    aria-describedby="after-refute"
+                  >
+                    {t("review.refute")}
+                  </Button>
+                  <Button
+                    className="pillbtn"
+                    onPress={() => act("confirmed")}
+                    aria-label={t("review.confirm_k")}
+                    aria-describedby="after-confirm"
+                  >
+                    {t("review.confirm")}
+                  </Button>
+                  {/* что будет после каждой кнопки — словами, под кнопками */}
+                  <ul className="decide__after muted">
+                    <li id="after-confirm">
+                      {aboutEdit(current.reason) ? t("review.after_confirm_edit") : t("review.after_confirm")}
+                    </li>
+                    <li id="after-refute">
+                      {aboutEdit(current.reason) ? t("review.after_refute_edit") : t("review.after_refute")}
+                    </li>
+                    <li id="after-skip">{t("review.after_skip")}</li>
+                  </ul>
+                </fieldset>
+              )}
           </>
         ) : (
           ordered.length > 0 && <p className="muted review__pick">{t("review.pick")}</p>

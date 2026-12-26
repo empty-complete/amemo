@@ -10,7 +10,7 @@ const ru = {
   team: {
     ...main.team,
     ...dialogs.team,
-    publish: { ...main.team.publish, ...dialogs.team.publish },
+    publish: { ...main.team.publish, ...dialogs.team.publish, out: dialogs.team.publish.out },
     section: { ...main.team.section, ...dialogs.team.section },
     error: { ...main.team.error, ...dialogs.team.error },
   },
@@ -20,10 +20,9 @@ import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { connectTeam, remote, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
-import { copyLines, RecordPage } from "../record/RecordPage";
+import { RecordPage } from "../record/RecordPage";
 import { CrystalsSection } from "../settings/CrystalsSection";
 import { splitLink } from "./ConnectDialog";
-import { DivergenceView } from "./Divergence";
 import { PublishDialog } from "./PublishDialog";
 import { type LinkState, linkState } from "./state";
 import { TeamSection } from "./TeamSection";
@@ -397,75 +396,47 @@ test("a reader sees no write actions on a team record", async () => {
   await waitFor(() => expect(screen.queryByRole("button", { name: /^Править/ })).not.toBeInTheDocument());
 });
 
-test("a personal copy of a team record: one menu item, even for a reader, and the copy opens", async () => {
+test("«Вести свою версию» of a team record: one menu item, even for a reader, and the own version opens", async () => {
   const user = userEvent.setup();
   connectTeam({ role: "reader" });
   db.placement[A3] = TEAM;
   const asked: string[] = [];
-  server.use(
-    http.post("*/api/v1/records/:ref/personal-copy", ({ params }) => {
-      asked.push(String(params.ref));
-      return HttpResponse.json({
-        ref: OTHER,
-        origin: A3,
-        crystal: TEAM,
-        created: true,
-        kind: "note",
-        kind_changed: false,
-        status: "verified",
-      });
-    }),
-  );
-  await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
-  await user.click(await screen.findByRole("button", { name: main.record.more }));
-  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
-  await waitFor(() => expect(asked).toEqual([A3]));
-});
-
-test("after a personal copy the mounted lists are read again", async () => {
-  const user = userEvent.setup();
-  connectTeam({ role: "reader" });
-  db.placement[A3] = TEAM;
   let crystalReads = 0;
   server.use(
     http.get("*/api/v1/crystals", () => {
       crystalReads += 1;
       return undefined;
     }),
-    http.post("*/api/v1/records/:ref/personal-copy", () =>
-      HttpResponse.json({
+    http.post("*/api/v1/records/:ref/versions/own", ({ params }) => {
+      asked.push(String(params.ref));
+      return HttpResponse.json({
         ref: OTHER,
-        origin: A3,
-        crystal: TEAM,
-        created: false,
-        kind: "note",
-        kind_changed: false,
-        status: "verified",
-      }),
-    ),
+        created: true,
+        revision: 1,
+        revision_id: "0193b7c2-0000-7000-8000-0000000f0031",
+        changeset_id: null,
+        answer: null,
+        status: "draft",
+      });
+    }),
   );
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   await user.click(await screen.findByRole("button", { name: main.record.more }));
   await waitFor(() => expect(crystalReads).toBeGreaterThan(0));
   const before = crystalReads;
-  await user.click(await screen.findByRole("menuitem", { name: ru.team.record.copy_menu }));
+  await user.click(await screen.findByRole("menuitem", { name: main.version.menu_own }));
+  await waitFor(() => expect(asked).toEqual([A3]));
+  // the new record is in the lists at once
   await waitFor(() => expect(crystalReads).toBeGreaterThan(before));
 });
 
-test("a repeated copy does not claim the original is still unverified", () => {
-  const t = (key: string) => key;
-  const copy = { kind_changed: false, status: "needs_review" };
-  expect(copyLines({ ...copy, created: true }, t)).toBe("team.record.copy_review");
-  expect(copyLines({ ...copy, created: false }, t)).toBe("team.record.copy_existing");
-});
-
-test("a personal record offers no personal copy", async () => {
+test("a personal record offers no «Вести свою версию»", async () => {
   const user = userEvent.setup();
   connectTeam();
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
   await user.click(await screen.findByRole("button", { name: main.record.more }));
   await screen.findAllByRole("menuitem");
-  expect(screen.queryByRole("menuitem", { name: ru.team.record.copy_menu })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: main.version.menu_own })).toBeNull();
 });
 
 // --- publish ---
@@ -505,6 +476,23 @@ test("publish of a record without personal references goes straight to the confi
   expect(within(dialog).getByText(/увидят 1 запись/)).toBeInTheDocument();
 });
 
+test("publish: the confirmation lists exactly what leaves, then the digest of it goes", async () => {
+  const user = userEvent.setup();
+  connectTeam();
+  await renderWithApp(<PublishDialog refs={[A3]} label="Погрешность" onClose={() => {}} />);
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(ru.team.publish.none);
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать…" }));
+  const out = within(dialog).getByRole("list", { name: ru.team.publish.out.title });
+  expect(within(out).getByText("Останутся у вас: откуда запись пришла при переносе")).toBeInTheDocument();
+  expect(within(out).getByText("Новые для кристалла теги: #мачта")).toBeInTheDocument();
+  expect(within(out).getByText(/паспорт\.pdf/)).toHaveTextContent("https://example.org/passport");
+  expect(within(out).getByText(/Площадка/)).toHaveTextContent("после бури");
+  expect(within(out).getByText(/Мой черновик/)).toHaveTextContent("И ещё 2.");
+  await user.click(within(dialog).getByRole("button", { name: "Опубликовать (1)" }));
+  await waitFor(() => expect(db.placement[A3]).toBe(TEAM));
+});
+
 test("a person record in the chain blocks the whole chain", async () => {
   connectTeam();
   team.start = ["atm:person"];
@@ -513,58 +501,6 @@ test("a person record in the chain blocks the whole chain", async () => {
   const dialog = await screen.findByRole("dialog");
   expect(await within(dialog).findByText(ru.team.publish.person_block)).toBeInTheDocument();
   expect(within(dialog).getByRole("radio", { name: /Всю цепочку/ })).toBeDisabled();
-});
-
-// --- divergence ---
-
-const view = {
-  item: {
-    id: "0193b7c2-0000-7000-8000-00000000f001",
-    ref: A3,
-    reason: "divergence",
-    state: "queued",
-    created_at: "2026-12-14T09:00:00Z",
-  },
-  record: { ref: A3 },
-  current: {
-    revision: 2,
-    payload: { kind: "document", label: { ru: "Отчёт" }, body: { ru: "Ветер 5 м/с, ясно" } },
-    recorded_at: "2026-12-14T08:00:00Z",
-    agent: "person:boris",
-  },
-  proposed: {
-    revision: 3,
-    payload: { kind: "document", label: { ru: "Отчёт" }, body: { ru: "Ветер 7 м/с, ясно" } },
-    recorded_at: "2026-12-14T08:05:00Z",
-    agent: "person:anna",
-  },
-  versions: null,
-};
-
-test("divergence: both texts with who and when, the difference marked, and three actions", async () => {
-  const user = userEvent.setup();
-  let outcome = "";
-  server.use(
-    http.post("/api/v1/review/items/:id/resolve", async ({ request }) => {
-      outcome = ((await request.json()) as { outcome: string }).outcome;
-      return HttpResponse.json({
-        verification_id: "0193b7c2-0000-7000-8000-00000000f002",
-        status: "verified",
-      });
-    }),
-  );
-  await renderWithApp(<DivergenceView view={view as never} />);
-  expect(screen.getByText(ru.team.divergence.intro)).toBeInTheDocument();
-  const current = screen.getByRole("region", { name: "Сейчас на сервере" });
-  const other = screen.getByRole("region", { name: "Другая правка" });
-  expect(current).toHaveTextContent("Ветер 5 м/с, ясно");
-  expect(other).toHaveTextContent("Ветер 7 м/с, ясно");
-  expect(current.querySelector("mark")).toHaveTextContent("5");
-  expect(other.querySelector("mark")).toHaveTextContent("7");
-  await user.click(screen.getByRole("button", { name: "Взять другой" }));
-  await waitFor(() => expect(outcome).toBe("confirmed"));
-  await user.click(screen.getByRole("button", { name: "Написать объединённый" }));
-  expect(screen.getByLabelText("Текст (ru)")).toHaveValue("Ветер 7 м/с, ясно");
 });
 
 // --- the team section ---
@@ -704,60 +640,4 @@ test("a member's icon, name and mark stay together, so the icon never sits alone
   expect(who).not.toBeNull();
   expect(who.querySelector("svg")).not.toBeNull();
   expect(within(who).getByText("вы")).toBeInTheDocument();
-});
-
-test("a merge covers every text field the versions differ in, in each language, and names what is not text", async () => {
-  const user = userEvent.setup();
-  let sent: Record<string, unknown> | null = null;
-  server.use(
-    http.post("/api/v1/submit", async ({ request }) => {
-      sent = ((await request.clone().json()) as { proposals: { payload: Record<string, unknown> }[] })
-        .proposals[0]?.payload as Record<string, unknown>;
-      return undefined;
-    }),
-    http.post("/api/v1/review/items/:id/resolve", () =>
-      HttpResponse.json({ verification_id: "0193b7c2-0000-7000-8000-00000000f002", status: "verified" }),
-    ),
-  );
-  const both = {
-    ...view,
-    current: {
-      ...view.current,
-      payload: {
-        kind: "document",
-        label: { ru: "Отчёт", en: "Report" },
-        summary_plain: { ru: "Ясно" },
-        body: { ru: "Ветер 5 м/с" },
-        tags: ["ветер"],
-      },
-    },
-    proposed: {
-      ...view.proposed,
-      payload: {
-        kind: "document",
-        label: { ru: "Отчёт за день", en: "Daily report" },
-        summary_plain: { ru: "Ясно, сухо" },
-        body: { ru: "Ветер 7 м/с" },
-        tags: ["ветер", "мачта"],
-      },
-    },
-  };
-  await renderWithApp(<DivergenceView view={both as never} />);
-  await user.click(screen.getByRole("button", { name: "Написать объединённый" }));
-  expect(screen.getByLabelText("Заголовок (ru)")).toHaveValue("Отчёт за день");
-  expect(screen.getByLabelText("Заголовок (en)")).toHaveValue("Daily report");
-  expect(screen.getByLabelText("Кратко (ru)")).toHaveValue("Ясно, сухо");
-  expect(screen.getByLabelText("Текст (ru)")).toHaveValue("Ветер 7 м/с");
-  expect(screen.getByText(/Прочие различия \(tags\) останутся/)).toBeInTheDocument();
-  const title = screen.getByLabelText("Заголовок (ru)");
-  await user.clear(title);
-  await user.type(title, "Отчёт: ветер");
-  await user.click(screen.getByRole("button", { name: "Сохранить объединённый" }));
-  await waitFor(() => expect(sent).not.toBeNull());
-  expect(sent).toMatchObject({
-    label: { ru: "Отчёт: ветер", en: "Daily report" },
-    summary_plain: { ru: "Ясно, сухо" },
-    body: { ru: "Ветер 7 м/с" },
-    tags: ["ветер"],
-  });
 });

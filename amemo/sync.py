@@ -2952,6 +2952,12 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str]) -> dic
     from .sync_ids import held
     start = [records.resolve(conn, ref)[1] for ref in refs]
     _refuse_paired_elsewhere(conn, remote.crystal, start)
+    there = sorted(held(conn, remote.crystal, set(start)), key=str)
+    if there:
+        # as publish refuses it, but before the last step (flows/F13): the way is «Отправить версию»
+        raise SyncError(f"the crystal {name} already has a version of {', '.join(f'atm:{a}' for a in there[:5])}: "
+                        "compare the versions and send yours instead of publishing", code="version_there",
+                        status=409)
 
     def targets(atom_id) -> set:
         out = {r[0] for r in conn.execute("SELECT dst_atom FROM link WHERE src_atom = %s AND retired_at IS NULL",

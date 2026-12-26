@@ -263,8 +263,7 @@
 .home__chip[data-selected] {
   background: color-mix(in oklab, var(--map-ink) 22%, transparent);
 }
-.home__chip i,
-.legend li i {
+.home__chip i {
   width: 8px;
   height: 8px;
   border-radius: 50%;
@@ -279,8 +278,7 @@
 [data-family="object"] {
   --dot: var(--fam-object);
 }
-.home__chip[data-family="pending"] i,
-.legend li[data-ring="pending"] i {
+.home__chip[data-family="pending"] i {
   border: 1px dashed var(--map-ink);
 }
 .home__card {
@@ -320,18 +318,6 @@
 }
 .home__foot .navlink:hover {
   background: color-mix(in oklab, var(--map-ink) 14%, transparent);
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs) var(--s-md);
-  color: var(--map-muted);
-  font-size: var(--t-meta);
-}
-.legend li {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2xs);
 }
 @media (max-width: 60rem) {
   .main:has(.home) {

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 import time
 import unicodedata
 import uuid
@@ -107,6 +108,8 @@ def _response(conn: psycopg.Connection, recipe: str, channels: dict, *, query: s
               weights: dict | None = None) -> dict:
     from .versions import view as versions_view
     channels = versions_view.fold_channels(conn, channels)    # one record per pair of versions, before the limit
+    # a channel read deeper when versions fold (search._channel_limit) holds _CHANNEL_LIMIT records again
+    channels = {name: None if rows is None else rows[:search._CHANNEL_LIMIT] for name, rows in channels.items()}
     candidates = [row for rows in channels.values() if rows is not None for row in rows]
     multipliers = usefulness.multipliers(conn, candidates, now=now) if useful else None
     ranked = search._rrf(channels, weights or search.RANKING_V1["recipes"][recipe], limit=limit,
@@ -225,12 +228,18 @@ def _person(row: dict) -> dict:
     return {"person": row["person"]} if row.get("person") else {}
 
 
+# the reasons a versions action writes: «versions: take …», «versions run <id>: update from crystal …», and their
+# undo «undo of …» (amemo/versions/actions.py)
+_VERSIONS_REASON = re.compile(r"^(undo of )?versions\b")
+
+
 def _status_reason(reason: str | None) -> str | None:
-    """The reason of a status change as this call may read it. Taking or merging a cloud version writes «versions:
-    take <revision> into atm:…»: a call limited to some crystals gets only «versions», so a chat without the cloud
+    """The reason of a status change as this call may read it. Taking or merging a cloud version, a bulk run and the
+    undo of either write a reason that names a revision or a crystal: a call limited to some crystals gets only the
+    neutral «update» — not «versions», which only these actions write (exposure-r4-3) —, so a chat without the cloud
     crystal learns nothing of another version (amemo/versions/view.py: a hidden version leaves no trace)."""
-    if visibility.current() is not None and isinstance(reason, str) and reason.startswith("versions:"):
-        return "versions"
+    if visibility.current() is not None and isinstance(reason, str) and _VERSIONS_REASON.match(reason):
+        return "update"
     return reason
 
 
@@ -597,6 +606,104 @@ def _graph_edges(conn: psycopg.Connection, frontier, rels: frozenset[str] | None
     return edges
 
 
+def _ref_ids(refs) -> dict[uuid.UUID, str]:
+    ids = {}
+    for ref in refs:
+        try:
+            ids[uuid.UUID(ref.split(":", 1)[1])] = ref
+        except (ValueError, IndexError):
+            pass
+    return ids
+
+
+def _version_edges(conn: psycopg.Connection, refs, rels: frozenset[str] | None, others: dict | None = None
+                   ) -> list[dict]:
+    """Edges between the given nodes (inner, as _graph_edges) with the links of their other versions too
+    (amemo/versions: versions_of, or others when the caller has it): a link that ends on a cloud row folded into a
+    node is drawn from that node, and a link both versions have is drawn once, the node's own first
+    (view-r4-map-loses-cloud-links)."""
+    from .versions import view as versions_view
+    ids = _ref_ids(refs)
+    others = versions_view.versions_of(conn, ids) if others is None else others
+    if not others:
+        return _graph_edges(conn, list(refs), rels, inner=True)
+    into = {f"atm:{v}": ids[n] for v, n in others.items()}
+    edges = _graph_edges(conn, [*refs, *into], rels, inner=True)
+    edges.sort(key=lambda e: (e["src"] in into or e["dst"] in into))      # stable: the nodes' own links first
+    seen, out = set(), []
+    for edge in edges:
+        src, dst = into.get(edge["src"], edge["src"]), into.get(edge["dst"], edge["dst"])
+        key = (src, dst, edge["rel"])
+        if src == dst or key in seen:
+            continue
+        seen.add(key)
+        out.append({**edge, "src": src, "dst": dst})
+    return out
+
+
+def _version_map(conn: psycopg.Connection, refs, others: dict) -> tuple[list[dict], dict]:
+    """_version_edges (every kind of link) and _version_degrees from one read of the links of the nodes and their
+    versions: the lines are those with both ends among them, the degree of a node with versions counts all of its
+    distinct (direction, far end, rel) as _version_degrees does."""
+    from .versions import view as versions_view
+    ids = _ref_ids(refs)
+    into = {f"atm:{v}": ids[n] for v, n in others.items()}
+    owner = {**{r: r for r in refs}, **into}
+    edges = _graph_edges(conn, list(owner), None)
+    outside = {e[k] for e in edges for k in ("src", "dst")} - set(owner)
+    far = {f"atm:{a}": f"atm:{b}" for a, b in versions_view.shown_as(
+        conn, {uuid.UUID(x.split(":", 1)[1]) for x in outside}).items()} if outside and others else {}
+    with_versions = {ids[n] for n in others.values()}
+    found: dict[str, set] = {r: set() for r in with_versions}
+    inner = []
+    for edge in edges:
+        src, dst = edge["src"], edge["dst"]
+        if src in owner and dst in owner:
+            inner.append(edge)
+        for near, other, direction in ((src, dst, "out"), (dst, src, "in")):
+            node = owner.get(near)
+            if node in found:
+                end = owner.get(other) or far.get(other, other)
+                if end != node:
+                    found[node].add((direction, end, edge["rel"]))
+    inner.sort(key=lambda e: (e["src"] in into or e["dst"] in into))      # stable: the nodes' own links first
+    seen, out = set(), []
+    for edge in inner:
+        src, dst = owner[edge["src"]], owner[edge["dst"]]
+        key = (src, dst, edge["rel"])
+        if src == dst or key in seen:
+            continue
+        seen.add(key)
+        out.append({**edge, "src": src, "dst": dst})
+    return out, {uuid.UUID(node.split(":", 1)[1]): len(links) for node, links in found.items()}
+
+
+def _version_degrees(conn: psycopg.Connection, others: dict) -> dict:
+    """degree (UUID → number) of the nodes that have other versions (others: version → node, versions_of): the
+    distinct (direction, far end, rel) of the links of all its versions, a far end folded as the lines are (a
+    version of a node is that node, a cloud row stands as shown_as) — so the number equals the links drawn and
+    listed (view-r5-degree-does-not-fit-lines). Nodes without versions keep the degree counted in SQL."""
+    from .versions import view as versions_view
+    if not others:
+        return {}
+    nodes = set(others.values())
+    owner = {**{i: i for i in nodes}, **others}
+    edges = _graph_edges(conn, [f"atm:{i}" for i in owner], None)
+    ends = {uuid.UUID(e[k][4:]) for e in edges for k in ("src", "dst")} - set(owner)
+    far = versions_view.shown_as(conn, ends)
+    found: dict = {node: set() for node in nodes}
+    for edge in edges:
+        src, dst = uuid.UUID(edge["src"][4:]), uuid.UUID(edge["dst"][4:])
+        for near, other, direction in ((src, dst, "out"), (dst, src, "in")):
+            if near not in owner:
+                continue
+            node = owner[near]
+            end = owner.get(other) or far.get(other, other)
+            if end != node:
+                found[node].add((direction, end, edge["rel"]))
+    return {node: len(links) for node, links in found.items()}
+
+
 # структурные поля: таблица и столбец второго конца — атома, о котором говорит (about, упоминание) или из которого
 # выведен (derived_from) атом
 _GRAPH_FIELD_TABLES = {"about": ("atom_about", "about_id"), "derived_from": ("atom_derived", "atom_id")}
@@ -743,8 +850,36 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
     frontier = [start]
     truncated = False
 
+    from .versions import view as versions_view
+    absorbed: set[str] = set()          # other versions of the nodes found: they are those nodes (amemo/versions)
     for level in range(1, depth + 1):
-        adjacent = _graph_edges(conn, frontier, rels)
+        # each node with its versions: their links are its links, drawn from it, and a far end goes through its own
+        # fold (a cloud row whose own version stands for it is that version) before the limit and the total
+        # (view-r4-around-misses-cloud-links); one crystal only: its rows as they are
+        into = {} if crystal is not None else {f"atm:{v}": f"atm:{n}" for v, n in versions_view.versions_of(
+            conn, [uuid.UUID(ref.split(":", 1)[1]) for ref in frontier]).items() if f"atm:{v}" not in visited}
+        adjacent = _graph_edges(conn, [*frontier, *into], rels)
+        if crystal is None:
+            far = {f"atm:{a}": f"atm:{b}" for a, b in versions_view.shown_as(conn, {
+                uuid.UUID(edge[end].split(":", 1)[1]) for edge in adjacent for end in ("src", "dst")
+                if edge[end] not in into and edge[end] not in visited}).items()}
+            # a far end folds into its own version only when that one passes the same status and author filter, as
+            # folded_sql does in lists; else the cloud row stays the neighbour (view-r5-around-filter-drops-cloud)
+            passing = {ref for ref, info in _graph_node_rows(conn, set(far.values())).items()
+                       if info["status"] in allowed_statuses}
+            passing = _author_refs(conn, passing, author, owner) if passing else passing
+            far = {a: b for a, b in far.items() if b in passing}
+            folded_edges, seen_edges = [], set()
+            for edge in adjacent:
+                src = into.get(edge["src"]) or far.get(edge["src"], edge["src"])
+                dst = into.get(edge["dst"]) or far.get(edge["dst"], edge["dst"])
+                # an end that is a version of a node found before is that node: already visited
+                if src == dst or (src, dst, edge["rel"]) in seen_edges or src in absorbed or dst in absorbed:
+                    continue
+                seen_edges.add((src, dst, edge["rel"]))
+                folded_edges.append({**edge, "src": src, "dst": dst})
+            adjacent = folded_edges
+            absorbed |= set(into)
         candidate_refs = {edge[end] for edge in adjacent for end in ("src", "dst")} - visited
         candidates_info = _graph_node_rows(conn, _author_refs(conn, candidate_refs, author, owner))
         frontier_set = set(frontier)
@@ -794,6 +929,11 @@ def around_entity(conn: psycopg.Connection, ref: str, *, depth: int = 1, rels=No
         total = len(nodes)
 
     _graph_marks(conn, nodes)
+    if crystal is None:
+        # a node with versions counts the links of all of them, as its lines (view-r5-degree-does-not-fit-lines)
+        ids = _ref_ids(nodes)
+        for record_id, degree in _version_degrees(conn, versions_view.versions_of(conn, ids)).items():
+            nodes[ids[record_id]]["degree"] = degree
     edge_by_id = {edge["id"]: edge for edge in result_edges}
     roles = _graph_source_roles(conn, nodes)
     public_paths = []
@@ -879,6 +1019,30 @@ _OVERVIEW_PICK = (
     "SELECT r.prefix, r.id, r.degree, r.total, r.rank FROM ranked r "
     "ORDER BY CASE WHEN r.rank <= %(hubs)s THEN 0 WHEN r.id IN (SELECT id FROM near) THEN 1 ELSE 2 END, r.rank "
     "LIMIT %(limit)s")
+# The same pick in all crystals (amemo/versions): the neighbours of a hub are those of its versions too, and a cloud
+# row among them names its own row, which is the node (view-r4-map-loses-cloud-links)
+_OVERVIEW_PICK_VERSIONS = _OVERVIEW_PICK.replace(
+    "near AS (SELECT DISTINCT far AS id FROM (" + _graph_adjacent_sql(None, ids="ARRAY(SELECT id FROM hubs)") + ") e) ",
+    "hub_ids AS MATERIALIZED (SELECT id FROM hubs UNION SELECT p.cloud FROM version_pair p JOIN hubs h ON h.id = p.mine "
+    "WHERE p.different IS NULL AND p.cloud IS NOT NULL UNION SELECT p.mine FROM version_pair p JOIN hubs h "
+    "ON h.id = p.cloud WHERE p.different IS NULL), "
+    "near_ends AS MATERIALIZED (SELECT DISTINCT far AS id FROM ("
+    + _graph_adjacent_sql(None, ids="ARRAY(SELECT id FROM hub_ids)") + ") e), "
+    "near AS (SELECT id FROM near_ends UNION SELECT p.mine FROM near_ends n JOIN version_pair p ON p.cloud = n.id "
+    "AND p.different IS NULL) ")
+# and a node ranks by the most links of any of its versions, so a record whose cloud version has the links is not
+# left out by the limit (view-r5-rank-by-own-degree); its shown degree is counted after the pick (_version_degrees)
+_OVERVIEW_PICK_VERSIONS = _OVERVIEW_PICK_VERSIONS.replace(
+    "ranked AS MATERIALIZED (SELECT n.prefix, n.id, coalesce(d.n, 0) AS degree, row_number() OVER ("
+    "ORDER BY coalesce(d.n, 0) DESC, n.created_at DESC, n.id DESC) AS rank, count(*) OVER () AS total "
+    "FROM nodes n LEFT JOIN degree d ON d.id = n.id), ",
+    "vdegree AS MATERIALIZED (SELECT p.mine AS id, max(d.n) AS n FROM version_pair p JOIN degree d ON d.id = p.cloud "
+    "WHERE p.different IS NULL GROUP BY p.mine), "
+    "ranked AS MATERIALIZED (SELECT n.prefix, n.id, greatest(coalesce(d.n, 0), coalesce(v.n, 0)) AS degree, "
+    "row_number() OVER (ORDER BY greatest(coalesce(d.n, 0), coalesce(v.n, 0)) DESC, n.created_at DESC, n.id DESC) "
+    "AS rank, count(*) OVER () AS total FROM nodes n LEFT JOIN degree d ON d.id = n.id LEFT JOIN vdegree v "
+    "ON v.id = n.id), ")
+assert _OVERVIEW_PICK_VERSIONS != _OVERVIEW_PICK and "vdegree" in _OVERVIEW_PICK_VERSIONS
 
 
 def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, project: str | None = None,
@@ -938,7 +1102,7 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
                       "atom_current AS (SELECT r.* FROM atom_current r JOIN visible v ON v.id=r.atom_id), "
                       + degree_sql)
     rows = conn.execute(
-        f"WITH {degree_sql}, {nodes_sql}, {_OVERVIEW_PICK}",
+        f"WITH {degree_sql}, {nodes_sql}, {_OVERVIEW_PICK if crystal is not None else _OVERVIEW_PICK_VERSIONS}",
         {"statuses": list(allowed_statuses),
          "project": [project_ref, "ent:" + project_ref[4:]] if project_ref else None, "limit": limit,
          "hubs": max(1, limit // 4) if limit is not None else 0, "tags": Jsonb(tags), "kinds": kinds,
@@ -948,8 +1112,24 @@ def overview(conn: psycopg.Connection, *, limit: int | None = GRAPH_LIMIT, proje
     refs = [f"{prefix}:{record_id}" for prefix, record_id, *_ in rows]
     found = _graph_node_rows(conn, refs)
     nodes = {ref: found[ref] for ref in refs if ref in found}
-    _graph_marks(conn, nodes, {record_id: degree for _, record_id, degree, *_ in rows})
-    edges = _graph_edges(conn, list(nodes), rels, inner=True) if nodes else []
+    if crystal is None and nodes:
+        # all crystals: a node is a record with its versions — its degree and lines count their links too, once;
+        # the versions are read once, and only nodes that have some are counted again (view-r5-full-map-not-measured)
+        from .versions import view as versions_view
+        others = versions_view.versions_of(conn, _ref_ids(nodes))
+        degrees = {record_id: degree for _, record_id, degree, *_ in rows}
+        if rels is None and others:
+            # every kind of link drawn: one read of the links of the nodes and their versions gives both the lines
+            # and the degree (the full map of the home page reads its 40 000 nodes once, not twice)
+            edges, again = _version_map(conn, list(nodes), others)
+            degrees.update(again)
+        else:
+            degrees.update(_version_degrees(conn, others))
+            edges = _version_edges(conn, list(nodes), rels, others)
+        _graph_marks(conn, nodes, degrees)
+    else:
+        _graph_marks(conn, nodes, {record_id: degree for _, record_id, degree, *_ in rows})
+        edges = _graph_edges(conn, list(nodes), rels, inner=True) if nodes else []
     return {
         "recipe": "overview", "project": project_ref,
         "nodes": [{key: value for key, value in node.items() if not key.startswith("_")} for node in nodes.values()],
@@ -975,19 +1155,31 @@ def _role_projection(conn: psycopg.Connection, scope, owner: str | None, statuse
     authorship.scope_condition(conn, "atom", "a.id", scope, owner, conditions, params)
     from . import visibility
     conditions.append(visibility.sql("a"))     # облачный вызов: скрытые записи не входят в расчёт ролей (NEW-5)
+    # a record and its cloud version are one node, as on the map: the cloud row steps back when its own one is a
+    # node under the same conditions, and the links of both count once, from the node (view-r4-roles-count-twice)
+    from .versions import view as versions_view
+    own = ["vpo.status = ANY(%(statuses)s)", "EXISTS (SELECT 1 FROM atom_current vpc WHERE vpc.atom_id = vpo.id)"]
+    authorship.scope_condition(conn, "atom", "vpo.id", scope, owner, own, params)
+    conditions.append(versions_view.folded_sql("a", " AND ".join(own)))
     ids = [row[0] for row in conn.execute(
         "SELECT a.id FROM atom a JOIN atom_current c ON c.atom_id = a.id "
         f"WHERE {' AND '.join(conditions)} ORDER BY a.id", params).fetchall()]
+    into = versions_view.versions_of(conn, ids)
+    ends = [*ids, *into]
     rows = conn.execute(
-        "SELECT id, src_atom, dst_atom FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
+        "SELECT id, src_atom, dst_atom, rel FROM link WHERE retired_at IS NULL AND rel = ANY(%(rels)s) "
         "AND src_atom = ANY(%(ids)s::uuid[]) AND dst_atom = ANY(%(ids)s::uuid[]) ORDER BY id",
-        {"rels": list(roles_.SEMANTIC_RELS), "ids": ids}).fetchall() if ids else []
+        {"rels": list(roles_.SEMANTIC_RELS), "ids": ends}).fetchall() if ids else []
     classes = {str(key): value for key, value in
                link_review.review_classes(conn, [row[0] for row in rows]).items()} if rows else {}
+    found: dict[tuple, bool] = {}               # (src, dst, rel) of the nodes → confirmed in any version
+    for link_id, src, dst, rel in rows:
+        key = (into.get(src, src), into.get(dst, dst), rel)
+        if key[0] != key[1]:
+            found[key] = found.get(key, False) or classes.get(str(link_id)) in ("manual", "accepted", "reviewed")
     accepted, unreviewed = [], []
-    for link_id, src, dst in rows:
-        pair = (f"atm:{src}", f"atm:{dst}")
-        (accepted if classes.get(str(link_id)) in ("manual", "accepted", "reviewed") else unreviewed).append(pair)
+    for (src, dst, _), confirmed in found.items():
+        (accepted if confirmed else unreviewed).append((f"atm:{src}", f"atm:{dst}"))
     return scope, [f"atm:{i}" for i in ids], accepted, unreviewed
 
 

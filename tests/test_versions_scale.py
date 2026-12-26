@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from amemo import api, db, records, review
+from amemo import api, db, folders, records, review
 from amemo.versions import store, view
 from check_support import CHECK_PACK
 from sync_support import doc
@@ -14,6 +14,8 @@ from versions_support import cloud_crystal, edit_many, many, twins
 pytest_plugins = ["test_team_service", "sync_support"]       # the server and two members (two)
 
 N = 20_000
+LINKS = 5_000
+EQUAL = 5_000                                  # the old match took about 9 s a round here
 LIMIT = 1.0
 # the first summary after 20 000 new pairs happens once, after an import or a first connection: its own limit
 # (coordinator's decision of 2026-12-24; measured in CI 1.23, 1.47 and 1.69 s). Every other measurement keeps 1 s
@@ -55,12 +57,27 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     clouds = twins(kb, mine, lab)
     # other members' records: cloud rows that have no pair and never will (actions-11)
     many(kb, [{**note(N + i), "label": {"ru": f"Чужая {i}"}} for i in range(N)], crystal=lab, agent="model:server")
+    # the same folder imported here and on the server under another vault name: equal records written apart, no
+    # pairs (view-r4-equal-square: the row «equal» once grew with the square of their number)
+    equal = [{"kind": "note", "label": {"ru": f"Равная {i}"}, "summary_plain": {"ru": f"Записано отдельно {i}"},
+              "basis": "author"} for i in range(EQUAL)]
+    many(kb, equal)
+    many(kb, equal, crystal=lab, agent="model:server")
     # a member changed 1000 of them on the server, and I changed 500 others here
     payloads = dict(kb.execute("SELECT atom_id, payload FROM atom_current WHERE atom_id = ANY(%s)",
                                (clouds[:1000] + mine[1000:1500],)).fetchall())
     edit_many(kb, {c: {**payloads[c], "summary_plain": {"ru": "изменено на сервере"}} for c in clouds[:1000]})
     edit_many(kb, {m: {**payloads[m], "summary_plain": {"ru": "изменено здесь"}} for m in mine[1000:1500]},
               agent=PERSON)
+    # links and folders, as a real base has them (view-r5-full-map-not-measured): a chain of links among the own
+    # records and the same links among their cloud versions, and every record in one of 20 folders
+    for at in range(0, LINKS, 500):
+        records.commit(kb, [], [{"rel": "see_also", "src": f"atm:{mine[i]}", "dst": f"atm:{mine[i + 1]}"}
+                                for i in range(at, min(at + 500, LINKS))], agent=PERSON)
+        records.commit(kb, [], [{"rel": "see_also", "src": f"atm:{clouds[i]}", "dst": f"atm:{clouds[i + 1]}"}
+                                for i in range(at, min(at + 500, LINKS))], agent="model:server")
+    kb.execute("UPDATE atom SET folder = 'Папка ' || (abs(hashtext(id::text)) %% 20) WHERE id = ANY(%s)",
+               (mine + clouds,))
     times: dict[str, float] = {}
     parts: dict[str, float] = {}
 
@@ -95,6 +112,25 @@ def test_twenty_thousand_records_answer_within_a_second(scale_kb, monkeypatch):
     graph = timed("map", lambda: api.graph(kb), times)
     assert graph["nodes"]
     timed("list of all crystals", lambda: api.record_list(kb, limit=50), times)
+    # the places that fold the versions of the whole base (round 4: lists, search, maps)
+    row = timed(f"row «equal» ({EQUAL} equal records written apart)", lambda: view.row_keys(kb, lab, "equal"), times)
+    assert len(row) == EQUAL
+    timed("folder tree", lambda: folders.tree(kb), times)
+    found = timed("suggestions while typing", lambda: api.suggest(kb, q="Запись 1"), times)
+    assert len({s["ref"] for s in found}) == len(found)
+    # slow before round 4 already, at the same size (probe of f5fd0a81: 1.5 s and 239 s): printed, not bounded here;
+    # the fold of versions adds no pass over the base to them
+    for name, call in (("role summary", lambda: api.graph_roles(kb, owner=PERSON)),
+                       ("thoughts of the capture field", lambda: api.thought_suggestions(kb, "порядок обхода"))):
+        start = time.perf_counter()                  # once: the thoughts take minutes at this size
+        call()
+        times[f"  known before round 4: {name}"] = time.perf_counter() - start
+    timed("map around one record", lambda: api.graph(kb, ref=f"atm:{mine[7]}"), times)
+    # the home map asks for every node: printed once, compared with the base in the pull request
+    start = time.perf_counter()
+    full = api.graph(kb, limit="all")
+    times["  full map (limit all, with links and folders)"] = time.perf_counter() - start
+    assert full["edges"] and not full["truncated"]
     print("\nversions at 20 000 + 20 000 records (seconds):")
     for name, took in times.items():
         print(f"  {name}: {took:.3f}")

@@ -72,6 +72,8 @@ export const versionsMock = {
     shared: 412,
     counts: { same: 380, newer: 20, mine_newer: 0, sets_only: 7, look: 5, kept: 0, equal: 0 },
     later: false,
+    /** the running or last bulk run: readable after a reload until the next run or its undo */
+    last: null as S["CrystalVersionsRun"] | null,
   },
   /** what the actions received, newest last */
   calls: [] as { path: string; body: unknown }[],
@@ -124,8 +126,9 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       ref: ref === CLOUD_REF ? VERSIONED : CLOUD_REF,
       crystal: ref === CLOUD_REF ? MINE : LAB,
       state: m.state,
-      who: m.state === "suggested_mine" ? ME_PERSON : ANNA,
-      at: "2026-12-21T14:02:00Z",
+      // a suggestion: its author and time; head stays the main cloud text
+      who: m.state === "suggested_mine" ? ME_PERSON : m.state === "suggested_other" ? PETR : ANNA,
+      at: m.state.startsWith("suggested") ? "2026-12-22T10:00:00Z" : "2026-12-21T14:02:00Z",
       places: m.state === "apart_same" ? m.places : 0,
       kept: m.kept,
       synced_at: "2026-12-23T09:00:00Z",
@@ -133,6 +136,7 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       head: R.lab3,
       mine: ref === CLOUD_REF,
       proposal: m.state.startsWith("suggested") ? ITEM : null,
+      suggested: m.state.startsWith("suggested") ? R.proposal : null,
     },
     dot: m.dot || quiet,
     exposes: m.exposes,
@@ -140,7 +144,11 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       update: live && m.state !== "same" && m.state !== "mine_newer" && ref === VERSIONED,
       merge: live && m.state.startsWith("apart") && ref === VERSIONED,
       keep: live && ["newer", "apart_clean", "apart_same", "retired"].includes(m.state) && !m.kept,
-      send: member && online && m.server === "ok" && m.state === "mine_newer",
+      send:
+        live &&
+        sendOff === null &&
+        ["mine_newer", "apart_clean", "apart_same"].includes(m.state) &&
+        ref === VERSIONED,
       own: false,
       compare: m.state !== "gone",
     },
@@ -186,13 +194,31 @@ function node(id: string, line: string, n: number, over: Partial<S["VersionNode"
     only_yours: false,
     kept: false,
     has_text: true,
-    folded: 0,
     can: [],
     ...over,
   };
 }
 
-function graph(ref: string): S["VersionGraph"] {
+/** The own current dot offers sending exactly when the strip's can.send does (the service's rule). */
+function sendable(): boolean {
+  return recordVersions(VERSIONED)?.can.send ?? false;
+}
+
+/** ?revision=: a dot id, or a number on the line of the opened record; the answer says whether it is there. */
+function wanted(
+  nodes: S["VersionNode"][],
+  ref: string,
+  revision: string | null,
+): S["VersionGraph"]["wanted"] {
+  if (revision === null) return null;
+  const line = ref === CLOUD_REF ? "lab" : "mine";
+  const found = /^\d+$/.test(revision)
+    ? nodes.find((n) => n.line === line && n.n === Number(revision))
+    : nodes.find((n) => n.id === revision);
+  return { revision, id: found?.id ?? null, found: found !== undefined };
+}
+
+function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
   const m = versionsMock;
   const own: S["VersionLine"] = {
     id: "mine",
@@ -207,17 +233,21 @@ function graph(ref: string): S["VersionGraph"] {
     synced_at: null,
     connection: null,
     answer: null,
-    can: m.role !== "reader" && m.connection === "online" && m.server === "ok" ? ["send"] : [],
+    can: [],
+    retired: false,
   };
-  if (m.single || m.state === null)
+  if (m.single || m.state === null) {
+    const nodes = [node(R.shared, "mine", 1, { current: true })];
     return {
       shown: R.mine3,
       versions: [{ ...own, head: R.shared }],
-      nodes: [node(R.shared, "mine", 1, { current: true })],
+      nodes,
       next: null,
       shortened: false,
       server: m.server,
+      wanted: wanted(nodes, ref, revision),
     };
+  }
   const cloud: S["VersionLine"] = {
     id: "lab",
     ref: CLOUD_REF,
@@ -227,13 +257,15 @@ function graph(ref: string): S["VersionGraph"] {
     other_device: false,
     head: R.lab3,
     state: m.state,
-    base: R.shared,
+    base: m.state === "unknown" ? null : R.shared,
     synced_at: "2026-12-23T09:00:00Z",
     connection: m.connection,
     answer: m.kept
       ? { id: "0193b7c2-0000-7000-8000-0000000a0001", answer: "keep", at: "2026-12-22T08:00:00Z" }
       : null,
     can: ["compare", "different"],
+    retired: m.state === "retired",
+    exposes: m.exposes,
   };
   const versions = [own, cloud];
   const take: S["VersionNode"]["can"] = ref === CLOUD_REF ? ["own"] : ["take", "merge"];
@@ -243,7 +275,7 @@ function graph(ref: string): S["VersionGraph"] {
       parents: [R.mine2],
       at: "2026-12-23T08:00:00Z",
       only_yours: true,
-      can: m.role !== "reader" && m.server === "ok" && m.connection === "online" ? ["send"] : [],
+      can: sendable() ? ["send"] : [],
     }),
     node(R.lab3, "lab", 3, {
       current: true,
@@ -265,12 +297,12 @@ function graph(ref: string): S["VersionGraph"] {
       only_yours: true,
       can: ["take"],
     }),
-    node(R.shared, "mine", 1, { shared: true, at: "2026-12-10T09:00:00Z", folded: 14, can: ["take"] }),
+    node(R.shared, "mine", 1, { shared: true, at: "2026-12-10T09:00:00Z", can: ["take"] }),
   ];
   if (m.state === "suggested_other" || m.state === "suggested_mine") {
     versions.push({
       id: "branch",
-      ref: null,
+      ref: CLOUD_REF,
       kind: "branch",
       crystal: LAB,
       who: m.state === "suggested_mine" ? ME_PERSON : PETR,
@@ -282,6 +314,8 @@ function graph(ref: string): S["VersionGraph"] {
       connection: m.connection,
       answer: null,
       can: ["compare"],
+      retired: false,
+      exposes: m.exposes,
     });
     const mineProposal = m.state === "suggested_mine";
     nodes.splice(
@@ -296,7 +330,15 @@ function graph(ref: string): S["VersionGraph"] {
       }),
     );
   }
-  return { shown: R.mine3, versions, nodes, next: null, shortened: false, server: m.server };
+  return {
+    shown: R.mine3,
+    versions,
+    nodes,
+    next: null,
+    shortened: false,
+    server: m.server,
+    wanted: wanted(nodes, ref, revision),
+  };
 }
 
 const point = (id: string): S["VersionPoint"] => {
@@ -333,28 +375,46 @@ const CHANGES: S["VersionChange"][] = [
   },
 ];
 
-function mergePreview(): S["VersionMergePreview"] {
+/** The result digest of a merge preview with this many choices: the write takes only it (as the service does). */
+export const resultDigest = (chosen: number) => `sha256:result-${chosen}`;
+
+function chosenOf(body: Record<string, unknown> | null): number {
+  return Array.isArray(body?.choices) ? body.choices.length : 0;
+}
+
+function mergePreview(body: Record<string, unknown> | null = null): S["VersionMergePreview"] {
   const m = versionsMock;
+  // no shared past proven (state unknown): no base, every difference is a place
+  const unproven = m.state === "unknown";
   const places: S["VersionPlace"][] =
-    m.state === "apart_same"
+    m.state === "apart_same" || unproven
       ? Array.from({ length: m.places }, (_, i) => ({
           id: `p${i + 1}`,
           field: "text",
           slot: "ru",
+          name: null,
+          lang: "ru",
           part: 3 + i,
-          base: "Толщина 4 мм.",
+          own_text: true,
+          base: unproven ? null : "Толщина 4 мм.",
           mine: "Толщина 6 мм.",
           other: "Толщина 8 мм.",
           both_allowed: true,
         }))
       : [];
+  const chosen = Math.min(chosenOf(body), places.length);
   return {
-    base: point(R.shared),
+    base: unproven ? null : point(R.shared),
     digest: "sha256:mock",
     heads: { mine: R.mine3, other: R.lab3 },
-    joined: 4,
+    joined: unproven ? 0 : 4,
     places,
-    result: { payload: { kind: "note", text: { ru: "Толщина стекла 6 мм." } }, changes: CHANGES },
+    result: {
+      payload: { kind: "note", text: { ru: "Толщина стекла 6 мм." } },
+      changes: CHANGES,
+      digest: resultDigest(chosen),
+      open: places.length - chosen,
+    },
     status: "needs_review",
     exposes: m.exposes,
   };
@@ -400,6 +460,8 @@ async function record(path: string, request: Request) {
   return body as Record<string, unknown> | null;
 }
 
+export const RUN_CHANGESET = "0193b7c2-0000-7000-8000-0000000c5002";
+/** A run as the service answers it: no changeset before the first batch is written. */
 const runOf = (
   action: S["CrystalVersionsRun"]["action"],
   state: S["CrystalVersionsRun"]["state"],
@@ -411,14 +473,15 @@ const runOf = (
   done,
   skipped: 0,
   total,
-  changeset_id:
-    action === "update" || action === "merge_sets" ? "0193b7c2-0000-7000-8000-0000000c5002" : null,
+  changeset_id: (action === "update" || action === "merge_sets") && done > 0 ? RUN_CHANGESET : null,
   pairing: action === "pair_equal" ? "0193b7c2-0000-7000-8000-0000000c5003" : null,
 });
 
 const BASE = "/api/v1/records/:ref/versions";
 export const handlersVersions = [
-  http.get(BASE, ({ params }) => HttpResponse.json(graph(String(params.ref)))),
+  http.get(BASE, ({ params, request }) =>
+    HttpResponse.json(graph(String(params.ref), new URL(request.url).searchParams.get("revision"))),
+  ),
   http.get(`${BASE}/compare`, ({ request }) => {
     const url = new URL(request.url);
     const from = url.searchParams.get("from") ?? R.mine3;
@@ -427,15 +490,20 @@ export const handlersVersions = [
     return HttpResponse.json({ from: point(from), to: point(to), same, changes: same ? [] : CHANGES });
   }),
   http.post(`${BASE}/merge/preview`, async ({ request }) => {
-    await record("merge/preview", request);
-    return refused("local") ?? HttpResponse.json(mergePreview());
+    const body = await record("merge/preview", request);
+    return refused("local") ?? HttpResponse.json(mergePreview(body));
   }),
   http.post(`${BASE}/merge`, async ({ params, request }) => {
     const body = await record("merge", request);
     const fail = refused("local");
     if (fail) return fail;
     const choices = (body?.choices as unknown[] | undefined) ?? [];
-    if (versionsMock.state === "apart_same" && choices.length < versionsMock.places)
+    // only the text the preview showed is written: its result digest comes back
+    if (body?.digest !== resultDigest(choices.length)) return problem(409, "version_moved");
+    if (
+      (versionsMock.state === "apart_same" || versionsMock.state === "unknown") &&
+      choices.length < versionsMock.places
+    )
       return problem(400, "choice_missing");
     return HttpResponse.json(done(String(params.ref)));
   }),
@@ -456,20 +524,25 @@ export const handlersVersions = [
     await record("own", request);
     return (
       refused("local") ??
-      HttpResponse.json(done(VERSIONED, { created: true, revision: 1, revision_id: rev(31) }))
+      HttpResponse.json(
+        done(VERSIONED, { created: true, revision: 1, revision_id: rev(31), kind_changed: null }),
+      )
     );
   }),
   http.post(`${BASE}/send/preview`, async ({ request }) => {
     await record("send/preview", request);
     const m = versionsMock;
+    // the service's order: no connection, a reader, places both changed (merge first), then the server's features
     const blocked: S["VersionSendPreview"]["blocked"] =
-      m.role === "reader"
-        ? "reader"
-        : m.connection !== "online"
-          ? "offline"
-          : m.server === "old"
-            ? "old_server"
-            : null;
+      m.connection !== "online"
+        ? "offline"
+        : m.role === "reader"
+          ? "reader"
+          : m.state === "apart_same" && m.places > 0
+            ? "places_open"
+            : m.server === "old"
+              ? "old_server"
+              : null;
     return (
       refused("local") ??
       HttpResponse.json({
@@ -487,12 +560,21 @@ export const handlersVersions = [
             url: null,
             retrieved_at: null,
           },
+          {
+            object: "obj:0193b7c2-0000-7000-8000-0000000f0a02",
+            name: "ГОСТ 30698",
+            kind: "page",
+            media_type: "text/html",
+            url: "https://example.org/gost-30698",
+            retrieved_at: "2026-12-20T10:00:00Z",
+          },
         ],
         mentions: [{ label: "Мой черновик", ref: "atm:0193b7c2-5e1a-7d40-9f2e-000000000016" }],
+        mentions_total: 1,
         blocked,
         only_yours: 2,
         parent_proven: true,
-        places: 0,
+        places: m.state === "apart_same" ? m.places : 0,
       } satisfies S["VersionSendPreview"])
     );
   }),
@@ -501,6 +583,7 @@ export const handlersVersions = [
     const fail = refused("send");
     if (fail) return fail;
     if (body?.digest !== "sha256:3f1c") return problem(409, "digest_mismatch");
+    if (versionsMock.state === "apart_same" && versionsMock.places > 0) return problem(409, "places_open");
     return HttpResponse.json(
       done(String(params.ref), {
         revision: null,
@@ -526,24 +609,46 @@ export const handlersVersions = [
     );
   }),
   http.post(`${BASE}/proposals/:id/preview`, async ({ request }) => {
-    await record("proposals/preview", request);
-    return refused("server") ?? HttpResponse.json({ ...mergePreview(), take_whole: CHANGES.slice(0, 1) });
+    const body = await record("proposals/preview", request);
+    return refused("server") ?? HttpResponse.json({ ...mergePreview(body), take_whole: CHANGES.slice(0, 1) });
   }),
   http.post(`${BASE}/proposals/:id`, async ({ params, request }) => {
-    await record("proposals", request);
-    return refused("server") ?? HttpResponse.json(done(String(params.ref), { proposal: String(params.id) }));
+    const body = await record("proposals", request);
+    const fail = refused("server");
+    if (fail) return fail;
+    if (body?.answer === "accept") {
+      const choices = chosenOf(body);
+      if (body.digest !== resultDigest(choices)) return problem(409, "version_moved");
+      if (
+        (versionsMock.state === "apart_same" || versionsMock.state === "unknown") &&
+        choices < versionsMock.places
+      )
+        return problem(400, "choice_missing");
+    }
+    return HttpResponse.json(
+      done(String(params.ref), { proposal: String(params.id), changeset_id: null, answer: null }),
+    );
   }),
   http.post("/api/v1/versions/undo", async ({ request }) => {
-    await record("undo", request);
-    return refused("local") ?? HttpResponse.json({ undone: 1, skipped: 0 });
+    const body = await record("undo", request);
+    const fail = refused("local");
+    if (fail) return fail;
+    const s = versionsMock.summary;
+    if (s.last?.changeset_id && body?.changeset === s.last.changeset_id) s.last = null;
+    return HttpResponse.json({ undone: 1, skipped: 0 });
   }),
   http.get("/api/v1/crystals/:id/versions", ({ params }) => {
     if (params.id !== LAB.id) return problem(404, "crystal_not_found");
     const s = versionsMock.summary;
-    if (s.running) s.done = Math.min(s.done + 10, s.counts.newer);
+    const run = s.last;
+    if (s.running && run) {
+      s.done = Math.min(s.done + 10, run.total);
+      s.last = runOf(run.action, s.done < run.total ? "running" : "done", s.done, run.total);
+      if (s.done >= run.total) s.running = null;
+    }
     return HttpResponse.json({
       crystal: LAB,
-      running: s.running && s.done < s.counts.newer ? s.running : null,
+      running: s.running,
       done: s.done,
       total: s.total,
       shared: s.shared,
@@ -551,7 +656,8 @@ export const handlersVersions = [
       stamp: "stamp-1",
       synced_at: "2026-12-23T09:00:00Z",
       later: s.later,
-      last: null,
+      last: s.last,
+      exposes: versionsMock.exposes,
     } satisfies S["CrystalVersions"]);
   }),
   http.post("/api/v1/crystals/:id/versions", async ({ request }) => {
@@ -565,15 +671,22 @@ export const handlersVersions = [
       return HttpResponse.json(runOf("later", "done", 0, 0));
     }
     if (action === "stop") {
+      const run = s.last;
       s.running = null;
-      return HttpResponse.json(runOf("stop", "stopped", s.done, s.counts.newer));
+      if (run?.state === "running") s.last = runOf(run.action, "stopped", s.done, run.total);
+      return HttpResponse.json({
+        ...runOf(run?.action ?? "stop", "stopped", s.done, run?.total ?? 0),
+        action: "stop",
+      });
     }
     if (body.stamp !== "stamp-1") return problem(409, "stamp_stale");
     if (action === "pair_equal")
       return HttpResponse.json(runOf("pair_equal", "done", s.counts.equal, s.counts.equal));
     s.running = action as "update" | "merge_sets";
     s.done = 0;
+    // the total is fixed at the click
     const total = action === "update" ? s.counts.newer : s.counts.sets_only;
-    return HttpResponse.json(runOf(action, "running", 0, total), { status: 202 });
+    s.last = runOf(action, "running", 0, total);
+    return HttpResponse.json(s.last, { status: 202 });
   }),
 ];

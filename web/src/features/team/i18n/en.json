@@ -71,35 +71,34 @@
       "confirm_few": "All members will see {{count}} records in “{{crystal}}”.",
       "confirm_many": "All members will see {{count}} records in “{{crystal}}”.",
       "confirm_other": "All members will see {{count}} records in “{{crystal}}”.",
-      "final": "You cannot take it back, only make a personal copy.",
+      "final": "You cannot take it back.",
       "do": "Publish",
       "done_one": "{{count}} record published. It goes with the next exchange.",
       "done_few": "{{count}} records published. They go with the next exchange.",
       "done_many": "{{count}} records published. They go with the next exchange.",
-      "done_other": "{{count}} records published. They go with the next exchange."
-    },
-    "divergence": {
-      "title": "Divergence",
-      "intro": "Changed here and on the server. The text you reject stays in history.",
-      "current": "Now on the server",
-      "other": "The other edit",
-      "by": "{{who}}, {{when}}",
-      "keep": "Keep the current one",
-      "take": "Take the other one",
-      "merge": "Write a merged text",
-      "merged": "Merged text",
-      "save": "Save the merged text",
-      "done_keep": "The current text is kept.",
-      "done_take": "The other text is taken.",
-      "done_merge": "The merged text is saved.",
-      "gone": "The divergence is resolved already.",
-      "field": {
-        "label": "Title",
-        "summary_plain": "Summary",
-        "body": "Text",
-        "description": "Description"
-      },
-      "others": "Other differences ({{fields}}) stay as in the current version."
+      "done_other": "{{count}} records published. They go with the next exchange.",
+      "out": {
+        "title": "What leaves",
+        "text": "The text as it leaves",
+        "removed": "Stay with you: {{fields}}",
+        "new_tags": "Tags new to the crystal: {{tags}}",
+        "files": "Files that leave:",
+        "links": "Links that leave:",
+        "mentions": "Personal records do not leave: {{names}}.",
+        "mentions_more_one": "And {{count}} more.",
+        "mentions_more_other": "And {{count}} more.",
+        "moved": "The record changed after you looked. Look again.",
+        "refused": {
+          "private_record": "A personal record is not published.",
+          "person_record": "A record about a person is not published.",
+          "private_mark": "The record is marked personal.",
+          "personal_reference": "It refers to a personal record that does not leave.",
+          "no_record": "The record is gone."
+        },
+        "mentions_more_few": "And {{count}} more.",
+        "mentions_more_many": "And {{count}} more.",
+        "origin": "where the record came from on import"
+      }
     },
     "section": {
       "members": "Members",
