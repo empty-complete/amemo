@@ -275,6 +275,10 @@ def run_setup(ctx, args) -> int:
                                          "path": str(plugin.path), "warnings": plugin.warnings})
                 continue
             report = install.install(name, ctx.env)
+            if name == "claude-code":             # the wizard again: Claude Code is chosen, «Отключить» no longer holds
+                from ...agents import connections
+
+                connections.keep_off(ctx.env, ctx.settings.state, False)
         except (install.InstallError, install.AgentCommandError) as e:
             raise CliError(f"amemo install {name}: {e}", exit=ENV, code="install_failed") from None
         result["agents"].append({"agent": name, "changed": bool(report.changes or report.commands),

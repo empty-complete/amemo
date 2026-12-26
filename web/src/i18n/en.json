@@ -1742,7 +1742,9 @@
       "path_not_found": "No such file.",
       "path_not_document": "Not a document.",
       "path_in_amemo": "This is an amemo folder.",
-      "not_readable": "The file cannot be read."
+      "not_readable": "The file cannot be read.",
+      "job_running": "This job is running already.",
+      "folder_too_large": "Too many files in the folder."
     }
   },
   "roles": {
