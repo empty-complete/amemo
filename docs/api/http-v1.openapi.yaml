@@ -240,7 +240,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /references/list:
     post:
-      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
+      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
       operationId: makeReferenceList
       tags: [references]
       requestBody:
@@ -254,14 +254,27 @@ paths:
                 folder: { type: string, description: "A folder: its records and those of the folders below" }
                 tag: { type: string, description: "A tag: the records that carry it" }
                 keys: { type: array, items: { type: string }, maxItems: 5000, description: "Labels of cards (citation keys)" }
+                text: { type: string, maxLength: 2000000, description: "«Из текста»: the text of an article; its labels [@key] and \\cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing" }
+                latin: { type: boolean, default: false, description: "«Латиницей»: a CSL style prints a Cyrillic card from bib_en, else transliterated (BGN/PCGN, the line marked translit), with (In Russ.)" }
                 style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
                 order: { type: string, enum: [cited, alpha], default: cited, description: "As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it" }
                 language: { type: string, enum: [en, ru], default: en, description: "The words of a CSL style without its own language; GOST takes the language of each card" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceList" } } } }
+        "202": { description: "A long list: a job with a count", content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceListStarted" } } } }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/list/{id}:
+    get:
+      summary: "The count of a long list job and, once it is done, the list itself; failed carries the refusal code (style_broken). Off on a team server"
+      operationId: referenceListJob
+      tags: [references]
+      parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceListJob" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
         default: { $ref: "#/components/responses/Problem" }
   /references/styles:
     get:
@@ -11101,18 +11114,34 @@ components:
         text: { type: string, description: "The line as plain text, without marks" }
         html: { type: string, description: "The line with <i>, <b> and links" }
         latex: { type: string, description: "The line for LaTeX, escaped" }
-        marks: { type: array, items: { type: string, enum: [no_year, draft] }, description: "Shown in the window, never in the copied text" }
+        marks: { type: array, items: { type: string, enum: [no_year, draft, translit] }, description: "Shown in the window, never in the copied text; translit — transliterated by the machine" }
     ReferenceList:
       type: object
-      required: [style, sorts, order, language, lines, text, html]
+      required: [style, sorts, cyrillic, order, language, lines, text, html, latex, missing]
       properties:
         style: { type: string }
+        cyrillic: { type: boolean, description: "A card is not in Latin script: the window offers «Латиницей» for a CSL style" }
+        latex: { type: string, description: "«Для LaTeX»: a thebibliography block, one \\bibitem{label} a card, no number of the style" }
+        missing: { type: array, items: { type: string }, description: "Labels of the text that no card has (or two cards have)" }
         sorts: { type: boolean, description: "The style sorts itself: the window offers no order" }
         order: { type: string, enum: [cited, alpha] }
         language: { type: string, enum: [en, ru] }
         lines: { type: array, items: { $ref: "#/components/schemas/ReferenceLine" } }
         text: { type: string, description: "The lines joined by line breaks" }
         html: { type: string, description: "The lines as paragraphs" }
+    ReferenceListStarted:
+      type: object
+      required: [job, missing]
+      properties:
+        job: { $ref: "#/components/schemas/DocJob" }
+        missing: { type: array, items: { type: string } }
+    ReferenceListJob:
+      type: object
+      required: [job]
+      properties:
+        job: { $ref: "#/components/schemas/DocJob" }
+        list: { $ref: "#/components/schemas/ReferenceList" }
+        failed: { type: string, description: "The refusal code of a failed job" }
     ReferenceStyle:
       type: object
       required: [id, origin, name, name_en, sorts, own_locale]
