@@ -708,3 +708,32 @@ test("«Перейти» by key: one press, no code, the service takes the check
   expect(await screen.findByRole("dialog")).toBeInTheDocument();
   expect(screen.getByDisplayValue("https://new.example.org")).toBeInTheDocument();
 });
+
+test("«Перейти»: any refusal of the new server opens the code window with its reason, no connection only a line", async () => {
+  const user = userEvent.setup();
+  let answer = { status: 400, code: "proof_invalid" };
+  server.use(
+    http.post(`/api/v1/crystals/${TEAM}/remote/key`, () =>
+      HttpResponse.json(
+        { type: "about:blank", title: answer.code, status: answer.status, code: answer.code },
+        { status: answer.status, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  connectTeam({ moved: { url: "https://new.example.org", host: "new.example.org", n: 1, from: "server" } });
+  for (const refused of [
+    { status: 400, code: "proof_invalid" },
+    { status: 409, code: "restored" },
+    { status: 503, code: "unreachable" },
+  ]) {
+    answer = refused;
+    const { unmount } = await renderWithApp(<CrystalsSection />);
+    await user.click(within(await teamRow()).getByRole("button", { name: "Перейти" }));
+    expect(await within(await teamRow()).findByRole("alert", { hidden: true })).toBeInTheDocument();
+    if (refused.status < 500) {
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expect(screen.getByDisplayValue("https://new.example.org")).toBeInTheDocument();
+    } else expect(screen.queryByRole("dialog")).toBeNull();
+    unmount();
+  }
+});

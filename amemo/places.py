@@ -179,6 +179,10 @@ def form(path: str | os.PathLike, *, side: str | None = None, distro: str | None
         return _win(text)
     if where not in HOSTS:
         raise ValueError(f"side {where!r}: one of {', '.join(HOSTS)}")
+    if where == "wsl" and _DRIVE.fullmatch(text.replace("\\", "/")):
+        # C:\… of a list or a paste made on Windows: the place of the disk, opened here as /mnt/c/… (read-9
+        # files-import-3); a share (\\server\…) stays refused on this side
+        return _win(text)
     if not text.startswith("/"):
         raise ValueError(f"{text}: an absolute path is required")
     text = posixpath.normpath(text)
@@ -194,6 +198,42 @@ def form(path: str | os.PathLike, *, side: str | None = None, distro: str | None
         value = f"{name}:{text}"
         return Form("wsl", value, value)
     return Form("posix", text, text)
+
+
+_DRIVE_REMOTE = 4                   # GetDriveTypeW: a drive letter mapped to a share of another machine
+
+
+def _mapped(letter: str, side: str) -> bool:
+    """The drive letter is mapped to a share: asked of this computer only (the mapping, the table of mounts)."""
+    if side == "win":
+        try:
+            import ctypes
+            return getattr(ctypes, "windll").kernel32.GetDriveTypeW(f"{letter}:\\") == _DRIVE_REMOTE
+        except (AttributeError, OSError):
+            return False
+    if side == "wsl":
+        try:
+            with open("/proc/self/mounts", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    parts = line.split()
+                    if len(parts) >= 3 and parts[1] == f"/mnt/{letter.lower()}":
+                        source = parts[0].replace("\\134", "\\")
+                        return source.startswith(("\\\\", "//")) or parts[2] in ("cifs", "smb3", "nfs", "nfs4")
+        except OSError:
+            return False
+    return False
+
+
+def network(where: Form, *, side: str | None = None) -> bool:
+    """The place lies on another machine: a share (\\\\server\\share, //server/share, file://server/…) or a drive
+    letter mapped to one. amemo opens such a path by itself never, only after the person points to it (literature
+    9.4): a path named by a list is not even looked at (read-9 files-import-1). Nothing is asked over the network."""
+    if where.host != "win":
+        return False
+    if where.value.startswith("//"):
+        return True
+    drive = _DRIVE.fullmatch(where.value)
+    return drive is not None and _mapped(drive.group(1), side or this_side())
 
 
 def path_of(host: str, value: str, *, side: str | None = None, distro: str | None = None) -> str | None:

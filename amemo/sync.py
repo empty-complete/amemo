@@ -816,12 +816,15 @@ class _Apply:
             # file sent without bytes shows an honest state and is not asked for
             if d["kind"] == "file" and v.get("digest") and ("stored" in v or "pages" in v):
                 # taken_at (lit-31): the server held the bytes and holds them no more — the author took the file
-                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»)
+                # back. A copy here stays: only the person's own «Убрать» removes it («Автор забрал файл: N»). The
+                # old tick goes too: the next edit of a record citing it does not send the file again (read-9
+                # files-import-2); only a new tick does
                 taken = self.conn.execute(
                     "INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, %s, %s, %s) "
                     "ON CONFLICT (remote, digest) DO UPDATE SET pages = coalesce(EXCLUDED.pages, cloud_file.pages), "
                     "stored = coalesce(EXCLUDED.stored, cloud_file.stored), taken_at = CASE WHEN EXCLUDED.stored IS "
-                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END "
+                    "FALSE AND cloud_file.stored IS TRUE THEN now() ELSE cloud_file.taken_at END, send = CASE WHEN "
+                    "EXCLUDED.stored IS FALSE AND cloud_file.stored IS TRUE THEN false ELSE cloud_file.send END "
                     "RETURNING stored IS FALSE",
                     (self.remote.id, v["digest"], v.get("pages"), v.get("stored"))).fetchone()
                 if taken and taken[0]:
@@ -2363,6 +2366,7 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                         (remote.id,)).fetchall()
     sent = accepted = rejected = 0
     met = 0                                     # units answered card_exists that wait again with the pair (lit-32)
+    later = 0                                   # those whose card there is not in the copy yet: after the next pull
     # записи отклонённых единиц, которые больше нигде не ждут отправки: единица, что на них ссылается, не уходит
     blocked = {r[0] for r in conn.execute(
         "SELECT DISTINCT r FROM sync_outbox o, unnest(o.records) r WHERE o.remote = %(id)s AND o.state = 'rejected' "
@@ -2504,6 +2508,11 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     _retry_after_answer(conn, remote)
                 elif (how := _card_exists(conn, remote, unit_id, recs, revs, links, got.get("report"))) == "met":
                     met += 1                   # one work from two computers: not a refusal (lit-32)
+                elif how == "waits":
+                    # the card there comes with the pull of this exchange; what cites the card written here waits
+                    # with it: alone it would be refused for a record the server does not know
+                    later += 1
+                    blocked |= set(recs)
                 elif how == "refused":
                     rejected += 1              # a card written in the cloud crystal itself (export-lists-2)
                 else:
@@ -2514,21 +2523,21 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     blocked |= _split_refused(conn, remote, unit_id, body, recs, revs, links, report)
                     _retry_after_answer(conn, remote)
     if met and again:
-        # the unit goes once more at once, without its own copy of the card; a second card_exists waits for the
-        # next exchange (literature 10.8)
+        # the unit goes once more at once, without its own copy of the card (literature 10.8)
         more = push(conn, name, transport, store=store, state=state, again=False)
         sent, accepted, rejected = sent + more["sent"], accepted + more["accepted"], rejected + more["rejected"]
-    return {"sent": sent, "accepted": accepted, "rejected": rejected}
+        later = more.get("later", 0)
+    return {"sent": sent, "accepted": accepted, "rejected": rejected, **({"later": later} if later else {})}
 
 
 def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> str | None:
     """lit-32 (литература 10.8): сервер ответил card_exists — у работы уже есть карточка в кристалле. Не отказ: своя
     неушедшая копия карточки уходит из кристалла (весь её текст есть в своей карточке), своя карточка встаёт в пару
     с названной, и единица ждёт снова новой единицей (у прежнего id на сервере есть отказ) без копии: ссылки на
-    карточку уходят с id облачной (sync_ids.held). Названной карточки здесь ещё нет — единица ждёт следующего обмена
-    целиком. Своей карточки дома нет (карточка написана прямо в кристалл), а названная уже здесь — единица отказана
-    с id названной карточки: иначе она ходила бы по кругу (export-lists-2). Вернуть "met" или "refused", когда
-    ответ — card_exists, иначе None."""
+    карточку уходят с id облачной (sync_ids.held). Названной карточки здесь ещё нет — единица целиком ждёт получения
+    ("waits"). Своей карточки дома нет (карточка написана прямо в кристалл), а названная уже здесь — единица отказана
+    с id названной карточки: иначе она ходила бы по кругу (export-lists-2). Вернуть "met", "waits" или "refused",
+    когда ответ — card_exists, иначе None."""
     from . import card_sync
     from .sync_ids import Ids
     issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict) and i.get("code") == "card_exists"]
@@ -2562,7 +2571,7 @@ def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> st
         waits = None
     else:
         waits = _local_report("card_exists", "not sent yet: the cloud crystal already holds a card of this work; "
-                                             "it comes with the next exchange")
+                                             "it comes with the exchange")
     row = conn.execute("DELETE FROM sync_outbox WHERE id = %s RETURNING changeset, agent, witnesses",
                        (unit_id,)).fetchone()
     if recs or links or row[2]:
@@ -2570,7 +2579,7 @@ def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> st
                      "state, reason, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'unsent', %s, "
                      "clock_timestamp())", (uuid7(), remote.id, row[0], row[1], recs, revs, list(links), row[2],
                                             Jsonb(waits) if waits else None))
-    return "met"
+    return "waits" if waits else "met"
 
 
 def _signed_here(conn, ids, unit_id, revs, body: dict, got: dict) -> None:
@@ -2688,6 +2697,14 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         if e.state in STOPPED or (e.state == "offline" and e.sent is False):
             raise
     pulled = pull(conn, name, transport, store=store, state=state)
+    if pushed.pop("later", 0) and failed is None:
+        # the card the server named came with this pull: the records waiting for it leave now, not an exchange later
+        try:
+            more = push(conn, name, transport, store=store, state=state)
+            more.pop("later", None)
+            pushed = {**pushed, **{k: pushed.get(k, 0) + v for k, v in more.items()}}
+        except SyncError as e:
+            failed = e
     refresh_news(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
@@ -3907,8 +3924,10 @@ def take_back(conn: psycopg.Connection, name: str, digest: str, *, store=None,
     transport = transport or transport_for(conn, name)
     answer = _call(transport, "DELETE", f"/api/v1/sync/objects/{digest}")
     with conn.transaction():
-        conn.execute("INSERT INTO cloud_file (remote, digest, stored) VALUES (%s, %s, false) ON CONFLICT (remote, "
-                     "digest) DO UPDATE SET stored = false", (remote.id, digest))
+        # the tick goes with the bytes: an edit of a record citing the file does not send it again, a new tick
+        # does (read-9 files-import-2)
+        conn.execute("INSERT INTO cloud_file (remote, digest, stored, send) VALUES (%s, %s, false, false) ON CONFLICT "
+                     "(remote, digest) DO UPDATE SET stored = false, send = false", (remote.id, digest))
     try:                                           # the others learn it by the journal; here at once
         pull(conn, name, transport, store=store)
     except SyncError:

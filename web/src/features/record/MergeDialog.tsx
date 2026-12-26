@@ -105,8 +105,8 @@ export function MergeDialog({
   onClose: () => void;
   onMerged?: (r: MergeResult) => void;
   /** «Другая редакция» (literature 5.9): only the values that differ are chosen, the older card stays, and the
-   * choices go with the edition request instead of a merge. */
-  edition?: (choices: Record<string, "survivor" | "retired">) => Promise<void>;
+   * choices go with the edition request instead of a merge, with the card shown as staying (read-9 live-screens-2). */
+  edition?: (choices: Record<string, "survivor" | "retired">, survivor: string) => Promise<void>;
 }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
@@ -147,7 +147,7 @@ export function MergeDialog({
       setBusy(true);
       setError(null);
       try {
-        await edition(choices);
+        await edition(choices, survivor);
         onClose();
       } catch (e) {
         setError(errorText(e, t("region.offline")));

@@ -2838,9 +2838,11 @@ def merge_undo_record(conn: psycopg.Connection, ref, *, agent: str, store=None) 
 
 
 def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: str, store=None,
-                  choices=None) -> dict:
+                  choices=None, survivor=None) -> dict:
     """«Другая редакция» (литература 5.9, lit-21): две карточки одной работы с разным текстом файлов — по записи-
-    редакции на файл под старшей карточкой; младшая объединяется со старшей. Только человек, свой кристалл."""
+    редакции на файл под старшей карточкой; младшая объединяется со старшей. Только человек, свой кристалл.
+    survivor — карточка, которая остаётся, как её показало окно выбора: choices названы по ней (read-9
+    live-screens-2: окно и сервер упорядочивали пару по-разному); без него — старшая по created_at."""
     from . import card_pairs
     _merge_person(agent, "makes editions of one work")
     x = records.resolve(conn, _atm(_str(a, "a")))[1]
@@ -2850,6 +2852,11 @@ def card_editions(conn: psycopg.Connection, *, a, b, review_item=None, agent: st
         raise Conflict("a connected team crystal decides its pairs on the team server", code="team_remote")
     older, newer = (r[0] for r in conn.execute(
         "SELECT id FROM atom WHERE id = ANY(%s::uuid[]) ORDER BY created_at, id", ([str(x), str(y)],)))
+    if survivor is not None:
+        kept = records.resolve(conn, _atm(_str(survivor, "survivor")))[1]
+        if str(kept) not in (str(x), str(y)):
+            raise BadRequest(f"survivor {survivor!r}: one of the two cards is required")
+        older, newer = (x, y) if str(kept) == str(x) else (y, x)
     try:
         if choices is not None and (not isinstance(choices, dict) or not all(
                 isinstance(k, str) and v in ("survivor", "retired") for k, v in choices.items())):

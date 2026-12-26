@@ -64,6 +64,9 @@ class Proposal:
     # a shared text (spec «Сейчас», «Запись общего текста»): {room, version, with, more} for atom_revision.together;
     # set only by the team server from its own room (http_live.save), never read from a request
     together: dict | None = None
+    # the basis comes from the current revision, not from the program (_card_patches: a card made of a record of the
+    # person keeps «author»); set only there, never read from a request
+    basis_kept: bool = False
 
 
 PROPOSALS_MAX = 20            # ждущих версий одного участника у одной записи (на всех его устройствах)
@@ -212,7 +215,7 @@ def _card_patches(conn, proposals: Sequence[Proposal], owned: list, *, pin: bool
                         name = cards.label(body["bib"], body.get("bib_en"), cards.own_file(conn, body))
                         if name:
                             body["label"] = name
-                    out.append(replace(p, payload=body))
+                    out.append(replace(p, payload=body, basis_kept=was.get("basis") not in (None, "")))
                     continue
         if old is None and not isinstance(payload.get("bib"), dict):
             out.append(p)
@@ -241,6 +244,7 @@ def _card_patches(conn, proposals: Sequence[Proposal], owned: list, *, pin: bool
                 else:
                     rest[key] = value
             body = {**before, **rest, "bib": bib}
+            p = replace(p, basis_kept=before.get("basis") not in (None, ""))
             # the body is built from this revision: a newer one (the person's save meanwhile) refuses as stale
             # (programs-4); not where a stale edit diverges instead (on_stale other than reject)
             if pin and p.base_revision is None:

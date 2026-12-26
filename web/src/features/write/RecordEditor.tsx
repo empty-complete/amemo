@@ -532,151 +532,157 @@ export function RecordEditor(p: RecordEditorProps) {
         const cross = crossRef(issues?.other ?? []);
         return cross ? <PublishOffer recordRef={cross} /> : null;
       })()}
-      {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
-      <textarea
-        className="title title--edit"
-        rows={1}
-        // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
-        readOnly={cardTitled(p.base)}
-        aria-label={t("edit.title")}
-        placeholder={t("edit.title_ph")}
-        title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
-        value={d.label}
-        aria-invalid={issues?.label ? true : undefined}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
-            e.preventDefault();
-            editor.current?.focus();
-          }
-        }}
-        onChange={(e) => change({ ...d, label: e.target.value.replace(/\n+/g, " ") })}
-      />
-      {issues?.label && (
-        <p className="fielderr" role="alert">
-          {issues.label}
-        </p>
-      )}
-      {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
-      <div className="editor__kind">
-        <span className="muted">{t("record.p_kind")}</span>
-        <KindPicker
-          crystal={p.crystal}
-          value={d.kind}
-          onConfigure={p.onConfigure}
-          kinds={p.recordId ? undefined : allowed}
-          onChange={(nt: Template) => {
-            if (!p.recordId && p.onKind?.(nt.code, d)) return;
-            // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
-            const keep = Object.fromEntries(
-              Object.entries(d.values).filter(([k]) => nt.form.some((f) => f.key === k)),
-            );
-            change({ ...d, kind: nt.code, values: keep });
+      {/* while a shared text is saved nothing can be typed that the frozen version does not hold: the save would
+          close the room and drop the draft with it (read-9 live-screens-3); «Отмена» stays */}
+      <div className="editor__fields" inert={(busy && !!sharedText) || undefined}>
+        {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
+        <textarea
+          className="title title--edit"
+          rows={1}
+          // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
+          readOnly={cardTitled(p.base)}
+          aria-label={t("edit.title")}
+          placeholder={t("edit.title_ph")}
+          title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
+          value={d.label}
+          aria-invalid={issues?.label ? true : undefined}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              editor.current?.focus();
+            }
           }}
+          onChange={(e) => change({ ...d, label: e.target.value.replace(/\n+/g, " ") })}
         />
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-pressed={source}
-          onPress={() => (source ? fromSource() : toSource())}
-        >
-          <Icon name="code" />
-          {t("record.mode_source")}
-        </Button>
-      </div>
-
-      {source ? (
-        <>
-          {sourceErr && (
-            <p className="fielderr" role="alert">
-              {sourceErr}
-            </p>
-          )}
-          <Suspense fallback={<RegionState state="loading" />}>
-            <BodyEditor
-              value={sourceText}
-              onChange={setSourceText}
-              label={t("record.source_view")}
-              placeholder=""
-              suggest={suggest}
-              onSubmit={save}
-            />
-          </Suspense>
-        </>
-      ) : (
-        <>
-          <PropertyEditor
-            template={tpl}
-            draft={d}
-            labels={labels}
-            issues={issues?.fields ?? {}}
-            onChange={change}
+        {issues?.label && (
+          <p className="fielderr" role="alert">
+            {issues.label}
+          </p>
+        )}
+        {!p.recordId && <SameNameHint kind={d.kind} label={d.label} crystal={p.writeTo ?? writeId} />}
+        <div className="editor__kind">
+          <span className="muted">{t("record.p_kind")}</span>
+          <KindPicker
             crystal={p.crystal}
+            value={d.kind}
+            onConfigure={p.onConfigure}
+            kinds={p.recordId ? undefined : allowed}
+            onChange={(nt: Template) => {
+              if (!p.recordId && p.onKind?.(nt.code, d)) return;
+              // общие ключи формы переезжают в новый вид, остальное остаётся в черновике
+              const keep = Object.fromEntries(
+                Object.entries(d.values).filter(([k]) => nt.form.some((f) => f.key === k)),
+              );
+              change({ ...d, kind: nt.code, values: keep });
+            }}
           />
-          {tpl?.body === "none" ? (
-            <p className="muted">{t("edit.no_body")}</p>
-          ) : (
-            <div className="bodyedit">
-              <Suspense fallback={<RegionState state="loading" />}>
-                {p.together && <TogetherBar together={p.together} />}
-                {sharedNote && <p className="muted">{sharedNote}</p>}
-                <BodyEditor
-                  key={sharedText ? `shared-${sharedText.doc.clientID}` : "plain"}
-                  shared={shared}
-                  ref={editor}
-                  value={d.body}
-                  onSelection={p.onBodySelection}
-                  onChange={(v) => change({ ...d, body: v })}
-                  label={t("edit.body")}
-                  placeholder={
-                    tpl?.body === "required" ? t("edit.body_required") : t("edit.body_ph", { kind: markName })
-                  }
-                  suggest={suggest}
-                  onSubmit={save}
-                  onMenu={setMenu}
-                  live
-                />
-              </Suspense>
-              <FormatMenu
-                at={menu}
-                hasSelection={!!menu && !!editor.current?.selection()}
-                onClose={() => setMenu(null)}
-                onPick={(k) => {
-                  setMenu(null);
-                  if (k === "cut") {
-                    setCutFailed(false);
-                    void editor.current?.cut(() => setCutFailed(true));
-                    requestAnimationFrame(() => editor.current?.focus());
-                    return;
-                  }
-                  // после закрытия меню: фокус и выделение возвращаются в текст
-                  requestAnimationFrame(() => editor.current && void runMenu(k, editor.current));
-                }}
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-pressed={source}
+            onPress={() => (source ? fromSource() : toSource())}
+          >
+            <Icon name="code" />
+            {t("record.mode_source")}
+          </Button>
+        </div>
+
+        {source ? (
+          <>
+            {sourceErr && (
+              <p className="fielderr" role="alert">
+                {sourceErr}
+              </p>
+            )}
+            <Suspense fallback={<RegionState state="loading" />}>
+              <BodyEditor
+                value={sourceText}
+                onChange={setSourceText}
+                label={t("record.source_view")}
+                placeholder=""
+                suggest={suggest}
+                onSubmit={save}
               />
-              {cutFailed && (
-                <p className="fielderr" role="alert">
-                  {t("record.copy_failed")}
-                </p>
-              )}
-              {issues?.body && (
-                <p className="fielderr" role="alert">
-                  {issues.body}
-                </p>
-              )}
-            </div>
-          )}
-          <SourcesEditor
-            sources={d.sources}
-            issues={issues?.sources ?? {}}
-            onChange={(s) => change({ ...d, sources: s })}
-            onAdd={() => setPicking(true)}
-          />
-          <SourcePicker
-            open={picking}
-            onClose={() => setPicking(false)}
-            onPick={(s) => change({ ...d, sources: [...d.sources, s] })}
-          />
-        </>
-      )}
+            </Suspense>
+          </>
+        ) : (
+          <>
+            <PropertyEditor
+              template={tpl}
+              draft={d}
+              labels={labels}
+              issues={issues?.fields ?? {}}
+              onChange={change}
+              crystal={p.crystal}
+            />
+            {tpl?.body === "none" ? (
+              <p className="muted">{t("edit.no_body")}</p>
+            ) : (
+              <div className="bodyedit">
+                <Suspense fallback={<RegionState state="loading" />}>
+                  {p.together && <TogetherBar together={p.together} />}
+                  {sharedNote && <p className="muted">{sharedNote}</p>}
+                  <BodyEditor
+                    key={sharedText ? `shared-${sharedText.doc.clientID}` : "plain"}
+                    shared={shared}
+                    ref={editor}
+                    value={d.body}
+                    onSelection={p.onBodySelection}
+                    onChange={(v) => change({ ...d, body: v })}
+                    label={t("edit.body")}
+                    placeholder={
+                      tpl?.body === "required"
+                        ? t("edit.body_required")
+                        : t("edit.body_ph", { kind: markName })
+                    }
+                    suggest={suggest}
+                    onSubmit={save}
+                    onMenu={setMenu}
+                    live
+                  />
+                </Suspense>
+                <FormatMenu
+                  at={menu}
+                  hasSelection={!!menu && !!editor.current?.selection()}
+                  onClose={() => setMenu(null)}
+                  onPick={(k) => {
+                    setMenu(null);
+                    if (k === "cut") {
+                      setCutFailed(false);
+                      void editor.current?.cut(() => setCutFailed(true));
+                      requestAnimationFrame(() => editor.current?.focus());
+                      return;
+                    }
+                    // после закрытия меню: фокус и выделение возвращаются в текст
+                    requestAnimationFrame(() => editor.current && void runMenu(k, editor.current));
+                  }}
+                />
+                {cutFailed && (
+                  <p className="fielderr" role="alert">
+                    {t("record.copy_failed")}
+                  </p>
+                )}
+                {issues?.body && (
+                  <p className="fielderr" role="alert">
+                    {issues.body}
+                  </p>
+                )}
+              </div>
+            )}
+            <SourcesEditor
+              sources={d.sources}
+              issues={issues?.sources ?? {}}
+              onChange={(s) => change({ ...d, sources: s })}
+              onAdd={() => setPicking(true)}
+            />
+            <SourcePicker
+              open={picking}
+              onClose={() => setPicking(false)}
+              onPick={(s) => change({ ...d, sources: [...d.sources, s] })}
+            />
+          </>
+        )}
+      </div>
 
       <div className="editor__foot">
         <Button className="pillbtn" onPress={save} isDisabled={busy}>

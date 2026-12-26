@@ -19425,6 +19425,8 @@ export interface operations {
                     choices?: {
                         [key: string]: "survivor" | "retired";
                     };
+                    /** @description With answer edition: the card that stays, as the window of choices showed it (survivor in choices names its values); without it the card written here first stays */
+                    survivor?: string;
                 };
             };
         };

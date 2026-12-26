@@ -411,7 +411,7 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             totals["known"] += 1
             if not lone and seen is not None and isinstance(item.get("version"), int) and item["version"] > seen:
                 plan["changed"] = True
-            elif not lone and sent and (fields := _since_sent(conn, atom, data)):
+            elif not lone and sent and (fields := _since_sent(conn, library, key, data)):
                 # changed in Zotero before the first reading after «Отправить» (cards-programs-5)
                 plan.update(changed=True, fields=fields)
             plans.append(plan)
@@ -489,11 +489,17 @@ def _card_and_version(conn, library: str, item_key: str) -> tuple[uuid.UUID | No
     return records.follow(conn, row[0]), row[1], False
 
 
-def _since_sent(conn, atom: uuid.UUID, data: dict) -> dict:
+def _since_sent(conn, library: str, item_key: str, data: dict) -> dict:
     """Fields of a sent item that differ from what amemo sent (the card's bib through zmap.item and back): only these
     reach the card, so what the round trip loses (a type outside the table, a field Zotero has no place for) never
-    touches it (cards-programs-5)."""
-    row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()
+    touches it (cards-programs-5). What was sent is the revision of the sent card current when it was asked, not the
+    card now: a field removed or changed in amemo after sending is no change in Zotero (keys-cards-1)."""
+    row = conn.execute(
+        "SELECT r.payload FROM zotero_sent s CROSS JOIN LATERAL (SELECT payload FROM atom_revision "
+        "WHERE atom_id = s.atom_id AND review_state IN ('none', 'accepted') ORDER BY recorded_at <= s.asked_at DESC, "
+        "CASE WHEN recorded_at <= s.asked_at THEN -n ELSE n END LIMIT 1) r "
+        "WHERE s.library = %s AND s.item_key = %s AND s.sent_at IS NOT NULL ORDER BY s.sent_at LIMIT 1",
+        (library, item_key)).fetchone()
     if row is None or not isinstance(row[0], dict) or not isinstance(row[0].get("bib"), dict):
         return {}
     sent = zmap.bib(zmap.item(row[0]["bib"]))

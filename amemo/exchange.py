@@ -550,11 +550,23 @@ def undo(conn, import_id, *, agent: str) -> dict:
 # --- файлы, названные в списке (8.2): места, а не копии; читаются только по «Привязать файлы» ---
 
 
+def _remote(path: str) -> bool:
+    """Путь списка ведёт на другую машину (\\\\сервер\\…, //сервер/…, подключённый диск): amemo сам его не открывает
+    и не смотрит, есть ли он (9.4, read-9 files-import-1)."""
+    try:
+        return places.network(places.form(path.strip()))
+    except (ValueError, places.NoDistro):
+        return False
+
+
 def _local(path: str) -> Path | None:
-    """Путь списка, как его открывает этот процесс (C:\\… в WSL — /mnt/c/…), или None. Ничего не открывает."""
+    """Путь списка, как его открывает этот процесс (C:\\… в WSL — /mnt/c/…), или None; сетевой путь — None. Ничего
+    не открывает."""
     try:
         where = places.form(path.strip())
     except (ValueError, places.NoDistro):
+        return None
+    if places.network(where):
         return None
     local = places.path_of(where.host, where.value)
     return Path(local) if local else None
@@ -625,6 +637,9 @@ def link_files(conn, store, import_id, *, agent: str, forbidden: tuple = ()) -> 
     for atom, paths in _import_cards(conn, import_id):
         for path in paths:
             count += 1
+            if _remote(path):                       # a network path waits for «Указать» (9.4): not even looked at
+                missing += 1
+                continue
             try:
                 file = places.allowed(path, forbidden=forbidden)
                 got = objects.add_file(conn, store, file, agent=agent)
