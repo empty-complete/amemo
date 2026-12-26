@@ -398,12 +398,20 @@ export function RecordEditor(p: RecordEditorProps) {
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
   const [sharedNote, setSharedNote] = useState<string | null>(null);
-  const sharedText = p.together?.shared ?? null;
+  // the shared editor only once its room opened and holds what was typed here: until then the ordinary editor stays,
+  // and nothing typed is lost to an empty shared text (read-11 live-documents-2)
+  const sharedText = (p.together?.showing && p.together.shared) || null;
   // the editor binds the shared text once per room: its key changes with the shared text, not with each letter
   const shared = useMemo(
     () => (sharedText ? { text: sharedText.text.toString(), extension: sharedText.extension() } : undefined),
     [sharedText],
   );
+  // the ordinary draft follows the shared text from the start, so a closed tab finds the room's text in it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per shared text on the screen
+  useEffect(() => {
+    const text = sharedText?.text.toString();
+    if (text !== undefined && text !== latest.current.body) change({ ...latest.current, body: text });
+  }, [sharedText]);
   const save = async () => {
     // из исходника записывается сразу, а не только переводится обратно в правку (раньше нужно было два нажатия)
     let draft: Draft | null = source ? fromSource() : latest.current;
@@ -457,6 +465,8 @@ export function RecordEditor(p: RecordEditorProps) {
       (l) => !(l.rel === "see_also" && named.has(l.dst)),
     );
     if (p.together?.shared) {
+      // its room has not opened, or not yet taken the text typed here: the room's text would be written without it
+      if (!p.together.showing) return setSharedNote(t("live.not_saved"));
       // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»)
       setBusy(true);
       const done = await p.together.save(proposal.payload as Record<string, unknown>, sent);
@@ -534,7 +544,7 @@ export function RecordEditor(p: RecordEditorProps) {
       })()}
       {/* while a shared text is saved nothing can be typed that the frozen version does not hold: the save would
           close the room and drop the draft with it (read-9 live-screens-3); «Отмена» stays */}
-      <div className="editor__fields" inert={(busy && !!sharedText) || undefined}>
+      <div className="editor__fields" inert={(busy && !!p.together?.shared) || undefined}>
         {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
         <textarea
           className="title title--edit"

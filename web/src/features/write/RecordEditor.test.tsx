@@ -629,6 +629,7 @@ test("a shared text once written reads the record again (read-6 live-moved-4)", 
       share: () => ({ base: "b", payload: {}, slot: "ru" }),
       post: async () => ({ ok: true, status: 200, json: null }),
     }),
+    showing: true,
     tick: 0,
     question: null,
     waiting: false,
@@ -660,6 +661,48 @@ test("a shared text once written reads the record again (read-6 live-moved-4)", 
   stale.mockRestore();
 });
 
+test("while its room has not opened, the ordinary editor stays with its text (read-11 live-documents-2)", async () => {
+  const together = {
+    shared: new SharedText({
+      crystal: "c",
+      record: "r",
+      room: "R",
+      key: "K",
+      me: { name: "Анна", color: "#000", colorLight: "#0003" },
+      share: () => ({ base: "b", payload: {}, slot: "ru" }),
+      post: async () => ({ ok: true, status: 200, json: null }),
+    }),
+    showing: false,
+    tick: 0,
+    question: null,
+    waiting: false,
+    apart: null,
+    ask: null,
+    answer: vi.fn(),
+    save: vi.fn(),
+    leave: vi.fn(),
+    refused: null,
+    unsaved: null,
+    goOn: vi.fn(),
+    drop: vi.fn(),
+  } as unknown as Together;
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "свой текст" }}
+      draftKey="shared-joining"
+      recordId={N1}
+      together={together}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("свой текст");
+  // nor is the room's text written without it
+  await userEvent.setup().click(screen.getByRole("button", { name: "Записать" }));
+  expect(await screen.findByText("Не записалось, текст у вас")).toBeInTheDocument();
+  expect(together.save).not.toHaveBeenCalled();
+});
+
 test("nothing can be typed while a shared text is saved; «Отмена» stays (read-9 live-screens-3)", async () => {
   let finish: (v: string) => void = () => {};
   const together = {
@@ -672,6 +715,7 @@ test("nothing can be typed while a shared text is saved; «Отмена» stays 
       share: () => ({ base: "b", payload: {}, slot: "ru" }),
       post: async () => ({ ok: true, status: 200, json: null }),
     }),
+    showing: true,
     tick: 0,
     question: null,
     waiting: false,

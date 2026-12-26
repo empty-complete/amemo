@@ -141,6 +141,8 @@ export interface SharedOptions {
   onRefused?: (code: string) => void;
   /** The room was made again from this text: build the editor again from the room (join). */
   onRebuild?: (room: string) => void;
+  /** A room.resume was taken: the live text it brought (the room holds it now, merged). */
+  onGiven?: (text: string) => void;
 }
 
 const b64 = (u: Uint8Array) => {
@@ -246,6 +248,20 @@ export class SharedText {
    * unsent changes go again. The room gone meanwhile: the text resumes and the editor is built again from the room
    * (onRebuild, «Текст собран заново») — a document with letters the room never saw cannot take the room's state. */
   async enter(mode: "join" | "resume"): Promise<void> {
+    this.entering = true;
+    try {
+      await this.enterOnce(mode);
+    } finally {
+      this.entering = false;
+      this.o.onChange?.();
+    }
+  }
+
+  /** An entry is on its way: a room.open that came meanwhile is not the end of it (the answer may still bring the
+   * room's new id or the text it took). */
+  entering = false;
+
+  private async enterOnce(mode: "join" | "resume"): Promise<void> {
     this.state = "joining";
     this.o.onChange?.();
     if (mode === "join") {
@@ -277,6 +293,8 @@ export class SharedText {
     };
     const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });
     if (!back.ok) return this.fail(back);
+    const text = (share.payload.body as Record<string, unknown> | undefined)?.[share.slot];
+    this.o.onGiven?.(typeof text === "string" ? text : "");
     // a room made again has a new id: the next messages and the save go to it
     if (typeof back.json?.room === "string") this.o.room = back.json.room;
     if (this.rebuild) {
@@ -391,6 +409,7 @@ export class SharedText {
       const a = await this.o.post({ type: "room.change", room: this.o.room, update: b64(update) });
       if (a.ok) {
         this.pending.splice(0, batch.length);
+        if (!this.pending.length) this.o.onChange?.(); // all taken: the text of the room is the text here
         return true;
       }
       if (a.code === "private_mark" || a.code === "too_large") this.o.onRefused?.(a.code);
