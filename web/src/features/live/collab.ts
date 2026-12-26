@@ -267,6 +267,8 @@ export class SharedText {
       payload: this.rebuild && this.opened ? this.payload(given) : given.payload,
       // one the room opened brings the room's text from the room's base, also after another's save
       ...(this.rebuild ? (this.roomShare() ?? {}) : {}),
+      // and in the room's slot, not the one of this screen's language (read-9 live-screens-1)
+      ...(this.rebuild && this.opened ? { slot: this.slot } : {}),
       client: this.doc.clientID,
     };
     const back = await this.o.post({ type: "room.resume", record: this.o.record, key: this.o.key, share });

@@ -451,3 +451,34 @@ it("a room made again after another's save starts from that save, with the room'
   });
   expect(e.baseN).toBe(6);
 });
+
+it("a room made again keeps the room's slot, not the one of this screen (read-9 live-screens-1)", async () => {
+  const sent: Record<string, unknown>[] = [];
+  const e = new SharedText({
+    crystal: "c",
+    record: "r",
+    room: "R",
+    key: "k",
+    me: { name: "Boris", color: "#000", colorLight: "#0003" },
+    // an English screen: its own slot is en
+    share: () => ({ base: "rev5", payload: { body: { ru: "старый", en: "old" } }, slot: "en" }),
+    post: async (body) => {
+      sent.push(body);
+      if (body.type === "room.join") return { ok: false, status: 404, json: null, code: "no_room" };
+      return ok({ room: "R2" });
+    },
+  });
+  e.receive("room.open", {
+    room: "R",
+    update: b64(Y.encodeStateAsUpdate(new Y.Doc())),
+    version: 1,
+    base: 5,
+    base_id: "rev5",
+    slot: "ru",
+    fields: { body: { en: "old" } },
+  });
+  e.text.insert(0, "общий текст");
+  await e.enter("join"); // the server restarted: no room
+  const resume = sent.find((b) => b.type === "room.resume") as { share: Record<string, unknown> };
+  expect(resume.share).toMatchObject({ slot: "ru", payload: { body: { ru: "общий текст", en: "old" } } });
+});
