@@ -64,7 +64,6 @@
   white-space: pre-wrap;
 }
 .tw-state {
-  justify-self: start;
   display: inline-flex;
   justify-self: start;
   align-items: center;
