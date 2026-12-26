@@ -2441,7 +2441,8 @@
       "already_undone": "The merge is already undone",
       "merged_again": "Cannot undo: the record was merged again",
       "edited_later": "Cannot undo: the record was edited since",
-      "status_changed": "Cannot undo: the record's status changed"
+      "status_changed": "Cannot undo: the record's status changed",
+      "edition_cited": "Cannot undo: an edition is already cited"
     },
     "choose": "The records hold different values: choose which stays",
     "from_kept": "from the one that stays",

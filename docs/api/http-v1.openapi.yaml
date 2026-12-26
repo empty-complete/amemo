@@ -3889,7 +3889,7 @@ paths:
     post:
       tags: [write]
       operationId: undoMerge
-      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed"
+      summary: "Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed, edition_cited"
       parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200":
@@ -10260,7 +10260,7 @@ components:
         at: { type: string, format: date-time }
         agent: { type: string, description: "Who merged" }
         undoable: { type: boolean }
-        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, null], description: "Why undo is not possible now" }
+        why: { type: [string, "null"], enum: [already_undone, merged_again, edited_later, status_changed, edition_cited, null], description: "Why undo is not possible now" }
 
     RecordMerges:
       type: object

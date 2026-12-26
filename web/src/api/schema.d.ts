@@ -3628,7 +3628,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed */
+        /** Undo a merge in one new changeset while the survivor is unchanged: its text, the other record's status and the links come back. Person only; on a team server a member undoes only their own merges. 409 merge_not_undoable with why: already_undone, merged_again, edited_later, status_changed, edition_cited */
         post: operations["undoMerge"];
         delete?: never;
         options?: never;
@@ -9965,7 +9965,7 @@ export interface components {
              * @description Why undo is not possible now
              * @enum {string|null}
              */
-            why?: "already_undone" | "merged_again" | "edited_later" | "status_changed" | null;
+            why?: "already_undone" | "merged_again" | "edited_later" | "status_changed" | "edition_cited" | null;
         };
         RecordMerges: {
             /** @description This record was merged into that one (the bar «Merged into») */

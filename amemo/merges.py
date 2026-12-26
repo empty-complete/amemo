@@ -487,11 +487,13 @@ def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at) -> None:
 
 
 def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict | None = None, auto: bool = False,
-          rule: str = "chosen", review_item=None, choices: dict | None = None, files: bool = True) -> dict:
+          rule: str = "chosen", review_item=None, choices: dict | None = None, files: bool = True,
+          editions: list | None = None) -> dict:
     """Объединить retired с survivor одним пакетом (решение 5). text — правка человека (EDITABLE) поверх proposal;
     auto — автоматическое объединение Каталиста (пометка в пакете и в record_merge). Ответ: id объединения,
     changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved. files=False — остающаяся
-    теряет собственные источники-файлы (без цитаты) в этой же ревизии («Другая редакция»: файлы — у редакций)."""
+    теряет собственные источники-файлы (без цитаты) в этой же ревизии («Другая редакция»: файлы — у редакций);
+    editions — записи-редакции, сделанные для этого объединения: отмена их убирает (cards-programs-3)."""
     records._require_autocommit(conn)
     a, b = _uuid(conn, survivor, "survivor"), _uuid(conn, retired, "retired")
     if a == b:
@@ -544,6 +546,7 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             # текст менее проверенной записи вошёл в остающуюся: её статус — не выше меньшего из двух
             records.set_status_locked(conn, "atom", a, rows[b][3], agent=agent, reason=reason, at=at)
         moved = _move_links(conn, a, b, cs, at)
+        moved += [{"from": str(e), "to": None, "how": "edition"} for e in editions or []]
         citekeys.carry(conn, a, b)            # имена слитой карточки остаются именами остающейся (8.3)
         _insert_link(conn, uuid7(), REDIRECT, b, a, None, None, None, cs, agent, at)
         open_before = [] if auto else _open_items(conn, a, b)
@@ -580,7 +583,7 @@ def _row(conn, merge_id, *, lock: bool = False) -> dict:
 
 
 def _why_not(conn, m: dict) -> str | None:
-    """Почему отмена невозможна (решение 6): already_undone, merged_again, edited_later, status_changed; None — можно."""
+    """Почему отмена невозможна (решение 6): already_undone, merged_again, edited_later, status_changed, edition_cited; None — можно."""
     if m["undone_at"] is not None:
         return "already_undone"
     a, b = m["survivor"], m["retired"]
@@ -601,13 +604,26 @@ def _why_not(conn, m: dict) -> str | None:
     status_b = conn.execute("SELECT status FROM atom WHERE id = %s", (b,)).fetchone()[0]
     if status_b != "superseded" or records.merged_into(conn, b) != a:
         return "status_changed"
+    # an edition this merge made, which a live record already names as the holder of its quote: retired by the
+    # undo, that quote would lead to the wrong work (cards-programs-3)
+    made = _editions(m)
+    if made and conn.execute(
+            "SELECT 1 FROM source s JOIN atom_current r ON r.id = s.atom_revision_id JOIN atom x ON x.id = r.atom_id "
+            "WHERE s.edition_id = ANY(%s::uuid[]) AND x.id <> ALL(%s::uuid[]) AND x.status = ANY(%s) LIMIT 1",
+            (made, made, list(LIVE))).fetchone() is not None:
+        return "edition_cited"
     return None
+
+
+def _editions(m: dict) -> list[uuid.UUID]:
+    return [uuid.UUID(x["from"]) for x in m["moved"] if x.get("how") == "edition"]
 
 
 UNDO_WHY = {"already_undone": "the merge is already undone",
             "merged_again": "the remaining record was merged into another one since",
             "edited_later": "the remaining record was edited since",
-            "status_changed": "the status of one of the records changed since"}
+            "status_changed": "the status of one of the records changed since",
+            "edition_cited": "a record already cites an edition this merge made"}
 
 
 def undoable(conn: psycopg.Connection, merge_id) -> tuple[bool, str | None]:
@@ -624,7 +640,7 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
         records._ensure_agent(conn, agent)
         m = _row(conn, merge_id)
         a, b = m["survivor"], m["retired"]
-        last = records._lock_many(conn, [("atom", x) for x in sorted([a, b])])
+        last = records._lock_many(conn, [("atom", x) for x in sorted([a, b, *_editions(m)])])
         m = _row(conn, merge_id, lock=True)
         why = _why_not(conn, m)
         if why is not None:
@@ -649,7 +665,13 @@ def undo(conn: psycopg.Connection, merge_id, *, agent: str) -> dict:
         records.set_status_locked(conn, "atom", a, m["survivor_status"], agent=agent, reason=reason, at=at)
         symmetric = _symmetric(conn)
         restored = 0
-        originals = [uuid.UUID(x["from"]) for x in m["moved"]]
+        originals = [uuid.UUID(x["from"]) for x in m["moved"] if x.get("how") != "edition"]
+        # the edition records of «Другая редакция» go with it: the files are the cards' own again
+        for edition_id in _editions(m):
+            if conn.execute("SELECT status FROM atom WHERE id = %s", (edition_id,)).fetchone()[0] in LIVE:
+                records.set_status_locked(conn, "atom", edition_id, "deprecated", agent=agent, reason=reason, at=at)
+                records._refresh(conn, "atom", edition_id)
+                search.refresh_record(conn, "atom", edition_id)
         rows = conn.execute("SELECT id, rel, src_atom, dst_atom, note, qualifiers, confidence, agent FROM link "
                             "WHERE id = ANY(%s::uuid[]) ORDER BY id", ([str(x) for x in originals],)).fetchall()
         for _, rel, src, dst, note, qualifiers, confidence, link_agent in rows:
