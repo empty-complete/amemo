@@ -38,12 +38,12 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-POSTGRES = {"version": "18.6-5",
-            "url": "https://get.enterprisedb.com/postgresql/postgresql-18.6-5-windows-x64-binaries.zip",
-            "sha256": "e2246ba91d22345bc3d017586c09ede52d9df180b1eeb480f050445f1cad84e2"}
-PGVECTOR = {"version": "0.8.1",
-            "url": "https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.1.zip",
-            "sha256": "61182a6afd6fb94c0e7740c037a7d3c36a8cab1cc581ae5bd9b7b2cfd789bdfc"}
+POSTGRES = {"version": "18.7-3",
+            "url": "https://get.enterprisedb.com/postgresql/postgresql-18.7-3-windows-x64-binaries.zip",
+            "sha256": "94467cc84fef454fd38706fe22596065bf3deab6e45e3514e8aeae5111db6523"}
+PGVECTOR = {"version": "0.8.7",
+            "url": "https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.zip",
+            "sha256": "7b3b8188a5cc0aa96db3c8f3fca1e78a8a612c46545065490c76448705c6b29e"}
 PYTHON = {"version": "3.12.16+20261026",
           "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/"
                  "cpython-3.12.16%2B20261026-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",

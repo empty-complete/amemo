@@ -730,9 +730,9 @@ These are known and accepted for now. Plan around them.
 
   ```dockerfile
   # deploy/team/Caddy.Dockerfile
-  FROM caddy:2.10.2-builder AS builder
+  FROM caddy:2.11.9-builder AS builder
   RUN xcaddy build --with github.com/mholt/caddy-ratelimit
-  FROM caddy:2.10.2
+  FROM caddy:2.11.9
   COPY --from=builder /usr/bin/caddy /usr/bin/caddy
   ```
 
@@ -756,7 +756,7 @@ These are known and accepted for now. Plan around them.
   }
   ```
 
-  In `docker-compose.team.yml`, replace `image: caddy:2.10.2` with `build: {context: ., dockerfile:
+  In `docker-compose.team.yml`, replace `image: caddy:2.11.9` with `build: {context: ., dockerfile:
   deploy/team/Caddy.Dockerfile}`. Pick `events` so that your busiest member (the web interface makes several requests
   per screen) stays well below it. A connection limit on the host firewall (for example `nft` or `ufw limit` on
   ports 80 and 443) works too. Neither is set up by default and neither is tested in CI.

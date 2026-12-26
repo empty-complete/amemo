@@ -85,6 +85,29 @@ def test_a_taken_file_answers_with_a_plain_line(two):
     assert line.body.decode() == "Автор забрал файл."
 
 
+def test_a_file_that_never_went_is_not_told_as_taken_back(two):
+    """A document cited without «Отправить файл» stays with its author: nobody took it back, and nobody says so."""
+    from amemo import view_cache
+    from amemo.service import http_copies, http_v1
+    from test_files_optional import cite, publish
+    a, b = two["a"], two["b"]
+    record, version = cite(a)
+    publish(a, record)
+    a.exchange()
+    b.exchange()
+    [(oid, n)] = b.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s",
+                                (version.digest,)).fetchall()
+
+    class Request:
+        path_params = {"id": str(oid), "n": str(n)}
+        headers = {"accept-language": "ru"}
+
+    assert http_v1._cloud_line(Request(), b.conn, None).body.decode() == "Файла нет в облачном кристалле."
+    with pytest.raises(view_cache.ViewError) as refused:
+        http_copies.view_cloud(b.conn, b.store, oid, n)
+    assert refused.value.code == "not_sent" and http_copies._problem(refused.value).status == 404
+
+
 def test_an_older_server_names_no_state_and_the_file_is_there(two):
     """A server of 0.1.0a18 sends no stored: a pulled file counts as on the server, as before; a member may not
     take it back (only an administrator, whom the server asks itself)."""

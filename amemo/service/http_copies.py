@@ -45,7 +45,8 @@ def _problem(exc: Exception) -> problems.Problem:
             return problems.Problem(409, "other_file", "the file changed while it was copied")
         return problems.Problem(exc.status, exc.code, str(exc))
     if isinstance(exc, view_cache.ViewError):
-        status, code = {"taken": (404, "file_taken"), "closed": (403, "file_closed"), "other_file": (409, "other_file"),
+        status, code = {"taken": (404, "file_taken"), "not_sent": (404, "not_sent"),
+                        "closed": (403, "file_closed"), "other_file": (409, "other_file"),
                         "too_large": (413, "too_large")}.get(exc.code, (503, "offline"))
         return problems.Problem(status, code, str(exc))
     if isinstance(exc, Refused):
@@ -99,7 +100,9 @@ def view_cloud(conn, store, oid, n: int) -> dict:
     if cloud is None:
         raise objects.ObjectError("the file is not here and no cloud crystal holds it", code="not_found")
     if not cloud["stored"]:
-        raise view_cache.ViewError("the author took the file back", code="taken")
+        if cloud_file.absence(conn, oid, n) == "taken":
+            raise view_cache.ViewError("the author took the file back", code="taken")
+        raise view_cache.ViewError("the file is not in the cloud crystal", code="not_sent")
     with conn.transaction():
         view_cache.open_(conn, sync.get(conn, cloud["remote"]), digest)
     return {"state": "in_cloud"}

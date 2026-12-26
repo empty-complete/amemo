@@ -45,7 +45,7 @@ services:
       team: {ipv4_address: 172.30.0.3}
 
   db:
-    image: pgvector/pgvector:0.8.1-pg18
+    image: pgvector/pgvector:0.8.7-pg18
     restart: unless-stopped
     environment:
       POSTGRES_DB: amemo
@@ -62,7 +62,7 @@ services:
       team: {ipv4_address: 172.30.0.4}
 
   caddy:
-    image: caddy:2.10.2
+    image: caddy:2.11.9
     restart: unless-stopped
     depends_on: [amemo]
     environment:
