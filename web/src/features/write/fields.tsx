@@ -468,6 +468,11 @@ export function linkFields(
   ];
 }
 
+/** A field name with a capital first letter: the vocabularies write link names small («отвечает на»). */
+function capital(text: string, lang: string) {
+  return text.charAt(0).toLocaleUpperCase(lang) + text.slice(1);
+}
+
 export function PropertyEditor({
   template,
   draft,
@@ -523,7 +528,7 @@ export function PropertyEditor({
           <div key={f.key} className="prop" data-invalid={err ? true : undefined}>
             <span className="k">
               <Icon name={ICON[f.type]} size={14} />
-              <span>{pickText(f.label, lang)}</span>
+              <span>{capital(pickText(f.label, lang), lang)}</span>
             </span>
             <span className="v">
               {f.type === "object" || f.type === "record" ? (
@@ -590,7 +595,7 @@ export function PropertyEditor({
           <div key={f.key} className="prop">
             <span className="k">
               <Icon name="link" size={14} />
-              <span>{pickText(f.label, lang)}</span>
+              <span>{capital(pickText(f.label, lang), lang)}</span>
             </span>
             <span className="v">
               <RefField

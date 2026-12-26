@@ -486,6 +486,17 @@
       "depends_on": "depends on",
       "merged_into": "merged into"
     },
+    "rel_in": {
+      "about": "mentioned in",
+      "derived_from": "basis for",
+      "part_of": "made of",
+      "depends_on": "affects",
+      "refines": "refined by",
+      "supersedes": "superseded by",
+      "example_of": "has example",
+      "answers": "answer",
+      "merged_into": "took in"
+    },
     "foot": "revision {{revision}}",
     "source_view": "Record source",
     "agent_view": "The record as AI receives it",
@@ -774,7 +785,7 @@
     "saved": "Saved: {{what}}",
     "undo": "Undo",
     "close": "Close",
-    "failed": "Did not work: {{why}}"
+    "failed": "{{why}}"
   },
   "edit": {
     "remove": "Remove {{what}}",
@@ -2101,8 +2112,7 @@
   },
   "kind": {
     "title": "Kind",
-    "pinned": "pinned by you — AI leaves it",
-    "open": "AI may suggest another kind after review",
+    "pinned": "pinned",
     "change": "Change kind…",
     "pin": "Pin this kind",
     "unpin": "Let AI suggest",
@@ -2424,7 +2434,6 @@
     "find": "Find a record of the same kind",
     "none": "No records of the same kind found.",
     "keep": "Keep",
-    "other_superseded": "“{{label}}” becomes superseded.",
     "name": "Name",
     "aliases": "Other names, one per line",
     "text": "Description",

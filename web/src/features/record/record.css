@@ -45,6 +45,13 @@
   .note__bar > .crumbs {
     flex-basis: 100%;
   }
+  .note__bar > .crumbs:empty {
+    display: none;
+  }
+}
+/* a band over the record (replaced, answered) keeps air above the title */
+.tw-band + .title {
+  margin-top: var(--s-md);
 }
 .crumbs a {
   color: var(--muted);

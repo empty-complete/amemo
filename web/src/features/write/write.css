@@ -1,7 +1,8 @@
 .undo-stack {
   position: fixed;
   z-index: 500;
-  inset: auto 0 var(--s-lg) 0;
+  /* above the status bar, not over it */
+  inset: auto 0 calc(var(--status-height, 32px) + var(--s-sm)) 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -29,6 +30,7 @@
   white-space: normal;
   height: auto;
   min-height: 44px;
+  padding-block: var(--s-xs);
   background: var(--danger);
   color: var(--danger-foreground);
 }
@@ -746,6 +748,12 @@ textarea.fld {
   color: var(--muted);
   font-size: var(--t-meta);
 }
+/* a phone has no such keys */
+@media (max-width: 40rem) {
+  .editor__keys {
+    display: none;
+  }
+}
 .editor__keys kbd {
   padding: 1px 6px;
   border: 1px solid var(--separator);
@@ -823,4 +831,11 @@ textarea.fld {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+.samename__line {
+  display: block;
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

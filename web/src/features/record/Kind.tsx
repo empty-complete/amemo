@@ -98,8 +98,8 @@ export function KindWidget({ recordRef }: { recordRef: string }) {
     <section className="widget" aria-labelledby="w-kind">
       <h2 id="w-kind">{t("kind.title")}</h2>
       <p className="kind__now">
-        <strong>{label(s.kind)}</strong>{" "}
-        <span className="muted">{s.pin ? t("kind.pinned") : t("kind.open")}</span>
+        <strong>{label(s.kind)}</strong>
+        {s.pin && <span className="muted"> · {t("kind.pinned")}</span>}
       </p>
       {owner && (
         <div className="kind__actions">

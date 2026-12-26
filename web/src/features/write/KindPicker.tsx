@@ -36,7 +36,12 @@ export function KindPicker({
   placeholder?: string;
 }) {
   const { t } = useTranslation();
-  const { text: shown } = useText();
+  const { text: pick, lang } = useText();
+  // names of kinds with a capital first letter, as on the record (kindLabel): the vocabularies write them small
+  const shown = (label: Parameters<typeof pick>[0]) => {
+    const name = pick(label);
+    return name && name.charAt(0).toLocaleUpperCase(lang) + name.slice(1);
+  };
   const all = useQuery(q.templates(undefined, crystal));
   const list = {
     data: all.data?.filter(
