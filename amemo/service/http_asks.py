@@ -96,11 +96,12 @@ async def mine_connect(request: Request) -> JSONResponse:
     from .. import api, sync
     from .http_sync import _first_exchange
     agent = request.state.agent
-    raw = await request.body()
-    keep = (await _body(request)).get("keep", "full") if raw else "full"
+    body = await _body(request) if await request.body() else {}
+    keep, rebuilt = body.get("keep", "full"), body.get("rebuilt")   # rebuilt: the answer to rebuilt_question
     made = await _call(request, lambda conn: asks.mine_connect(
         conn, request.path_params["aid"], agent=agent,
-        connect=lambda url, code: api.remote_connect(conn, agent=agent, url=url, code=code, keep=keep)))
+        connect=lambda url, code: api.remote_connect(conn, agent=agent, url=url, code=code, keep=keep,
+                                                     rebuilt=rebuilt)))
     if keep == "brief":                              # «кратко»: no copy, no first exchange
         return JSONResponse(made, status_code=201)
     sync.BUSY.add(made["name"])

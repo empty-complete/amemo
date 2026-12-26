@@ -165,3 +165,21 @@ def test_connect_asks_the_server_once_at_the_click_and_keeps_the_code_at_home(kb
                       connect=lambda url, c: joined.append((url, c)) or {"name": "team2", "crystal": {}})
     assert joined == [("https://team2.example.org", code)] and [p for p, _ in sent][-1] == "asks/look"
     assert kb.execute("SELECT count(*) FROM asked").fetchone()[0] == 0
+
+
+def test_a_person_whose_connection_was_revoked_may_ask_again(kb, monkeypatch):
+    """A revoked connection keeps its token, but its person is not there any more: «Попросить» is not «Вы уже здесь»."""
+    from amemo import ids, remote
+    crystal = "0193b7c2-0000-7000-8000-0000000000b1"
+    kb.execute("INSERT INTO crystal (id, name) VALUES (%s, 'Кухня')", (crystal,))
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, sync_state) "
+               "VALUES (%s, 'kitchen', 'https://team2.example.org', 'amt_old', %s, 'member', 'revoked')",
+               (ids.uuid7(), crystal))
+
+    def outside(method, url, body=None):
+        if url.endswith("/about/look"):
+            return {"crystal": {"id": crystal, "name": "Кухня"}, "features": ["ask"]}
+        return {"state": "waiting"}
+    monkeypatch.setattr(remote, "outside", outside)
+    made = asks.mine_ask(kb, "https://team2.example.org/about#abcdefgh123", agent="person:test", name="Вера")
+    assert made["state"] == "waiting"

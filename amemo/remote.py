@@ -788,7 +788,7 @@ def add(conn: psycopg.Connection, address: str, code: str, *, agent: str, name: 
         raise RemoteError(f"the server names another crystal, but it looks made again from the copy "
                           f"«{question['name']}» kept here ({question['by']}): answer whether it is the same crystal "
                           "made again (rebuilt true or false) — the code is not spent", code="rebuilt_question",
-                          status=409)
+                          status=409, extra={"name": question["name"]})
     # приглашение устройства человека, чей id там другой («Вы там: Анна», «Доступ»): «Подключить» берёт тот id
     # (identity.adopt) — после входа, а отказы adopt (identity_taken; подключения под своим id — identity_remote)
     # приходят до того, как код потрачен. Свои записи переходят на тот id вместе с человеком (ON UPDATE CASCADE)

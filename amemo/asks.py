@@ -221,7 +221,7 @@ COLUMNS = "id, url, crystal, name, link, state, role, created_at, checked_at"
 def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None, via=None) -> dict:
     """«Попросить»: the page behind the link says whether the server takes requests; the code is made here and only
     its hash leaves. The crystal is connected here already — «Вы уже здесь» (409 member)."""
-    from . import api, identity, remote
+    from . import api, identity, remote, sync
     base, secret = api._about_link(link)
     page = remote.outside("POST", f"{base}/api/v1/about/look", {"link": secret})
     if not isinstance(page, dict) or not isinstance(page.get("crystal"), dict):
@@ -229,8 +229,9 @@ def mine_ask(conn: psycopg.Connection, link, *, agent: str, name=None, note=None
     if "ask" not in (page.get("features") or []):
         raise AskError("the server is older and takes no requests", code="server_old", status=409)
     crystal = page["crystal"].get("id")
-    if crystal and conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> ''",
-                                (crystal,)).fetchone():
+    # a revoked or detached connection keeps its token, but its person is not there any more: they may ask
+    if crystal and conn.execute("SELECT 1 FROM remote WHERE crystal::text = %s AND token <> '' "
+                                "AND coalesce(sync_state, '') <> ALL(%s)", (crystal, list(sync.STOPPED))).fetchone():
         raise AskError("you are connected to this crystal already", code="member", status=409)
     who = name if isinstance(name, str) and name.strip() else identity.show(conn, agent)["name"]
     code, hashed = new_code()

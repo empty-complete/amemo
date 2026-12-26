@@ -4795,7 +4795,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person */
+        /** Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted; 409 rebuilt_question (name) — the answer goes again as rebuilt true or false. Only a person */
         post: operations["connectAsked"];
         delete?: never;
         options?: never;
@@ -21218,6 +21218,7 @@ export interface operations {
                 "application/json": {
                     /** @enum {string} */
                     keep?: "full" | "brief";
+                    rebuilt?: boolean | null;
                 };
             };
         };

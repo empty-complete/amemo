@@ -5136,9 +5136,9 @@ paths:
     post:
       tags: [team]
       operationId: connectAsked
-      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted. Only a person"
+      summary: "Own amemo: «Подключить» after «вас приняли» — the ordinary join with the code kept here; the first exchange starts in the background (keep brief — no copy and no exchange, as «кратко» of POST /remotes); a waiting request is asked once at the click; 409 not_accepted; 409 rebuilt_question (name) — the answer goes again as rebuilt true or false. Only a person"
       parameters: [{ name: aid, in: path, required: true, schema: { type: string, format: uuid } }]
-      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] } } } } } }
+      requestBody: { required: false, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { keep: { type: string, enum: [full, brief] }, rebuilt: { type: [boolean, "null"] } } } } } }
       responses:
         "201": { description: Connected, content: { application/json: { schema: { type: object, required: [name, crystal], properties: { name: { type: string }, crystal: { type: object }, role: { type: string } } } } } }
         default: { $ref: "#/components/responses/Problem" }
