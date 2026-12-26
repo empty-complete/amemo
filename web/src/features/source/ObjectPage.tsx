@@ -14,6 +14,7 @@ import { KindChip } from "../../ui/KindChip";
 import { type LangString, pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { useCopy } from "../../ui/useCopy";
+import { FileBlock } from "../documents/FileBlock";
 import { Body } from "../record/Body";
 import { DocumentActions } from "./DocumentsWidget";
 import "../record/record.css";
@@ -122,6 +123,8 @@ function Brief({ objectId }: { objectId: string }) {
 function ObjectView_({ o }: { o: Obj }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
   const { copy, message } = useCopy(t("record.copy_failed"));
   const last = o.versions[o.versions.length - 1];
   // the file itself is not here: no preview reads its bytes (a text preview still serves from the stored text)
@@ -228,6 +231,8 @@ function ObjectView_({ o }: { o: Obj }) {
       </dl>
 
       <Brief objectId={o.id} />
+
+      <FileBlock o={o} type={fileType(o, lang)} owner={own} />
 
       <section className="widget" aria-label={t("source.preview")}>
         <h2>{t("source.preview")}</h2>

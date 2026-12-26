@@ -3,6 +3,8 @@
 const PREFIX = "amemo.remember.";
 
 export type Remembered = "docs-notice";
+/** Values remembered on this computer: the last folder typed in «Путь» of «Добавить» (browser without the app). */
+export type RememberedValue = "docs-folder";
 
 export function remembered(key: Remembered): boolean {
   try {
@@ -15,6 +17,22 @@ export function remembered(key: Remembered): boolean {
 export function remember(key: Remembered): void {
   try {
     localStorage.setItem(PREFIX + key, "1");
+  } catch {
+    // storage closed: nothing to keep
+  }
+}
+
+export function recalled(key: RememberedValue): string {
+  try {
+    return localStorage.getItem(PREFIX + key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function keep(key: RememberedValue, value: string): void {
+  try {
+    localStorage.setItem(PREFIX + key, value);
   } catch {
     // storage closed: nothing to keep
   }
