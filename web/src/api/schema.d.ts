@@ -125,6 +125,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/references/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        post: operations["makeReferenceList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/references/styles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server */
+        get: operations["listReferenceStyles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents": {
         parameters: {
             query?: never;
@@ -1024,6 +1058,57 @@ export interface paths {
         put?: never;
         /** «Прочитать файлы»: the work zotero_files reads the file of each attachment that has no version yet, one a step, for its fingerprints (SHA-256 and md5) and makes it the source of the item's card; the text stays in Zotero. «Стоп» and «Продолжить» go through /documents/jobs. The address Zotero gives is checked like a path a person adds (file:/// of this machine, a document, not a folder of amemo). 409 zotero_off, job_running. Only the person of the app; off on a team server */
         post: operations["readZoteroFiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zotero/send/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Отправить»: what a send would do — «Создать 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app */
+        post: operations["previewZoteroSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zotero/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden; 429 zotero_wait */
+        post: operations["sendToZotero"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/zotero/send/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Передать файлы» (stored: only when Zotero remembers the permission, otherwise nothing is written), «Ссылками» (linked) and «Без файлов» (none) for the files that did not go */
+        post: operations["sendZoteroFiles"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7209,6 +7294,22 @@ export interface components {
             reason: "ok" | "service_down" | "not_configured" | "old_version" | "failed";
             detail: string | null;
         };
+        ZoteroSendChoice: {
+            /** @description Карточки документов; без поля — все */
+            records?: string[];
+            /** @description user или group:<id> */
+            library?: string;
+            /** @enum {string} */
+            files?: "stored" | "linked" | "none";
+        };
+        ZoteroSent: {
+            created?: number;
+            there?: number;
+            not_sent: number;
+            not_linked: number;
+            /** @description Zotero запомнил разрешение: видна «Передать файлы» */
+            remember: boolean;
+        };
         ZoteroSettings: {
             enabled: boolean;
             picked: string[];
@@ -8424,6 +8525,15 @@ export interface components {
             label: string;
             media_type: string | null;
         };
+        /** @description net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый id · date». The text is shown either way */
+        AuthorCheck: {
+            /** @enum {string} */
+            mark: "unconfirmed" | "new_id";
+            /** @enum {string} */
+            why: "bad" | "other_id" | "revoked" | "not_yours" | "waiting";
+            /** Format: date */
+            date: string | null;
+        };
         RecordView: {
             ref: string;
             /** @enum {string} */
@@ -8432,6 +8542,7 @@ export interface components {
             /** Format: uuid */
             revision_id?: string;
             credit?: components["schemas"]["RevisionCredit"];
+            check?: components["schemas"]["AuthorCheck"];
             /** @description тело amem.atom/1 или сущности как есть */
             payload: Record<string, never>;
             status: components["schemas"]["Status"];
@@ -10406,6 +10517,13 @@ export interface components {
             /** Format: date-time */
             at: string;
             who: components["schemas"]["VersionPerson"];
+            /** @description net-11: «подписано 3 марта» (on, the signature is more than a day older or newer than the record), «без подписи» (none) or the reason of the mark at the name; absent — nothing to say */
+            sign?: {
+                /** @enum {string} */
+                state: "on" | "none" | "bad" | "other_id" | "revoked" | "not_yours";
+                /** Format: date */
+                date: string | null;
+            };
             current: boolean;
             /** @description The shared revision: the versions went apart here */
             shared: boolean;
@@ -10487,6 +10605,53 @@ export interface components {
             to: string | null;
             added: components["schemas"]["VersionValue"][];
             removed: components["schemas"]["VersionValue"][];
+        };
+        ReferenceLine: {
+            /** @description The card, atm: */
+            id: string;
+            /** @description The line as plain text, without marks */
+            text: string;
+            /** @description The line with <i>, <b> and links */
+            html: string;
+            /** @description The line for LaTeX, escaped */
+            latex: string;
+            /** @description Shown in the window, never in the copied text */
+            marks: ("no_year" | "draft")[];
+        };
+        ReferenceList: {
+            style: string;
+            /** @description The style sorts itself: the window offers no order */
+            sorts: boolean;
+            /** @enum {string} */
+            order: "cited" | "alpha";
+            /** @enum {string} */
+            language: "en" | "ru";
+            lines: components["schemas"]["ReferenceLine"][];
+            /** @description The lines joined by line breaks */
+            text: string;
+            /** @description The lines as paragraphs */
+            html: string;
+        };
+        ReferenceStyle: {
+            id: string;
+            /** @enum {string} */
+            origin: "shipped" | "added";
+            name: string;
+            name_en: string;
+            /** @description Date of the file or of the rules, YYYY-MM-DD */
+            updated?: string | null;
+            /**
+             * @description What a GOST edition is for
+             * @enum {string|null}
+             */
+            purpose?: "list" | "thesis" | "article" | null;
+            sorts: boolean;
+            /** @description The style prints in its own language: the window offers no language */
+            own_locale: boolean;
+        };
+        ReferenceStyles: {
+            styles: components["schemas"]["ReferenceStyle"][];
+            last: string;
         };
         VersionCompare: {
             from: components["schemas"]["VersionPoint"];
@@ -11001,6 +11166,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BrowserPolicy"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    makeReferenceList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Records (atm: or keys), one of refs, folder, tag, keys */
+                    refs?: string[];
+                    /** @description A folder: its records and those of the folders below */
+                    folder?: string;
+                    /** @description A tag: the records that carry it */
+                    tag?: string;
+                    /** @description Labels of cards (citation keys) */
+                    keys?: string[];
+                    /** @description The id of a style of GET /references/styles */
+                    style?: string;
+                    /**
+                     * @description As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it
+                     * @default cited
+                     * @enum {string}
+                     */
+                    order?: "cited" | "alpha";
+                    /**
+                     * @description The words of a CSL style without its own language; GOST takes the language of each card
+                     * @default en
+                     * @enum {string}
+                     */
+                    language?: "en" | "ru";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceList"];
+                };
+            };
+            404: components["responses"]["Problem"];
+            409: components["responses"]["Problem"];
+            422: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    listReferenceStyles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceStyles"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -12589,6 +12826,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocJob"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewZoteroSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoteroSendChoice"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        create: number;
+                        there: number;
+                        files: number;
+                        bytes: number;
+                        linkable: number;
+                        group: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendToZotero: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoteroSendChoice"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZoteroSent"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    sendZoteroFiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ZoteroSendChoice"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZoteroSent"];
                 };
             };
             default: components["responses"]["Problem"];

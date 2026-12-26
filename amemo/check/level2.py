@@ -34,6 +34,7 @@ from pathlib import Path
 import psycopg
 
 from .. import attachments, cards, objects, sources
+from ..cite import citekeys
 from ..ocfl_store import ObjectStore, StoreError
 from . import numbers
 from .level1 import Batch, Prepared
@@ -216,7 +217,13 @@ class _Level2:
             if url:
                 version = objects.web(self.conn, url)
             elif raw.startswith("bib:") and 4 < len(raw) <= 256:
+                card = citekeys.resolve(self.conn, raw[4:])
+                held = self.card_file(card) if card is not None else None
+                if held is not None:                    # метка одной карточки — её файл, держатель — она (8.3)
+                    return {**source, **held, "edition": f"atm:{card}"}
                 version = objects.message(self.conn, raw)
+                if card is not None:
+                    return {**source, "object": version.ref, "object_version": version.n, "edition": f"atm:{card}"}
             else:
                 self.add("violation", "source_unresolved", where, "Invalid source identifier")
                 return None
@@ -258,6 +265,19 @@ class _Level2:
                      f"{source['object']}", digest=source.get("digest"), expected=row[0])
             return None
         return dict(source)
+
+    def card_file(self, card) -> dict | None:
+        """Собственный файл карточки (источник без цитаты): object, object_version, digest; нет файла — None."""
+        row = self.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card,)).fetchone()
+        for src in (row[0].get("sources") or []) if row and isinstance(row[0], dict) else []:
+            ref = src.get("object")
+            if isinstance(ref, str) and ref.startswith("obj:") and not src.get("quote") and src.get("object_version"):
+                got = self.conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                                        (objects.object_uuid(ref), src["object_version"])).fetchone()
+                if got is not None:
+                    return {"object": ref, "object_version": src["object_version"],
+                            **({"digest": got[0]} if got[0] else {})}
+        return None
 
     def version(self, src: dict) -> tuple[str, str | None, str | None]:
         """(вид объекта, имя файла, media_type)."""

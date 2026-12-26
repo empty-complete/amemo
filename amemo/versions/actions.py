@@ -987,6 +987,7 @@ def send(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
     try:
         answer = sync._call(transport, "POST", "/api/v1/sync/push", json_body={
             "format": sync.FORMAT, "base": str(remote.base), "crystal": str(remote.crystal), "units": [unit],
+            "features": list(sync.CLIENT_FEATURES),
             **({"installation": inst} if (inst := sync.installation(conn, remote)) else {}),
             **({"ontology": {k: offered[k] for k in ("digest", "generation")}} if offered else {})})
     except sync.SyncError as e:

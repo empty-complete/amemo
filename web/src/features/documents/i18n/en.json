@@ -8,6 +8,8 @@
     "do": {
       "add": "Add",
       "folder": "Folder",
+      "create": "Create",
+      "more": "More",
       "choose": "Choose"
     },
     "empty": "No documents.",
@@ -32,6 +34,17 @@
         "continue": "Continue"
       }
     },
+    "filter": {
+      "all": "All",
+      "drafts": "Drafts",
+      "not_found": "Not found",
+      "copy": "With copy",
+      "proposals": "With proposals",
+      "no_place": "No place"
+    },
+    "search": "Search",
+    "no_card": "Without a card: {{count}}",
+    "none": "Nothing found.",
     "drop": "Drop files here",
     "held": {
       "question": "Where are the files?",

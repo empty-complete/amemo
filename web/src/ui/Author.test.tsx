@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { personPage, usePersonPage } from "../features/people/store";
 import { renderWithApp } from "../test/render";
-import { Author, PersonName } from "./Author";
+import { Author, AuthorCheck, PersonName } from "./Author";
 
 afterEach(() => act(() => personPage.enable(false)));
 
@@ -40,4 +40,14 @@ test("a name carries its number and «Имя у меня»; pressed, it opens th
   );
   await user.click(screen.getByRole("button", { name: "Аня с кухни" }));
   expect(screen.getByTestId("open").textContent).toBe(anna.uid);
+});
+
+test("net-11: one mark at the name, and none for a right signature", () => {
+  const bad = render(<AuthorCheck check={{ mark: "unconfirmed", why: "bad", date: null }} />);
+  expect(bad.container.querySelectorAll(".author__check")).toHaveLength(1);
+  expect(bad.container.textContent).toBe("Автор не подтверждён");
+  const fresh = render(<AuthorCheck check={{ mark: "new_id", why: "waiting", date: "2026-12-24" }} />);
+  expect(fresh.container.textContent).toMatch(/^Новый id · 24 декабря/);
+  const right = render(<AuthorCheck check={undefined} />);
+  expect(right.container.querySelector(".author__check")).toBeNull();
 });

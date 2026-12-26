@@ -24,3 +24,24 @@
   align-items: center;
   gap: 10px;
 }
+
+/* lit-37: «Отправить в Zotero» */
+.zsend .zsend__files,
+.zsend .zsend__result {
+  display: grid;
+  gap: var(--s-xs);
+  margin-block: var(--s-md);
+}
+.zsend .zsend__note {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.zsend .zsend__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  justify-content: flex-end;
+}
+.zsend .zsend__error {
+  color: var(--danger, currentColor);
+}

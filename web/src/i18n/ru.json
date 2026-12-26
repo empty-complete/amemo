@@ -587,6 +587,7 @@
       "changing": "Меняется",
       "no_access": "Нет доступа",
       "not_downloaded": "Не скачан",
+      "no_file": "Без файла",
       "no_place": "Без места"
     },
     "check": {
@@ -1598,6 +1599,8 @@
       "places_open": "Сначала объедините.",
       "read_only": "Токен только для чтения",
       "not_found": "Не найдено",
+      "style_unknown": "Такого стиля нет.",
+      "style_broken": "Стиль не подошёл.",
       "merge_self": "Запись не объединить с собой.",
       "merge_kind": "Объединяются записи одного вида.",
       "merge_crystal": "Записи из разных кристаллов не объединить.",
@@ -1756,6 +1759,8 @@
       "zotero_forbidden": "Включите доступ в Zotero.",
       "zotero_version": "Эта версия Zotero не поддержана.",
       "zotero_other": "Это другой Zotero.",
+      "zotero_wait": "Zotero просит подождать.",
+      "zotero_update": "Обновите Zotero.",
       "ticket_unavailable": "Выбор устарел. Выберите снова.",
       "ticket_required": "Только через окно выбора.",
       "path_invalid": "Нужен полный путь.",
@@ -2951,5 +2956,9 @@
     "exposes_catalyst": "Каталист",
     "exposes_ok": "Взять",
     "cancel": "Отмена"
+  },
+  "author": {
+    "unconfirmed": "Автор не подтверждён",
+    "new_id": "Новый id · {{date}}"
   }
 }

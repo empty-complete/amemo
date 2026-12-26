@@ -36,6 +36,7 @@ tags:
 
   - { name: speech }
   - { name: zotero, description: "Zotero on this computer, optional and off by default (amemo/service/http_zotero.py); owner only" }
+  - { name: references, description: "Reference lists of document cards: styles, order, language" }
   - { name: settings, description: "Installation settings of this device written to amemo.toml: the documents folder, semantic search, scan recognition" }
   - { name: connections, description: "Programs on this computer and their connection to amemo (amemo/service/http_connections.py); personal service, owner only" }
   - { name: team, description: "Team server: invitations, members, devices, access log (amemo/service/http_team.py); only after amemo team init" }
@@ -236,6 +237,39 @@ paths:
       requestBody: {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
       responses:
         "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BrowserPolicy"}}}}
+        default: { $ref: "#/components/responses/Problem" }
+  /references/list:
+    post:
+      summary: "A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, or the cards with the labels keys, in citation order, printed in a style. Without style the last choice. 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server"
+      operationId: makeReferenceList
+      tags: [references]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refs: { type: array, items: { type: string }, maxItems: 5000, description: "Records (atm: or keys), one of refs, folder, tag, keys" }
+                folder: { type: string, description: "A folder: its records and those of the folders below" }
+                tag: { type: string, description: "A tag: the records that carry it" }
+                keys: { type: array, items: { type: string }, maxItems: 5000, description: "Labels of cards (citation keys)" }
+                style: { type: string, maxLength: 200, description: "The id of a style of GET /references/styles" }
+                order: { type: string, enum: [cited, alpha], default: cited, description: "As cited or by alphabet (Cyrillic first); a style that sorts itself ignores it" }
+                language: { type: string, enum: [en, ru], default: en, description: "The words of a CSL style without its own language; GOST takes the language of each card" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceList" } } } }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        default: { $ref: "#/components/responses/Problem" }
+  /references/styles:
+    get:
+      summary: "The styles of the list window in the order of the table of styles, and the style it opens with (the last choice, else Elsevier, else the first). Off on a team server"
+      operationId: listReferenceStyles
+      tags: [references]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ReferenceStyles" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /documents:
     get:
@@ -1026,6 +1060,33 @@ paths:
       summary: "«Прочитать файлы»: the work zotero_files reads the file of each attachment that has no version yet, one a step, for its fingerprints (SHA-256 and md5) and makes it the source of the item's card; the text stays in Zotero. «Стоп» and «Продолжить» go through /documents/jobs. The address Zotero gives is checked like a path a person adds (file:/// of this machine, a document, not a folder of amemo). 409 zotero_off, job_running. Only the person of the app; off on a team server"
       responses:
         "202": { description: Started, content: { application/json: { schema: { $ref: "#/components/schemas/DocJob" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/send/preview:
+    post:
+      tags: [zotero]
+      operationId: previewZoteroSend
+      summary: "«Отправить»: what a send would do — «Создать 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, additionalProperties: false, required: [create, there, files, bytes, linkable, group], properties: { create: { type: integer }, there: { type: integer }, files: { type: integer }, bytes: { type: integer }, linkable: { type: integer }, group: { type: boolean } } } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/send:
+    post:
+      tags: [zotero]
+      operationId: sendToZotero
+      summary: "«Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden; 429 zotero_wait"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSent" } } } }
+        default: { $ref: "#/components/responses/Problem" }
+  /zotero/send/files:
+    post:
+      tags: [zotero]
+      operationId: sendZoteroFiles
+      summary: "«Передать файлы» (stored: only when Zotero remembers the permission, otherwise nothing is written), «Ссылками» (linked) and «Без файлов» (none) for the files that did not go"
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSendChoice" } } } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSent" } } } }
         default: { $ref: "#/components/responses/Problem" }
   /speech/models:
     post:
@@ -8019,6 +8080,23 @@ components:
         ok: { type: boolean }
         reason: { type: string, enum: [ok, service_down, not_configured, old_version, failed] }
         detail: { type: [string, "null"] }
+    ZoteroSendChoice:
+      type: object
+      additionalProperties: false
+      properties:
+        records: { type: array, items: { type: string }, description: "Карточки документов; без поля — все" }
+        library: { type: string, description: "user или group:<id>" }
+        files: { type: string, enum: [stored, linked, none] }
+    ZoteroSent:
+      type: object
+      additionalProperties: false
+      required: [not_sent, not_linked, remember]
+      properties:
+        created: { type: integer }
+        there: { type: integer }
+        not_sent: { type: integer }
+        not_linked: { type: integer }
+        remember: { type: boolean, description: "Zotero запомнил разрешение: видна «Передать файлы»" }
     ZoteroSettings:
       type: object
       required: [enabled, picked, whole, notes, read_at, groups, job]
@@ -9150,6 +9228,14 @@ components:
         label: { type: string }
         media_type: { type: [string, "null"] }
 
+    AuthorCheck:
+      type: object
+      required: [mark, why, date]
+      description: "net-11: the one mark at the name of the author; absent — none (a right signature shows nothing). unconfirmed — «Автор не подтверждён»; new_id — «Новый id · date». The text is shown either way"
+      properties:
+        mark: { type: string, enum: [unconfirmed, new_id] }
+        why: { type: string, enum: [bad, other_id, revoked, not_yours, waiting] }
+        date: { type: [string, "null"], format: date }
     RecordView:
       type: object
       required: [ref, target, revision, payload, status, review_state, recorded_at, agent, sources, open_items]
@@ -9159,6 +9245,7 @@ components:
         revision: { type: integer }
         revision_id: { type: string, format: uuid }
         credit: { $ref: "#/components/schemas/RevisionCredit" }
+        check: { $ref: "#/components/schemas/AuthorCheck" }
         payload: { type: object, description: "тело amem.atom/1 или сущности как есть" }
         status: { $ref: "#/components/schemas/Status" }
         review_state: { $ref: "#/components/schemas/ReviewState" }
@@ -10939,6 +11026,7 @@ components:
         parents: { type: array, items: { type: string, format: uuid }, description: "Two for a merge; a parent this login cannot read is left out" }
         at: { type: string, format: date-time }
         who: { $ref: "#/components/schemas/VersionPerson" }
+        sign: { type: object, required: [state, date], properties: { state: { type: string, enum: [on, none, bad, other_id, revoked, not_yours] }, date: { type: [string, "null"], format: date } }, description: "net-11: «подписано 3 марта» (on, the signature is more than a day older or newer than the record), «без подписи» (none) or the reason of the mark at the name; absent — nothing to say" }
         current: { type: boolean }
         shared: { type: boolean, description: "The shared revision: the versions went apart here" }
         merge: { type: boolean }
@@ -11005,6 +11093,44 @@ components:
         added: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
         removed: { type: array, items: { $ref: "#/components/schemas/VersionValue" } }
 
+    ReferenceLine:
+      type: object
+      required: [id, text, html, latex, marks]
+      properties:
+        id: { type: string, description: "The card, atm:" }
+        text: { type: string, description: "The line as plain text, without marks" }
+        html: { type: string, description: "The line with <i>, <b> and links" }
+        latex: { type: string, description: "The line for LaTeX, escaped" }
+        marks: { type: array, items: { type: string, enum: [no_year, draft] }, description: "Shown in the window, never in the copied text" }
+    ReferenceList:
+      type: object
+      required: [style, sorts, order, language, lines, text, html]
+      properties:
+        style: { type: string }
+        sorts: { type: boolean, description: "The style sorts itself: the window offers no order" }
+        order: { type: string, enum: [cited, alpha] }
+        language: { type: string, enum: [en, ru] }
+        lines: { type: array, items: { $ref: "#/components/schemas/ReferenceLine" } }
+        text: { type: string, description: "The lines joined by line breaks" }
+        html: { type: string, description: "The lines as paragraphs" }
+    ReferenceStyle:
+      type: object
+      required: [id, origin, name, name_en, sorts, own_locale]
+      properties:
+        id: { type: string }
+        origin: { type: string, enum: [shipped, added] }
+        name: { type: string }
+        name_en: { type: string }
+        updated: { type: [string, "null"], description: "Date of the file or of the rules, YYYY-MM-DD" }
+        purpose: { type: [string, "null"], enum: [list, thesis, article, null], description: "What a GOST edition is for" }
+        sorts: { type: boolean }
+        own_locale: { type: boolean, description: "The style prints in its own language: the window offers no language" }
+    ReferenceStyles:
+      type: object
+      required: [styles, last]
+      properties:
+        styles: { type: array, items: { $ref: "#/components/schemas/ReferenceStyle" } }
+        last: { type: string }
     VersionCompare:
       type: object
       required: [from, to, same, changes]

@@ -102,6 +102,8 @@ TABLES: dict[str, tuple[str, str | None]] = {
     # цитат документов из Zotero — только это устройство, строки бэкапа, в обмен не идут
     "zotero_link": (LOCAL, None), "zotero_item": (LOCAL, None), "zotero_annotation": (LOCAL, None),
     "zotero_sent": (LOCAL, None), "quote_around": (LOCAL, None),
+    # стили списков (0075, литература 8.7): вещь этого компьютера — в бэкап с базой, в обмен никогда
+    "bib_style": (LOCAL, None),
     # только сервер команды
     "member": (SERVER, None), "access_token": (SERVER, None), "invitation": (SERVER, None), "access_ask": (SERVER, None),
     "access_log": (SERVER, None), "member_model": (SERVER, None), "sync_log": (SERVER, None),
