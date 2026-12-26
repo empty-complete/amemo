@@ -181,7 +181,10 @@
       "chain": "Joined within 7 days: {{count}}",
       "more": "and {{count}} more",
       "close_earlier": "Close the earlier ones: {{names}}",
-      "owner_first": "Make someone else the owner first."
+      "owner_first": "Make someone else the owner first.",
+      "invite_too_many": "Delete an invitation you do not need.",
+      "ai_too_many": "Revoke a token you do not use.",
+      "together": "Together with it:"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",
@@ -206,7 +209,8 @@
       "finish": "Finish",
       "crystal_not_its_own": "The server named a crystal that is not its own.",
       "bad_name": "This name cannot be used.",
-      "identity_remote": "This amemo has another id. Ask for an invitation for a new member."
+      "identity_remote": "This amemo has another id. Ask for an invitation for a new member.",
+      "used": "This invitation is already used."
     },
     "link": "Link",
     "from_browser": "Server: {{host}}",

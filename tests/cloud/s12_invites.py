@@ -68,7 +68,17 @@ def run(world):
         check(status == 403, "the token for AI reads the members", status)
         pending = hana.post(_team(hana, "invitations"), {"role": "reader", "days": 1})
         device = hana.remote()["device"]
-        out = admin.post(_team(admin, "tokens/revoke"), {"tokens": [device, ai["token_id"]]})
+        # what the window of «Отозвать» sends: the computer and everything that came from it by via, read from the list
+        listed = admin.get(_team(admin, "tokens") + "?all=true")["tokens"]
+        came, grew = {device}, True
+        while grew:
+            grew = False
+            for t in listed:
+                if t.get("via") in came and t["id"] not in came and not t.get("revoked_at"):
+                    came.add(t["id"])
+                    grew = True
+        check(ai["token_id"] in came, "the list does not name the token for AI as come from the computer", listed)
+        out = admin.post(_team(admin, "tokens/revoke"), {"tokens": sorted(came)})
         log(f"revoked: {json.dumps(out, ensure_ascii=False)[:400]}")
         check(all(t["closed"] for t in out["tokens"]), "the revoked tokens are not closed", out)
         left = server.sql(f"SELECT count(*) FROM invitation WHERE id = '{pending['id']}'").strip()

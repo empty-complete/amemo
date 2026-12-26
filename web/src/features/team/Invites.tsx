@@ -4,9 +4,9 @@
 // /team/settings: instead of the new buttons the section says «Сервер старее.» once.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
 import {
   serverOlder,
@@ -45,7 +45,15 @@ export function useTeamSettings(place: TeamPlace) {
     passOn: q.data?.pass_on ?? false,
     older: q.isError && serverOlder(q.error),
     known: q.isSuccess,
+    /** /team/settings failed for another reason than an older server: shown with «Повторить» where it matters. */
+    failed: q.isError && !serverOlder(q.error) ? q.error : null,
+    retry: () => q.refetch(),
   };
+}
+
+/** A limit in the words of the action («Удалите лишнее приглашение.», «Отзовите лишний токен.»); otherwise "". */
+export function limitError(e: unknown, t: (k: string) => string, word: string): string {
+  return e instanceof ApiError && e.code === "too_many" ? t(word) : "";
 }
 
 /** «Сервер старее.»: the new buttons are not there. */
@@ -107,13 +115,24 @@ export function AiToken({ api, onMade }: { api: TeamInvitesApi; onMade: () => vo
   const { copy, message } = useCopy(t("record.copy_failed"));
   const [made, setMade] = useState<TeamAgentToken | null>(null);
   const [failure, setFailure] = useState("");
+  // one choice — one token: a second choice while the first request runs is dropped (a ref, so two quick ones too)
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
   const make = async (client: string) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
     setFailure("");
     try {
       setMade(await api.agentToken(client));
       onMade();
     } catch (e) {
-      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+      setFailure(
+        limitError(e, t, "team.section.ai_too_many") || teamError(e, t) || errorText(e, t("region.offline")),
+      );
+    } finally {
+      running.current = false;
+      setBusy(false);
     }
   };
   return (
@@ -139,8 +158,9 @@ export function AiToken({ api, onMade }: { api: TeamInvitesApi; onMade: () => vo
           items={CLIENTS.map((c) => ({ id: c, name: c }))}
           selectedKey=""
           onSelect={(c) => void make(c)}
+          buttonClassName={busy ? "is-pending" : undefined}
         >
-          <Icon name="plus" />
+          <Icon name={busy ? "refresh" : "plus"} />
           <span>{t("team.section.ai_token")}</span>
         </PillMenu>
       )}
@@ -196,20 +216,34 @@ export function RemoveMember({
   api,
   member,
   members,
-  chained,
+  invites,
+  refresh,
   onClose,
   onDone,
 }: {
   api: TeamInvitesApi;
   member: TeamMember;
   members: TeamMember[];
-  /** The server knows chain=1 (it is newer). */
-  chained: boolean;
+  /** «Приглашают» of the server: chain=1 only where it is known (newer). */
+  invites: ReturnType<typeof useTeamSettings>;
+  /** Fetch the members again: the number in the box is the number the server removes. */
+  refresh: () => Promise<unknown>;
   onClose: () => void;
   onDone: () => void;
 }) {
   const { t } = useTranslation();
-  const chain = chained ? chainOf(members, member.uid) : [];
+  const [fresh, setFresh] = useState(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, when the dialog opens
+  useEffect(() => {
+    let live = true;
+    void Promise.all([refresh(), invites.failed ? invites.retry() : null]).finally(
+      () => live && setFresh(true),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  const chain = invites.known ? chainOf(members, member.uid) : [];
   const [withChain, setWithChain] = useState(true);
   const name = member.name ?? member.agent;
   const names = chain.slice(0, CHAIN_NAMES).map((m) => m.name ?? m.agent);
@@ -219,12 +253,21 @@ export function RemoveMember({
       title={t("team.section.remove_title", { name })}
       text={t("team.section.remove_text", { name })}
       action={t("team.section.remove")}
+      ready={fresh && !invites.failed}
       onClose={onClose}
       run={async () => {
         await api.removeWithChain(member.uid, chain.length > 0 && withChain);
         onDone();
       }}
     >
+      {fresh && invites.failed && (
+        <p className="crymerge__error" role="alert">
+          {teamError(invites.failed, t) || errorText(invites.failed, t("region.offline"))}{" "}
+          <Button size="sm" variant="ghost" onPress={() => void invites.retry()}>
+            {t("team.retry")}
+          </Button>
+        </p>
+      )}
       {chain.length > 0 && (
         <div className="teamdlg__row">
           <Check checked={withChain} onChange={setWithChain}>
@@ -244,17 +287,18 @@ export function RemoveMember({
  *  computers at once; all boxes are on. */
 export function CloseEarlier({
   tokens,
-  closing,
+  off,
   onChange,
 }: {
   tokens: TeamToken[];
-  closing: Set<string>;
+  /** The computers whose box was taken off: every other one, a late or a new one too, is closed. */
+  off: Set<string>;
   onChange: (next: Set<string>) => void;
 }) {
   const { t } = useTranslation();
   if (tokens.length === 0) return null;
   const names = tokens
-    .filter((tk) => closing.has(tk.id))
+    .filter((tk) => !off.has(tk.id))
     .map((tk) => tk.device)
     .join(", ");
   return (
@@ -263,11 +307,11 @@ export function CloseEarlier({
       {tokens.map((tk) => (
         <Check
           key={tk.id}
-          checked={closing.has(tk.id)}
+          checked={!off.has(tk.id)}
           onChange={(on) => {
-            const next = new Set(closing);
-            if (on) next.add(tk.id);
-            else next.delete(tk.id);
+            const next = new Set(off);
+            if (on) next.delete(tk.id);
+            else next.add(tk.id);
             onChange(next);
           }}
         >
@@ -283,19 +327,23 @@ export function DeviceFor({
   api,
   member,
   tokens,
+  listed,
   onMade,
   children,
 }: {
   api: TeamInvitesApi;
   member: string;
   tokens: TeamToken[];
+  /** The query of the token list: the link waits for it, so no lost computer stays open by a late answer. */
+  listed: { isSuccess: boolean; error: unknown; refetch: () => unknown };
   onMade: () => void;
   /** Shows the invitation made (the link once). */
   children: (made: TeamInvitationMade) => ReactNode;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
-  const [closing, setClosing] = useState<Set<string>>(() => new Set(tokens.map((tk) => tk.id)));
+  const [off, setOff] = useState<Set<string>>(() => new Set());
+  const closing = tokens.filter((tk) => !off.has(tk.id)).map((tk) => tk.id);
   const [made, setMade] = useState<TeamInvitationMade | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
@@ -303,10 +351,14 @@ export function DeviceFor({
     setBusy(true);
     setFailure("");
     try {
-      setMade(await api.inviteDevice(member, [...closing]));
+      setMade(await api.inviteDevice(member, closing));
       onMade();
     } catch (e) {
-      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+      setFailure(
+        limitError(e, t, "team.section.invite_too_many") ||
+          teamError(e, t) ||
+          errorText(e, t("region.offline")),
+      );
     } finally {
       setBusy(false);
     }
@@ -316,8 +368,22 @@ export function DeviceFor({
     <div className="teamsec__add">
       {open ? (
         <>
-          <CloseEarlier tokens={tokens} closing={closing} onChange={setClosing} />
-          <Button size="sm" variant="ghost" isPending={busy} onPress={() => void go()}>
+          <CloseEarlier tokens={tokens} off={off} onChange={setOff} />
+          {listed.error ? (
+            <p className="crymerge__error" role="alert">
+              {teamError(listed.error, t) || errorText(listed.error, t("region.offline"))}{" "}
+              <Button size="sm" variant="ghost" onPress={() => void listed.refetch()}>
+                {t("team.retry")}
+              </Button>
+            </p>
+          ) : null}
+          <Button
+            size="sm"
+            variant="ghost"
+            isPending={busy || (!listed.isSuccess && !listed.error)}
+            isDisabled={!listed.isSuccess}
+            onPress={() => void go()}
+          >
             <Icon name="plus" />
             {t("team.section.add_device")}
           </Button>
@@ -335,4 +401,107 @@ export function DeviceFor({
       )}
     </div>
   );
+}
+
+/** What came from this computer, by via: its devices and tokens for AI, then theirs — one person's live tokens, never
+ *  the computer or browser in use. current undefined — the page cannot tell which one is in use (an older server):
+ *  then nothing is offered, since any of them may be it. */
+export function issuedFrom(
+  tokens: TeamToken[],
+  root: string,
+  current: string | null | undefined,
+): TeamToken[] {
+  if (current === undefined) return [];
+  const out: TeamToken[] = [];
+  const seen = new Set([root]);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const tk of tokens)
+      if (!seen.has(tk.id) && tk.via && seen.has(tk.via) && !tk.revoked_at) {
+        seen.add(tk.id);
+        grew = true;
+        if (tk.id !== current && !tk.current) out.push(tk);
+      }
+  }
+  return out;
+}
+
+/** «Отозвать» one computer: the window names what came from it, all boxes on, and closes them together
+ *  (POST /team/tokens/revoke); an older server — the one token, as before. */
+export function RevokeDevice({
+  api,
+  invites,
+  token,
+  tokens,
+  current,
+  title,
+  text,
+  extra,
+  onClose,
+  onDone,
+}: {
+  /** The one-token revoke of the section (an older server). */
+  api: { revoke: (id: string) => Promise<unknown> };
+  invites?: { api: TeamInvitesApi; older: boolean };
+  token: TeamToken;
+  /** The live tokens of the same person. */
+  tokens: TeamToken[];
+  /** The token in use: from the list (current) or this computer's own; undefined — not known. */
+  current: string | null | undefined;
+  title: string;
+  text: string;
+  extra?: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const many = invites && !invites.older ? issuedFrom(tokens, token.id, current) : [];
+  const [off, setOff] = useState<Set<string>>(() => new Set());
+  return (
+    <Confirm
+      title={title}
+      text={text}
+      extra={extra}
+      action={t("team.section.revoke")}
+      onClose={onClose}
+      run={async () => {
+        const also = many.filter((tk) => !off.has(tk.id)).map((tk) => tk.id);
+        if (invites && also.length > 0) await invites.api.revokeMany([token.id, ...also]);
+        else await api.revoke(token.id);
+        onDone();
+      }}
+    >
+      {many.length > 0 && (
+        <fieldset className="teamsec__close">
+          <legend className="teamsec__sub">{t("team.section.together")}</legend>
+          {many.map((tk) => (
+            <Check
+              key={tk.id}
+              checked={!off.has(tk.id)}
+              onChange={(on) => {
+                const next = new Set(off);
+                if (on) next.delete(tk.id);
+                else next.add(tk.id);
+                setOff(next);
+              }}
+            >
+              {tk.device}
+            </Check>
+          ))}
+        </fieldset>
+      )}
+    </Confirm>
+  );
+}
+
+/** A token for AI and a device look different by what the server says (agent), not by the name. */
+export const tokenIcon = (tk: TeamToken) => (tk.agent ? "agent" : "device");
+
+/** The token in use in a list: the one the server marks current, else this computer's own; undefined — the page
+ *  cannot tell (a server before the mark). */
+export function inUse(list: TeamToken[] | undefined, device?: string | null): string | null | undefined {
+  const marked = list?.find((tk) => tk.current)?.id;
+  if (marked) return marked;
+  if (device) return device;
+  return list?.some((tk) => tk.current !== undefined) ? null : undefined;
 }

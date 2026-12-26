@@ -10,6 +10,7 @@ import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
+import type { TeamInvitesApi } from "../../api/queries/teamInvites";
 import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSection";
 import { formatDate } from "../../ui/format";
 import { IconButton } from "../../ui/IconButton";
@@ -23,10 +24,14 @@ import {
   AiToken,
   DeviceFor,
   InvitedBy,
+  inUse,
+  limitError,
   MyInvited,
   RemoveMember,
+  RevokeDevice,
   rolesUpTo,
   ServerOlder,
+  tokenIcon,
   useTeamSettings,
   WhoInvites,
 } from "./Invites";
@@ -76,7 +81,7 @@ export function TeamSection({
           ) : (
             <p className="teamsec__note">{t("team.section.members_admin_only")}</p>
           )}
-          <OwnDevices api={api} place={place} me={me} device={device} />
+          <OwnDevices api={api} place={place} me={me} device={device} invites={invites} />
         </>
       )}
       {admin && invites.known && <WhoInvites api={invites.api} place={place} passOn={invites.passOn} />}
@@ -194,6 +199,8 @@ function Members({
                 own={m.uid === me}
                 me={me}
                 device={device}
+                current={inUse(tokens.data?.tokens, device)}
+                invites={invites}
                 onChange={refresh}
               />
               {m.uid !== me && !invites.older && (
@@ -201,6 +208,7 @@ function Members({
                   api={invites.api}
                   member={m.uid}
                   tokens={byPerson.get(m.uid) ?? []}
+                  listed={tokens}
                   onMade={refresh}
                 >
                   {(made) => <Made made={made} note={t("team.section.add_device_note")} />}
@@ -221,7 +229,8 @@ function Members({
           api={invites.api}
           member={removing}
           members={members.data.members}
-          chained={invites.known}
+          invites={invites}
+          refresh={() => members.refetch()}
           onClose={() => setRemoving(null)}
           onDone={refresh}
         />
@@ -287,6 +296,8 @@ function Devices({
   own,
   me,
   device,
+  current,
+  invites,
   onChange,
 }: {
   api: TeamApi;
@@ -294,6 +305,9 @@ function Devices({
   own: boolean;
   me: string | null;
   device?: string | null;
+  /** The token in use (inUse); undefined — not known. */
+  current?: string | null;
+  invites?: { api: TeamInvitesApi; older: boolean };
   onChange: () => void;
 }) {
   const { t } = useTranslation();
@@ -306,7 +320,7 @@ function Devices({
             <li key={tk.id} className="teamrow teamrow--sub">
               <span className="teamrow__main">
                 <span className="teamrow__who">
-                  <Icon name="device" />
+                  <Icon name={tokenIcon(tk)} data-icon={tokenIcon(tk)} />
                   <span className="teamrow__name">{tk.device}</span>
                 </span>
                 <span className="teamrow__meta">
@@ -332,16 +346,17 @@ function Devices({
       )}
       {own && me && <AddDevice api={api} me={me} onMade={onChange} />}
       {revoking && (
-        <Confirm
+        <RevokeDevice
+          api={api}
+          invites={invites}
+          token={revoking}
+          tokens={tokens}
+          current={current}
           title={t("team.section.revoke_title", { device: revoking.device })}
           text={t("team.section.revoke_text")}
-          extra={revoking.id === device ? t("team.section.revoke_this") : undefined}
-          action={t("team.section.revoke")}
+          extra={revoking.id === device || revoking.current ? t("team.section.revoke_this") : undefined}
           onClose={() => setRevoking(null)}
-          run={async () => {
-            await api.revoke(revoking.id);
-            onChange();
-          }}
+          onDone={onChange}
         />
       )}
     </>
@@ -353,11 +368,13 @@ function OwnDevices({
   place,
   me,
   device,
+  invites,
 }: {
   api: TeamApi;
   place: TeamPlace;
   me: string | null;
   device?: string | null;
+  invites: { api: TeamInvitesApi; older: boolean };
 }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -373,6 +390,8 @@ function OwnDevices({
         own
         me={me}
         device={device}
+        current={inUse(tokens.data.tokens, device)}
+        invites={invites}
         onChange={() => void qc.invalidateQueries({ queryKey: ["team"] })}
       />
     </section>
@@ -421,7 +440,11 @@ function AddDevice({ api, me, onMade }: { api: TeamApi; me: string; onMade: () =
       setMade(await api.invite({ member: me, hours: 24 }));
       onMade();
     } catch (e) {
-      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+      setFailure(
+        limitError(e, t, "team.section.invite_too_many") ||
+          teamError(e, t) ||
+          errorText(e, t("region.offline")),
+      );
     } finally {
       setBusy(false);
     }
@@ -472,7 +495,11 @@ function Invitations({ api, place, role: mine }: { api: TeamApi; place: TeamPlac
       setWho("");
       void qc.invalidateQueries({ queryKey: ["team"] });
     } catch (e) {
-      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+      setFailure(
+        limitError(e, t, "team.section.invite_too_many") ||
+          teamError(e, t) ||
+          errorText(e, t("region.offline")),
+      );
     } finally {
       setBusy(false);
     }

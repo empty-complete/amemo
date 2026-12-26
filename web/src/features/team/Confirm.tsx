@@ -16,6 +16,7 @@ export function Confirm({
   onClose,
   run,
   children,
+  ready = true,
 }: {
   title: string;
   text: string;
@@ -26,6 +27,8 @@ export function Confirm({
   action: string;
   onClose: () => void;
   run: () => Promise<unknown>;
+  /** false — the action waits (fresh data for the dialog is on its way). */
+  ready?: boolean;
 }) {
   const { t } = useTranslation();
   const ids = useId();
@@ -66,7 +69,13 @@ export function Confirm({
             <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
               {t("team.cancel")}
             </Button>
-            <Button size="sm" variant="danger" isPending={busy} onPress={() => void go()}>
+            <Button
+              size="sm"
+              variant="danger"
+              isPending={busy || !ready}
+              isDisabled={!ready}
+              onPress={() => void go()}
+            >
               {action}
             </Button>
           </div>
