@@ -303,3 +303,40 @@ test("«Уже подключён» · «Открыть» выбирает эт�
   expect(localStorage.getItem("amemo.crystal")).toBe(SEEN.crystal.id);
   expect(closed).toHaveLength(1);
 });
+
+test("ссылка на кристалл …/about#… показывает его страницу; код приглашения не спрашивается (net-8)", async () => {
+  const looked: unknown[] = [];
+  server.use(
+    http.post("/api/v1/about/look", async ({ request }) => {
+      looked.push(await request.json());
+      return HttpResponse.json({
+        crystal: { id: "01938a4c-0000-7000-8000-000000000009", name: "Кухня" },
+        about: "Ножи и рецепты",
+        topics: ["ножи"],
+        records: 410,
+        link: "https://team.example.org/about#abc",
+      });
+    }),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste("смотри https://team.example.org/about#abc");
+  expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
+  expect(screen.getByText("Записей: 410")).toBeInTheDocument();
+  expect(looked).toEqual([{ link: "https://team.example.org/about#abc" }]);
+  expect(screen.queryByLabelText(ru.team.code)).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: ru.team.connect_do })).not.toBeInTheDocument();
+});
+
+test("закрытая ссылка на кристалл — «Ссылка закрыта»", async () => {
+  server.use(
+    http.post("/api/v1/about/look", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "x", status: 404, code: "not_found", detail: "x" },
+        { status: 404, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste("https://team.example.org/about#gone");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Ссылка закрыта");
+});

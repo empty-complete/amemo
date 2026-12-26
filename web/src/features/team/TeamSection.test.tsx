@@ -2,10 +2,13 @@
 // box «Вошли за 7 дней» is there and goes when there are no such people, an older server says «Сервер старее.».
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import main from "../../i18n/ru.json";
+import { server } from "../../mocks/node";
 import { connectTeam, ME, TEAM, team } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
+import about from "../crystals/about/i18n/ru.json";
 import dialogs from "./i18n/ru.json";
 import { TeamSection } from "./TeamSection";
 
@@ -134,4 +137,49 @@ test("an older server: no new buttons, «Сервер старее.»", async ()
   expect(await screen.findByText(dialogs.team.error.server_old)).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: new RegExp(W.ai_token) })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: new RegExp(`${W.who_invites}$`) })).not.toBeInTheDocument();
+});
+
+test("«Назначить владельцем»: an administrator who is not the owner becomes one; no button without a page", async () => {
+  const user = userEvent.setup();
+  const asked: unknown[] = [];
+  team.members.find((m) => m.uid === BORIS)!.role = "admin";
+  const page = (owner: string, name: string) => ({
+    crystal: { id: TEAM, name: "Метеостанция" },
+    about: null,
+    chosen: [],
+    topics: [],
+    records: 3,
+    owner: { uid: owner, name },
+    hash: "0123456789abcdef",
+    role: "admin",
+    kept: true,
+  });
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/about`, () => HttpResponse.json(page(ME, "Анна"))),
+    http.put(`/api/v1/crystals/${TEAM}/about/owner`, async ({ request }) => {
+      asked.push(await request.json());
+      return HttpResponse.json(page(BORIS, "Борис"));
+    }),
+  );
+  connectTeam({ role: "admin" });
+  await admin();
+  const members = await screen.findByRole("region", { name: W.members });
+  const buttons = await within(members).findAllByRole("button", { name: about.about.make_owner });
+  expect(buttons).toHaveLength(1);
+  await user.click(buttons[0]!);
+  await waitFor(() => expect(asked).toEqual([{ uid: BORIS }]));
+  expect(await within(members).findByRole("status")).toHaveTextContent("Новый владелец: Борис");
+});
+
+test("no «Назначить владельцем» when the server keeps no page (built from the copy)", async () => {
+  team.members.find((m) => m.uid === BORIS)!.role = "admin";
+  server.use(
+    http.get(`/api/v1/crystals/${TEAM}/about`, () =>
+      HttpResponse.json({ crystal: { id: TEAM, name: "М" }, about: null, topics: [], records: 0, owner: null, hash: null }),
+    ),
+  );
+  connectTeam({ role: "admin" });
+  await admin();
+  await screen.findByRole("region", { name: W.members });
+  expect(screen.queryByRole("button", { name: about.about.make_owner })).not.toBeInTheDocument();
 });
