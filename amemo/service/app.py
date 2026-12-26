@@ -321,8 +321,12 @@ def _deliver_drafts(app: Starlette) -> None:
     screen) go to the base once, as the person of the local service (amemo/drafts.py). A failure is logged and the
     files stay for the next start: it never stops the service."""
     settings = app.state.settings
-    from .. import person_keys
+    from .. import keyfile, person_keys
     person_keys.set_home(settings.state)                 # ключи уходят серверам только из своей службы (net-6)
+    try:
+        keyfile.door(settings.state)                     # дверь готова до первого вопроса приложения (N5B-ACC-1)
+    except keyfile.KeyfileError:
+        log.warning("the door of the keys folder cannot be written; key windows answer 403 there")
     try:
         with app.state.pool.connection() as conn:
             drafts.bind(settings.state, app.state.base_id)

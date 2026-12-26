@@ -904,3 +904,21 @@ def test_key_addresses_are_closed_on_a_service_open_to_the_network_without_token
         assert refused.status_code == 403 and refused.json()["code"] == "local_only", (end, refused.text)
     home = start(person=True)                                      # на loopback окно открывается
     assert home.post(f"{V1}/identity/window", json={"for": "save"}).status_code == 200
+
+
+def test_key_addresses_want_the_door_not_a_bare_cookie(start, kb, tmp_path):
+    """N5B-ACC-1, net-6: cookie общего компьютера без значения двери — 403 door на каждом POST /identity/*; дверь —
+    файл 0600 в папке ключей, одна и та же у службы и приложения."""
+    home = start(person=True)
+    state = home.app.state.settings.state
+    door = home.headers.pop("X-Amemo-Door")
+    assert door == keyfile.door(state) and len(door) == 43
+    if os.name == "posix":
+        assert (keyfile.folder(state) / keyfile.DOOR).stat().st_mode & 0o777 == 0o600
+    for end in IDENTITY_POSTS:
+        refused = home.post(f"{V1}/identity/{end}", json=IDENTITY_POSTS_BODY)
+        assert refused.status_code == 403 and refused.json()["code"] == "door", (end, refused.text)
+        wrong = home.post(f"{V1}/identity/{end}", json=IDENTITY_POSTS_BODY, headers={"X-Amemo-Door": "x" * 43})
+        assert wrong.json()["code"] == "door", end
+    assert home.get(f"{V1}/identity").status_code == 200       # сам вид без секрета открыт
+    assert home.post(f"{V1}/identity/window", json={"for": "save"}, headers={"X-Amemo-Door": door}).status_code == 200

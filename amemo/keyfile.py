@@ -18,6 +18,7 @@ import json
 import logging
 import math
 import os
+import re
 import secrets
 import threading
 import time
@@ -210,6 +211,36 @@ def open_to_others(state: Path | str) -> str | None:
         return str(where) if os.stat(where).st_mode & 0o077 else None
     except OSError:
         return None
+
+
+DOOR = "door"
+_DOOR = re.compile(r"[A-Za-z0-9_-]{43}")
+
+
+def door(state: Path | str) -> str:
+    """Значение двери (N5B-ACC-1): файл 0600 в папке ключей, его читает только пользователь системы, чья служба.
+    Адреса с секретом ждут его в заголовке X-Amemo-Door: cookie общего компьютера одна его не даёт. Нет — сделать."""
+    where = folder(state)
+    path = where / DOOR
+    try:
+        value = path.read_text("ascii").strip()
+        if _DOOR.fullmatch(value):
+            return value
+    except (OSError, UnicodeDecodeError):
+        pass
+    try:
+        where.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(where, 0o700)
+        value = secrets.token_urlsafe(32)
+        tmp = where / f".{DOOR}.{secrets.token_hex(6)}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(value + "\n")
+        os.replace(tmp, path)
+    except OSError as e:
+        raise _cannot("written", e) from None
+    return value
 
 
 def write(state: Path | str, doc: dict) -> None:

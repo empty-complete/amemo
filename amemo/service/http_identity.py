@@ -7,6 +7,7 @@ LOC). Адреса с секретом требуют `window` — однора�
 """
 from __future__ import annotations
 
+import hmac
 import json
 
 from starlette.concurrency import run_in_threadpool
@@ -34,11 +35,19 @@ def _windows(request: Request) -> keyfile.Windows:
 def _person(request: Request, what: str) -> None:
     """Человек своего приложения (session.person_only) — и служба, до которой не дотянуться из сети без входа. Служба
     без токенов на адресе не этой машины (--no-auth) отдаёт cookie любому, кто дошёл до порта: адреса с секретом там
-    закрыты (403 local_only). Настоящая граница — значение из папки ключей — приходит с net-6."""
+    закрыты (403 local_only). Граница общего компьютера — значение двери из папки ключей (keyfile.door) в заголовке
+    X-Amemo-Door: его читает приложение amemo того же пользователя системы; одна cookie — 403 door."""
     session.person_only(request, what)
     settings = request.app.state.settings
     if settings.tokens is None and not loopback(settings.host):
         raise problems.Problem(403, "local_only", f"{what} is done only in amemo that listens on this computer alone")
+    given = request.headers.get("x-amemo-door") or ""
+    try:
+        expected = keyfile.door(settings.state)
+    except keyfile.KeyfileError as e:
+        raise _problem(e) from None
+    if not hmac.compare_digest(given.encode(), expected.encode()):
+        raise problems.Problem(403, "door", f"{what} is done only in the amemo app of this computer's user")
 
 
 def _problem(e: keyfile.KeyfileError) -> problems.Problem:
