@@ -1,0 +1,65 @@
+"""Файл переехал (литература, lit-9; спецификация, раздел 6.5): П6.11, П6.4 (…/place)."""
+import json
+import shutil
+
+import pytest
+
+from amemo import moved, objects
+from amemo.service import tickets
+from samples import make_pdf
+
+PAGE = "<p>Журнал наблюдений станции МС-1: скорость ветра, температура, влажность за январь.</p>"
+
+
+def _add(pg, store, file):
+    return objects.add_file(pg, store, file, agent="person:ann").version
+
+
+def test_p6_11_a_moved_file_is_found_by_size_then_fingerprint_another_with_the_same_name_is_refused(
+        pg, store, tmp_path):
+    first = make_pdf(tmp_path / "elsewhere" / "журнал.pdf", [PAGE])
+    v = _add(pg, store, first)
+    # moved within the same folder under another name: found by size, then fingerprint
+    shutil.move(first, tmp_path / "elsewhere" / "журнал-январь.pdf")
+    found = objects.locate(pg, store, v.object_id, v.n)
+    assert found.name == "журнал-январь.pdf"
+    live = pg.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NULL",
+                      (v.object_id,)).fetchone()[0]
+    gone = pg.execute("SELECT count(*) FROM object_place WHERE object_id = %s AND gone_at IS NOT NULL",
+                      (v.object_id,)).fetchone()[0]
+    assert (live, gone) == (1, 1)
+    # a file with the same name and other bytes is not it: «Указать» refuses it
+    other = make_pdf(tmp_path / "other" / "журнал.pdf", ["<p>Другой журнал другой станции.</p>"])
+    with pytest.raises(moved.MovedError) as e:
+        moved.bind(pg, store, v.object_id, v.n, other, agent="person:ann")
+    assert e.value.code == "other_file"
+    # moved into the documents folder: found there
+    (tmp_path / "docs").mkdir(exist_ok=True)
+    shutil.move(found, tmp_path / "docs" / "журнал.pdf")
+    assert objects.locate(pg, store, v.object_id, v.n) == tmp_path / "docs" / "журнал.pdf"
+
+
+def test_find_folder_binds_the_documents_not_found(pg, store, tmp_path):
+    a = _add(pg, store, make_pdf(tmp_path / "old" / "a.pdf", ["<p>Первый отчёт об испытаниях.</p>"]))
+    _add(pg, store, make_pdf(tmp_path / "old" / "b.pdf", ["<p>Второй отчёт об испытаниях.</p>"]))
+    shutil.move(tmp_path / "old", tmp_path / "moved-away")
+    (tmp_path / "new").mkdir()
+    shutil.move(tmp_path / "moved-away" / "a.pdf", tmp_path / "new" / "a.pdf")
+    found, total = moved.find_folder(pg, store, tmp_path / "new", agent="person:ann")
+    assert (found, total) == (1, 2)
+    assert objects.file_state(pg, store, a.object_id, a.n) == "in_place"
+
+
+def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    file = make_pdf(tmp_path / "away" / "отчёт.pdf", [PAGE])
+    added = client.post("/api/v1/documents/add", json={"paths": [str(file)]}).json()["added"][0]
+    root = tmp_path / "state" / tickets.ADD
+    root.mkdir(parents=True, exist_ok=True)
+    ticket = "0193b7c2-5e1a-7d40-9f2e-0000000000cc"
+    (root / f"{ticket}.ready").write_text(json.dumps({"kind": "file", "paths": [str(file)]}))
+    url = f"/api/v1/objects/{added['id']}/versions/{added['version']}/place"
+    assert client.post(url, json={"ticket": ticket}).json() == {"state": "in_place"}
+    got = client.post(url, json={"ticket": ticket})
+    assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"

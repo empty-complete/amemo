@@ -7,6 +7,7 @@ desktop app under a ticket."""
 import os
 import shutil
 import time
+from pathlib import PurePosixPath
 
 from starlette.responses import JSONResponse
 from starlette.routing import Route
@@ -28,7 +29,8 @@ def open_copy(conn, state, store, oid, version, item):
     if version > item["version"]:
         raise Refused("version_conflict", 409)
     path = api._copy(conn, store, oid, version)
-    ext = path.suffix.lower()
+    # a held file lies without an extension (held/sha256-…): the extension of the name of the object then
+    ext = path.suffix.lower() or PurePosixPath(item.get("name") or "").suffix.lower()
     with path.open("rb") as file:
         header = file.read(16)
     signatures = {".pdf": b"%PDF-", ".png": b"\x89PNG\r\n\x1a\n", ".jpg": b"\xff\xd8\xff", ".jpeg": b"\xff\xd8\xff"}

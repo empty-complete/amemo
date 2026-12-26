@@ -36,6 +36,7 @@
     "record_closed": "The record was closed, your text is here",
     "copy": "Copy",
     "download": "Download",
-    "show": "Show"
+    "show": "Show",
+    "link_by_name": "Link only as [[name]]"
   }
 }

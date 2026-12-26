@@ -91,7 +91,7 @@ def test_versions_actions_refuse_agent_token_and_cloud(kb):
     assert snapshot(kb, mine) == before
     writes = [("POST", r.path) for r in http_versions.ROUTES if "POST" in r.methods and "/proposals/" not in r.path
               and "/draft/" not in r.path]
-    assert len(writes) == 10
+    assert len(writes) == 11
     assert all(access.HTTP[key].role == access.OFF for key in writes), writes
 
 

@@ -10,7 +10,11 @@
       "folder": "Folder",
       "create": "Create",
       "more": "More",
-      "choose": "Choose"
+      "check": "Check files",
+      "choose": "Choose",
+      "correct": "Correct",
+      "remove": "Remove",
+      "clear": "Clear"
     },
     "empty": "No documents.",
     "added": "Added: {{count}}",
@@ -24,12 +28,16 @@
         "open": "Open",
         "reveal": "In folder",
         "ai": "For AI",
-        "forget": "Forget text"
+        "forget": "Forget text",
+        "locate": "Locate",
+        "find": "Find"
       },
-      "fingerprint": "Fingerprint"
+      "fingerprint": "Fingerprint",
+      "other": "This is another file."
     },
     "jobs": {
       "read": "Read {{done}} of {{total}}",
+      "failed": "Not read: {{count}}",
       "do": {
         "stop": "Stop",
         "continue": "Continue"
@@ -214,11 +222,26 @@
       "family": "Family name",
       "given": "Given name"
     },
+    "find": {
+      "found": "Found {{found}} of {{total}}"
+    },
+    "checked": "Not found: {{not_found}} · Changed: {{changed}}",
     "pair": {
       "do": {
         "edition": "Another edition"
       },
       "edition_done": "Two editions of one work."
-    }
+    },
+    "selected_one": "{{count}} selected",
+    "selected_other": "{{count}} selected",
+    "remove": {
+      "title_one": "Remove {{count}} document?",
+      "title_other": "Remove {{count}} documents?",
+      "text": "Page text will be forgotten.",
+      "title_few": "Remove {{count}} documents?",
+      "title_many": "Remove {{count}} documents?"
+    },
+    "selected_few": "{{count}} selected",
+    "selected_many": "{{count}} selected"
   }
 }

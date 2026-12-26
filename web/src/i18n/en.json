@@ -1585,6 +1585,7 @@
       "not_opened": "Open the record first.",
       "left_out": "Not everything goes into your version.",
       "key_needed": "The private key is needed.",
+      "no_card": "Show the card first.",
       "no_crystal": "No cloud crystal.",
       "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
@@ -1790,7 +1791,14 @@
       "job_running": "This job is running already.",
       "folder_too_large": "Too many files in the folder.",
       "document_cited": "Records cite this document.",
-      "records": "Records cite the file."
+      "records": "Records cite the file.",
+      "personal_reference": "A link to a personal record cannot go here.",
+      "bad_link": "Paste the link again.",
+      "nothing_connected": "No cloud crystal.",
+      "other_file": "This is another file.",
+      "member": "You are here already",
+      "not_accepted": "The request is not accepted yet.",
+      "asks_off": "Requests are not accepted"
     }
   },
   "roles": {
@@ -2804,7 +2812,6 @@
     "consequences": "Edition {{version}}, citations: {{revisions}}. The file is not deleted.",
     "protected": "Records cite this document, so it cannot be removed.",
     "cancel": "Cancel",
-    "empty": "No accessible documents",
     "recheck": "Check this quotation against the current edition",
     "hit": "Page {{page}}, characters [{{start}}, {{end}})",
     "ambiguous": "Manual verification required",

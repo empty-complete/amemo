@@ -12,6 +12,7 @@ import { IconButton } from "../../../ui/IconButton";
 import { InfoTip } from "../../../ui/InfoTip";
 import { Icon } from "../../../ui/icons";
 import { useCopy } from "../../../ui/useCopy";
+import { AddComputer } from "./AddComputer";
 import { IDENTITY, isStale, type KeyState, keyError, type Identity as Shown, withDoor } from "./api";
 import { Computers } from "./Computers";
 import { DoorCode } from "./DoorCode";
@@ -178,6 +179,7 @@ export function Identity() {
           setOpen("new");
         }}
       />
+      <AddComputer />
       <DoorCode />
       <span role="status" className="muted settings__note">
         {copy.message || note || (make.error ? keyError(make.error, t) : "")}

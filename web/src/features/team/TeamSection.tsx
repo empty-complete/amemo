@@ -4,12 +4,14 @@
 // works on the team server itself and through the member's own amemo (TeamPlace). What a role may see follows the
 // server's role table: a member who is not an administrator sees only their own devices.
 import { Button } from "@heroui/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
 import { type ReactNode, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { data, api as http } from "../../api/client";
 import { errorText } from "../../api/errors";
 import type { TeamInvitationMade, TeamMember, TeamRole, TeamToken } from "../../api/queries/team";
+import { aboutApi } from "../../api/queries/team";
 import type { TeamInvitesApi } from "../../api/queries/teamInvites";
 import { type TeamApi, type TeamPlace, teamApi } from "../../api/queries/teamSection";
 import { formatDate } from "../../ui/format";
@@ -21,6 +23,7 @@ import { Select } from "../../ui/Select";
 import { useCopy } from "../../ui/useCopy";
 import { usePeopleOn } from "../people/store";
 import { settingsWindow } from "../settings/store";
+import { TeamAsks } from "./Asks";
 import { Confirm } from "./Confirm";
 import {
   AiToken,
@@ -40,6 +43,7 @@ import {
 import { NewIds } from "./NewIds";
 import { roleName, teamError } from "./words";
 import "./i18n/load";
+import "../crystals/about/i18n/load";
 import "./team-dialogs.css";
 
 const ROLES: TeamRole[] = ["reader", "member", "admin"];
@@ -75,6 +79,7 @@ export function TeamSection({
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
   return (
     <div className="teamsec">
+      {admin && <TeamAsks place={place} />}
       {admin ? (
         <Members api={api} place={place} me={me} device={device} invites={invites} />
       ) : (
@@ -115,6 +120,39 @@ function Failure({ error, retry }: { error: unknown; retry: () => void }) {
   );
 }
 
+/** The owner of the crystal (net-8, «Назначить владельцем»): read from the crystal page. `known` is false when the
+ * server has no page (an older server, or a kept page built from the copy): then there is no button. */
+function useOwner(place: TeamPlace) {
+  const qc = useQueryClient();
+  const page = useQuery({
+    queryKey: key(place, "about"),
+    queryFn: async () =>
+      place.kind === "server"
+        ? data(await http.GET("/about"))
+        : data(await http.GET("/crystals/{id}/about", { params: { path: { id: place.crystal } } })),
+    retry: false,
+  });
+  const set = useMutation({
+    mutationFn: async (uid: string) =>
+      place.kind === "server"
+        ? data(await http.PUT("/about/owner", { body: { uid } }))
+        : aboutApi.owner(place.crystal, uid),
+    onSuccess: (fresh) => {
+      qc.setQueryData(key(place, "about"), (old: object | undefined) => ({ ...old, ...fresh }));
+      if (place.kind === "remote") void qc.invalidateQueries({ queryKey: ["crystal-about", place.crystal] });
+      void qc.invalidateQueries({ queryKey: ["team"] });
+    },
+  });
+  const p = page.data as
+    | { hash?: string | null; owner?: { uid?: string; name?: string | null } | null }
+    | undefined;
+  return {
+    known: !!p && (p.hash != null || p.owner != null),
+    uid: p?.owner?.uid ?? null,
+    set,
+  };
+}
+
 function Members({
   api,
   place,
@@ -136,7 +174,23 @@ function Members({
   const [failure, setFailure] = useState("");
   // «Люди» (net-4): the link opens the section of the own app; a server page has none
   const peopleOn = usePeopleOn();
+  const owner = useOwner(place);
+  const [newOwner, setNewOwner] = useState<string | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: ["team"] });
+  const makeOwner = async (m: TeamMember) => {
+    setFailure("");
+    try {
+      await owner.set.mutateAsync(m.uid);
+      setNewOwner(
+        t("about.new_owner", {
+          name: m.name ?? m.agent,
+          date: new Date().toLocaleDateString(i18n.language, { day: "numeric", month: "long" }),
+        }),
+      );
+    } catch (e) {
+      setFailure(teamError(e, t) || errorText(e, t("region.offline")));
+    }
+  };
   if (members.isPending) return <RegionState state="loading" />;
   if (members.isError) return <Failure error={members.error} retry={() => members.refetch()} />;
   const active = members.data.members.filter((m) => !m.removed_at);
@@ -165,6 +219,11 @@ function Members({
           </Button>
         )}
       </h4>
+      {newOwner && (
+        <p className="teamsec__note" role="status">
+          {newOwner}
+        </p>
+      )}
       <ul className="teamsec__list">
         {active.map((m) => {
           const last = m.role === "admin" && admins === 1;
@@ -178,6 +237,7 @@ function Members({
                     {m.uid === me && <span className="cryrow__badge">{t("team.section.you")}</span>}
                   </span>
                   <span className="teamrow__meta">
+                    {owner.uid === m.uid && <>{t("about.owner", { name: m.name ?? m.agent })} · </>}
                     {t("team.section.joined", { date: formatDate(m.joined_at, i18n.language) })}
                     {m.as_author != null && <> · {t("team.section.as_author", { count: m.as_author })}</>}
                     {m.as_author != null && m.as_author_name && (
@@ -199,6 +259,14 @@ function Members({
                       </option>
                     ))}
                   </Select>
+                  {owner.known && m.role === "admin" && owner.uid !== m.uid && (
+                    <IconButton
+                      icon="shield"
+                      label={t("about.make_owner")}
+                      isDisabled={owner.set.isPending}
+                      onPress={() => void makeOwner(m)}
+                    />
+                  )}
                   <IconButton
                     icon="cross"
                     label={last ? t("team.section.last_admin") : t("team.section.remove")}
