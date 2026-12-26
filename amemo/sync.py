@@ -2449,8 +2449,10 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
                     if recs:
                         _signed_here(conn, ids, unit_id, revs, body, got)
                     _retry_after_answer(conn, remote)
-                elif _card_exists(conn, remote, unit_id, recs, revs, links, got.get("report")):
+                elif (how := _card_exists(conn, remote, unit_id, recs, revs, links, got.get("report"))) == "met":
                     met += 1                   # one work from two computers: not a refusal (lit-32)
+                elif how == "refused":
+                    rejected += 1              # a card written in the cloud crystal itself (export-lists-2)
                 else:
                     rejected += 1
                     report = got.get("report") or _local_report("rejected", "refused")
@@ -2466,24 +2468,32 @@ def push(conn: psycopg.Connection, name: str, transport: Transport, *, store=Non
     return {"sent": sent, "accepted": accepted, "rejected": rejected}
 
 
-def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> bool:
+def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> str | None:
     """lit-32 (литература 10.8): сервер ответил card_exists — у работы уже есть карточка в кристалле. Не отказ: своя
     неушедшая копия карточки уходит из кристалла (весь её текст есть в своей карточке), своя карточка встаёт в пару
     с названной, и единица ждёт снова новой единицей (у прежнего id на сервере есть отказ) без копии: ссылки на
     карточку уходят с id облачной (sync_ids.held). Названной карточки здесь ещё нет — единица ждёт следующего обмена
-    целиком. Вернуть True, когда ответ — card_exists."""
+    целиком. Своей карточки дома нет (карточка написана прямо в кристалл), а названная уже здесь — единица отказана
+    с id названной карточки: иначе она ходила бы по кругу (export-lists-2). Вернуть "met" или "refused", когда
+    ответ — card_exists, иначе None."""
     from . import card_sync
     from .sync_ids import Ids
     issues = [i for i in (report or {}).get("issues") or [] if isinstance(i, dict) and i.get("code") == "card_exists"]
     details = issues[0].get("details") if issues else None
     if not isinstance(details, dict) or not details.get("record") or not details.get("card"):
-        return False
+        return None
     copy = conn.execute("SELECT id FROM atom WHERE id = ANY(%s) AND coalesce(origin, id)::text = %s",
                         (list(recs), str(details["record"]))).fetchone()
     pair = conn.execute("SELECT mine FROM version_pair WHERE cloud = %s AND crystal = %s",
                         (copy[0], remote.crystal)).fetchone() if copy else None
     named = Ids(conn, remote.id, remote.crystal).record(details["card"])
     recs, revs = list(recs), list(revs)
+    if copy is not None and pair is None and named is not None:
+        # the records cite the card written here; only the person can point them to the card already there
+        _reject_unit(conn, unit_id, _local_report(
+            "card_exists", f"not sent: the cloud crystal already holds a card of this work, atm:{named}; "
+                           f"cite that card in place of atm:{copy[0]} and send again"))
+        return "refused"
     if copy is not None and pair is not None and named is not None:
         with local_writes(conn):
             conn.execute("DELETE FROM version_pair WHERE mine = %s AND crystal = %s", (pair[0], remote.crystal))
@@ -2507,7 +2517,7 @@ def _card_exists(conn, remote: Remote, unit_id, recs, revs, links, report) -> bo
                      "state, reason, created_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'unsent', %s, "
                      "clock_timestamp())", (uuid7(), remote.id, row[0], row[1], recs, revs, list(links), row[2],
                                             Jsonb(waits) if waits else None))
-    return True
+    return "met"
 
 
 def _signed_here(conn, ids, unit_id, revs, body: dict, got: dict) -> None:

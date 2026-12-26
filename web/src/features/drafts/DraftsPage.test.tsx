@@ -227,3 +227,28 @@ test("the empty list says so", async () => {
   await renderWithApp(<DraftsOrHome />, "/drafts");
   expect(await screen.findByText("Черновиков нет.")).toBeVisible();
 });
+
+test("an unsaved shared text is in the list: it opens on its record and is deleted from the own amemo", async () => {
+  const deleted: string[] = [];
+  server.use(
+    http.get("*/api/v1/live/drafts", () =>
+      HttpResponse.json({
+        drafts: deleted.length
+          ? []
+          : [{ ref: "atm:r1", crystal: "c1", label: { ru: "Мачта вместе" }, at: "2026-12-20T08:00:00Z" }],
+      }),
+    ),
+    http.delete("*/api/v1/live/drafts/:ref", ({ params }) => {
+      deleted.push(String(params.ref));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  await renderWithApp(<DraftsOrHome />, "/drafts");
+  const row = await draftRow("Мачта вместе");
+  expect(within(row).getByText("Общий текст не записан")).toBeVisible();
+  expect(within(row).queryByRole("button", { name: "Запомнить" })).toBeNull();
+  await userEvent.click(within(row).getByRole("button", { name: "Удалить" }));
+  await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(deleted).toEqual(["atm:r1"]));
+  await waitFor(() => expect(screen.queryByText("Мачта вместе")).toBeNull());
+});

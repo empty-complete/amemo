@@ -1868,7 +1868,14 @@ def crystal_list(conn: psycopg.Connection) -> dict:
             if c["remote"] is not None:
                 from . import about as about_
                 # «Кристалл переехал» (net-17): only a statement checked by the remembered id of the owner
-                c["remote"]["moved"] = about_.moved(conn, c["id"])
+                # one bad page of one server must not take the list of every crystal away (read-6 live-moved-6)
+                try:
+                    with conn.transaction():
+                        c["remote"]["moved"] = about_.moved(conn, c["id"])
+                except Exception as e:                       # noqa: BLE001 — that crystal shows no move
+                    logging.getLogger("amemo.about").warning("the move of %s is not read: %s: %s", c["id"],
+                                                             type(e).__name__, e)
+                    c["remote"]["moved"] = None
                 cached = conn.execute("SELECT news FROM remote WHERE crystal = %s AND sync_state IS DISTINCT FROM "
                                       "'revoked' AND sync_state IS DISTINCT FROM 'detached'", (c["id"],)).fetchone()
                 unread = (cached[0] or {}).get("unread") if cached else None

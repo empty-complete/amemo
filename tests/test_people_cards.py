@@ -441,3 +441,103 @@ def test_a_server_that_backdates_an_id_does_not_take_a_card_known_from_another_c
     assert people.holder(kb, real.id) == str(anna) and people._uid_of(kb, real.id) == str(anna)
     assert people.person(kb, str(anna), None)["card"]["about"] == "настоящая"
     assert people.person(kb, str(eve), None).get("card") is None
+
+
+def test_a_member_who_names_another_s_id_cannot_put_the_removed_card_back(kb, world):
+    """repairs-net-3: Борис убрал визитку токеном (порог, той же версии). Вера назвала его id своим позже и кладёт
+    старую подписанную визитку: older — та же версия проходит порог только у того, кто держит id."""
+    import dataclasses
+
+    from amemo import people_net, sync_docs
+    from test_person_keys import principal
+    crystal = sync_docs.team_crystal(kb)
+    boris, member = _member(kb, world)
+    env = _own(boris)
+    people_net.take(kb, member, {"cards": [env], "mine": [boris.id]}, crystal=crystal)
+    assert people_net.delete_mine(kb, member.person, crystal=crystal) == {"removed": 1}
+    vera = dataclasses.replace(principal(kb, world["reader"]), role="reader")
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by, seen, since) VALUES (%s, %s, %s, 'waiting', "
+               "'put', now() + interval '1 second', now() + interval '1 second')", (vera.person, crystal, boris.id))
+    assert people_net.take(kb, vera, {"cards": [env], "mine": [boris.id]}, crystal=crystal)["results"] == ["older"]
+    assert kb.execute("SELECT signed FROM people_card WHERE id = %s", (boris.id,)).fetchone()[0] is None
+    assert people_net.take(kb, member, {"cards": [env], "mine": [boris.id]}, crystal=crystal)["results"] == ["kept"]
+
+
+class _ClickedMeanwhile:
+    """Сервер отвечает kept на PUT, а человек за это время нажал «Убрать» (или «Показать» во время DELETE)."""
+
+    def __init__(self, kb, click):
+        self.kb, self.click, self.calls = kb, click, []
+
+    def request(self, method, path, json_body=None):
+        self.calls.append((method, path))
+        self.kb.execute(self.click)
+        return _Answer(200, {"results": ["kept"]}) if method == "PUT" else _Answer(204, {})
+
+
+def test_a_click_during_the_request_is_not_overwritten_by_the_answer(kb):
+    """repairs-net-5: «Убрать» во время PUT — ответ kept не стирает его, следующий обмен убирает визитку; «Показать»
+    во время DELETE — строка остаётся."""
+    from amemo import ids, people_net
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')",
+               (uuid.uuid4(), ID))
+    today = date.today()
+    env = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(today, None), today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    kb.execute("INSERT INTO people_there (remote, id, want) VALUES (%s, %s, true)", (remote.id, ID))
+    remove = "UPDATE people_there SET want = false, result = 'remove'"
+    assert people_net._send_own(kb, remote, _ClickedMeanwhile(kb, remove)) == 1
+    assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (False, "remove")
+    show = "UPDATE people_there SET want = true, result = NULL"
+    assert people_net._send_own(kb, remote, _ClickedMeanwhile(kb, show)) == 1
+    assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (True, None)
+
+
+def test_a_removal_the_server_held_is_kept_for_a_revocation(kb):
+    """repairs-net-4: DELETE /people/cards/me answers {removed: 0, held: [id]} (another uid of that server presented
+    the id first): the row stays as held, not deleted, and «Убрать» with the key signs a revocation for it."""
+    from amemo import ids, people_net
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')",
+               (uuid.uuid4(), ID))
+    today = date.today()
+    env = people.sign_own(PAIR, ID, name="Анна", n=people.next_n(today, None), today=today)
+    people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=today)[1])
+    people.threshold(kb, ID)
+    kb.execute("INSERT INTO people_there (remote, id, want, result) VALUES (%s, %s, false, 'unshow')",
+               (remote.id, ID))
+
+    class Held:
+        def request(self, method, path, json_body=None):
+            return _Answer(200, {"removed": 0, "held": [ID]})
+    assert people_net._send_own(kb, remote, Held()) == 0
+    assert kb.execute("SELECT want, result FROM people_there WHERE id = %s", (ID,)).fetchone() == (False, "held")
+    assert people_net._send_own(kb, remote, Held()) == 0                    # nothing is sent again by itself
+
+
+def test_a_known_person_s_card_set_aside_keeps_its_seven_days(kb, monkeypatch):
+    """repairs-net-6: Anna's card has been known for a month (row read 30 days ago); her new version is set aside
+    for its date. The next exchange, still with the slow clock, keeps it aside; once the clock is right it is taken."""
+    from datetime import timedelta
+
+    from amemo import ids, people_net
+    from test_person_keys import Who
+    remote = type("R", (), {"id": ids.uuid7(), "name": "lab"})()
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote.id,))
+    anna, ahead = Who(45), date.today() + timedelta(days=2)
+    assert people_net._take_home(kb, remote, _own(anna, name="Анна", about="old"), page=0) == 1
+    kb.execute("UPDATE people_there SET at = current_date - 30 WHERE id = %s", (anna.id,))
+    env = _own(anna, name="Анна", about="new", n=people.next_n(ahead, None), today=ahead)
+    assert people_net._take_home(kb, remote, env, page=1) == 0
+    assert people_net._recheck_aside(kb, remote) == 0                          # still ahead: stays aside
+    assert kb.execute("SELECT aside IS NOT NULL FROM people_there WHERE id = %s", (anna.id,)).fetchone() == (True,)
+    judge = people.judge_card
+    monkeypatch.setattr(people, "judge_card", lambda e, p, today=None: judge(e, p, today=ahead))   # clock right
+    assert people_net._recheck_aside(kb, remote) == 1
+    assert kb.execute("SELECT about FROM people_card WHERE id = %s", (anna.id,)).fetchone() == ("new",)
