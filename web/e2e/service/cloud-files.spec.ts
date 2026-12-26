@@ -2,10 +2,19 @@
 // is the service's own with the part cloud added by a route, and the addresses of the cloud are routes too: the
 // sender sees «Забрать файл» only after the line «У участников могли остаться копии.»; a member who keeps a copy sees
 // «Автор забрал файл: 1» with «Убрать» and «Оставить»; «Открыть» of a file that is not here brings it first.
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
+import { addByPath, filesFolder, openDocument } from "./documents";
+
+// a path pasted on «Документы» takes documents only (spec 6.2): a PDF whose first page names it
+const pdf = (text: string) =>
+  Buffer.from(
+    "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
+      "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj " +
+      `4 0 obj<</Length ${text.length + 30}>>stream\nBT /F1 12 Tf 20 100 Td (${text}) Tj ET\nendstream endobj ` +
+      "5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+  );
 
 const cloud = (extra: Record<string, unknown>) => ({
   crystal: "Лаборатория",
@@ -21,9 +30,10 @@ const cloud = (extra: Record<string, unknown>) => ({
 });
 
 async function documentPage(page: Page, name: string, extra: Record<string, unknown>, state?: string) {
-  const folder = mkdtempSync(join(tmpdir(), "amemo-cloud-"));
-  const file = join(folder, `${name}.md`);
-  writeFileSync(file, `# ${name}\n\nСопротивление теплопередаче стеклопакета.\n`);
+  // the title of the card is the text of the first page; the tag keeps a retry from meeting the same file
+  const title = `${name} ${Date.now().toString(36)}`;
+  const file = join(filesFolder("cloud"), `${name}.pdf`);
+  writeFileSync(file, pdf(title));
   await page.route(/\/api\/v1\/objects\/[0-9a-f-]+$/, async (route) => {
     const answer = await route.fetch();
     const body = await answer.json();
@@ -34,11 +44,9 @@ async function documentPage(page: Page, name: string, extra: Record<string, unkn
     await route.fulfill({ response: answer, json: body });
   });
   await page.goto("./documents");
-  await page.getByLabel("Путь").fill(file);
-  await page.getByRole("button", { name: "Добавить" }).click();
-  await expect(page.getByText("Добавлено: 1")).toBeVisible();
-  await page.getByRole("link", { name, exact: true }).click();
-  return page.getByRole("region", { name: "Файл" });
+  await addByPath(page, file);
+  await openDocument(page, title);
+  return page.getByRole("region", { name: "Файл", exact: true });
 }
 
 test("the sender takes a file back after the line about copies", async ({ page }) => {

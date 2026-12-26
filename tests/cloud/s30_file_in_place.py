@@ -1,5 +1,6 @@
-"""lit-1: A cites a file of the documents folder in a personal record and publishes it. amemo does not copy the file
-into A's store, A's exchange never downloads its own file back, the server keeps its copy and B gets the file."""
+"""lit-1: A cites a file of the documents folder in a personal record and publishes it with its tick. amemo does not copy
+the file into A's store, A's exchange never downloads its own file back, the server keeps its copy, and B gets the record
+but no bytes until B opens the file (s34)."""
 import hashlib
 
 from live import check, step, unique
@@ -28,8 +29,9 @@ def run(world):
               "«На месте»", state["versions"])
     with step("A publishes the record and exchanges twice: the file goes up, nothing comes back down"):
         mark = a.wire.mark()
-        preview = a.post(f"/api/v1/crystals/{a.team_id}/publish/preview", {"refs": [ref]})
-        a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [ref], "digest": preview["digest"]})
+        files = {digest: True}
+        preview = a.post(f"/api/v1/crystals/{a.team_id}/publish/preview", {"refs": [ref], "files": files})
+        a.post(f"/api/v1/crystals/{a.team_id}/publish", {"refs": [ref], "digest": preview["digest"], "files": files})
         a.exchange()
         a.exchange()
         sent = a.wire.requests(mark)
@@ -39,7 +41,7 @@ def run(world):
         check(not holds(a.home / "objects", data), "A's store holds a copy of the file after the exchange")
         on_server = server.sql(f"SELECT count(*) FROM object_version WHERE digest = '{digest}'").strip()
         check(on_server == "1", "the server does not know the file once", on_server)
-    with step("B exchanges and has the file"):
+    with step("B exchanges and has the record; the file does not come by itself"):
         b.exchange()
         check(b.has(ref), "B does not have the published record", ref)
-        check(holds(b.home / "objects", data), "the file did not reach B")
+        check(not holds(b.home / "objects", data), "the file of a document came to B by itself")

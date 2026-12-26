@@ -47,7 +47,7 @@ services:
 
   # База схемы v1: PostgreSQL 18 + pgvector. Запуск: docker compose up -d --wait db
   db:
-    image: pgvector/pgvector:0.8.1-pg18
+    image: pgvector/pgvector:0.8.7-pg18
     restart: unless-stopped
     environment:
       POSTGRES_DB: amemo
@@ -68,7 +68,7 @@ services:
   # Перед тестами: docker compose --profile test up -d --wait db-test — только по имени,
   # без имени поднялась бы и рабочая база.
   db-test:
-    image: pgvector/pgvector:0.8.1-pg18
+    image: pgvector/pgvector:0.8.7-pg18
     profiles: ["test"]
     environment: {POSTGRES_DB: test, POSTGRES_USER: test, POSTGRES_PASSWORD: test}
     command: ["postgres", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"]

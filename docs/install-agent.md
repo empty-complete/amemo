@@ -84,7 +84,7 @@ PW=$(openssl rand -hex 16)
 docker run -d --name amemo-db --restart unless-stopped \
   -e POSTGRES_USER=amemo -e POSTGRES_PASSWORD="$PW" -e POSTGRES_DB=amemo \
   -p 127.0.0.1:5435:5432 -v amemo-pg:/var/lib/postgresql \
-  pgvector/pgvector:0.8.1-pg18
+  pgvector/pgvector:0.8.7-pg18
 until docker exec amemo-db pg_isready -h 127.0.0.1 -U amemo -d amemo; do sleep 1; done
 ```
 
@@ -95,7 +95,7 @@ $PW = [guid]::NewGuid().ToString('N')
 docker run -d --name amemo-db --restart unless-stopped `
   -e POSTGRES_USER=amemo -e POSTGRES_PASSWORD=$PW -e POSTGRES_DB=amemo `
   -p 127.0.0.1:5435:5432 -v amemo-pg:/var/lib/postgresql `
-  pgvector/pgvector:0.8.1-pg18
+  pgvector/pgvector:0.8.7-pg18
 do { Start-Sleep 1; docker exec amemo-db pg_isready -h 127.0.0.1 -U amemo -d amemo } until ($LASTEXITCODE -eq 0)
 ```
 
@@ -167,9 +167,9 @@ current macOS user: `psql -d postgres`.
    call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
    set "PGROOT=C:\Program Files\PostgreSQL\18"
    cd /d %TEMP%
-   curl.exe -fsSL -o pgvector.zip https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.1.zip
+   curl.exe -fsSL -o pgvector.zip https://github.com/pgvector/pgvector/archive/refs/tags/v0.8.7.zip
    tar -xf pgvector.zip
-   cd pgvector-0.8.1
+   cd pgvector-0.8.7
    nmake /F Makefile.win
    nmake /F Makefile.win install
    ```

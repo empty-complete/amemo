@@ -71,10 +71,11 @@ test("the files of Zotero are read by one press and the file block opens the ite
   expect(report).toBeTruthy();
   const card = (await (
     await page.request.get(`/api/v1/records/${encodeURIComponent(report?.ref ?? "")}`)
-  ).json()) as { sources?: { object?: string }[] };
-  const file = card.sources?.find((s) => s.object?.startsWith("obj:"))?.object;
+  ).json()) as { sources?: { object?: string; object_kind?: string }[] };
+  // a source of the record view names its object by the bare UUID (SourceView), not obj:…
+  const file = card.sources?.find((s) => s.object_kind === "file")?.object;
   expect(file).toBeTruthy();
-  await page.goto(`./object/${(file ?? "").replace(/^obj:/, "")}`);
+  await page.goto(`./object/${file ?? ""}`);
   const link = page.locator(".file-block").getByRole("link", { name: "В Zotero" });
   await expect(link).toHaveAttribute("href", "zotero://select/library/items/R2S3T4U5");
   // pressed, with the browser kept from opening zotero:// (there is no Zotero to hand it to)

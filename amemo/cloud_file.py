@@ -59,6 +59,12 @@ def taken(conn: psycopg.Connection, object_id) -> list[int]:
         (object_id,)).fetchall()]
 
 
+def absence(conn: psycopg.Connection, object_id, n: int) -> str:
+    """Why the server holds no bytes of this version: «taken» — the author took them back; «not_sent» — they never went
+    (a document cited without «Отправить файл»), which must not be told as somebody's act."""
+    return "taken" if n in taken(conn, object_id) else "not_sent"
+
+
 def settle(conn: psycopg.Connection, store, object_id, *, remove: bool, by: str) -> dict:
     """«Убрать»: копии забранных версий уходят из хранилища (только объект своего отпечатка: старый объект
     хранилища с другими версиями остаётся; копия, которая — единственный файл своего документа человека, тоже

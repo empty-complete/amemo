@@ -75,10 +75,10 @@ merge(
 dict.dialogue = JSON.parse(
   readFileSync(join(here, "..", "src", "features", "chat", "dialogue-i18n", "ru.json"), "utf8"),
 );
-const t = (key) => {
+const t = (key, values = {}) => {
   const s = key.split(".").reduce((o, k) => o?.[k], dict);
   if (typeof s !== "string") throw new Error(`нет перевода ${key}`);
-  return s;
+  return s.replace(/\{\{(\w+)\}\}/g, (whole, name) => (name in values ? String(values[name]) : whole));
 };
 
 mkdirSync(out, { recursive: true });

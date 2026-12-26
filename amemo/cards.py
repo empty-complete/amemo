@@ -423,7 +423,7 @@ def _pages(value) -> tuple[int, int] | None:
 def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) -> str | None:
     """Держатель файла для цитаты (5.9), первое подходящее: карточка с диапазоном part, в который попадает страница;
     текущая запись вида edition (или со строкой edition), которая цитирует объект, — сначала ту же версию, потом
-    любую; единственная текущая карточка объекта. Два кандидата на одном шаге — None."""
+    любую; единственная текущая карточка всего файла. Два кандидата на одном шаге — None."""
     retired = list(RETIRED)
     cards = conn.execute(
         "SELECT DISTINCT a.id, r.payload FROM source s JOIN atom_current r ON r.id = s.atom_revision_id "
@@ -453,9 +453,12 @@ def holder(conn, object_id: uuid.UUID, version: int, page: int | None = None) ->
             return None
         if rows:
             return f"atm:{rows[0][0]}"
-    if len(cards) == 1:
-        return f"atm:{cards[0][0]}"
-    return None
+    # a card of some pages (part) answers for those pages only: the rest of the file is the card of the whole file, and
+    # with no such card a quote of an unknown page still gets the only card there is
+    whole = [atom_id for atom_id, payload in cards if part_of(payload, object_id) is None]
+    if not whole and page is None:
+        whole = [atom_id for atom_id, _ in cards]
+    return f"atm:{whole[0]}" if len(whole) == 1 else None
 
 
 def part_of(payload: dict, object_id) -> tuple[int, int] | None:
