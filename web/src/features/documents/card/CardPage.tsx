@@ -1,0 +1,206 @@
+// The screen of a document card (literature, lit-18): the header, the form, the proposals, the file with its state and
+// the records that cite it. A record of kind document opens here from the record page. The card comes from GET
+// /documents/{id} (lit-15); a change goes by the ordinary address of records (POST /submit with the base revision), and
+// the service writes the origin of each changed field and the title. «Верно» is POST /documents/status.
+// An old record of kind document without bib opens with its title from label; its first save makes it a card.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { api, data } from "../../../api/client";
+import { errorText } from "../../../api/errors";
+import { q } from "../../../api/queries";
+import type { components } from "../../../api/schema";
+import { pickText } from "../../../ui/lang";
+import { RegionState } from "../../../ui/RegionState";
+import { fileType } from "../../source/SourcePanel";
+import { useRemoteOf } from "../../team/state";
+import { FileBlock } from "../FileBlock";
+import { type Bib, type CardType, openLink, typeOf } from "./bib";
+import { CardForm } from "./CardForm";
+import { CardHeader } from "./CardHeader";
+import { Proposals } from "./Proposals";
+import { Records } from "./Records";
+import { blockSlots, type CardInfo } from "./slots";
+import "../i18n/load";
+import "../documents.css";
+import "./card.css";
+
+type View = components["schemas"]["RecordView"];
+type DocumentFile = components["schemas"]["DocumentFile"];
+type Payload = { bib?: Bib; label?: unknown; [key: string]: unknown };
+
+export const cardKey = (id: string) => ["document-card", id] as const;
+
+function useTypes() {
+  return useQuery({
+    queryKey: ["document-types"],
+    staleTime: Number.POSITIVE_INFINITY,
+    queryFn: async () => data(await api.GET("/documents/types")).items as CardType[],
+  });
+}
+
+/** One file of the card: the block «Файл» of lit-6 with its state; when the file is not here, the DOI or address. */
+function CardFile({ file, owner, link }: { file: DocumentFile; owner: boolean; link: string | null }) {
+  const { i18n } = useTranslation();
+  const obj = useQuery(q.object(file.object));
+  if (!obj.data) return null;
+  return <FileBlock o={obj.data} type={fileType(obj.data, i18n.language)} owner={owner} link={link} />;
+}
+
+/** No file at all (a record of a cloud crystal whose file was not sent, a card from a reference): the work's link. */
+function NoFile({ link }: { link: string | null }) {
+  const { t } = useTranslation();
+  if (!link) return null;
+  return (
+    <section className="widget file-block" aria-label={t("docs.file.title")}>
+      <h2>{t("docs.file.title")}</h2>
+      <p className="file-block__info">
+        <span className="muted">{t("docs.card.file_away")}</span>
+      </p>
+      <a className="file-block__link" href={link} target="_blank" rel="noreferrer noopener">
+        {link}
+      </a>
+    </section>
+  );
+}
+
+export default function CardPage({ view }: { view: View }) {
+  const { t, i18n } = useTranslation();
+  const client = useQueryClient();
+  const id = view.ref.replace(/^(atm|ent):/, "");
+  const payload = view.payload as Payload;
+  // the service writes the origin of each field (bib_by) itself: the body does not carry it
+  const { bib_by: _origins, ...rest } = payload;
+  const isCard = !!payload.bib && typeof payload.bib === "object";
+  const session = useQuery(q.session());
+  const owner = !!session.data?.owner && !session.data?.role;
+  const types = useTypes();
+  const card = useQuery({
+    queryKey: cardKey(id),
+    enabled: isCard,
+    queryFn: async () =>
+      data(
+        await api.GET("/documents/{id}", { params: { path: { id } } }),
+      ) as components["schemas"]["DocumentCard"],
+  });
+  const { remote } = useRemoteOf(view.crystal?.id);
+  const [editing, setEditing] = useState(false);
+
+  const refresh = () => {
+    for (const key of [["record", view.ref], cardKey(id), ["documents"], ["card-records", id]])
+      void client.invalidateQueries({ queryKey: key });
+  };
+  const save = useMutation({
+    mutationFn: async (bib: Bib) => {
+      const result = data(
+        await api.POST("/submit", {
+          body: {
+            proposals: [
+              {
+                target: "atom",
+                record_id: id,
+                base_revision: view.revision,
+                payload: { ...rest, bib } as never,
+              },
+            ],
+          },
+        }),
+      );
+      if (!result.complete) throw new Error(t("edit.object_unconfirmed"));
+      return result;
+    },
+    onSuccess: () => {
+      setEditing(false);
+      refresh();
+    },
+  });
+  const correct = useMutation({
+    mutationFn: async () => data(await api.POST("/documents/status", { body: { cards: [id] } })),
+    onSuccess: refresh,
+  });
+
+  if (types.isPending || (isCard && card.isPending)) return <RegionState state="loading" />;
+  const failed = types.error ?? card.error;
+  if (failed)
+    return (
+      <RegionState
+        state="error"
+        message={errorText(failed, t("region.offline"))}
+        retry={() => {
+          void types.refetch();
+          void card.refetch();
+        }}
+      />
+    );
+  const all = types.data ?? [];
+  const bib: Bib = card.data?.bib ?? (isCard ? (payload.bib as Bib) : {});
+  const files: DocumentFile[] =
+    card.data?.files ??
+    view.sources
+      .filter((s) => !s.quote && s.object)
+      .map((s) => ({
+        object: s.object.replace(/^obj:/, ""),
+        version: s.object_version,
+        name: s.object_name ?? "",
+        kind: s.object_kind ?? "file",
+        size: null,
+        pages: null,
+        digest: null,
+        state: null,
+      }));
+  const info: CardInfo = {
+    id,
+    ref: view.ref,
+    revision: view.revision,
+    bib,
+    type: typeOf(bib, all),
+    status: card.data?.status ?? "draft",
+    cloud: !!remote,
+    files: files.map((f) => ({ object: f.object, version: f.version, name: f.name, state: f.state })),
+  };
+  const label =
+    card.data?.label ||
+    pickText(payload.label as never, i18n.language) ||
+    files[0]?.name.replace(/\.[a-z0-9]+$/i, "") ||
+    "";
+  const link = openLink(bib);
+  const err = save.error ?? correct.error;
+  return (
+    <article className="card-page" aria-labelledby="card-title">
+      <nav className="crumbs" aria-label={t("docs.title")}>
+        <Link to="/documents">{t("docs.title")}</Link>
+      </nav>
+      <CardHeader
+        card={info}
+        label={label}
+        editing={editing}
+        busy={save.isPending || correct.isPending}
+        onCorrect={() => correct.mutate()}
+        onEdit={() => setEditing(true)}
+      />
+      {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+      <CardForm
+        // a saved revision is another form: nothing typed before stays
+        key={`${view.revision}-${editing}`}
+        bib={bib}
+        types={all}
+        editing={editing}
+        busy={save.isPending}
+        onSave={(next) => save.mutate(next)}
+        onCancel={() => setEditing(false)}
+      />
+      {isCard && <Proposals card={id} code={info.type} onChanged={refresh} />}
+      {files.length ? (
+        files.map((f) => <CardFile key={`${f.object}-${f.version}`} file={f} owner={owner} link={link} />)
+      ) : (
+        <NoFile link={link} />
+      )}
+      <Records card={id} object={files[0]?.object ?? null} count={card.data?.records ?? 0} />
+      {blockSlots.map((Slot, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the slots are fixed when the module loads
+        <Slot key={i} card={info} />
+      ))}
+    </article>
+  );
+}

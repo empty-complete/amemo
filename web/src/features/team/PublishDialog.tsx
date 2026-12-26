@@ -196,9 +196,10 @@ function Publish({
               <PublishDocuments
                 documents={documents}
                 server={p.server_cards}
-                items={(effective === "hand" && hand.size ? (check.data?.outgoing ?? []) : p.outgoing).filter(
-                  (o) => o.document,
-                )}
+                items={(effective === "hand" && hand.size
+                  ? (check.data?.outgoing ?? [])
+                  : (p.outgoing ?? [])
+                ).filter((o) => o.document)}
               />
             </div>
           ) : p.missing.length === 0 ? (
