@@ -34,8 +34,9 @@ def _browser_join(code: str, uid: str | None, name: str = "Браузер") -> t
 
 
 def _page_join(code: str, device: str, name: str) -> tuple[int, dict]:
-    """What the page does: the preview first (no id), then the join under the name of this browser."""
-    status, seen = _browser_post("/api/v1/join/preview", {"code": code})
+    """What the page does (JoinPage.tsx): the preview first (no id, the name of this browser, by which a repeat
+    after a lost answer is known), then the join under that name."""
+    status, seen = _browser_post("/api/v1/join/preview", {"code": code, "device": device})
     if status != 200:
         return status, seen
     return _browser_post("/api/v1/join", {"code": code, "name": name, "device": device})
