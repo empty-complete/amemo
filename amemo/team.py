@@ -230,10 +230,14 @@ def _invite(conn, *, role, member, expires: timedelta | None, actor, author=None
     code = new_code()
     span = expires or (timedelta(hours=DEVICE_HOURS) if member is not None else timedelta(days=INVITE_DAYS))
     iid = uuid7()
+    # author и by_token — только когда они есть: init на сервере, чья база ещё до 0062, пишет одни старые столбцы
+    extra = {k: v for k, v in (("author", author), ("by_token", by_token)) if v is not None}
+    names = "".join(f", {n}" for n in extra)
+    marks = ", %s" * len(extra)
     row = conn.execute(
-        "INSERT INTO invitation (id, hash, role, member, created_by, expires_at, author, by_token) "
-        "VALUES (%s, %s, %s, %s, %s, now() + %s, %s, %s) RETURNING created_at, expires_at",
-        (iid, digest(code), role, member, actor, span, author, by_token)).fetchone()
+        f"INSERT INTO invitation (id, hash, role, member, created_by, expires_at{names}) "
+        f"VALUES (%s, %s, %s, %s, %s, now() + %s{marks}) RETURNING created_at, expires_at",
+        (iid, digest(code), role, member, actor, span, *extra.values())).fetchone()
     return {"id": str(iid), "code": code, "role": role, "member": str(member) if member else None,
             "author": str(author) if author else None,
             "created_at": row[0].isoformat(), "expires_at": row[1].isoformat()}

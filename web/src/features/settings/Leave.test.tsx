@@ -31,7 +31,7 @@ test("«Выйти» на сервере спрашивает, закрывае�
     ),
     http.delete("/api/v1/team/tokens/:id", ({ params }) => {
       deleted.push(String(params.id));
-      return HttpResponse.json({ id: params.id });
+      return HttpResponse.json({ ...TOKEN, id: String(params.id), revoked_at: "2026-12-26T10:00:00Z" });
     }),
   );
   act(() => auth.set("amt_browser", true));
