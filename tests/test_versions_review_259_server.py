@@ -137,3 +137,5 @@ def test_an_own_version_of_a_deviation_says_its_kind_changed(local, two):
     made = local.post(f"{V1}/records/{origin}/versions/own", json={}, headers=PERSON)
     assert made.status_code == 200, made.text
     assert made.json()["created"] is True and made.json()["kind_changed"] == "note"
+    # the cloud text is a member's draft: the own version waits for review (it was 400, person_status 'draft')
+    assert made.json()["status"] == "needs_review"
