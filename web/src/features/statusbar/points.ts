@@ -1,7 +1,7 @@
 // One point at a time (spec «Доступ», «Строка состояния»; the order is the table of shared decisions, section 9): every
 // part puts its point here with its number, and the status bar shows only the one with the smallest number. A point
 // leaves when its part takes it back (seen, answered, gone). The numbers: 2 — «Вас приняли», 3 — «Заявки»,
-// 5 — «Новый участник».
+// 5 — «Новый участник»; net-6: 4 — «Новый id», 6 — «Сохраните личный ключ».
 import { useSyncExternalStore } from "react";
 
 export type Point = {
@@ -11,6 +11,8 @@ export type Point = {
   id: string;
   label: string;
   onPress: () => void;
+  /** A second, quiet button beside the point («Потом» of «Сохраните личный ключ», net-6). */
+  aside?: { label: string; onPress: () => void };
 };
 
 let points: Point[] = [];

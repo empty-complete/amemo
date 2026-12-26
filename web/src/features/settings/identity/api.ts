@@ -14,7 +14,7 @@ export const MIN_PASSWORD = 12;
 
 export const IDENTITY = ["identity"] as const;
 
-export type Purpose = "save" | "words" | "enter" | "new";
+export type Purpose = "save" | "words" | "enter" | "new" | "revoke" | "mine";
 
 export async function keyWindow(purpose: Purpose): Promise<string> {
   return data(await api.POST("/identity/window", { body: { for: purpose } })).window;
@@ -93,6 +93,8 @@ export function keyError(e: unknown, t: TFunction): string {
         return t("identity.no_work");
       case "paused":
         return t("identity.paused");
+      case "too_many": // net-6: five new computers a day, or twenty in all
+        return e.message.includes("today") ? t("identity.tomorrow") : t("identity.too_many");
     }
   }
   return errorText(e, t("region.offline"));
@@ -108,3 +110,5 @@ export function shownId(id: unknown): string {
   const chars = Array.from({ length: 20 }, (_, i) => SHOWN[Number.parseInt(bits.slice(i * 5, i * 5 + 5), 2)]);
   return chars.join("").replace(/(.{4})(?=.)/g, "$1-");
 }
+
+export type Computer = NonNullable<Identity["computers"]>[number];

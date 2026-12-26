@@ -321,6 +321,12 @@ def _deliver_drafts(app: Starlette) -> None:
     screen) go to the base once, as the person of the local service (amemo/drafts.py). A failure is logged and the
     files stay for the next start: it never stops the service."""
     settings = app.state.settings
+    from .. import keyfile, person_keys
+    person_keys.set_home(settings.state)                 # ключи уходят серверам только из своей службы (net-6)
+    try:
+        keyfile.door(settings.state)                     # дверь готова до первого вопроса приложения (N5B-ACC-1)
+    except keyfile.KeyfileError:
+        log.warning("the door of the keys folder cannot be written; key windows answer 403 there")
     try:
         with app.state.pool.connection() as conn:
             drafts.bind(settings.state, app.state.base_id)
@@ -341,6 +347,7 @@ async def _sweeper(app: Starlette, team_pool=None) -> None:
         await anyio.to_thread.run_sync(_sweep, app.state.settings)
         if team_pool is not None:
             await anyio.to_thread.run_sync(_prune_refusals, team_pool)
+            await anyio.to_thread.run_sync(_accept_ids, team_pool)
 
 
 def _prune_refusals(pool) -> None:
@@ -353,6 +360,30 @@ def _prune_refusals(pool) -> None:
         return
     if removed:
         log.info("access log: removed old refused sign-ins and joins: %d", removed)
+
+
+_IDS_CHECKED = [0.0]
+
+
+def _accept_ids(pool) -> None:
+    """Сервер команды, раз в час: первые id, ждущие limits.ID_AUTO_DAYS дней, — приняты (person_keys.accept_by_time,
+    net-6); сбой не роняет службу."""
+    import time
+
+    from .. import limits, person_keys, sync_docs
+    if time.monotonic() - _IDS_CHECKED[0] < limits.KEYS_CHECK_EVERY and _IDS_CHECKED[0]:
+        return
+    _IDS_CHECKED[0] = time.monotonic()
+    try:
+        with pool.connection() as conn:
+            if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] is None:
+                return
+            done = person_keys.accept_by_time(conn, sync_docs.team_crystal(conn))
+    except Exception as e:                                # noqa: BLE001
+        log.warning("waiting ids are not checked: %s: %s", type(e).__name__, e)
+        return
+    if done:
+        log.info("ids accepted by time: %d", done)
 
 
 SYNC_EVERY = 30.0          # с: обмен подключённых командных кристаллов (спецификация синхронизации)

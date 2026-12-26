@@ -388,6 +388,30 @@ def check(envelope: Any, what: str, public: bytes, *, public_to: bytes | None = 
     return judge(claim, what)
 
 
+# --- решения о ключах в базе (net-6): сами строки — amemo/person_keys.py; здесь имена для других частей, без импорта
+# базы при загрузке модуля (задание CI keys зовёт этот файл без psycopg) ---
+
+def present(conn, uid, proof, how, **kw):
+    """id предъявлен при входе или PUT /sync/keys: таблица how (person_keys.present)."""
+    from . import person_keys
+    return person_keys.present(conn, uid, proof, how, **kw)
+
+
+def known(conn, uid, crystal=None):
+    from . import person_keys
+    return person_keys.known(conn, uid, crystal)
+
+
+def vouched(conn, id_, key):
+    from . import person_keys
+    return person_keys.vouched(conn, id_, key)
+
+
+def used(conn, id_, key):
+    from . import person_keys
+    return person_keys.used(conn, id_, key)
+
+
 # --- секрет под паролем (файл ключа amem.secret/1; amemo/keyfile.py зовёт только эти две функции) ---
 
 def lock(password: bytes, plain: bytes, fields: Mapping[str, Any], *, salt: bytes, nonce: bytes, memory: int,

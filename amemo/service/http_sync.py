@@ -60,9 +60,34 @@ def _int(request: Request, name: str, default: int) -> int:
 
 async def sync_state(request: Request) -> JSONResponse:
     principal = _team(request)
-    # name рядом с role: второй компьютер того же человека узнаёт новое имя («Доступ», «Имя»)
+    # name рядом с role: второй компьютер того же человека узнаёт новое имя («Доступ», «Имя»); keys_mark — расклад
+    # ключей этого человека (net-6)
     return JSONResponse(await _sync_call(request, lambda conn: sync_docs.state(conn, principal.role,
-                                                                                principal.name)))
+                                                                                principal.name,
+                                                                                person=principal.person)))
+
+
+async def sync_keys(request: Request) -> JSONResponse:
+    """GET /api/v1/sync/keys: свои id, компьютеры, утверждения и открытые ключи (net-6)."""
+    principal = _team(request)
+    from .. import person_keys
+    return JSONResponse(await _sync_call(request, lambda conn: person_keys.mine(
+        conn, principal.person, sync_docs.team_crystal(conn))), headers={"Cache-Control": "no-store"})
+
+
+async def sync_keys_put(request: Request) -> JSONResponse:
+    """PUT /api/v1/sync/keys {statements, public, stolen?}: предъявить id, компьютеры, отзывы и замены (net-6)."""
+    principal = _team(request)
+    from .. import person_keys
+    from .http_v1 import _body
+    body = await _body(request)
+
+    def run(conn):
+        try:
+            return person_keys.put(conn, principal, body, crystal=sync_docs.team_crystal(conn))
+        except person_keys.KeysRefused as e:
+            raise problems.Problem(e.status, e.code, str(e)) from None
+    return JSONResponse(await _sync_call(request, run), headers={"Cache-Control": "no-store"})
 
 
 async def sync_changes(request: Request) -> JSONResponse:
@@ -295,12 +320,16 @@ ROUTES = [
     Route(f"{TEAM}/invitations/{{iid}}", _team_proxy("invitations/{iid}"), methods=["DELETE"]),
     Route(f"{TEAM}/tokens", _team_proxy("tokens"), methods=["GET", "POST"]),
     Route(f"{TEAM}/tokens/revoke", _team_proxy("tokens/revoke"), methods=["POST"]),
+    Route(f"{TEAM}/ids", _team_proxy("ids"), methods=["GET"]),
+    Route(f"{TEAM}/ids/{{uid}}", _team_proxy("ids/{uid}"), methods=["POST"]),
     Route(f"{TEAM}/settings", _team_proxy("settings"), methods=["GET", "PUT"]),
     Route(f"{TEAM}/tokens/{{tid}}", _team_proxy("tokens/{tid}"), methods=["DELETE"]),
     Route(f"{TEAM}/log", _team_proxy("log"), methods=["GET"]),
     Route(f"{TEAM}/authors", _team_proxy("authors"), methods=["GET"]),
     Route(f"{TEAM}/me", _team_proxy("me"), methods=["PUT"]),
     Route(f"{API}/sync/state", sync_state, methods=["GET"]),
+    Route(f"{API}/sync/keys", sync_keys, methods=["GET"]),
+    Route(f"{API}/sync/keys", sync_keys_put, methods=["PUT"]),
     Route(f"{API}/sync/changes", sync_changes, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_object, methods=["GET"]),
     Route(f"{API}/sync/objects/{{digest}}", sync_upload, methods=["PUT"]),

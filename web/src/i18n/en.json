@@ -1575,6 +1575,7 @@
       "507": "No space left"
     },
     "code": {
+      "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
       "bad_request": "Bad request",
       "bad_agent": "Bad program name",
@@ -1583,6 +1584,7 @@
       "base_lost": "The server lost the base of this version. Send what only you have first.",
       "forbidden": "Only for a person",
       "local_only": "This is done in amemo on your own computer.",
+      "door": "This is done in the amemo app.",
       "not_saved": "Save the file first.",
       "owner": "Make someone else the owner first.",
       "places_open": "Merge first.",
@@ -2267,7 +2269,11 @@
   },
   "statusbar": {
     "point": {
-      "new_member": "New member: {{name}}"
+      "new_member": "New member: {{name}}",
+      "new_id": "New id: {{name}}",
+      "save_key": "Save your private key",
+      "later": "Later",
+      "mine": "Is “{{name}}” yours?"
     },
     "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",
