@@ -612,3 +612,17 @@ test("«Уже есть» ищет в кристалле переключате�
     rememberCrystal(null);
   }
 });
+
+test("the title of a card with a bibliographic title cannot be typed in the note editor", async () => {
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), kind: "document", label: "Ветер" }}
+      recordId="atm:0190f0a0-0000-7000-8000-000000000001"
+      base={{ kind: "document", label: { ru: "Ветер" }, bib: { type: "document", title: "Ветер" } }}
+      draftKey="card-title"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  expect(await screen.findByRole("textbox", { name: "Заголовок" })).toHaveAttribute("readonly");
+});

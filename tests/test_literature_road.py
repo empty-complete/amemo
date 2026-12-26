@@ -45,9 +45,9 @@ def test_a_quote_in_a_file_in_place_is_checked_ok(kb, store, docs):
 
 # --- дорога 1: публикация (П10.29, П6.35 — читатель сервера) ---
 
-def test_a_file_cited_in_place_is_published_and_arrives(two):
+def test_a_file_cited_in_place_is_published_and_arrives(two, tmp_path):
     """Файл процитирован на месте, запись опубликована, обмен прошёл дважды: в хранилище этого файла нет, GET
-    /sync/objects не было; сервер держит копию и отдаёт её читателю; второй участник получает файл."""
+    /sync/objects не было; сервер держит копию и отдаёт её читателю; второй участник открывает файл через кэш просмотра."""
     a, b, http, world = two["a"], two["b"], two["http"], two["world"]
     text = "# Отчёт\n\n## Пункт\n\nФайл лежит на месте.\n"
     (a.docs / "отчёт.md").write_text(text, encoding="utf-8")
@@ -57,7 +57,7 @@ def test_a_file_cited_in_place_is_published_and_arrives(two):
     record = records.commit(a.conn, [records.Item("atom", {**doc("Отчёт на месте"), "sources": [
         {"object": md.ref, "object_version": 1, "digest": md.digest, "quote": "Файл лежит на месте."},
         {"object": book.ref, "object_version": 1, "digest": book.digest}]})], agent=a.agent).revisions[0].record_id
-    publish(a, [record])
+    publish(a, [record], files=True)
     a.exchange()
     a.exchange()
     assert a.store.head(md.object_id) == a.store.head(book.object_id) == 0
@@ -82,8 +82,16 @@ def test_a_file_cited_in_place_is_published_and_arrives(two):
 
     b.exchange()
     [(oid, n)] = b.conn.execute("SELECT object_id, n FROM object_version WHERE digest = %s", (md.digest,))
-    assert objects.locate(b.conn, b.store, oid, n).read_bytes() == text.encode()
-    assert objects.file_state(b.conn, b.store, oid, n) == "copy"
+    # the file of a document does not come by itself (lit-31): «Открыть» brings it into the view cache
+    assert objects.file_state(b.conn, b.store, oid, n) == "not_found"
+    from amemo import sync, view_cache
+    view_cache.configure(tmp_path)
+    try:
+        view_cache.open_(b.conn, sync.get(b.conn, "team"), md.digest, transport=b.transport)
+        assert objects.locate(b.conn, b.store, oid, n).read_bytes() == text.encode()
+        assert objects.file_state(b.conn, b.store, oid, n) == "in_cloud"
+    finally:
+        view_cache.configure(None)
 
 
 # --- дорога 2: снимок бэкапа (П10.17) ---

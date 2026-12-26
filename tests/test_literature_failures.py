@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-STILL_WRITTEN = {"lit-27", "lit-30", "gap"}      # lit-27: import of BibTeX and RIS; lit-30: «Сверено у автора»
+STILL_WRITTEN = {"lit-30", "gap"}      # lit-30: «Сверено у автора»
 
 TABLE: list[tuple[str, list[str]]] = [
     ("файл не читается при добавлении", [
@@ -43,8 +43,11 @@ TABLE: list[tuple[str, list[str]]] = [
         "tests/test_lookup_adapters.py::test_p5_23_every_adapter_against_recorded_answers",
         "tests/test_lookup_adapters.py::test_p5_23_a_doi_without_an_answer_does_not_become_a_title_search",
         "tests/test_lookup_adapters.py::test_a_trickling_answer_ends_at_one_deadline_and_a_redirect_is_https_only_with_its_body_unread"]),
-    ("файл RIS в Windows-1251 или 1252; сломанный .bib", []),
-    ("личные заметки в RIS N1 или annote", []),
+    ("файл RIS в Windows-1251 или 1252; сломанный .bib", [
+        "tests/test_import.py::test_p8_1_samples_of_four_programs_read_right_in_five_encodings",
+        "tests/test_import.py::test_a_broken_entry_is_named_by_its_line_and_the_others_are_read"]),
+    ("личные заметки в RIS N1 или annote", [
+        "tests/test_import.py::test_p8_5_notes_and_keywords_stay_out_of_the_card"]),
     ("Zotero закрыт, доступ не включён, не виден из WSL", [
         "tests/test_zotero_client.py::test_p9_1_closed",
         "tests/test_zotero_client.py::test_p9_1_forbidden",
@@ -154,8 +157,6 @@ TABLE: list[tuple[str, list[str]]] = [
 ]
 
 OPEN = {
-    "файл RIS в Windows-1251 или 1252; сломанный .bib": "lit-27",
-    "личные заметки в RIS N1 или annote": "lit-27",
     "сверка автора была неверной или нечестной": "lit-30",
     "подпись свидетельства не сошлась, или её ключ отозван": "lit-30",
     "у человека или у сервера ключей ещё нет": "lit-30",

@@ -22,7 +22,7 @@ import logging
 import re
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Mapping
 
 from . import keys
@@ -46,14 +46,22 @@ def _iso(at: datetime | None) -> str:
         .replace("+00:00", "Z")
 
 
+EARLIEST = datetime(2000, 1, 1, tzinfo=timezone.utc)
+
+
 def _when(text: Any) -> datetime | None:
+    """A time of a witness, in UTC, between 2000 and a day from now; otherwise None (read-7 witness-programs-1: a
+    year past 9999 or before 1 is stored by PostgreSQL but cannot be read back, and would stop the exchange)."""
     if not isinstance(text, str):
         return None
     try:
         got = datetime.fromisoformat(text.replace("Z", "+00:00"))
-    except ValueError:
+        if got.tzinfo is None:
+            return None
+        got = got.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
         return None
-    return got if got.tzinfo is not None else None
+    return got if EARLIEST <= got <= datetime.now(timezone.utc) + timedelta(days=1) else None
 
 
 # --- дом: что уходит ---
@@ -83,8 +91,14 @@ def _sign(conn, state, server_state, fields: dict) -> dict:
 
 
 def make(conn, state, server_state, *, revision, record_wire, text: str) -> list[dict]:
-    """Свидетельства автора для одной ревизии, которая уходит (sync._unit_body). `text` — ключ версии тела на проводе."""
+    """Свидетельства автора для одной ревизии, которая уходит (sync._unit_body). `text` — ключ версии тела на проводе.
+    Только у ревизии своего пакета: итог у чужой записи в копии — слово сервера, а не своя сверка, и подписывать его
+    своим ключом нельзя (read-7 witness-programs-7)."""
     out = []
+    row = conn.execute("SELECT cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+                       "WHERE r.id = %s", (revision,)).fetchone()
+    if row is None or (row[0] is not None and row[0] not in _mine(conn)[0]):
+        return out
     for position, verdict, page, digest, quote, checked_at in _sources(conn, revision):
         fields = {"record": str(record_wire), "text": text, "source": str(position), "digest": digest,
                   "quote": quote_hash(quote), "verdict": verdict, "page": page, "at": _iso(checked_at)}
@@ -199,7 +213,8 @@ def _write(conn, wire, position, person, fields: dict, item: Mapping, fits: str,
         "least(coalesce(%s, now()), now())) ON CONFLICT (revision_wire, position, person) DO UPDATE SET "
         "verdict = EXCLUDED.verdict, page = EXCLUDED.page, digest = EXCLUDED.digest, quote_hash = EXCLUDED.quote_hash, "
         "checked_at = EXCLUDED.checked_at, signed = EXCLUDED.signed, sig = EXCLUDED.sig, fits = EXCLUDED.fits, "
-        "received_at = now() WHERE source_witness.checked_at < EXCLUDED.checked_at",
+        "received_at = now() WHERE source_witness.checked_at < EXCLUDED.checked_at "
+        "AND (source_witness.fits <> 'fits' OR EXCLUDED.fits = 'fits')",
         (wire, position, person, fields["verdict"], fields["page"], fields["digest"], fields["quote"], fields["at"],
          signed, sig, fits, first_seen))
 
@@ -275,11 +290,32 @@ def people(conn, revisions: Iterable) -> set[uuid.UUID]:
 
 # --- копия ---
 
+def _mine(conn) -> tuple[set, set]:
+    """This computer's uids (its own id and the member it is in each cloud crystal) and its own ids."""
+    uids, ids = set(), set()
+    for id_, person in conn.execute("SELECT id, person FROM person_key WHERE state = 'own'").fetchall():
+        uids.add(person)
+        ids.add(id_)
+    uids |= {r[0] for r in conn.execute("SELECT member FROM remote WHERE member IS NOT NULL").fetchall()}
+    return uids, ids
+
+
+def _bound(conn, person, id_) -> bool:
+    return conn.execute("SELECT 1 FROM person_key WHERE person = %s AND id = %s AND state IN ('own', 'bound', "
+                        "'accepted', 'replaced')", (person, id_)).fetchone() is not None
+
+
+def _keyed(conn, person) -> bool:
+    return conn.execute("SELECT 1 FROM person_key WHERE person = %s AND state IN ('own', 'bound', 'replaced')",
+                        (person,)).fetchone() is not None
+
+
 def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> int:
     """Копия: свидетельства документа ревизии. Подписанное проверяется здесь: `bad` не хранится, ключ ещё неизвестен —
     `unchecked`; без подписи — `unsigned`, человек — как назвал сервер. Место — по цитате и отпечатку."""
     from . import person_keys, text_signatures
     n = 0
+    mine, own_ids = _mine(conn)
     for item in items if isinstance(items, list) else []:
         claim, signed = _claim_of(item)
         if claim is None:
@@ -306,11 +342,20 @@ def take_doc(conn, revision, wire, items: Any, *, text: str | None = None) -> in
             verdict = keys.check(dict(item), "witness", public) if public is not None else keys.UNCHECKED
             if verdict == keys.BAD:
                 continue
-            fits = "fits" if verdict == keys.FITS else "unchecked"
+            # a signature fits only with a key vouched by an id bound to this uid (read-7 witness-programs-6): any
+            # key pair can sign «uid = X»
+            fits = "fits" if verdict == keys.FITS and text_signatures._vouched_ever(conn, claim.get("id"),
+                                                                                  claim.get("key")) \
+                and _bound(conn, person, claim.get("id")) else "unchecked"
+            if person in mine and claim.get("id") not in own_ids:
+                continue                                # the own row is written only here (witness.recheck)
         else:
             try:
                 person = uuid.UUID(str(item.get("person")))
             except ValueError:
+                continue
+            # the server's word about whose check it is: never the reader's own, never a person with a known key
+            if person in mine or _keyed(conn, person):
                 continue
             fits = "unsigned"
         position = _place(conn, revision, fields)
@@ -330,3 +375,113 @@ def best(conn, revision_wire, position: int, me: uuid.UUID | None = None) -> dic
     if row is None:
         return None
     return {"person": row[0], "verdict": row[1], "page": row[2], "checked_at": row[3], "fits": row[4]}
+
+
+# --- подборка (lit-30b): свидетельства показанной ревизии ---
+
+def bundled(conn, revisions: Iterable, *, own_check: bool = False) -> dict[uuid.UUID, list[dict]]:
+    """Свидетельства показанных ревизий подборки: строки source_witness их общих id; с own_check — и своя сверка
+    этой базы у источников, где она нашла цитату (без подписи, человек — автор пакета ревизии). Ключ — свой id
+    ревизии. Подборка без свидетельств остаётся amem.bundle/3, поэтому своя сверка в неё по умолчанию не идёт."""
+    wanted = list(revisions)
+    out: dict[uuid.UUID, list[dict]] = {}
+    if not wanted:
+        return out
+    rows = conn.execute("SELECT r.id, coalesce(r.origin, r.id), cs.person FROM atom_revision r "
+                        "JOIN changeset cs ON cs.id = r.changeset_id WHERE r.id = ANY(%s)", (wanted,)).fetchall()
+    stored = of_revisions(conn, [wire for _, wire, _ in rows])
+    for revision, wire, person in rows:
+        items = list(stored.get(wire) or [])
+        if own_check and person is not None:
+            have = {(int(i["claim"]["source"]), i.get("person")) for i in items if "claim" in i}
+            for position, verdict, page, digest, quote, at in _sources(conn, revision):
+                if (position, str(person)) in have:
+                    continue
+                items.append({"claim": {"source": str(position), "digest": digest, "quote": quote_hash(quote),
+                                        "verdict": verdict, "page": page, "at": _iso(at)},
+                              "person": str(person), "first_seen": _iso(at)})
+        if items:
+            out[revision] = items
+    return out
+
+
+def covers(conn, source: Mapping, position: int, items: Any) -> bool:
+    """Свидетельство из items нашло цитату этого источника (то же место, или та же цитата и тот же файл)."""
+    try:
+        object_id = uuid.UUID(str(source.get("object", "")).removeprefix("obj:"))
+    except ValueError:
+        return False
+    row = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                       (object_id, source.get("object_version"))).fetchone()
+    digest = source.get("digest") or (row[0] if row else None)
+    quote = source.get("quote")
+    if not digest or not isinstance(quote, str):
+        return False
+    wanted = quote_hash(quote)
+    for item in items if isinstance(items, list) else []:
+        claim, _ = _claim_of(item)
+        if claim is None:
+            continue
+        fields = _fields({"record": "00000000-0000-0000-0000-000000000000", "text": "", **claim})
+        if fields is not None and fields["digest"] == digest and fields["quote"] == wanted:
+            return True
+    return False
+
+
+# --- своя сверка в копии облачного кристалла (lit-30b) ---
+
+def recheck(conn, store, object_id, n: int) -> int:
+    """Файл этой версии здесь снова (moved: место найдено или указано): своя сверка каждого источника, который его
+    цитирует в копии облачного кристалла. source.verdict там — итог сервера, и своя правка запрещена; поэтому свой
+    итог — строка source_witness с uid этого человека, и она уходит единицей с одними свидетельствами. Пишет такую
+    строку только эта функция. Число найденных цитат."""
+    from . import outgoing, person_keys, text_signatures
+    from .check import level2
+    from .check.report import Report
+    from .sync import Remote, get, server_has
+    from .sync_ids import Ids
+
+    rows = conn.execute(
+        "SELECT s.atom_revision_id, s.position, r.payload, coalesce(r.origin, r.id), r.atom_id, rm.name, rm.member, "
+        "rm.crystal, rm.id FROM source s JOIN atom_revision r ON r.id = s.atom_revision_id JOIN atom a ON a.id = "
+        "r.atom_id JOIN remote rm ON rm.crystal = a.crystal WHERE s.object_id = %s AND s.object_version = %s "
+        "AND rm.member IS NOT NULL ORDER BY s.atom_revision_id, s.position", (object_id, n)).fetchall()
+    found = 0
+    waiting: dict[tuple, set] = {}
+    for revision, position, payload, wire, atom_id, name, member, crystal, remote_id in rows:
+        sources_ = (payload or {}).get("sources") or []
+        if position >= len(sources_) or not isinstance(sources_[position], dict):
+            continue
+        source = sources_[position]
+        try:
+            got = level2.judge_source(conn, store, "atom", source, position, Report())
+        except Exception:                               # noqa: BLE001 — the own check never stops the move
+            _log.info("the own check of %s/%s is not done", revision, position, exc_info=True)
+            continue
+        if got.verdict not in FOUND or not isinstance(source.get("quote"), str):
+            continue
+        digest = conn.execute("SELECT digest FROM object_version WHERE object_id = %s AND n = %s",
+                              (object_id, n)).fetchone()[0]
+        ids = Ids(conn, remote_id, crystal)
+        body, _ = outgoing.wire(payload)
+        fields = {"record": str(ids.record_wire(atom_id)),
+                  "text": text_signatures.text_key(conn, crystal, ids.body_out(body), ids),
+                  "source": str(position), "digest": digest, "quote": quote_hash(source["quote"]),
+                  "verdict": got.verdict, "page": got.page, "at": _iso(None)}
+        signs = {"features": ["signatures"], "key_sets": [keys.SET]} if server_has(conn, crystal, "signatures") \
+            else None
+        item = _sign(conn, person_keys.HOME[0], signs, fields)
+        parsed = _fields(fields)
+        _write(conn, wire, position, member, parsed, item, "fits" if "signed" in item else "unsigned")
+        conn.execute("UPDATE source_witness SET verdict = %s, page = %s, checked_at = %s, signed = %s, sig = %s, "
+                     "fits = %s WHERE revision_wire = %s AND position = %s AND person = %s",
+                     (parsed["verdict"], parsed["page"], parsed["at"], item.get("signed"),
+                      keys.unb64url(item["sig"]) if "signed" in item else None,
+                      "fits" if "signed" in item else "unsigned", wire, position, member))
+        waiting.setdefault((name, member), set()).add(revision)
+        found += 1
+    for (name, member), revisions in waiting.items():
+        remote: Remote = get(conn, name)
+        agent = conn.execute("SELECT agent FROM person WHERE uid = %s", (member,)).fetchone()
+        queue(conn, remote, revisions, agent=agent[0] if agent and agent[0] else "person:local")
+    return found

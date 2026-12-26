@@ -45,7 +45,26 @@ def test_both_sides_merge_by_fields_and_only_the_same_field_is_to_look_at():
     assert card_sync.classify(base, own, card({**BIB, "volume": "12"})) == "same"
 
 
-pytest_plugins = ["test_service_write", "test_team_service", "sync_support"]
+pytest_plugins = ["test_service_write", "test_team_service", "sync_support", "test_text_signatures"]
+
+
+HOME = {"abstract": "at home", "note": "mine", "keyword": "wind", "accessed": {"date-parts": [[2026, 1, 2]]},
+        "citation-key": "wind2020", "URL": "http://intranet.local/wind"}
+
+
+def test_export_lists_0_taking_the_cloud_card_keeps_the_home_fields_of_the_own_card(kb):
+    from amemo import cards
+    from amemo.versions import actions
+    from versions_support import cloud_crystal, cloud_edit, head, twin, write
+    lab = cloud_crystal(kb)
+    mine = write(kb, card({**BIB, **HOME}))
+    sent = cards.wire(head(kb, mine)[2])
+    cloud = twin(kb, mine, lab, sent)
+    rev = cloud_edit(kb, cloud, {"bib": {**sent["bib"], "title": "Wind loads on glass facades"}})
+    actions.take(kb, f"atm:{mine}", {"revision": str(rev), "head": str(head(kb, mine)[0])}, agent="person:ann")
+    bib = head(kb, mine)[2]["bib"]
+    assert bib["title"] == "Wind loads on glass facades"
+    assert {k: bib.get(k) for k in HOME} == HOME
 
 
 def _write(kb, store, docs, bib, crystal=None):
@@ -56,7 +75,7 @@ def _write(kb, store, docs, bib, crystal=None):
     result = check.submit(kb, store, docs, [Proposal("atom", {"ref": "@c", "kind": "document", "label": {"en": "x"},
                                                               "bib": bib})], agent=PERSON, crystal=crystal)
     assert result.state == "approved", result.report["issues"]
-    return uuid.UUID(result.records[0]["record_id"])
+    return uuid.UUID(str(result.records[0]["record_id"]))
 
 
 @pytest.fixture
@@ -67,7 +86,8 @@ def cloud_crystal(kb):
 
 def test_p10_15_the_same_work_from_two_computers_becomes_one_pair(kb, store, docs, cloud_crystal):
     mine = _write(kb, store, docs, BIB)
-    theirs = _write(kb, store, docs, {**BIB, "title": "Wind loads on building facades"}, crystal=cloud_crystal)
+    # a title written a little otherwise still agrees (card_pairs.TITLE_AGREE, 90): the same work by its DOI
+    theirs = _write(kb, store, docs, {**BIB, "title": "Wind loads on the facades"}, crystal=cloud_crystal)
     other = _write(kb, store, docs, {**BIB, "DOI": "10.1234/other", "title": "Snow"}, crystal=cloud_crystal)
     assert card_sync.find(kb, cloud_crystal, mine) == theirs
     assert card_sync.meet(kb, cloud_crystal, mine) == theirs
@@ -76,6 +96,29 @@ def test_p10_15_the_same_work_from_two_computers_becomes_one_pair(kb, store, doc
     from amemo.sync_ids import held
     assert mine in held(kb, cloud_crystal, [mine])
     assert other != theirs
+
+
+def test_export_lists_5_a_private_own_card_is_neither_counted_sent_nor_met(kb, store, docs, cloud_crystal):
+    from versions_support import twin, write
+    private = {"scope": {"visibility": "private"}}
+    mine = write(kb, card({**BIB, "volume": "12"}, **private))
+    twin(kb, mine, cloud_crystal, card())
+    assert card_sync.rows(kb, cloud_crystal) == []
+    theirs = _write(kb, store, docs, {**BIB, "DOI": "10.1234/snow", "title": "Snow"}, crystal=cloud_crystal)
+    closed = write(kb, card({**BIB, "DOI": "10.1234/snow", "title": "Snow"}, **private))
+    assert card_sync.find(kb, cloud_crystal, closed) == theirs
+    assert card_sync.meet(kb, cloud_crystal, closed) is None
+
+
+def test_export_lists_6_the_summary_names_the_cards_to_look_at(kb):
+    from amemo.versions import store
+    from versions_support import cloud_crystal, twin, write
+    lab = cloud_crystal(kb)
+    mine = write(kb, card({**BIB, "volume": "12"}))
+    twin(kb, mine, lab, card({**BIB, "volume": "13"}))
+    documents = store.summary(kb, lab, agent="person:ann")["documents"]
+    assert documents["look"] == 1
+    assert documents["look_cards"] == [{"ref": f"atm:{mine}", "label": "Wind"}]
 
 
 # --- два компьютера и облачный кристалл (CI: сервер и два участника) ---
@@ -107,7 +150,7 @@ def test_p10_15_the_second_computer_sends_a_card_already_there_and_gets_one_card
     _, note_a = _card_and_note(a)
     publish(a, [note_a])
     a.exchange()
-    card_b, note_b = _card_and_note(b, "Wind loads on building facades")
+    card_b, note_b = _card_and_note(b, "Wind loads on the facades")
     b.exchange()
     preview = sync.publish_preview(b.conn, b.name, [f"atm:{note_b}"])
     assert [d["ref"] for d in preview["already_there"]] == [f"atm:{card_b}"] and preview["documents"] == []
@@ -119,7 +162,7 @@ def test_p10_15_the_second_computer_sends_a_card_already_there_and_gets_one_card
     assert there["sources"][0]["edition"] == f"atm:{cloud}"
     # the own card stays whole at home
     home = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_b,)).fetchone()[0]
-    assert home["bib"]["abstract"] == "at home" and home["bib"]["title"] == "Wind loads on building facades"
+    assert home["bib"]["abstract"] == "at home" and home["bib"]["title"] == "Wind loads on the facades"
 
 
 def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusal(two):
@@ -141,6 +184,28 @@ def test_p10_15_card_exists_pairs_the_card_and_sends_the_unit_again_not_a_refusa
                           "JOIN atom c ON c.id = p.cloud WHERE p.mine = %s", (card_b,)).fetchone()
     assert pair == (True, cloud)
     assert b.conn.execute("SELECT status FROM atom WHERE id = %s", (copy_b,)).fetchone()[0] == "deprecated"
+
+
+def test_export_lists_2_a_card_written_in_the_cloud_crystal_beside_one_there_is_refused_not_looped(two):
+    """No own card at home: the unit cannot pair and resend, so it is refused once with the id of the card there."""
+    from sync_support import publish
+    a, b, server = two["a"], two["b"], two["server"]
+    _, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    b.exchange()
+    copy = uuid.UUID(str(b.write(card(label={"en": "Wind loads on facades"}))["records"][0]["record_id"]))
+    b.exchange()
+    named = b.conn.execute("SELECT k.atom_id FROM card_key k JOIN atom a ON a.id = k.atom_id WHERE k.kind = 'doi' "
+                           "AND k.value = %s AND a.crystal = %s AND a.id <> %s",
+                           ("10.1234/wind.2020.1", b.crystal, copy)).fetchone()[0]
+    units = b.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)", (copy,)).fetchall()
+    assert [u[0] for u in units] == ["rejected"]
+    [issue] = units[0][1]["issues"]
+    assert issue["code"] == "card_exists" and f"atm:{named}" in issue["message"]
+    b.exchange()
+    assert b.conn.execute("SELECT count(*) FROM sync_outbox WHERE %s = ANY(records)", (copy,)).fetchone()[0] == 1
+    assert len(_cards_of_work(server)) == 1
 
 
 def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_updates_by_one_click(two):
@@ -174,6 +239,58 @@ def test_p10_16_a_changed_card_is_one_line_one_click_and_the_other_member_update
     home = b.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_b,)).fetchone()[0]
     assert home["bib"]["volume"] == "12" and home["bib"]["abstract"] == "at home"
     assert store.summary(b.conn, b_cloud, agent=b.agent)["documents"] == {"changed": 0, "newer": 0, "look": 0}
+
+
+def _person_edit(member, card_id, **bib):
+    from amemo import records
+    body = member.conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (card_id,)).fetchone()[0]
+    records.commit(member.conn, [records.Item("atom", {**body, "bib": {**body["bib"], **bib}}, card_id)],
+                   agent=member.agent)
+
+
+def _send_cards(member):
+    from amemo.versions import actions
+    crystal = member.conn.execute("SELECT crystal FROM remote WHERE name = %s", (member.name,)).fetchone()[0]
+    return actions.crystal_apply(member.conn, crystal, {"action": "send_cards"}, agent=member.agent,
+                                 objects=member.store)
+
+
+def test_export_lists_1_cards_sent_by_send_are_signed_and_stay_mine(signing):
+    from amemo import text_signatures
+    from sync_support import publish
+    a, server = signing["a"], signing["server"]
+    card_a, note_a = _card_and_note(a)
+    publish(a, [note_a])
+    a.exchange()
+    _person_edit(a, card_a, volume="12")
+    assert _send_cards(a)["done"] == 1
+    [cloud] = _cards_of_work(server)
+    there = server.execute("SELECT id FROM atom_current WHERE atom_id = %s", (cloud,)).fetchone()[0]
+    assert [r[0] for r in server.execute("SELECT role FROM revision_signature WHERE revision = %s",
+                                         (there,)).fetchall()] not in ([], ["none"])
+    here = a.conn.execute("SELECT c.id FROM version_pair p JOIN atom_current c ON c.atom_id = p.cloud "
+                          "WHERE p.mine = %s", (card_a,)).fetchone()[0]
+    assert a.conn.execute("SELECT payload->'bib'->>'volume' FROM atom_revision WHERE id = %s",
+                          (here,)).fetchone()[0] == "12"
+    assert not a.conn.execute("SELECT 1 FROM revision_signature WHERE revision = %s AND role = 'none'",
+                              (here,)).fetchone()
+    assert text_signatures.check(a.conn, here) is None
+
+
+def test_export_lists_4_send_gives_the_cloud_card_its_new_name_and_keeps_checked(two):
+    from sync_support import publish
+    a, server = two["a"], two["server"]
+    card_a, note_a = _card_and_note(a)
+    a.conn.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card_a,))
+    publish(a, [note_a])
+    a.exchange()
+    _person_edit(a, card_a, title="Wind loads on glass facades")
+    a.conn.execute("UPDATE atom SET status = 'verified' WHERE id = %s", (card_a,))
+    assert _send_cards(a)["done"] == 1
+    [cloud] = _cards_of_work(server)
+    label, status = server.execute("SELECT c.payload->'label', a.status FROM atom a JOIN atom_current c "
+                                   "ON c.atom_id = a.id WHERE a.id = %s", (cloud,)).fetchone()
+    assert label == {"en": "Wind loads on glass facades"} and status == "verified"
 
 
 def test_p10_28_a_document_goes_only_with_its_tick_which_is_off(two):

@@ -67,6 +67,7 @@ NOT_ENUM = {
     # карточка документа (0071): вид ключа, формат и состояние присланных данных, откуда ключ ссылки, чего ждёт обмен
     ("card_key", "kind"), ("card_raw", "format"), ("card_proposal", "state"), ("cite_key", "origin"),
     ("sync_need", "need"),
+    ("source_witness", "fits"),  # what keys.check answered here about a witness of a check (0072): local
     ("bib_style", "origin"),  # стиль списка (0075): из коробки или добавлен человеком — местная таблица
     ("bib_export", "host"),  # запомненный файл экспорта (0074): сторона пути, как у object_place
     ("bib_export", "format"),  # bibtex, ris, csl

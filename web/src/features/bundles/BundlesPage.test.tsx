@@ -35,10 +35,10 @@ test("пустой отбор — словами", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Подборка пуста");
 });
 
-test("по умолчанию — подборка amemo с файлами; «Для Obsidian» — заметки .md, без отчёта", async () => {
+test("по умолчанию — подборка amemo без файлов («Приложить файлы» выключено); «Для Obsidian» — заметки .md, без отчёта", async () => {
   const user = userEvent.setup();
   await renderWithApp(<ExportForm />, "/bundles");
-  expect(await screen.findByRole("checkbox", { name: /^Приложить исходные документы/ })).toBeChecked();
+  expect(await screen.findByRole("checkbox", { name: "Приложить файлы" })).not.toBeChecked();
   const obsidian = screen.getByRole("checkbox", { name: /^Для Obsidian/ });
   expect(obsidian).not.toBeChecked();
   await user.click(obsidian);
@@ -57,6 +57,7 @@ test("files left out of the bundle are named under the numbers", async () => {
           format: "amem.bundle/1",
           counts: { atoms: 2, links: 0, objects: 1 },
           warnings: ["1 files are not here and are left out: отчёт.pdf v1"],
+          missing_files: 1,
         },
         download: "/api/v1/bundles/b1/download",
         report: null,
@@ -67,4 +68,5 @@ test("files left out of the bundle are named under the numbers", async () => {
   await user.click(await screen.findByRole("button", { name: "Собрать подборку" }));
   expect(await screen.findByText("Предупреждения")).toBeInTheDocument();
   expect(screen.getByText("1 files are not here and are left out: отчёт.pdf v1")).toBeInTheDocument();
+  expect(screen.getByText("Не найдено: 1")).toBeInTheDocument(); // lit-31, under «Приложить файлы»
 });

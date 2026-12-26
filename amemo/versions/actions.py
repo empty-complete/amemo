@@ -204,6 +204,10 @@ def take(conn: psycopg.Connection, ref, body, *, agent: str, objects=None) -> di
         if t.own_status in store.RETIRED:
             raise VersionError("your record is retired: bring it back first", code="own_retired")
         written = _own_body(dot["payload"], t.own_payload or {}, {} if mine_dot else _cloud_to_own(conn, dot["payload"]))
+        if not mine_dot:
+            # a cloud card holds no home-only field: the own ones stay (export-lists-0); an own older dot is whole
+            from .. import cards
+            written = cards.keep_home(t.own_payload or {}, written)
         issues = template_issues(conn, t.mine, written, t.own_crystal)
         if issues:
             raise VersionError("the taken text does not pass the check of its kind: " + "; ".join(issues[:3]),
@@ -783,9 +787,19 @@ def _send_files(conn, remote, body: Mapping) -> tuple[list, list, str | None]:
     named with its versions; an own file whose id the server holds with the same content leaves under that id; an
     own file the server does not hold leaves with its versions and its bytes, which go before the proposal. A file
     the server holds with other content in a cited version — «file»: sending is off, nothing leaves."""
-    from .. import outgoing, private
+    from .. import outgoing, private, sync
     from ..sync_ids import Ids
     ids = Ids(conn, remote.id, remote.crystal)
+    # a document goes only with its tick (read-7 files-lists-4): to a server that takes a file without its bytes,
+    # a cited document without cloud_file.send true leaves as a version with stored false and is not uploaded
+    optional = sync.server_has(conn, remote.crystal, "files_optional")
+    by_source: set[uuid.UUID] = set()
+    for item in body.get("sources") or []:
+        if isinstance(item, dict) and isinstance(item.get("object"), str):
+            try:
+                by_source.add(uuid.UUID(item["object"].removeprefix("obj:")))
+            except ValueError:
+                continue
     cited: set[tuple[uuid.UUID, int]] = set()
     for part in ("sources", "attachments"):
         for item in body.get(part) or []:
@@ -815,16 +829,27 @@ def _send_files(conn, remote, body: Mapping) -> tuple[list, list, str | None]:
             return [], [], "private"
         versions = conn.execute("SELECT n, digest, size FROM object_version WHERE object_id = %s AND n = ANY(%s) "
                                 "ORDER BY n", (object_id, wanted)).fetchall()
+        wire_versions = [{"n": n, "digest": dg, "size": sz} for n, dg, sz in versions]
         objects_.append({"id": str(ids.object_wire(object_id)), "kind": meta["kind"], "original_name": meta["name"],
                          "media_type": meta["media_type"], "url": meta["url"], "retrieved_at": meta["retrieved_at"],
-                         "versions": [{"n": n, "digest": dg, "size": sz} for n, dg, sz in versions]})
+                         "versions": wire_versions})
+        going: list = []
         if not owned and (twin is None or twin == object_id):
-            uploads += [(object_id, n, dg) for n, dg, _ in versions if dg]
+            going = [(object_id, n, dg) for n, dg, _ in versions if dg]
         elif row is not None and row[0] == "local":
             # a file sent from here goes with its bytes again unless a revision the server confirmed cites that
             # version: only then is it proven that the server kept them (a lost answer of an earlier proposal,
             # exposure-r4-2; a large published file is not uploaded with every version, actions-r5-4)
-            uploads += [(object_id, n, dg) for n, dg, _ in versions if dg and not _server_holds(conn, remote, object_id, n)]
+            going = [(object_id, n, dg) for n, dg, _ in versions if dg and not _server_holds(conn, remote, object_id, n)]
+        if optional and meta["kind"] == "file" and sync.is_document(meta["name"], object_id in by_source):
+            ticked = {r[0] for r in conn.execute("SELECT digest FROM cloud_file WHERE remote = %s AND send IS TRUE "
+                                                 "AND digest = ANY(%s)", (remote.id, [g[2] for g in going]))}
+            for v in wire_versions:
+                if any(g[1] == v["n"] for g in going) and v["digest"] not in ticked:
+                    pages = conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (v["digest"],)).fetchone()
+                    v |= {"pages": pages[0] if pages else None, "stored": False}
+            going = [g for g in going if g[2] in ticked]
+        uploads += going
     return objects_, uploads, None
 
 
@@ -955,11 +980,14 @@ def send_preview(conn: psycopg.Connection, ref, body, *, agent: str, objects=Non
                         (out.t.mine, out.t.own_head)).fetchone()[0]
     head = out.head
     result = out.merged.body if out.merged is not None else item["body"]
+    # a document without its tick stays here (read-7 files-lists-4): «Files that leave» names only the ones that go
+    kept = {v["digest"] for o in out.objects or [] for v in o["versions"] if v.get("stored") is False}
+    going = [f for f in item["files"] if not (f.get("digests") and set(f["digests"]) <= kept)]
     return {"crystal": view._crystal(conn, out.crystal), "digest": out.digest, "body": item["body"],
             "changes": view.changes(conn, head, result), "new_tags": item["new_tags"],
             # as in the publish preview: the address of a cited page leaves as it is, so it is shown (exposure-r4-1)
             "files": [{k: f.get(k) for k in ("object", "name", "kind", "media_type", "url", "retrieved_at")}
-                      for f in item["files"]],
+                      for f in going],
             "mentions": [{"label": m["label"] or m["ref"], "ref": m["ref"]} for m in item["mentions"] + item.get(
                 "references", [])],
             # mentions are cut at outgoing.MENTIONS_MAX: the confirmation says how many more there are (exposure-r4-5)

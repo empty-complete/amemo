@@ -29,7 +29,8 @@ test("«Каталист» says the first pages go to the model and sends them o
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
   await page.getByRole("link", { name, exact: true }).click();
 
-  await page.getByRole("button", { name: "Каталист" }).click();
+  // the button of the card, not the Catalyst of the side bar or of the status bar
+  await page.locator("article.card-page").getByRole("button", { name: "Каталист", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Каталист" });
   await expect(dialog.getByText("Первые страницы уйдут модели.")).toBeVisible();
   expect(asked).toEqual([]);

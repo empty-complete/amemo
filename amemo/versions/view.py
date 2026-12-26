@@ -358,7 +358,15 @@ def _pairs(conn, record_id: uuid.UUID) -> tuple[list[PairFacts], set[uuid.UUID]]
 
 
 def record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: str | None = None) -> dict | None:
-    """RecordView.versions for this call, or None when the record has no version the call may read."""
+    """RecordView.versions for this call, or None when the record has no version the call may read. held — the cloud
+    crystals that already hold a version of it (net-2): «Опубликовать» offers only the others."""
+    out = _record_versions(conn, record_id, agent=agent)
+    if out is not None:
+        out["held"] = [str(c) for c in fam.holding(conn, record_id)]
+    return out
+
+
+def _record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: str | None = None) -> dict | None:
     items, seen = _pairs(conn, record_id)
     row = conn.execute(f"SELECT a.crystal, a.status, {store.CLOUD_CRYSTAL} FROM atom a JOIN crystal cr "
                        "ON cr.id = a.crystal WHERE a.id = %s", (record_id,)).fetchone()

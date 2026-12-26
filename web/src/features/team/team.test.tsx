@@ -92,7 +92,8 @@ const CASES: [LinkState, Record<string, unknown>, RegExp | null][] = [
   ["history_changed", { state: "history_changed" }, /Подключитесь по новому приглашению/],
   ["format_newer", { state: "format_newer" }, /Обновите amemo/],
   ["conflict", { state: "conflict", error: "the base differs" }, /не подошёл\. Обмен повторится сам/],
-  ["detached", { state: "detached", sync: false }, /подключите кристалл снова/],
+  // the log-in by key (net-10): two words and the button «Подключить»
+  ["detached", { state: "detached", sync: false }, /Не подключён.*Подключить/],
   ["ontology_changed", { state: "ontology_changed", unsent: 1 }, /Примите схему сервера/],
   ["off", { sync: false, state: null }, /Кратко\./],
 ];
@@ -310,6 +311,10 @@ test("turning off lists records not sent and asks for a personal crystal", async
   const dialog = await screen.findByRole("dialog", { name: "Хранить «Метеостанция» кратко?" });
   expect(await within(dialog).findByText(/Копия удалится: 12 записей/)).toBeInTheDocument();
   expect(within(dialog).getByText("Не отправлены: 2")).toBeInTheDocument();
+  // the names are in sight, not in the bubble of «i», which lay over «Отмена» (r8, 42-team-leave)
+  const names = within(dialog).getByRole("list", { name: "Не отправлены: 2" });
+  expect(names).toHaveTextContent("Замер ветра");
+  expect(dialog.querySelector(".infotip__text")).not.toHaveTextContent("Замер ветра");
   expect(selectTrigger("Личный кристалл", dialog)).toHaveTextContent(db.crystals[0]?.name ?? "");
   await user.click(within(dialog).getByRole("button", { name: "Хранить кратко" }));
   expect(await screen.findByText("«Метеостанция» хранится кратко.")).toBeInTheDocument();

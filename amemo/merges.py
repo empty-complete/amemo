@@ -487,10 +487,11 @@ def _close_items(conn, a: uuid.UUID, b: uuid.UUID, review_item, at) -> None:
 
 
 def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict | None = None, auto: bool = False,
-          rule: str = "chosen", review_item=None, choices: dict | None = None) -> dict:
+          rule: str = "chosen", review_item=None, choices: dict | None = None, files: bool = True) -> dict:
     """Объединить retired с survivor одним пакетом (решение 5). text — правка человека (EDITABLE) поверх proposal;
     auto — автоматическое объединение Каталиста (пометка в пакете и в record_merge). Ответ: id объединения,
-    changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved."""
+    changeset_id, survivor, retired, revision (номер текущей ревизии A после), moved. files=False — остающаяся
+    теряет собственные источники-файлы (без цитаты) в этой же ревизии («Другая редакция»: файлы — у редакций)."""
     records._require_autocommit(conn)
     a, b = _uuid(conn, survivor, "survivor"), _uuid(conn, retired, "retired")
     if a == b:
@@ -527,6 +528,11 @@ def merge(conn: psycopg.Connection, survivor, retired, *, agent: str, text: dict
             raise MergeError(f"the records differ in {fields}: choose which value stays (choices)",
                              code="merge_choice_required", conflicts=p["conflicts"])
         body = p["body"]
+        if not files:
+            body["sources"] = [s for s in body.get("sources") or [] if s.get("quote")
+                               or not str(s.get("object", "")).startswith("obj:")]
+            if not body["sources"]:
+                body.pop("sources")
         if text is not None:
             body = _with_text(body, text)
         body = legacy_entities.as_atom_payload(body)

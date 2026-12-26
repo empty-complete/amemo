@@ -277,7 +277,8 @@
       "do": {
         "send": "Send",
         "update": "Update",
-        "send_file": "Send file"
+        "send_file": "Send file",
+        "show": "Show"
       },
       "files": "Files"
     },
@@ -320,7 +321,8 @@
       "accepted": "{{crystal}} · accepted",
       "declined": "{{crystal}} · declined",
       "closed": "{{crystal}} · request closed",
-      "drop": "Remove"
+      "drop": "Remove",
+      "to": "To: {{host}}"
     },
     "asks": {
       "title": "Requests: {{count}}",

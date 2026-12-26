@@ -4,6 +4,8 @@ itself. П4.13, П10.13, П10.26, П10.28, the main road of П10.1 with the serv
 server). The tests run only in CI."""
 import hashlib
 
+import pytest
+
 from amemo import objects, records, sync
 from sync_support import doc
 from test_service_write import V1
@@ -47,7 +49,7 @@ def test_a_record_whose_file_is_not_sent_arrives_with_an_honest_state_and_no_byt
     # П10.28: the choice is written by the publication itself and survives a restart before the sending
     assert a.conn.execute("SELECT send FROM cloud_file WHERE digest = %s", (version.digest,)).fetchone() == (False,)
     a.exchange()
-    assert not [s for s in a.transport.sent if s["method"] == "PUT"]          # no bytes left
+    assert not [s for s in a.transport.sent if s["method"] == "PUT" and "/sync/objects/" in s["path"]]   # no bytes
     [wire] = objects_sent(a)
     assert wire["versions"][0]["stored"] is False and wire["versions"][0]["digest"] == version.digest
     assert server.execute("SELECT sent_by FROM sync_file WHERE digest = %s", (version.digest,)).fetchone() == (None,)
@@ -156,11 +158,13 @@ def test_a_choice_not_to_send_does_not_go_to_an_older_server(two):
     a = two["a"]
     older_server(a)
     record, version = cite(a)
-    publish(a, record, files={version.digest: False})
+    # the click itself is refused with the reason, before anything waits in the outbox (outgoing.batch)
+    with pytest.raises(sync.SyncError) as refused:
+        publish(a, record, files={version.digest: False})
+    assert refused.value.code == "server_too_old"
     a.exchange()
     assert not objects_sent(a)
-    report = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone()
-    assert report[0] == "rejected" and report[1]["issues"][0]["code"] == "server_too_old"
+    assert a.conn.execute("SELECT count(*) FROM sync_outbox WHERE %s = ANY(records)", (record,)).fetchone() == (0,)
 
 
 # --- П4.13, П10.26 ---
@@ -200,3 +204,79 @@ def test_a_version_without_bytes_and_without_its_size_is_refused(two):
                          "versions": [{"n": 1, "digest": digest, "stored": False}]}]}
     got = http.post(f"{V1}/sync/push", json=body(server, unit), headers=auth(world, "member"))
     assert got.status_code == 400 and got.json()["code"] == "bad_request"
+
+
+def test_a_record_without_its_file_leaves_a_file_sent_before_the_update_with_every_member(two):
+    """A file sent to a server of 0.1.0a18 has no row of sync_file. Another member's record without the file, under
+    another object id and the same digest, does not mark it as never sent (reading copies-send-3)."""
+    a, b, server, http, world = two["a"], two["b"], two["server"], two["http"], two["world"]
+    record, version = cite(a)
+    publish(a, record)
+    a.exchange()
+    server.execute("DELETE FROM sync_file WHERE digest = %s", (version.digest,))      # as 0.1.0a18 left it
+    mine, same = cite(b, "мой протокол.md")
+    assert same.digest == version.digest and same.object_id != version.object_id
+    publish(b, mine, files={same.digest: False})
+    b.exchange()
+    assert server.execute("SELECT count(*) FROM atom WHERE id = %s", (mine,)).fetchone() == (1,)
+    assert server.execute("SELECT count(*) FROM sync_file WHERE digest = %s", (version.digest,)).fetchone() == (0,)
+    got = http.get(f"{V1}/sync/objects/{version.digest}", headers=auth(world, "reader"))
+    assert got.status_code == 200 and got.content == TEXT.encode("utf-8")
+
+
+def test_a_file_that_could_not_be_read_is_named_and_goes_with_the_next_record_that_cites_it(two):
+    """Reading copies-send-4: the unit says which file it left behind, and bytes that come later with another record
+    citing the same version are kept, so the members get the file after all."""
+    a, server, http, world = two["a"], two["server"], two["http"], two["world"]
+    record, version = cite(a)
+    publish(a, record)
+    (a.docs / "протокол.md").unlink()
+    a.exchange()
+    state, reason = a.conn.execute("SELECT state, reason FROM sync_outbox WHERE %s = ANY(records)",
+                                   (record,)).fetchone()
+    assert state == "accepted" and reason["issues"][0]["code"] == "file_left_here"
+    assert "протокол.md" in reason["issues"][0]["message"]
+    (a.docs / "протокол.md").write_text(TEXT, encoding="utf-8")
+    second = records.commit(a.conn, [records.Item("atom", {**doc("Опора, второй акт"), "sources": [
+        {"object": f"obj:{version.object_id}", "object_version": 1, "digest": version.digest,
+         "quote": "Опора выдержала нагрузку."}]})], agent=a.agent).revisions[0].record_id
+    publish(a, second)
+    a.exchange()
+    assert server.execute("SELECT sent_by IS NOT NULL FROM sync_file WHERE digest = %s",
+                          (version.digest,)).fetchone() == (True,)
+    got = http.get(f"{V1}/sync/objects/{version.digest}", headers=auth(world, "reader"))
+    assert got.status_code == 200 and got.content == TEXT.encode("utf-8")
+
+
+def test_the_files_of_a_unit_are_read_one_at_a_time_just_before_each_sending(two, monkeypatch):
+    """Reading copies-send-5: a unit with many large files does not hold all of them in memory before the first PUT."""
+    import pathlib
+    a = two["a"]
+    names = ["первый акт.md", "второй акт.md"]
+    sources = []
+    for i, name in enumerate(names):
+        (a.docs / name).write_text(f"# Акт {i}\n\n## Пункт\n\nАкт {i} подписан.\n", encoding="utf-8")
+        v = objects.ingest(a.conn, a.store, a.docs, name, agent=a.agent)
+        sources.append({"object": f"obj:{v.object_id}", "object_version": 1, "digest": v.digest,
+                        "quote": f"Акт {i} подписан."})
+    record = records.commit(a.conn, [records.Item("atom", {**doc("Два акта"), "sources": sources})],
+                            agent=a.agent).revisions[0].record_id
+    publish(a, record)
+    events = []
+    real_read, real_request = pathlib.Path.read_bytes, a.transport.request
+
+    def read(self):
+        if self.name in names:
+            events.append(("read", self.name))
+        return real_read(self)
+
+    def request(method, path, **kw):
+        if method == "PUT" and "/sync/objects/" in path:
+            events.append(("PUT", path))
+        return real_request(method, path, **kw)
+    monkeypatch.setattr(pathlib.Path, "read_bytes", read)
+    monkeypatch.setattr(a.transport, "request", request)
+    a.exchange()
+    puts = [i for i, e in enumerate(events) if e[0] == "PUT"]
+    assert len(puts) == 2
+    assert len({e[1] for e in events[:puts[0]]}) == 1                  # one file read before the first sending
