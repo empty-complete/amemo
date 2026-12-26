@@ -845,8 +845,13 @@ def adopt(conn: psycopg.Connection, store: ObjectStore, record: dict, *, files: 
                 if head != n - 1 and not (head == n and n not in have):
                     if _find(conn, store, object_id, n)[0] is not None:
                         continue                         # эти байты здесь уже есть: копия или файл на месте
-                    # хранилище требует версии подряд: файл ложится в «Загрузки» со своим путём, ничего не пропадает
                     name = record.get("original_name") or file.name
+                    # a team server reads only copies: the version goes into the store with its file in the places
+                    # before it, as ingest does (review-train-1)
+                    if _team_server(conn) and _store_in_row(store, object_id, n, file, name, digest, user=agent,
+                                                            message=f"amemo: adopt {label}"):
+                        continue
+                    # хранилище требует версии подряд: файл ложится в «Загрузки» со своим путём, ничего не пропадает
                     if to_uploads(conn, store.docs, object_id, file, name, digest, at) is None:
                         warnings.append(f"{label}: the file of version {n} is not kept — the store has no copy of "
                                         f"version {n - 1} and the documents folder is unavailable; sources of this "

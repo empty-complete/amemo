@@ -165,6 +165,23 @@ def test_copy_of_1_and_2_in_place_put_version_3_into_uploads(kb, store, docs, tm
         [b"edition one", b"edition two", b"edition three"]
 
 
+def test_a_bundle_with_a_gap_in_versions_keeps_the_file_readable_on_a_team_server(world, kb, store, tmp_path):
+    # review-train-1 [files]: v2 went to «Загрузки», which a team server never reads, and every snapshot was refused
+    data = b"edition two, carried by the bundle"
+    second = tmp_path / "second.txt"
+    second.write_bytes(data)
+    oid = "01900000-0000-7000-8000-0000000000ab"
+    record = {"id": oid, "kind": "file", "original_name": "отчёт.txt", "media_type": "text/plain", "logical_paths": [],
+              "versions": [{"n": 1, "digest": digest_of(b"edition one, not kept"), "size": 21},
+                           {"n": 2, "digest": digest_of(data), "size": len(data)}]}
+    assert objects.adopt(kb, store, record, files={digest_of(data): second}, agent=PERSON) == []
+    assert objects.locate(kb, store, oid, 2).read_bytes() == data
+    kept, outside, missing = backup._split_versions(kb, store, backup._file_versions(kb))
+    assert [(v["object"], v["n"]) for v in missing if v["object"] == oid] == [(oid, 1)]
+    assert (oid, 2) in {(v["object"], v["n"]) for v in kept}
+    backup._check_store(store.root, [v for v in kept if v["object"] == oid], "snapshot")
+
+
 # --- П6.35: сервер команды отдаёт загруженный файл, когда исходный ушёл из папки ---
 
 def test_the_team_server_serves_an_accepted_file_after_it_left_the_folder(server_, world, kb, docs):
