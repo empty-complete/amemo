@@ -286,8 +286,19 @@ def about(row):
             "offered": row["offered"], "ended": row["ended"], "held": row["held"], "session": recovery.live()}
 
 
+def measured(context):
+    """The context as the size check before planning sees it: the quotes of whole records (from the start of a
+    field) do not count, because fit cuts them to the budget later and resolve holds them to 64 of 4000 characters."""
+    sources = context.get("sources")
+    if not isinstance(sources, list) or len(sources) > 64:
+        return context
+    return {**context, "sources": [
+        {**s, "quote": ""} if isinstance(s, dict) and s.get("start") == 0 and isinstance(s.get("quote"), str)
+        and len(s["quote"]) <= orchestrator.WHOLE else s for s in sources]}
+
+
 def normalized(context):
-    if not isinstance(context, dict) or "scope" not in context or orchestrator.sent(context) > 64000:
+    if not isinstance(context, dict) or "scope" not in context or orchestrator.sent(measured(context)) > 64000:
         raise Refused("explicit_scope_required")
     scope = context["scope"]
     if not isinstance(scope, dict) or set(scope) != {"crystals", "atoms"}:

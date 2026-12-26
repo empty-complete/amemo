@@ -1,0 +1,28 @@
+{
+  "people": {
+    "title": "People",
+    "you": "You",
+    "met": "Met",
+    "met_in": "Met: {{crystals}}",
+    "not_met": "Not met",
+    "removed_n": "Removed: {{count}}",
+    "nobody": "Nobody yet",
+    "my_name": "My name for them",
+    "similar": "Similar name: {{name}} · {{crystal}} · since {{date}}",
+    "different": "Different people",
+    "one": "Same person as…",
+    "separate": "Separate",
+    "remove": "Remove",
+    "removed": "Removed",
+    "return": "Return",
+    "id": "Id: {{id}}",
+    "before": "before: {{id}} · until {{date}}",
+    "by": "according to: {{crystal}}",
+    "same_id": "Same id: {{name}}",
+    "find": "Find",
+    "save": "Save",
+    "cancel": "Cancel",
+    "menu": "More",
+    "failed": "It did not work. Try again."
+  }
+}

@@ -704,7 +704,15 @@ def object_view(conn: psycopg.Connection, object_id: uuid.UUID | str) -> dict | 
                               (digest,)).fetchall()
         if cached and cached[0][0] != 0:
             pages = [t for _, t in cached]
-    view["pages"] = len(pages) if pages is not None else None
+    count = None
+    if pages is not None:
+        # the number of a page comes from its row (lit-7: a folder reads only some pages); the file's own count wins
+        count = max(page for page, _ in cached)
+        if conn.execute("SELECT to_regclass('object_facts')").fetchone()[0] is not None:
+            known = conn.execute("SELECT pages FROM object_facts WHERE digest = %s", (digest,)).fetchone()
+            if known and known[0]:
+                count = max(count, known[0])
+    view["pages"] = count
     names = [view.get("original_name", ""), *view.get("logical_paths", [])]
     is_book = any(n.lower().endswith(_SHEET_SUFFIXES) for n in names)
     view["sheets"] = [p.split("\n", 1)[0] for p in pages] if is_book and pages is not None else None

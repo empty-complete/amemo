@@ -379,6 +379,7 @@
     "s_hotkeys": "Hotkeys",
     "s_core": "Core plugins",
     "s_about": "About the service",
+    "s_people": "People",
     "sections": "Settings sections",
     "search": "Search settings",
     "nothing": "No such setting",
@@ -1576,6 +1577,7 @@
       "507": "No space left"
     },
     "code": {
+      "barred": "This id was declined here",
       "bad_answer": "There is no amemo server at this address.",
       "client_too_old": "Update amemo.",
       "server_too_old": "Update the server.",
@@ -1586,6 +1588,7 @@
       "base_lost": "The server lost the base of this version. Send what only you have first.",
       "forbidden": "Only for a person",
       "local_only": "This is done in amemo on your own computer.",
+      "door": "This is done in the amemo app.",
       "not_saved": "Save the file first.",
       "owner": "Make someone else the owner first.",
       "places_open": "Merge first.",
@@ -1746,7 +1749,9 @@
       "path_not_found": "No such file.",
       "path_not_document": "Not a document.",
       "path_in_amemo": "This is an amemo folder.",
-      "not_readable": "The file cannot be read."
+      "not_readable": "The file cannot be read.",
+      "job_running": "This job is running already.",
+      "folder_too_large": "Too many files in the folder."
     }
   },
   "roles": {
@@ -2268,7 +2273,11 @@
   },
   "statusbar": {
     "point": {
-      "new_member": "New member: {{name}}"
+      "new_member": "New member: {{name}}",
+      "new_id": "New id: {{name}}",
+      "save_key": "Save your private key",
+      "later": "Later",
+      "mine": "Is “{{name}}” yours?"
     },
     "projects": "Projects wait for confirmation: {{count}}. Open Settings",
     "catalyst_tip": "Catalyst: {{state}}. Open the Catalyst panel",

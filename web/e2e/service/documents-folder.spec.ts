@@ -1,0 +1,59 @@
+// lit-7: «Папка» adds a folder with its subfolders as one job with a count; «Стоп» stops it after the current file and
+// «Продолжить» goes on until every file is added. The desktop dialog is stood in for by the page's bridge: it writes
+// a ticket of kind "folder" as the app does (desktop/src-tauri/src/main.rs, write_add_ticket).
+import { randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+
+const PDF = Buffer.from(
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
+    "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+);
+
+function folderTicket(folder: string): string {
+  const state = process.env.AMEMO_E2E_STATE;
+  if (!state) throw new Error("AMEMO_E2E_STATE is not set by playwright.service.config.ts");
+  const id = `0193b7c2-5e1a-7${randomUUID().slice(15)}`;
+  mkdirSync(join(state, "document-add"), { recursive: true });
+  writeFileSync(
+    join(state, "document-add", `${id}.ready`),
+    JSON.stringify({ kind: "folder", paths: [folder] }),
+  );
+  return id;
+}
+
+test("«Папка» is one job: «Стоп» stops it, «Продолжить» adds every file", async ({ page }) => {
+  const folder = mkdtempSync(join(tmpdir(), "amemo-folder-"));
+  const total = 1500;
+  for (let i = 0; i < total; i++) {
+    const sub = join(folder, `year-${i % 4}`);
+    mkdirSync(sub, { recursive: true });
+    // the same bytes would be one document: each file differs by its trailer comment
+    writeFileSync(join(sub, `${i}.pdf`), Buffer.concat([PDF, Buffer.from(`%${i}\n`)]));
+  }
+  await page.exposeFunction("amemoTicket", () => folderTicket(folder));
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __TAURI__: {
+        core: {
+          invoke: async (cmd: string) =>
+            cmd === "pick_documents"
+              ? (window as unknown as { amemoTicket: () => string }).amemoTicket()
+              : null,
+        },
+      },
+    });
+  });
+  await page.goto("./documents");
+  await page.getByRole("button", { name: "Папка" }).click();
+  const bar = page.locator(".job-bar");
+  await bar.getByRole("button", { name: "Стоп" }).click();
+  await expect(bar.getByRole("button", { name: "Продолжить" })).toBeVisible();
+  await expect(bar).toContainText(`из ${total.toLocaleString("ru")}`);
+  await bar.getByRole("button", { name: "Продолжить" }).click();
+  await expect(bar).toHaveCount(0, { timeout: 120_000 });
+  const jobs = await (await page.request.get("/api/v1/documents/jobs")).json();
+  expect(jobs.items[0]).toMatchObject({ kind: "folder", state: "done", total, done: total, failed: 0 });
+});

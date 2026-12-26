@@ -286,6 +286,16 @@ your own amemo"). The public part is the id shown as `K7QF-2MXD-9TRA-H4WP-6BNC`.
 the key file or the words (`«Ввести ключ»`); a lost key is replaced with «Новый ключ», and old records keep their id.
 A backup of the member's own amemo does not contain the key (`amemo backup create` says so): keep the file.
 
+### People of the crystals
+
+Each member's own amemo has Settings → «Люди» ("People"): the people who wrote in the cloud crystals of this computer
+(«Знакомы: Лаборатория»), each with a number when names are equal («Анна (2)», in the order they appeared here). A
+press on an author's name opens the person's page. «Имя у меня» gives a person one's own name for them, «Убрать» hides
+them from the list and «Вернуть» brings them back, «Один человек с…» joins two rows and «Разделить» parts them. All of
+it stays on that computer: records, the names at them and signatures do not change, nothing goes to the server, and
+models, AI tokens and the server page never see these names or numbers. Text written by AI carries a small «AI»
+bubble at the person's name; its tooltip is only the model and its effort, for example «Opus 5.6 XHigh».
+
 ### What the roles do not protect against
 
 - A device token belongs to the person. An agent that holds it can leave out `X-Amemo-Agent` on HTTP and act as

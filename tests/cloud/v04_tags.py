@@ -22,7 +22,7 @@ def scenario_7(world):
                     for x in labels]
             refs += [write_note(t, x, [f"{x}: профиль"], crystal=t.personal, tags=["профиль"]) for x in sets]
             versions.bundle_to_server(world, t, refs, "v7t")
-            t.connect(world.server.invite(role="member"))
+            t.connect(world.server.invite(role="member", author=t.uid))
             t.exchange()
             check(summary(t)["counts"]["same"] == 40, "the imported notes are not all «одинаковые»", summary(t))
             bulk(t, "later")

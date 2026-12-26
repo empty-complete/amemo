@@ -28,8 +28,9 @@ FORMAT = "amem.sync/1"
 # merge — принять значит объединить, выбор мест и «Взять целиком» несут id показанных текстов (shown); без неё новый
 # клиент не пересылает принятие: прежний сервер заменил бы основную версию предложением целиком
 # name — PUT /api/v1/team/me и имя этого человека в состоянии («Доступ», «Имя»)
-# cards — тела карточек документов (bib, bib_en, bib_by) и поле checked у карточки в push (литература 10.5)
-FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "cards")
+# cards — тела карточек документов (bib, bib_en, bib_by) и поле checked у карточки в push (литература 10.5);
+# keys — GET и PUT /sync/keys, поле keys у документа person, key_sets и keys_mark в состоянии (net-6)
+FEATURES = ("propose", "withdraw", "branches", "merge", "name", "agent_token", "pass_on", "keys", "cards")
 # знак «стоп» (литература 10.5): клиенту, который не назвал умения, нужного кристаллу (sync_need), состояние и порция
 # отвечают этим форматом — клиент 0.1.0a18 говорит «обновите amemo» и ждёт; клиенту a19 — всегда FORMAT
 STOP_FORMAT = "amem.sync/2"
@@ -117,7 +118,8 @@ def require_need(conn: psycopg.Connection, crystal: uuid.UUID, need: str) -> Non
     conn.execute("INSERT INTO sync_need (crystal, need) VALUES (%s, %s) ON CONFLICT DO NOTHING", (crystal, need))
 
 
-def state(conn: psycopg.Connection, role: str | None, name: str | None = None, features=None) -> dict:
+def state(conn: psycopg.Connection, role: str | None, name: str | None = None, features=None, *,
+          person=None) -> dict:
     """GET /sync/state. features — умения клиента (литература 10.5): не названо нужного кристаллу — знак «стоп»."""
     seq, mark = last(conn)
     crystal = team_crystal(conn)
@@ -130,7 +132,22 @@ def state(conn: psycopg.Connection, role: str | None, name: str | None = None, f
     from .ontology import exchange
     return {"ontology": exchange.package(conn, crystal), "format": FORMAT, "base": str(crystal), "crystal": str(crystal), "last": seq,
             "mark": str(mark) if mark else None, "role": role, "name": name,
-            "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES), **_team_state(conn, role)}
+            "kinds": team_kinds.as_state(conn, crystal), "features": list(FEATURES), **_team_state(conn, role),
+            **_keys_state(conn, crystal, role, person)}
+
+
+def _keys_state(conn: psycopg.Connection, crystal, role: str | None, person) -> dict:
+    """key_sets (наборы подписи, которыми клиент может подписывать), keys_mark этого человека; администратору —
+    team.ids (сколько id ждут его). Сервер без таблиц 0061 — ничего: клиент тогда ключей не шлёт."""
+    from . import keys, person_keys
+    if conn.execute("SELECT to_regclass('person_key')").fetchone()[0] is None:
+        return {}
+    out: dict = {"key_sets": [keys.SET]}
+    if person is not None:
+        out["keys_mark"] = person_keys.server_mark(conn, person, crystal)
+    if role == "admin":
+        out["team_ids"] = person_keys.waiting_count(conn, crystal)
+    return out
 
 
 def _team_state(conn: psycopg.Connection, role: str | None) -> dict:
@@ -245,7 +262,16 @@ def build(conn: psycopg.Connection, crystal: uuid.UUID, refs: dict[str, set]) ->
     # люди — только те, на кого ссылаются документы порции (авторы пакетов, агенты журналов и пунктов): не все,
     # кого знает сервер
     people = {c["person"] for c in cs_rows}
-    person_rows = _person_rows(conn, _ids(people), sorted(a for a in agents if a and a.startswith("person:")))
+    # строка журнала о человеке без других изменений (ключи, имя) доходит сама: люди и из refs["person"], у кого в
+    # кристалле есть пакет
+    named = _ids(refs.get("person", ()))
+    if named:
+        people |= {r[0] for r in conn.execute(
+            "SELECT DISTINCT c.person FROM changeset c WHERE c.person = ANY(%s) AND EXISTS (SELECT 1 FROM "
+            "atom_revision r JOIN atom a ON a.id = r.atom_id WHERE r.changeset_id = c.id AND a.crystal = %s)",
+            (named, crystal)).fetchall()}
+    person_rows = _person_rows(conn, _ids(people), sorted(a for a in agents if a and a.startswith("person:")),
+                               crystal=crystal, journal=set(named))
     folders = sorted({rec["folder"] for rec in records if rec["folder"]})
     _scrub_candidates(conn, crystal, [c.get("check_report") for c in cs_rows] + [r.get("details") for r in reviews])
     docs = (person_rows + cs_rows + _object_rows(conn, _ids(objects_))
@@ -307,10 +333,19 @@ def _scrub_candidates(conn, crystal: uuid.UUID, blobs: list) -> None:
         holder[key] = _ANY_REF.sub(lambda m: m.group(0) if m.group(1).lower() in inside else OTHER, holder[key])
 
 
-def _person_rows(conn, uids: list, agents: list[str]) -> list[dict]:
+def _person_rows(conn, uids: list, agents: list[str], *, crystal=None, journal: set | None = None) -> list[dict]:
     rows = conn.execute("SELECT uid, name, agent FROM person WHERE uid = ANY(%s) OR agent = ANY(%s) ORDER BY uid",
                         (uids, agents)).fetchall()
-    return [{"type": "person", "uid": r[0], "name": r[1], "agent": r[2]} for r in rows]
+    docs = [{"type": "person", "uid": r[0], "name": r[1], "agent": r[2]} for r in rows]
+    # поле keys едет, только когда строка журнала — сам человек: документы людей при записях остаются прежними
+    if journal and crystal is not None and conn.execute("SELECT to_regclass('person_key')").fetchone()[0]:
+        from . import person_keys
+        for d in docs:
+            if d["uid"] in journal:
+                field = person_keys.person_doc_keys(conn, d["uid"], crystal)
+                if field is not None:
+                    d["keys"] = field
+    return docs
 
 
 def _changeset_rows(conn, ids: list) -> list[dict]:

@@ -85,6 +85,7 @@
       }
     },
     "section": {
+      "people": "People",
       "members": "Members",
       "joined": "since {{date}}",
       "as_author_one": "author of {{count}} imported record",
@@ -154,7 +155,12 @@
         "admit": "members let in",
         "name_change": "name changed",
         "pass_on_change": "who invites",
-        "token_agent": "token for AI"
+        "token_agent": "token for AI",
+        "key_accept": "id accepted",
+        "key_replace": "id replaced",
+        "key_refuse": "id declined",
+        "key_cancel": "computer revoked",
+        "key_add": "computer added"
       },
       "confirm": "Confirm",
       "failed": "That did not work. {{error}}",
@@ -183,7 +189,8 @@
       "owner_first": "Make someone else the owner first.",
       "invite_too_many": "Delete an invitation you do not need.",
       "ai_too_many": "Revoke a token you do not use.",
-      "together": "Together with it:"
+      "together": "Together with it:",
+      "computers_there": "Computers are in Profile"
     },
     "error": {
       "bad_address": "Wrong address. Example: https://team.example.org",
@@ -241,6 +248,17 @@
         "URL": "address",
         "call-number": "call number"
       }
+    },
+    "ids": {
+      "title": "New ids",
+      "first_one": "{{name}} · {{id}} · by itself in {{count}} day",
+      "first_few": "{{name}} · {{id}} · by itself in {{count}} days",
+      "first_many": "{{name}} · {{id}} · by itself in {{count}} days",
+      "first_other": "{{name}} · {{id}} · by itself in {{count}} days",
+      "accept": "Accept",
+      "decline": "Decline",
+      "stolen": "the old one was stolen",
+      "decline_line": "Access of “{{name}}” will be closed."
     }
   }
 }

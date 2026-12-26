@@ -28,6 +28,9 @@ TABLES: dict[str, tuple[str, str | None]] = {
     "key_public": (SYNCED, "person.keys"), "person_key": (SYNCED, "person.keys"),
     "computer_key": (SYNCED, "person.keys"), "revision_signature": (SYNCED, "revision.signatures"),
     "person_was": (LOCAL, None), "written_here": (LOCAL, None),
+    # people (0064, net-4): cards travel by their own addresses (/api/v1/people/cards), not in the exchange documents;
+    # what this person decided about others never leaves the computer, and what each server holds stays here too
+    "people_card": (LOCAL, None), "people_note": (LOCAL, None), "people_there": (LOCAL, None),
     # выводятся локально
     "atom_about": (DERIVED, None), "atom_derived": (DERIVED, None), "atom_property": (DERIVED, None),
     "edition": (DERIVED, None), "agent": (DERIVED, None), "search_document": (DERIVED, None),
