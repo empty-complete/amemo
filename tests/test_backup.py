@@ -408,3 +408,38 @@ def test_0062_applies_on_a_filled_team_base(pg, monkeypatch, tmp_path):
     # asked — своё, в копию и в обмен не идёт; access_ask живёт на сервере
     assert "asked" in backup.NO_DATA and sync_schema.TABLES["asked"][0] == sync_schema.LOCAL
     assert sync_schema.TABLES["access_ask"][0] == sync_schema.SERVER
+
+
+def test_no_row_of_a_dump_points_at_a_table_left_out():
+    """A table with a key to a table of NO_DATA is in NO_DATA too: its rows would come back without the row they name,
+    and restore would fail on the key (cloud_file -> remote, 0072)."""
+    import re
+    keys = set()
+    for path in sorted((Path(backup.__file__).parent / "sql").glob("*.sql")):
+        for statement in re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8")).split(";"):
+            table = re.search(r"\b(?:CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?|ALTER\s+TABLE(?:\s+IF\s+EXISTS)?"
+                              r"(?:\s+ONLY)?)\s+(\w+)", statement, re.I)
+            if table:
+                keys |= {(table.group(1).lower(), target.lower(), path.name)
+                         for target in re.findall(r"\bREFERENCES\s+(\w+)", statement, re.I)}
+    assert any(key[:2] == ("cloud_file", "remote") for key in keys)      # the reading finds the keys at all
+    left = set(backup.NO_DATA)
+    assert [key for key in sorted(keys) if key[1] in left and key[0] not in left] == []
+
+
+def test_a_base_connected_to_a_cloud_crystal_comes_back_from_its_copy(pgdb, tmp_path, docs):
+    """A row of cloud_file (0072) names its remote, and remote never goes into a dump: the copy is still restored."""
+    src, dst = pgdb(), pgdb()
+    fill(src, tmp_path / "objects", docs)
+    with db.connect(src) as conn:
+        crystal, rid = ids.uuid7(), ids.uuid7()
+        conn.execute("INSERT INTO crystal (id, name) VALUES (%s, 'Кухня')", (crystal,))
+        conn.execute("INSERT INTO remote (id, name, url, token, crystal, role) "
+                     "VALUES (%s, 'kitchen', 'https://team.example.org', 'amt_x', %s, 'member')", (rid, crystal))
+        conn.execute("INSERT INTO cloud_file (remote, digest, pages, stored) VALUES (%s, 'sha512:aa', 3, false)",
+                     (rid,))
+    made = backup.create(src, tmp_path / "bk", now=NOW)
+    assert backup.restore(made["manifest"], dst)["counts"]["atom"] == 3
+    with psycopg.connect(dst) as conn:
+        assert conn.execute("SELECT count(*) FROM remote").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM cloud_file").fetchone()[0] == 0
