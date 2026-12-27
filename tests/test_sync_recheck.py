@@ -403,7 +403,7 @@ def test_a_model_revision_accepted_locally_goes_to_the_server_as_the_model(two):
     agent, status = server.execute(
         "SELECT c.agent, a.status FROM atom a JOIN atom_current r ON r.atom_id = a.id "
         "JOIN changeset c ON c.id = r.changeset_id WHERE a.id = %s", (record_id,)).fetchone()
-    assert agent == MODEL                                    # не от имени человека
+    assert agent == f"{MODEL}.alex"                          # не от имени человека
     assert status != "verified"                              # и без статуса, который даёт запись человека
     label = server.execute("SELECT payload->'label'->>'ru' FROM atom_current WHERE atom_id = %s",
                            (record_id,)).fetchone()[0]
@@ -432,7 +432,7 @@ def test_a_forwarded_model_edit_reaches_the_server_as_the_model(two):
     _model_write(a, doc("Модель правит"), record_id, 1)
     agent = server.execute("SELECT c.agent FROM atom_revision r JOIN changeset c ON c.id = r.changeset_id "
                            "WHERE r.atom_id = %s ORDER BY r.n DESC LIMIT 1", (record_id,)).fetchone()[0]
-    assert agent == MODEL
+    assert agent == f"{MODEL}.alex"
 
 
 # --- C1 (остаток): в остановленном обмене свой текст всегда можно забрать ---
