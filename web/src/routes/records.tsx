@@ -3,9 +3,10 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
 import { type RecordFilter, VERSIONS_ROWS } from "../api/queries";
-import { treeAuthor, useLibraryAuthor } from "../app/shell/folderTree";
+import { addressAuthor, treeAuthor, useLibraryAuthor } from "../app/shell/folderTree";
 import { crystalParam } from "../features/crystals/choice";
 import { useKindVocab } from "../features/crystals/kindVocab";
+import { oneAuthor } from "../features/records/RecordFilters";
 import { kindLabel, RecordList } from "../features/records/RecordList";
 import { list } from "../features/search/params";
 
@@ -20,7 +21,8 @@ export const Route = createFileRoute("/records")({
     crystal: crystalParam,
     /** Whose records, from the library tree; library,keeper — Catalyst's records without its own notes. */
     author: z
-      .enum(["library", "mine", "agents", "keeper", "library,keeper", "memory"])
+      .string()
+      .transform(addressAuthor)
       .optional()
       .catch(undefined),
     /** Records with another version in a cloud crystal: «Показать список» of a crystal's summary. */
@@ -77,15 +79,19 @@ function Records() {
       title={kind ? kindLabel(vocab.data, kind, i18n.language) : title}
       filter={filter}
       onFilter={(f) => {
-        // the author's chip was taken off: the library shows every author again too
+        // an author's chip was taken off: the library and the address say the same together
         const everyone = "author" in f && !f.author;
-        if (s.author && everyone) setAuthor("all");
+        const next = everyone ? "all" : oneAuthor(f);
+        if (!own && !f.versions && s.author !== f.author && next && next !== author) {
+          applied.current = next;
+          setAuthor(next);
+        }
         navigate({
           search: (prev) => ({
             // a versions row is listed on its own: folder and author do not stay with it
             folder: f.versions ? undefined : prev.folder,
             crystal: prev.crystal,
-            author: f.versions || everyone ? undefined : prev.author,
+            author: f.versions || everyone ? undefined : (f.author ?? prev.author),
             target: f.kind?.length ? f.target : undefined,
             // пустые фильтры не пишутся в адрес
             tag: f.tag?.length ? f.tag : undefined,

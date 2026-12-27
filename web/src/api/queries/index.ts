@@ -23,9 +23,11 @@ export interface RecordFilter {
 export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
 export const VERSIONS_ROWS: VersionsRow[] = ["newer", "mine_newer", "sets_only", "look", "kept", "equal"];
 
-/** The author filter of the library tree and its lists (AuthorScope of the API): library — all but Catalyst's
- * own notes, which stand in a node of their own, also beside its other records (library,keeper). */
-export type TreeAuthor = Scope | "library" | "memory" | "library,keeper";
+type Writer = "mine" | "agents" | "keeper" | "others";
+/** The author filter of the library tree and its lists (AuthorScope of the API): some writers with commas between
+ * them; library — all but Catalyst's own notes, which stand in a node of their own, also beside its other records
+ * (library,keeper). */
+export type TreeAuthor = Scope | Writer | "library" | "memory" | `${Writer},${string}` | `library,${string}`;
 
 /** Параметры /records для папки и фильтра; пустые не передаются. */
 export function recordQuery(folder: string | null, f: RecordFilter) {
@@ -149,6 +151,16 @@ export const q = {
           }),
         ),
       getNextPageParam: (last) => last.next_cursor ?? null,
+    }),
+  /** The newest records of a folder for the tree of the left column, without its subfolders; «-» — records in none.
+   * The rest of them stands on the page of the folder. */
+  treeRecords: (folder: string, f: RecordFilter = {}) =>
+    queryOptions({
+      queryKey: ["records", folder, "tree", f],
+      queryFn: async () => {
+        const query = { ...recordQuery(folder, f), nested: false, limit: 50 };
+        return data(await api.GET("/records", { params: { query } }));
+      },
     }),
   search: (p: {
     q: string;

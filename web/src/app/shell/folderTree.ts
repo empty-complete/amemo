@@ -104,7 +104,7 @@ export function collapseAll() {
   emit();
 }
 
-// выбор заметок в дереве: щелчок — одна, Ctrl/⌘ — добавить или снять, Shift — диапазон по порядку в панели
+// выбор записей в дереве: отметка у строки и пробел — добавить или снять, Shift — диапазон по порядку в панели
 let picked = new Set<string>();
 let anchor: string | null = null;
 const pickSubs = new Set<() => void>();
@@ -131,7 +131,7 @@ export const treePick = {
     pickEmit();
   },
   /** Диапазон от прошлой выбранной (или открытой — from) до ref по порядку строк в панели (order — ссылки сверху
-   * вниз): заменяет выбор, с add — добавляет к нему, как Shift и Ctrl+Shift в Obsidian. */
+   * вниз): заменяет выбор, с add — добавляет к нему. */
   range(
     ref: string,
     order: string[],
@@ -156,21 +156,37 @@ export const treePick = {
 
 export const useTreePick = () => useSyncExternalStore(pickSub, () => picked);
 
-/** Whose records the library tree counts and lists (the author choice above it): all, mine, agents or Catalyst's. */
-export type LibraryAuthor = "all" | "mine" | "agents" | "keeper";
+/** Whose records: the person, the agents, Catalyst, other people. */
+export const WRITERS = ["mine", "agents", "keeper", "others"] as const;
+export type Writer = (typeof WRITERS)[number];
+/** The filter of authors, one for the whole program: everybody, or some writers with commas between them. */
+export type LibraryAuthor = "all" | Writer | `${Writer},${string}`;
+/** The writers a filter names, in the order of the menu; [] — it hides nobody. */
+export const writersOf = (author: string | undefined): Writer[] => {
+  const named = author?.split(",") ?? [];
+  return WRITERS.filter((w) => named.includes(w));
+};
+export const authorOf = (writers: readonly Writer[]) =>
+  (WRITERS.filter((w) => writers.includes(w)).join(",") || "all") as LibraryAuthor;
 /** What the tree and its lists ask the service for: Catalyst's own notes stand in a node of their own under
  * the tree, so «Все» and «Каталист» leave them out — else that node would count them a second time. */
 export const treeAuthor = (a: LibraryAuthor): Exclude<TreeAuthor, "all" | "ai"> =>
-  a === "all" ? "library" : a === "keeper" ? "library,keeper" : a;
+  a === "all" ? "library" : writersOf(a).includes("keeper") ? `library,${a}` : a;
+/** The author of an address (/records?author=): the same words in their own order; words nobody knows are no filter. */
+export function addressAuthor(value: string): TreeAuthor | undefined {
+  if (value === "library" || value === "memory") return value;
+  const a = authorOf(writersOf(value));
+  if (a === "all") return undefined;
+  return value.startsWith("library,") ? `library,${a}` : a;
+}
 const AUTHOR = "amemo.library.author";
-const AUTHORS: readonly LibraryAuthor[] = ["all", "mine", "agents", "keeper"];
-let author: LibraryAuthor = ((a) => (AUTHORS.includes(a) ? a : "all"))(read<LibraryAuthor>(AUTHOR, "all"));
+let author = authorOf(writersOf(String(read<unknown>(AUTHOR, "all"))));
 
 export function useLibraryAuthor(): [LibraryAuthor, (a: LibraryAuthor) => void] {
   return [
     useSyncExternalStore(subscribe, () => author),
     (a: LibraryAuthor) => {
-      author = AUTHORS.includes(a) ? a : "all";
+      author = authorOf(writersOf(a));
       write(AUTHOR, author);
       emit();
     },

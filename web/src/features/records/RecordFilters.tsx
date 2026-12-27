@@ -4,6 +4,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { ComboBox, Input, ListBox, ListBoxItem, Popover } from "react-aria-components";
 import { useTranslation } from "react-i18next";
 import { q, type RecordFilter, VERSIONS_ROWS, type VersionsRow } from "../../api/queries";
+import { authorOf, treeAuthor, type Writer, writersOf } from "../../app/shell/folderTree";
 import { FilterChip, FilterPill, FilterRow } from "../../ui/FilterPill";
 import { FirstLine, twins } from "../../ui/FirstLine";
 import { Icon } from "../../ui/icons";
@@ -18,12 +19,10 @@ import { useKindVocab } from "../crystals/kindVocab";
 import { STATUSES, type Status } from "./useFilterOptions";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
-const oneAuthor = (f: RecordFilter) =>
-  f.author === "library,keeper"
-    ? "keeper"
-    : f.author === "mine" || f.author === "agents" || f.author === "keeper"
-      ? f.author
-      : undefined;
+export const oneAuthor = (f: RecordFilter) => {
+  const author = authorOf(writersOf(f.author));
+  return author === "all" ? undefined : author;
+};
 
 export const hasFilter = (f: RecordFilter) =>
   !!(f.tag?.length || f.kind?.length || f.status?.length || f.about || oneAuthor(f));
@@ -214,7 +213,11 @@ export function RecordFilters({
   const status = value.status?.[0] ?? "";
   const tags = value.tag ?? [];
   const versions = value.versions ?? "";
-  const author = oneAuthor(value);
+  const writers = writersOf(oneAuthor(value));
+  const without = (writer: Writer) => {
+    const rest = authorOf(writers.filter((w) => w !== writer));
+    set({ author: rest === "all" ? undefined : treeAuthor(rest) });
+  };
   // the filter «Версии» belongs to one cloud crystal: offered only while a cloud crystal is chosen, and dropped
   // when the person switches to a personal crystal or to all of them (the service needs the cloud crystal)
   const chosen = useCrystal().id;
@@ -289,9 +292,11 @@ export function RecordFilters({
         )}
       </FilterPill>
       {/* chosen in the library, not in the panel: the list says whose records it holds */}
-      {author && (
-        <FilterChip onRemove={() => set({ author: undefined })}>{t(`search.scope_${author}`)}</FilterChip>
-      )}
+      {writers.map((writer) => (
+        <FilterChip key={writer} onRemove={() => without(writer)}>
+          {t(`search.scope_${writer}`)}
+        </FilterChip>
+      ))}
       {tags.map((tag) => (
         <FilterChip key={`t:${tag}`} onRemove={() => set({ tag: tags.filter((x) => x !== tag) })}>
           {`#${tag}`}
