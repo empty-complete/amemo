@@ -13192,6 +13192,11 @@ export interface components {
                 /** @enum {string} */
                 state: "disconnected" | "offline" | "idle" | "working" | "searching" | "organizing" | "reviewing" | "statistics" | "answering" | "error" | "background_error";
                 reason: string | null;
+                /**
+                 * Format: uuid
+                 * @description The chat of the failed question, only for error
+                 */
+                thread?: string;
             };
             /** @description The question in work, in whichever window it was asked; null when nothing is asked */
             asking?: components["schemas"]["ChatQuestion"] | null;

@@ -484,7 +484,7 @@ export function AgentChat({
   const result = useResult(ownerId);
   const request = useRequest(ownerId);
   const panel = useRef<HTMLElement>(null);
-  const retry = !request?.thread && query.data?.activity?.state === "error";
+  const retry = query.data?.activity?.state === "error";
   const refreshThreads = threads.query.refetch;
   const [base, generation] = scope;
   useEffect(() => {
@@ -493,8 +493,8 @@ export function AgentChat({
   useEffect(() => {
     if (!request) return;
     setView("chat");
-    if (retry) {
-      // A question updates its thread when it is asked, even if it got no answer in another window.
+    if (retry && !request.thread) {
+      // Older services omit the failed thread. Asking a question moves its chat to the top.
       let closed = false;
       void refreshThreads().then(({ data }) => {
         if (closed) return;
@@ -510,9 +510,11 @@ export function AgentChat({
         closed = true;
       };
     }
-    if (request.thread) {
-      selectedThreads.set(ownerId, request.thread);
-      setChoice({ owner: ownerId, id: request.thread });
+    const id = request.thread;
+    if (id) {
+      selectedThreads.set(ownerId, id);
+      setChoice({ owner: ownerId, id });
+      if (retry) void qc.invalidateQueries({ queryKey: ["owner-chat", base, generation, "linker", id] });
       takeRequest(request);
     } else if (view === "chat" && !threads.query.isPending && !query.isPending) {
       panel.current?.querySelector<HTMLTextAreaElement>(".chat-compose textarea")?.focus();

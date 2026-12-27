@@ -197,7 +197,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
         if (repeat) await repeat();
         else {
           place.show(null);
-          askPanel(person);
+          askPanel(person, activity.thread);
           onChat();
         }
       } else if (running) await actions.pause.mutateAsync();

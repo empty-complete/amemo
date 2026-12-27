@@ -294,7 +294,8 @@ class Activity:
             if reason in (None, "stopped"):
                 self.errors.pop((login, slot, asking.profile), None)
             else:
-                self._keep(self.errors, (login, slot, asking.profile), {"state": "error", "reason": reason})
+                failure = {"state": "error", "reason": reason, "thread": asking.thread}
+                self._keep(self.errors, (login, slot, asking.profile), failure)
                 self._keep(self.failed, (login, slot, asking.id), reason)
         self.tell(login, asking.thread)
 

@@ -188,14 +188,41 @@ function ChatFromBar() {
   );
 }
 
-test("a failure from another window opens its question before offering to send it again", async () => {
+function failedTalk() {
   const sample = sampleTalk();
-  const failed = sample.unanswered.find((q) => q.state === "failed");
-  if (!failed) throw new Error("Missing failed question");
-  failed.reason = "timeout";
+  const question = sample.unanswered.find((q) => q.state === "failed");
+  if (!question) throw new Error("Missing failed question");
+  const thread = { ...sample.thread, id: crypto.randomUUID(), title: "Previous question" };
+  const failed = { ...question, thread: thread.id, reason: "timeout" };
+  return { failed, talk: { thread, turns: [], jobs: [], unanswered: [failed] } };
+}
+
+test("a later job moves another chat first but Try again still opens the failed question", async () => {
+  const { failed, talk } = failedTalk();
+  const recent = { ...talk.thread, id: crypto.randomUUID(), title: "Later job" };
+  const user = userEvent.setup();
+  server.use(...chatHandlers(talk));
+  server.use(
+    http.get("/api/v1/chat/threads/linker", () => HttpResponse.json({ threads: [recent, talk.thread] })),
+    http.get("/api/v1/chat/conversations/linker", ({ request }) => {
+      if (new URL(request.url).searchParams.get("thread") === recent.id)
+        return HttpResponse.json({ thread: recent, turns: [], unanswered: [] });
+    }),
+  );
+  await renderWithApp(<ChatFromBar />);
+  await user.click(await screen.findByRole("button", { name: /Catalyst: Claude did not answer in time/ }));
+  const popup = within(await screen.findByRole("dialog"));
+  await user.click(popup.getByRole("button", { name: "Try again" }));
+  const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
+  await panel.findByText(failed.question);
+  expect(panel.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("an older service opens the latest chat and waits for a click before sending again", async () => {
+  const { failed, talk } = failedTalk();
   const user = userEvent.setup();
   const requests: unknown[] = [];
-  server.use(...chatHandlers({ ...sample, turns: [], jobs: [], unanswered: [failed] }));
+  server.use(...chatHandlers(talk));
   server.use(
     http.get("/api/v1/chat/agents", () =>
       HttpResponse.json({
