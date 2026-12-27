@@ -1,4 +1,5 @@
 import { setupWorker } from "msw/browser";
+import { handlersAutobackup } from "./autobackup";
 import { handlersCare } from "./care";
 import { handlersConnections } from "./connections";
 import { handlersCrystals } from "./crystals";
@@ -29,6 +30,7 @@ const pdf = async () => (await fetch(manualPdfUrl)).arrayBuffer();
 
 export const worker = setupWorker(
   ...handlersF(async () => (await fetch(bundleZipUrl)).arrayBuffer()),
+  ...handlersAutobackup,
   ...handlersCare,
   ...handlersDocuments,
   ...handlersU,
