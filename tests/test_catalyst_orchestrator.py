@@ -4,7 +4,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from amemo import crystals, records
+from amemo import crystals, records, rights
 from amemo.agents import accounts
 from amemo.catalyst import credits, evidence, recovery, tariffs
 from amemo.catalyst.dispatch import Refused
@@ -164,9 +164,10 @@ def test_ontology_command_is_scoped_and_only_previews(serve, pg):
     assert change["generation"] == original["generation"]
     assert client.post(endpoint, json={**command, "request": {"library": True}}).status_code == 403
     assert client.post(endpoint, json={**command, "request": {"builtin": "unknown"}}).status_code == 400
-    policy = "/api/v1/catalyst/policy"
-    version = client.get(policy).json()["version"]
-    client.put(policy, json={"version": version, "crystal": str(home), "mode": "deny", "priority": "auto"}).raise_for_status()
+    chosen = "/api/v1/rights"
+    version = client.get(chosen, params={"who": "catalyst"}).json()["version"]
+    client.put(chosen, json={"version": version, "who": "catalyst", "crystal": str(home),
+                             "mode": "deny"}).raise_for_status()
     assert client.post(endpoint, json=command).status_code == 403
     assert ontology.state(pg, home) == original
 
@@ -362,7 +363,7 @@ def test_preview_is_explicit_and_never_activates_a_schema(dialogue_run):
 
 def test_policy_revocation_hides_findings_and_invalidates_the_write(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
-    from amemo.catalyst import dialogue, scope
+    from amemo.catalyst import dialogue
     issued = client.post(URL, json=body).json()
     for _ in range(2):
         recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
@@ -371,8 +372,8 @@ def test_policy_revocation_hides_findings_and_invalidates_the_write(dialogue_run
     login, = pg.execute("SELECT login FROM agent_chat_thread WHERE id=%s", (issued["thread"],)).fetchone()
     handoff = dialogue.selected_finding(pg, state.catalyst_registry, state.catalyst_owner, login, issued["id"], 0)
     assert handoff["finding"]["claim"] == "Original analysis" and handoff["attempt"] and handoff["fingerprint"]
-    scope.update(pg, "person:ann", {"version":0,"crystal":body["context"]["scope"]["crystals"][0],
-                                    "mode":"deny","priority":"auto"})
+    rights.choose(pg, "person:ann", "catalyst", seen=rights.version(pg, "person:ann"),
+                  crystal=body["context"]["scope"]["crystals"][0], mode="deny")
     assert client.get(URL + "/badge").json() == {"count":0}
     assert client.get("/api/v1/catalyst/settings").json()["usage"] == []
     assert client.get(URL + "/threads/" + issued["thread"]).json() == {"items":[]}
@@ -837,7 +838,6 @@ def test_files_the_reader_may_not_send_are_refused(one_source, pg, store, docs):
     """The files of a question: one no visible record cites, one with a private mark on a page and one whose
     record sits in a crystal Catalyst may not read are never sent."""
     from amemo import objects
-    from amemo.catalyst import scope
 
     client, state, record, _, context = one_source
     sent = []
@@ -859,7 +859,7 @@ def test_files_the_reader_may_not_send_are_refused(one_source, pg, store, docs):
         assert item["job"]["steps"][-1]["reason"] == "source_unavailable"
     else:
         assert reply.status_code == 403
-    scope.update(pg, "person:ann", {"version": 0, "crystal": context["scope"]["crystals"][0], "mode": "deny",
-                                    "priority": "auto"})
+    rights.choose(pg, "person:ann", "catalyst", seen=rights.version(pg, "person:ann"),
+                  crystal=context["scope"]["crystals"][0], mode="deny")
     assert client.post(URL, json={**body, "client_key": "denied"}).status_code == 403
     assert not sent

@@ -261,11 +261,13 @@ def _permitted(conn, rows, owner, partition):
 
 
 def _thread_turns(conn, thread, limit, owner, partition, *, for_prompt=False):
+    """The exchanges of a talk. A prompt takes only those made under the same policy. The page of the person keeps the
+    talk when they change a right: what leaves it is an exchange that drew on a record closed since (_permitted)."""
     step = catalyst_scope.current_step()
     if visibility.current_atoms() is not None:
         return []
-    epoch = step.epoch if step else None
-    granted = sorted(step.granted) if step else None
+    epoch = step.epoch if step and for_prompt else None
+    granted = sorted(step.granted) if step and for_prompt else None
     legacy = not for_prompt and (step is None or step.granted == catalyst_scope.policy_for(conn, step.owner)[0].keys())
     rows = conn.execute(f"SELECT {TURN_FIELDS} FROM agent_chat_turn WHERE thread=%s AND "
                         "(%s::bigint IS NULL OR policy_epoch=%s) AND ((policy_crystals IS NOT NULL AND "

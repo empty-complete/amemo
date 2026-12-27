@@ -1,6 +1,6 @@
 import pytest
 
-from amemo import api, crystals, db, visibility
+from amemo import api, crystals, db, rights, visibility
 from amemo.catalyst import policy, scope
 from amemo.ids import uuid7
 
@@ -43,8 +43,7 @@ def test_run_binding_cannot_expand_or_survive_revocation(pg):
     with scope.operation(pg, OWNER, selection=scope.Selection(atoms=frozenset()), service=True):
         scope.bind_run(pg, run)
     initial = scope.settings(pg, OWNER)
-    edited = scope.update(pg, OWNER, {"version": initial["version"], "crystal": str(main),
-                                      "mode": "service", "priority": "high"})
+    edited = scope.update(pg, OWNER, {"version": initial["version"], "crystal": str(main), "priority": "high"})
     assert edited["version"] == initial["version"] + 1
     assert edited["epoch"] == initial["epoch"]
     with scope.run_operation(pg, OWNER, run):
@@ -56,8 +55,7 @@ def test_run_binding_cannot_expand_or_survive_revocation(pg):
     with pytest.raises(api.Forbidden):
         with scope.run_operation(pg, OWNER, legacy):
             pytest.fail("unbound legacy run")
-    version = scope.settings(pg, OWNER)["version"]
-    scope.update(pg, OWNER, {"version": version, "crystal": str(main), "mode": "read", "priority": "auto"})
+    rights.choose(pg, OWNER, "catalyst", seen=scope.settings(pg, OWNER)["version"], crystal=main, mode="read")
     with pytest.raises(api.Conflict):
         with scope.run_operation(pg, OWNER, run):
             pytest.fail("stale run")
@@ -100,17 +98,22 @@ def test_selection_limits_lookup_graph_private_fields_and_fragment(pg):
 def test_only_authenticated_owner_can_change_the_policy_and_epoch_survives_restart(serve):
     import contract
 
-    path = "/api/v1/catalyst/policy"
+    path, rights_path = "/api/v1/catalyst/policy", "/api/v1/rights"
     client = serve()
     assert client.get(path).status_code == 403
     client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     initial = contract.check(client.get(path), "/catalyst/policy", "get")
     crystal = initial["crystals"][0]["crystal"]
-    change = {"crystal": crystal, "version": initial["version"], "mode": "deny", "priority": "auto"}
-    assert client.put(path, json=change, headers={"X-Amemo-Agent": "model:local"}).status_code == 403
-    saved = contract.check(client.put(path, json=change), "/catalyst/policy", "put")
+    sooner = {"crystal": crystal, "version": initial["version"], "priority": "high"}
+    closed = {"crystal": crystal, "version": initial["version"] + 1, "who": "catalyst", "mode": "deny"}
+    for where, change in ((path, sooner), (rights_path, closed)):
+        assert client.put(where, json=change, headers={"X-Amemo-Agent": "model:local"}).status_code == 403
+    assert contract.check(client.put(path, json=sooner), "/catalyst/policy", "put")["epoch"] == initial["epoch"]
+    assert client.put(path, json=sooner).status_code == 409
+    contract.check(client.put(rights_path, json=closed), "/rights", "put")
+    assert client.put(rights_path, json=closed).status_code == 409
+    saved = contract.check(client.get(path), "/catalyst/policy", "get")
     assert saved["epoch"] == initial["epoch"] + 1
-    assert client.put(path, json=change).status_code == 409
     restarted = serve()
     restarted.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"})
     assert restarted.get(path).json() == saved

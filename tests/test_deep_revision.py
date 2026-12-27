@@ -268,7 +268,7 @@ def test_revoked_pages_disappear_from_both_sides_and_job_respects_budget(audit, 
     result = audit.finish(offer)
     assert result["state"] == "completed"
     denied = audit.client.put(
-        API + "/policy", json={"version": 0, "crystal": audit.crystal, "mode": "deny", "priority": "auto"}
+        "/api/v1/rights", json={"version": 0, "who": "catalyst", "crystal": audit.crystal, "mode": "deny"}
     )
     assert denied.status_code == 200
     assert audit.client.get(REPORTS).json() == {"reports": []}
@@ -1064,8 +1064,8 @@ def test_a_denied_crystal_leaves_the_report_and_the_comparison_at_once(audit, pg
     shown = audit.finish(repeat)
     assert str(hidden) in json.dumps(shown)
     policy = audit.client.get(API + "/policy").json()
-    denied = audit.client.put(API + "/policy", json={"version": policy["version"], "crystal": str(other),
-                                                     "mode": "deny", "priority": "auto"})
+    denied = audit.client.put("/api/v1/rights", json={"version": policy["version"], "who": "catalyst",
+                                                      "crystal": str(other), "mode": "deny"})
     assert denied.status_code == 200, denied.text
     for params in ({}, {"against": first["report"]}):
         r = audit.client.get(REPORTS + "/" + repeat["report"], params=params)
