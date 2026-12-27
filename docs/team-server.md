@@ -638,7 +638,8 @@ The asker's amemo signs the request with the person's own key, for this server, 
 five minutes. When the id of the key is accepted here for a person the server knows, the row says so without «Называет
 себя» (Calls themselves): «Анна · автор 128 записей» with «Принять», or «Анна · доступ закрыт 3 декабря» with
 «Вернуть». An active member hears «Вы уже здесь» (You are here already). The code of such a request then lets in only
-the same id. Any other request is «Называет себя: Анна».
+the same id. A request signed by an id that is not accepted here names only an author: «Называет себя автором 128
+записей» with «Это автор». Any other request is «Называет себя: Анна».
 
 Limits: 5 new requests a day from one address (IPv6 per /48), 20 waiting per link (a new one pushes out the oldest),
 100 waiting per crystal; beyond that the asker sees «Заявки не принимаются» (Requests are not accepted). A wrong or
@@ -674,8 +675,11 @@ by themselves, and one crystal link brings everybody back:
 1. The owner sets up the server, imports the bundle and makes one crystal link («Ссылки» on «О кристалле»,
    `POST /api/v1/about/links`), then sends it to all members.
 2. A member pastes the link into the window that «Перейти» or «Подключить кристалл» opens and presses «Попросить».
-3. An administrator answers in «Заявки»: «Принять». A person whose records the bundle holds comes back there as
-   «Называет себя автором 128 записей», because the bundle alone proves nothing about them; «Это автор» lets them in.
+3. An administrator answers in «Заявки». A person whose records the bundle holds stands there as «Называет себя автором
+   128 записей», because the bundle alone proves nothing about them: compare the id in the window and press «Это
+   автор». Anybody else gets «Принять». The amemo of an author without a personal key, and a server without its public
+   address (`AMEMO_PUBLIC_URL`), cannot sign or check the request: then it is «Принять» first and «Это автор» after the
+   member's «Подключить».
 4. The member presses «Подключить» and answers «Это кристалл «…», созданный заново?» (Is this the same crystal, made
    again?). After the yes the new copy comes from the server, and the old one stays readable with everything in it.
 

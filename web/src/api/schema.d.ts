@@ -22653,7 +22653,7 @@ export interface operations {
                     name?: string;
                     note?: string;
                     via?: string;
-                    /** @description To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); any other id — as without a proof */
+                    /** @description To a server whose page names key_sets: as in POST /join beside a code, and the claim carries link too (the hash «sha256:…» of the code of the link), at within 5 minutes. Signed by an id accepted here for that uid, the request names the uid (TeamAsks: proven); by any other id — an author of records here is named as a claim (proven: false), anybody else as without a proof */
                     proof?: {
                         join?: Record<string, never>;
                         keys?: Record<string, never>[];
