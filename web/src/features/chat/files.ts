@@ -93,6 +93,7 @@ const errors = new Set([
   "no_text",
   "file_gone",
   "page_too_long",
+  "file_input_limit",
   "file_no_images",
   "file_scoped",
   "too_many_files",

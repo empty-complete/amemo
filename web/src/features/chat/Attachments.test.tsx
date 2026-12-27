@@ -219,6 +219,21 @@ test("a reply lost after upload retries with the original text id", async () => 
   expect(result.current.chips).toHaveLength(0);
 });
 
+test("the first-page refusal stays on the selected file", async () => {
+  const { result } = renderHook(() => useAttachments(false));
+  const file = new File(["text"], "test.txt");
+  vi.spyOn(auth, "apiFetch").mockImplementation(async () => HttpResponse.json({ id: "one", kind: "text" }));
+  act(() => result.current.add([file]));
+  await waitFor(() => expect(result.current.chips[0]?.checking).toBe(false));
+  const post = vi.fn().mockRejectedValue(new ApiError(422, "", "", "file_input_limit"));
+  await act(async () => {
+    await result.current.send("Read", true, post);
+  });
+  const { chips } = result.current;
+  await renderWithApp(<Attachments files={chips} />);
+  expect(screen.getByRole("alert")).toHaveTextContent("The first pages do not fit in this request");
+});
+
 test("a refusal recovers expired text without uploading its neighbour twice", async () => {
   const { result } = renderHook(() => useAttachments(false));
   const names: string[] = [];

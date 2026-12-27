@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { type Ref, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText, LocalError } from "../../api/errors";
+import { ApiError, errorText, LocalError } from "../../api/errors";
 import type { Preview } from "../../api/queries/ontology";
 import type { components } from "../../api/schema";
 import { langOf } from "../../ui/lang";
@@ -306,6 +306,7 @@ export function DialogueComposer({
       ? send.data
       : null;
   const err = send.error ?? pick.error;
+  const onChip = err instanceof ApiError && !!err.code && chips?.some((chip) => chip.problem === err.code);
   if (contextOnly && !state.scoped && !entries.length && !state.text && !pending && !preview && !check)
     return (
       <button type="button" className="chat-textbtn" onClick={() => updateDraft(key, { scoped: true })}>
@@ -369,7 +370,7 @@ export function DialogueComposer({
             onStart={(id, topic) => void started(id, asked(state.text) === topic ? state.text : "")}
           />
         )}
-        {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
+        {err && !onChip && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
         {preview && (
           <div>
             <strong>

@@ -8,12 +8,14 @@ import pytest
 
 from amemo import private, records
 from amemo.agents import chat, chat_files, providers
-from amemo.catalyst import recovery
+from amemo.catalyst import adapters, orchestrator, recovery, tariffs
+from amemo.catalyst.dispatch import Connection
 from amemo.maintenance import executors
 from amemo.records import Item
 from conftest import SERVICE_URL
 from test_agent_chat import PROFILE, SLOT, client  # noqa: F401
-from test_catalyst_orchestrator import URL, dialogue_run  # noqa: F401
+from test_catalyst_orchestrator import RU, URL, _evidence, atom, finding
+from test_catalyst_orchestrator import dialogue_run  # noqa: F401
 from test_chat_threads import THREADS, connected  # noqa: F401
 
 FILES = "/api/v1/chat/files"
@@ -284,6 +286,48 @@ def test_refused_selection_keeps_upload_and_identifies_only_the_missing_id(dialo
     assert error["code"] == "file_gone" and error["file_id"] == missing
     body["context"]["files"] = [first, second]
     assert http.post(URL, json=body).status_code == 200 and marker.exists()
+
+
+@pytest.mark.parametrize("mode", ["economy", "balanced"])
+@pytest.mark.parametrize("signin", [True, False])
+def test_first_pages_and_long_records_fit_before_queueing(dialogue_run, pg, monkeypatch, mode, signin):  # noqa: F811
+    http, state, body, _, _ = dialogue_run
+    candidate = Connection("signin", "claude-code", "claude-opus-5-5", None, 0, 0, 1)
+    monkeypatch.setattr(tariffs, "signins", lambda _conn, env=None: [candidate] if signin else [])
+    http.put("/api/v1/catalyst/settings", json={"mode": mode}).raise_for_status()
+    ids = [str(atom(pg, f"Note {i}", (str(i) + RU)[:4000]).record_id) for i in range(5)]
+    sources = http.post(URL + "/context", json={"atoms": ids, "language": "en"}).json()["sources"]
+    body["intent"] = "chat"
+    context = body["context"]
+    context["scope"]["atoms"] = ids
+    context["sources"] = sources
+    page = "ж" * 8000
+    key = upload(http, page.encode()).json()["id"]
+    context["files"] = [key]
+    if not signin:
+        response = http.post(URL, json=body)
+        assert response.status_code == 422 and response.json()["code"] == "file_input_limit"
+        assert not pg.execute("SELECT 1 FROM catalyst_request WHERE client_key=%s", (body["client_key"],)).fetchone()
+        assert not (state.catalyst_registry.chat_files / key / "sent").exists()
+        page = "ж" * 1600
+        context["files"] = [upload(http, page.encode()).json()["id"]]
+    seen = []
+
+    def transport(choice, keys, instruction, inputs, parents, attempt):
+        assert (choice.client == "claude-code") == signin
+        assert inputs["cut"] == len(sources) and all(s["quote"] for s in inputs["sources"])
+        doc, = inputs["attached_files"]
+        assert doc["pages"] == [{"n": 1, "text": page}]
+        if not signin:
+            assert adapters.room(choice, instruction, inputs, parents) >= orchestrator.ANSWER_BYTES
+        seen.append(True)
+        return json.dumps({"findings": [finding("Read", [])]}), _evidence(choice, attempt, "catalyst"), 60
+
+    state.catalyst_registry.complete = transport
+    result = http.post(URL, json=body)
+    assert result.status_code == 200, result.text
+    assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    assert seen == [True]
 
 
 def test_selected_records_accept_only_text_and_jobs_keep_no_copy(dialogue_run, pg):  # noqa: F811

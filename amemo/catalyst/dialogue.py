@@ -32,13 +32,20 @@ def start(conn, registry, owner, login, body, *, limits=None):
         context = body["context"]
         if not isinstance(context, dict) or not isinstance(context.get("message"), str):
             raise Refused("invalid_context")
+        if "file_bytes" in context:
+            raise Refused("invalid_context")
         files = None
         if "files" in context:
             root = registry.chat_files
             try:
                 if body["intent"] not in ("chat", "compare"):
                     raise Refused("invalid_context")
-                files = chat_files.load(conn, root, login, context["files"], scoped=True).receipts
+                attached = chat_files.load(conn, root, login, context["files"], scoped=True)
+                files = attached.receipts
+                if files:
+                    first = [{**doc, "pages": doc["pages"][:1], "read": 1} for doc in attached.documents]
+                    # Reproduce the fit at every scope check without storing names or pages in the queue.
+                    context = {**context, "file_bytes": orchestrator.sent({"attached_files": first})}
             finally:
                 chat_files.forget_pictures(root, login, context["files"])
         thread = body["thread"]
@@ -52,7 +59,7 @@ def start(conn, registry, owner, login, body, *, limits=None):
                 conn.execute("INSERT INTO agent_chat_thread(id,login,slot,title) VALUES (%s,%s,'linker','Catalyst')",
                              (thread, login))
         chat._own_thread(conn, login, "linker", thread, lock=True)
-        request = {**body, "limits": limits or {}, "thread": thread}
+        request = {**body, "context": context, "limits": limits or {}, "thread": thread}
         result = jobs.create(conn, registry, owner, request, dialogue_files=files is not None)
         added = conn.execute("INSERT INTO catalyst_turn_job(thread,job,ordinal,files) "
                              "SELECT %s,%s,coalesce(max(ordinal),0)+1,%s FROM catalyst_turn_job WHERE thread=%s "
@@ -96,6 +103,7 @@ def again(conn, registry, owner, login, job, body):
                 raise Refused("invalid_transition", 409)
             intent = "compare"
             context = {**context, "mentions": [m for m in context.get("mentions", []) if m["kind"] != "role"]}
+        context = {k: v for k, v in context.items() if k != "file_bytes"}
         return start(conn, registry, owner, login, {"thread": str(row["thread"]), "intent": intent,
                                                     "client_key": linked(job, body["client_key"]), "context": context})
 
