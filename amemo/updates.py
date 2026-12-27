@@ -634,7 +634,7 @@ class Updater:
             message = self._describe(state, latest, data)
         rolled = self.rolled_back(data)
         if rolled is not None and rolled["by"] == "app":     # у службы причина уже в её сообщении «Update to X failed»
-            line = f"The update to {rolled['version']} was rolled back: {' '.join(rolled['reason'].split())}"
+            line = f"The update to {rolled['version']} failed: {' '.join(rolled['reason'].split())}"
             message = f"{line}\n{message}"
         return {"current": self.current, "latest": {"version": latest["version"], "url": latest.get("url")}
                 if latest else None, "channel": channel(self.current), "install": self.kind.kind,

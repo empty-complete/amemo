@@ -128,7 +128,7 @@ test.each([
     install: "pip",
     latest: null,
     state: "idle",
-    message: "The update to 0.1.0a17 was rolled back: pack core 2.0.0: already loaded\nNo updates available.",
+    message: "The update to 0.1.0a17 failed: pack core 2.0.0: already loaded\nNo updates available.",
     rolled_back: { version: "0.1.0a17", reason: "pack core 2.0.0: already loaded", by: "app" },
   });
   const user = userEvent.setup();

@@ -89,7 +89,7 @@ const KNOWN: [RegExp, string][] = [
     "",
   ],
   // shown from the status field rolled_back, with the button to try again
-  [/^The update to (\S+) was rolled back: .+$/, ""],
+  [/^The update to (\S+) failed: .+$/, ""],
   [/^Installing (\S+)\.$/, "updates.msg.installing"],
   [/^Another amemo process is installing the update\.$/, "updates.msg.installing_other"],
   [/^Version (\S+) is available and the service will install it automatically\.$/, "updates.msg.auto"],

@@ -30,7 +30,7 @@ pub struct State {
     /// аккаунта появится в Claude Code, и снимает прямую установку (`amemo install claude-code --unless-synced`)
     #[serde(default)]
     pub plugin: Option<String>,
-    /// версия комплекта, переход на которую не встал (upgrade.rs): не пробовать её снова при каждом запуске
+    /// версия комплекта, которая не встала (upgrade.rs): не пробовать её снова при каждом запуске
     #[serde(default)]
     pub skipped_runtime: Option<String>,
     /// причина skipped_runtime — ошибка, с которой упал переход; её показывает служба (Настройки → Профиль,

@@ -852,7 +852,7 @@ def test_app_rollback_reason_is_in_the_status(tmp_path):
     status = updater.status()
     contract.component("UpdateStatus", status)
     assert status["rolled_back"] == {"version": NEXT, "reason": why, "by": "app"}
-    assert status["message"].splitlines()[0] == f"The update to {NEXT} was rolled back: {why}"
+    assert status["message"].splitlines()[0] == f"The update to {NEXT} failed: {why}"
 
 
 def test_app_step_before_the_migrations_is_in_the_status_too(tmp_path):
@@ -868,7 +868,7 @@ def test_app_rollback_of_an_older_version_is_not_shown(tmp_path):
     """Метка версии не новее текущей (0.1.0a16 у службы 0.1.0a17) — уже не откат: следующая версия встала."""
     path = app_state(tmp_path, skipped_runtime="0.1.0a16", skipped_reason="старое")
     status = make(tmp_path, app_state=path, current="0.1.0a17").status()
-    assert status["rolled_back"] is None and "rolled back" not in status["message"]
+    assert status["rolled_back"] is None and "failed" not in status["message"]
 
 
 def test_app_rollback_without_reason_from_an_older_app(tmp_path):
