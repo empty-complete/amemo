@@ -328,16 +328,17 @@ def _asked(call: Call, kind: str) -> list[tuple[Asked, Text]]:
 
 
 def _writers(call: Call, revisions: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID | None]:
-    """revision → the person whose text it is: by the signature, else whose package wrote it (a program writes for its
-    person)."""
+    """revision → the person whose text it is: by the signature, else whose package was the first with these words (a
+    program writes for its person; an answer taken back writes them anew for another one)."""
     ids = list(set(revisions))
     if not ids:
         return {}
     signed = credits.revisions(call.conn, ids)
     wrote = dict(call.conn.execute(
-        "SELECT r.id, cs.person FROM atom_revision r JOIN atom_revision t ON t.id = "
-        f"{authorship.text_revision_sql('r.atom_id', 'r.n')} JOIN changeset cs ON cs.id = t.changeset_id "
-        "WHERE r.id = ANY(%s::uuid[])", (ids,)).fetchall())
+        "SELECT DISTINCT ON (r.id) r.id, cs.person FROM atom_revision r JOIN atom_revision t ON t.id = "
+        f"{authorship.text_revision_sql('r.atom_id', 'r.n')} JOIN atom_revision f ON f.atom_id = t.atom_id "
+        "AND f.content_hash = t.content_hash JOIN changeset cs ON cs.id = f.changeset_id "
+        "WHERE r.id = ANY(%s::uuid[]) ORDER BY r.id, f.n", (ids,)).fetchall())
     out = {}
     for i in ids:
         person = (signed.get(str(i)) or {}).get("person")
@@ -580,7 +581,8 @@ def _answered(call: Call) -> list[Row]:
 def _declined(call: Call) -> list[Row]:
     rows = call.conn.execute(
         "SELECT r.id, r.reviewed_at, r.atom_id, p.uid FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
-        "JOIN changeset cs ON cs.id = r.changeset_id JOIN person p ON p.agent = r.reviewed_by "
+        "JOIN changeset cs ON cs.id = (SELECT f.changeset_id FROM atom_revision f WHERE f.atom_id = r.atom_id "
+        "AND f.content_hash = r.content_hash ORDER BY f.n LIMIT 1) JOIN person p ON p.agent = r.reviewed_by "
         "WHERE r.review_state = 'declined' AND r.reviewed_at > now() - %(recent)s AND cs.person = %(me)s "
         "AND p.uid <> %(me)s AND a.crystal = ANY(%(here)s) AND a.status <> ALL(%(closed)s) "
         # the answer was taken back: the same text waits again (review.reopen)
@@ -917,9 +919,11 @@ def _already(call: Call, mark: str) -> NeedError:
     row = None
     if kind in ABOUT_RECORDS and re.fullmatch(_UUID, id_):
         row = call.conn.execute(
-            "SELECT p.uid FROM verification v JOIN review_item ri ON ri.id = v.review_item_id "
-            "JOIN person p ON p.agent = v.agent WHERE ri.id = %(id)s OR (ri.reason = 'imported' "
-            "AND ri.changeset_id = %(id)s) ORDER BY v.created_at DESC LIMIT 1", {"id": uuid.UUID(id_)}).fetchone()
+            # closed by a verdict, or together with a change of the status (_choose, the page of the record)
+            "SELECT p.uid FROM review_item ri LEFT JOIN verification v ON v.review_item_id = ri.id "
+            "LEFT JOIN status_log s ON s.record_id = ri.record_id AND s.changed_at = ri.closed_at "
+            "JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.id = %(id)s OR (ri.reason = 'imported' "
+            "AND ri.changeset_id = %(id)s) ORDER BY ri.closed_at DESC LIMIT 1", {"id": uuid.UUID(id_)}).fetchone()
     elif kind == "ask" and call.admin and re.fullmatch(_UUID, id_):
         row = call.conn.execute("SELECT answered_by FROM access_ask WHERE id = %s", (uuid.UUID(id_),)).fetchone()
     return NeedError("the question is settled already", code="already",
@@ -1290,20 +1294,22 @@ def _members(call: Call, key: str) -> list[str]:
 def later(call: Call, key: str) -> dict:
     """«Позже»: the question comes back after its time → {until}; null — it is not asked again."""
     marks = _members(call, key)
-    case, hidden, until = CASES[_kind(key)], _hidden(call), None
+    case, hidden = CASES[_kind(key)], _hidden(call)
     if case.later is None:
         raise NeedError("this question cannot be put off", code="bad_request", status=400)
     with call.conn.transaction():
         for mark in marks:
             if mark not in hidden:
-                until = call.conn.execute(
+                call.conn.execute(
                     "INSERT INTO need_mark (person, key, later_until, times) "
                     "VALUES (%(me)s, %(key)s, now() + %(time)s, 1) ON CONFLICT (person, key) DO UPDATE SET "
                     "times = need_mark.times + 1, later_until = CASE WHEN %(last)s AND need_mark.times + 1 >= %(most)s "
-                    "THEN 'infinity' ELSE EXCLUDED.later_until END "
-                    "RETURNING CASE WHEN isfinite(later_until) THEN later_until END",
-                    {"me": call.person, "key": mark, "time": case.later, "last": case.for_good,
-                     "most": FOR_GOOD}).fetchone()[0]
+                    "THEN 'infinity' ELSE EXCLUDED.later_until END",
+                    {"me": call.person, "key": mark, "time": case.later, "last": case.for_good, "most": FOR_GOOD})
+        # a second press, from another window, answers the time of the first
+        until = call.conn.execute(
+            "SELECT CASE WHEN isfinite(max(later_until)) THEN max(later_until) END FROM need_mark WHERE person = %s "
+            "AND key = ANY(%s)", (call.person, marks)).fetchone()[0]
     return {"until": _iso(until)}
 
 
