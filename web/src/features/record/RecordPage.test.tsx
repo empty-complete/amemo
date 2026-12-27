@@ -9,8 +9,8 @@ import { server } from "../../mocks/node";
 import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
 import { renderWithApp } from "../../test/render";
 import { liveStream } from "../live/stream";
-import { flushAll } from "../write/submitQueue";
-import { RecordPage } from "./RecordPage";
+import { flushAll, resetQueue } from "../write/submitQueue";
+import { OPEN_MS, RecordPage } from "./RecordPage";
 
 vi.mock("../source/PdfPage", () => ({
   default: ({ page }: { page: number }) => <div>PDF, страница {page}</div>,
@@ -605,6 +605,165 @@ test("the pencil after a refused save opens the refused text, and what is typed 
   await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
   await user.click(pencil());
   expect(await title()).toHaveValue("Крепление мачты и отвес");
+});
+
+/** N1 in the editor with a new title, not written yet. */
+async function typeTitle(text: string, user = userEvent.setup()) {
+  window.localStorage.clear(); // the draft of another test
+  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
+  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
+  const title = () => screen.findByRole("textbox", { name: "Заголовок" });
+  await user.clear(await title());
+  await user.type(await title(), text);
+  return {
+    user,
+    title,
+    pencil: () => user.click(screen.getByRole("button", { name: /^Править,/ })),
+    write: () => user.click(screen.getByRole("button", { name: "Записать" })),
+  };
+}
+const noEditor = () => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull();
+const written = (review_state: string) => ({
+  changeset_id: "01a2a2af-ae78-7294-96cc-f3458fa7c64b",
+  complete: true,
+  records: [{ ref: N1, record_id: N1.slice(4), revision_id: REV2, review_state }],
+  queued: [],
+  report: {},
+});
+
+test("the pencil right after the answer waits for the record read again (read-22 editor-0)", async () => {
+  let read: () => void = () => {};
+  const slow = new Promise<void>((done) => {
+    read = done;
+  });
+  const saved: Record<string, unknown>[] = [];
+  let asked = 0;
+  server.use(
+    http.get("/api/v1/records/:ref", async () => {
+      if (!saved.length) return HttpResponse.json({ ...views[N1], revision_id: REV1 });
+      asked += 1;
+      await slow;
+      return HttpResponse.json({ ...views[N1], revision: 2, revision_id: REV2, payload: saved[0] });
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      const { proposals } = (await request.json()) as { proposals: { payload: Record<string, unknown> }[] };
+      saved.push(...proposals.map((x) => x.payload));
+      return HttpResponse.json(written("none"));
+    }),
+  );
+  const { pencil, title, write } = await typeTitle("Крепление мачты");
+  await write();
+  await waitFor(noEditor);
+  flushAll();
+  // answered, and the page still shows the text before it
+  await waitFor(() => expect(asked).toBeGreaterThan(0));
+  await pencil();
+  noEditor();
+  await act(async () => read());
+  expect(await title()).toHaveValue("Крепление мачты");
+});
+
+test("the service is away: the refused text stays in the editor on the screen (read-22 editor-2)", async () => {
+  let away = false;
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      away ? HttpResponse.error() : HttpResponse.json({ ...views[N1], revision_id: REV1 }),
+    ),
+    http.post("/api/v1/submit", () => HttpResponse.error()),
+  );
+  const { pencil, title, write } = await typeTitle("Крепление мачты");
+  away = true;
+  await write(); // its reading of the record fails too, and the record stays on the screen
+  await waitFor(noEditor);
+  await pencil();
+  expect(await title()).toHaveValue("Крепление мачты");
+  await act(async () => new Promise((done) => setTimeout(done, 50)));
+  expect(await title()).toHaveValue("Крепление мачты");
+});
+
+test("a save kept beside another's text opens no editor: the page says that it waits (read-22 editor-3)", async () => {
+  let kept = false;
+  const theirs = { ...views[N1].payload, label: { ru: "Мачта и растяжки" } };
+  server.use(
+    http.get("/api/v1/records/:ref", () =>
+      HttpResponse.json(
+        kept
+          ? { ...views[N1], revision: 2, revision_id: REV2, payload: theirs }
+          : { ...views[N1], revision_id: REV1 },
+      ),
+    ),
+    http.post("/api/v1/submit", () => {
+      kept = true;
+      return HttpResponse.json(written("pending"));
+    }),
+  );
+  const { pencil, title, write } = await typeTitle("Крепление мачты");
+  await write();
+  await waitFor(noEditor);
+  await pencil();
+  expect(await screen.findByRole("heading", { name: "Мачта и растяжки" })).toBeInTheDocument();
+  await act(async () => new Promise((done) => setTimeout(done, 50)));
+  noEditor();
+  await pencil();
+  expect(await title()).toHaveValue("Мачта и растяжки");
+});
+
+test("the pencil stops waiting for an answer that does not come (read-22 editor-1)", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  server.use(
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[N1], revision_id: REV1 })),
+    http.post("/api/v1/submit", () => new Promise<never>(() => {})),
+  );
+  const { pencil, write } = await typeTitle(
+    "Крепление мачты",
+    userEvent.setup({ advanceTimers: vi.advanceTimersByTime }),
+  );
+  await write();
+  await waitFor(noEditor);
+  await pencil();
+  await act(() => vi.advanceTimersByTimeAsync(OPEN_MS));
+  expect(await screen.findByText("Правка ещё записывается.")).toBeInTheDocument();
+  noEditor();
+  act(() => resetQueue());
+  vi.useRealTimers();
+});
+
+test("a refused text left while «Записать» waits again is not sent (read-22 editor-5)", async () => {
+  let answer: () => void = () => {};
+  const slow = new Promise<void>((done) => {
+    answer = done;
+  });
+  let waits = false;
+  let asked = 0;
+  const sent: unknown[] = [];
+  server.use(
+    http.get("/api/v1/records/:ref", async () => {
+      if (waits) {
+        asked += 1;
+        await slow;
+      }
+      return HttpResponse.json({ ...views[N1], revision_id: REV1 });
+    }),
+    http.post("/api/v1/submit", async ({ request }) => {
+      sent.push(await request.json());
+      return problem(500, "the service is ill");
+    }),
+  );
+  const { user, pencil, title, write } = await typeTitle("Крепление мачты");
+  await write();
+  await waitFor(noEditor);
+  await pencil();
+  expect(await title()).toHaveValue("Крепление мачты"); // refused, and nothing is typed after it
+  waits = true;
+  await write();
+  await waitFor(() => expect(asked).toBeGreaterThan(0));
+  await user.keyboard("{Escape}");
+  await waitFor(noEditor);
+  await act(async () => answer());
+  await act(async () => new Promise((done) => setTimeout(done, 50)));
+  flushAll();
+  await act(async () => new Promise((done) => setTimeout(done, 50)));
+  expect(sent).toHaveLength(1);
 });
 
 test("«Выйти без записи» while «Записать» waits for an answer: nothing is sent (read-20 live-3)", async () => {

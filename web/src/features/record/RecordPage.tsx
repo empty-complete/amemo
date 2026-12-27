@@ -4,7 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { errorText } from "../../api/errors";
+import { ApiError, errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { creditName, formatDate } from "../../ui/format";
@@ -113,6 +113,25 @@ const unjoined = (payload: object): string => {
 
 /** How long «Записать» waits for the text another wrote meanwhile; after it the text goes as it is. */
 const CATCH_UP_MS = 5000;
+/** How long the pencil waits for the answer to one's own save and for the record read after it. */
+export const OPEN_MS = 15_000;
+
+/** What comes first: the end of the work, or `late` when the time is over. */
+async function within<T, L>(work: Promise<T>, ms: number, late: L): Promise<T | L> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<L>((done) => {
+    timer = setTimeout(() => done(late), ms);
+  });
+  try {
+    return await Promise.race([work, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The service answered that the record is not there for this person. Any other failure of a reading (no connection, a
+ * fault of the service) leaves the record on the screen: an editor may be open in it (read-22 editor-2). */
+const gone = (e: unknown) => e instanceof ApiError && [403, 404, 410].includes(e.status);
 
 /** A record of kind document opens as the card screen alone only when that screen shows all of it: a text, a quote, a
  * tag or another part a person wrote keeps the note, and the card is drawn inside it (lit-18, «Не сломать»). */
@@ -445,19 +464,35 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     setRejected(null);
     setEditing(false);
   };
+  // a reading already begun goes first: without a network it is paused, and the service may be on this computer
+  const readNow = async () => {
+    const record = q.record(view.ref);
+    await qc.cancelQueries({ queryKey: record.queryKey, exact: true });
+    return qc.fetchQuery({ ...record, staleTime: 0, retry: false, networkMode: "always" });
+  };
   const openEditor = async () => {
     pressed.current += 1;
     const mine = pressed.current;
-    if (!landing(uuid)) return setEditing(true);
+    // a save already answered counts until the record is read again: the screen still shows the text before it
+    if (!landing(uuid) && !qc.getQueryState(q.record(view.ref).queryKey)?.isInvalidated)
+      return setEditing(true);
     setNote("");
     setOpening({ n: null });
-    await landSaves(uuid);
-    const now = await qc
-      .fetchQuery({ ...q.record(view.ref), staleTime: 0, retry: false, networkMode: "always" })
-      .catch(() => null);
-    if (pressed.current !== mine) return;
-    setOpening(now && { n: now.revision });
-    if (!now) setNote(t("region.offline"));
+    const land = async () => {
+      const kept = await landSaves(uuid);
+      // refused: the editor is open again with its text, and nothing is read under it
+      if (pressed.current !== mine) return null;
+      return { kept, now: await readNow().catch(() => null) };
+    };
+    const found = await within(land(), OPEN_MS, "late" as const);
+    if (pressed.current !== mine || !found) return;
+    if (found === "late" || !found.now) {
+      setOpening(null);
+      setNote(t(found === "late" ? "record.no_answer" : "region.offline"));
+      return;
+    }
+    // kept beside another's text («Ждёт решения»): the page says so, and the next press opens the editor
+    setOpening(found.kept ? null : { n: found.now.revision });
   };
   useEffect(() => {
     // the page shows the answer a moment after it came
@@ -524,8 +559,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   // the check of its revision decides, so nothing another person wrote is ever replaced
   type Joined = { go: CaughtUp } | { ask: Draft };
   const join = async (payload: Record<string, unknown>, typed: Draft, start: From): Promise<Joined> => {
-    const record = { ...q.record(view.ref), staleTime: 0, retry: false, networkMode: "always" as const };
-    const now = await qc.fetchQuery(record);
+    const now = await readNow();
     if (now.revision === start.n) return { go: {} };
     const joined = data(
       await api.POST("/records/{ref}/versions/draft/preview", {
@@ -542,12 +576,12 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const catchUp = async (payload: Record<string, unknown>, typed: Draft) => {
     if (!from?.id || typed.revision !== from.n) return {};
     const mine = pressed.current;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<Joined>((done) => {
-      timer = setTimeout(() => done({ go: {} }), CATCH_UP_MS);
-    });
-    const found = await Promise.race([join(payload, typed, from).catch((): Joined => ({ go: {} })), late]);
-    clearTimeout(timer);
+    const asIs: Joined = { go: {} };
+    const found = await within(
+      join(payload, typed, from).catch(() => asIs),
+      CATCH_UP_MS,
+      asIs,
+    );
     if ("go" in found) return found.go;
     if (pressed.current !== mine) return null; // left meanwhile: no comparison over what is on the screen now
     setRejected({ draft: found.ask, issues: { fields: {}, sources: {}, other: [] } });
@@ -1131,7 +1165,8 @@ export function RecordPage({
       </Suspense>
     );
   if (rec.isPending || session.isPending) return <RegionState state="loading" />;
-  if (rec.isError) {
+  const record = rec.data;
+  if (!record || (rec.isError && gone(rec.error))) {
     return (
       <RegionState
         state="error"
@@ -1141,15 +1176,15 @@ export function RecordPage({
     );
   }
   // the addresses of cards are the person's own: a server page and a shared service show the record as a note
-  if (view === "human" && (cardOnly(rec.data) || cardEditing === rec.data.ref) && ownService(session.data))
+  if (view === "human" && (cardOnly(record) || cardEditing === record.ref) && ownService(session.data))
     return (
       <Suspense fallback={<RegionState state="loading" />}>
         <CardPage
-          key={rec.data.ref}
-          view={rec.data}
-          onEditing={(on) => setCardEditing(on ? rec.data.ref : null)}
+          key={record.ref}
+          view={record}
+          onEditing={(on) => setCardEditing(on ? record.ref : null)}
         />
       </Suspense>
     );
-  return <Note key={rec.data.ref} view={rec.data} mode={view} />;
+  return <Note key={record.ref} view={record} mode={view} />;
 }

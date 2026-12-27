@@ -532,7 +532,8 @@
     "properties": "Properties",
     "mentions": "Mentions",
     "saved_text": "Saved",
-    "draft_moved": "The record changed again. Press «Continue» again."
+    "draft_moved": "The record changed again. Press «Continue» again.",
+    "no_answer": "The edit is still being saved."
   },
   "source": {
     "panel": "Source",

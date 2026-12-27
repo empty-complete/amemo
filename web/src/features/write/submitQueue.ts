@@ -39,7 +39,7 @@ export interface Pending {
 
 let items: Pending[] = [];
 /** Batches whose answer has not come yet. */
-const underWay = new Map<Pending, Promise<void>>();
+const underWay = new Map<Pending, Promise<Submitted | null>>();
 const subs = new Set<() => void>();
 const emit = () => {
   items = [...items];
@@ -89,13 +89,14 @@ function fail(p: Pending, issues: CheckIssue[], e: unknown) {
 
 const url = () => `${typeof location === "undefined" ? "http://localhost" : location.origin}/api/v1/submit`;
 
-function send(p: Pending, keepalive = false): Promise<void> {
+/** Resolves with the answer of the service; null: refused, or an action without one. */
+function send(p: Pending, keepalive = false): Promise<Submitted | null> {
   const going = deliver(p, keepalive).finally(() => underWay.delete(p));
   underWay.set(p, going);
   return going;
 }
 
-async function deliver(p: Pending, keepalive: boolean) {
+async function deliver(p: Pending, keepalive: boolean): Promise<Submitted | null> {
   items = items.filter((x) => x.id !== p.id);
   emit();
   if (p.run) {
@@ -105,7 +106,7 @@ async function deliver(p: Pending, keepalive: boolean) {
     } catch (e) {
       fail(p, [], e);
     }
-    return;
+    return null;
   }
   try {
     const res = await apiFetch(url(), {
@@ -115,10 +116,13 @@ async function deliver(p: Pending, keepalive: boolean) {
       keepalive,
     });
     if (!res.ok) throw await problemFromResponse(res);
-    p.onDone?.((await res.json()) as Submitted);
+    const answer = (await res.json()) as Submitted;
+    p.onDone?.(answer);
+    return answer;
   } catch (e) {
     mapBus.retract(p.id);
     fail(p, e instanceof ApiError ? e.issues : [], e);
+    return null;
   }
 }
 
@@ -200,13 +204,19 @@ const saves = (p: Pending, recordId: string) =>
 /** A save of this record waits for its time to undo or for an answer. */
 export const landing = (recordId: string) => [...underWay.keys(), ...items].some((p) => saves(p, recordId));
 
-/** Send what waits for this record now; resolves when each of its saves has an answer. */
-export async function landSaves(recordId: string) {
+/** Send what waits for this record now; resolves when each of its saves has an answer. true: the service kept one
+ * beside the record, it waits for a decision and the text of the record stays as it was. */
+export async function landSaves(recordId: string): Promise<boolean> {
   for (const p of items.filter((x) => saves(x, recordId))) {
     if (p.timer) clearTimeout(p.timer);
     void send(p);
   }
-  await Promise.all([...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going));
+  const answers = await Promise.all(
+    [...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going),
+  );
+  type Written = { record_id?: string; review_state?: string };
+  const written = answers.flatMap((a) => (a?.records ?? []) as Written[]);
+  return written.some((r) => r.record_id === recordId && r.review_state === "pending");
 }
 
 const subscribe = (fn: () => void) => {

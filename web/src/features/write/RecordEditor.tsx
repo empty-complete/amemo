@@ -538,16 +538,20 @@ export function RecordEditor(p: RecordEditorProps) {
     if (p.together?.shared) {
       // its room has not opened, or not yet taken the text typed here: the room's text would be written without it
       if (!p.together.showing) return setSharedNote(t("live.not_saved"));
-      // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»)
+      // a shared text: frozen in the room and written at once, no undo window («Запись общего текста»). The pencil
+      // waits for the answer as in a plain save, and only the draft that was sent goes (read-22 editor-4)
+      const mark = draftMark(p.draftKey);
+      saving.current = true;
       setBusy(true);
       const done = await p.together.save(proposal.payload as Record<string, unknown>, sent);
+      saving.current = false;
       setBusy(false);
       if (done === "saved" || done === "same") {
         // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
         for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
-        dropDraft(p.draftKey);
+        dropDraft(p.draftKey, mark);
         dirty.current = false;
-        p.onQueued();
+        if (onScreen.current) p.onQueued();
       } else setSharedNote(done === "moved" ? t("live.new_edit_any") : t("live.not_saved"));
       return;
     }
@@ -586,8 +590,10 @@ export function RecordEditor(p: RecordEditorProps) {
   };
 
   const cancel = () => {
-    if (dirty.current) setAsking(true);
-    else p.onCancel();
+    if (dirty.current) return setAsking(true);
+    // nothing typed since it opened (a refused or kept text), and «Записать» still waits: nothing is sent either
+    if (saving.current) dropped.current = true;
+    p.onCancel();
   };
 
   // while its text is unsaved, a lost sign-in does not cover this editor (SignIn)

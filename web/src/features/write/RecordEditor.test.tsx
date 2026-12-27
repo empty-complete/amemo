@@ -19,7 +19,7 @@ import { rememberCrystal } from "../crystals/choice";
 import { SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
-import { loadDraft } from "./drafts";
+import { loadDraft, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
 import { RecordEditor } from "./RecordEditor";
@@ -915,8 +915,9 @@ test("a shared text with a new document is shown and typed in anew (read-16)", a
   shared.leave();
 });
 
-test("nothing can be typed while a shared text is saved; «Отмена» stays (read-9 live-screens-3)", async () => {
-  let finish: (v: string) => void = () => {};
+/** A shared text whose save answers when it is told to. */
+function savedShared() {
+  const save = { finish: (_: string) => {} };
   const together = {
     shared: new SharedText({
       crystal: "c",
@@ -934,13 +935,23 @@ test("nothing can be typed while a shared text is saved; «Отмена» stays 
     apart: null,
     ask: null,
     answer: vi.fn(),
-    save: vi.fn(() => new Promise((r) => (finish = r))),
+    save: vi.fn(
+      () =>
+        new Promise((r) => {
+          save.finish = r;
+        }),
+    ),
     leave: vi.fn(),
     refused: null,
     unsaved: null,
     goOn: vi.fn(),
     drop: vi.fn(),
   } as unknown as Together;
+  return { together, save };
+}
+
+test("nothing can be typed while a shared text is saved; «Отмена» stays (read-9 live-screens-3)", async () => {
+  const { together, save } = savedShared();
   await renderWithApp(
     <RecordEditor
       initial={{ ...emptyDraft(), body: "общий" }}
@@ -958,8 +969,30 @@ test("nothing can be typed while a shared text is saved; «Отмена» stays 
   const foot = document.querySelector(".editor__foot");
   expect(foot).not.toBeNull();
   expect(foot?.closest("[inert]")).toBeNull();
-  finish("moved");
+  save.finish("moved");
   await waitFor(() => expect(title.closest("[inert]")).toBeNull());
+});
+
+test("the answer to a shared save closes no other editor and drops no newer draft (read-22 editor-4)", async () => {
+  const { together, save } = savedShared();
+  const onQueued = vi.fn();
+  const { unmount } = await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "общий" }}
+      draftKey="shared-later"
+      recordId={N1}
+      together={together}
+      onQueued={onQueued}
+      onCancel={vi.fn()}
+    />,
+  );
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(together.save).toHaveBeenCalled());
+  unmount(); // the same record is opened again and typed in meanwhile
+  saveDraft("shared-later", { ...emptyDraft(), body: "новый" });
+  await act(async () => save.finish("saved"));
+  expect(loadDraft("shared-later")).toMatchObject({ body: "новый" });
+  expect(onQueued).not.toHaveBeenCalled();
 });
 
 test("the title of a card with a bibliographic title cannot be typed in the note editor", async () => {
