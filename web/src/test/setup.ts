@@ -48,6 +48,7 @@ import { deviceDrafts, writeLog } from "../mocks/handlers-d";
 import { keyMock } from "../mocks/keys";
 import { server } from "../mocks/node";
 import { peopleMock } from "../mocks/people";
+import { rightsMock } from "../mocks/rights";
 import { resetSpeech } from "../mocks/speech";
 import { resetTeam } from "../mocks/team";
 import { teamWorkMock } from "../mocks/teamWork";
@@ -68,6 +69,7 @@ afterEach(async () => {
   peopleMock.reset(); // after db: the card stands on its key
   resetRuns();
   teamWorkMock.reset();
+  rightsMock.reset();
   resetTeam();
   resetVersions();
   resetDocuments();

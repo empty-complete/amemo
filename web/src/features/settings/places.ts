@@ -17,14 +17,15 @@ export type SectionId =
   | "general";
 
 /** What a place, a page or a row needs to be shown: own — the person of their own amemo; server — a page of a team
- * server; home — not a team server; connect — may connect apps; writes — a person who may write; the rest are the
- * features a team server may refuse (Session.off). */
+ * server; home — not a team server; connect — may connect apps; writes — a person who may write; owner — the owner of
+ * this amemo; the rest are the features a team server may refuse (Session.off). */
 export type Need =
   | "own"
   | "server"
   | "home"
   | "connect"
   | "writes"
+  | "owner"
   | "documents"
   | "speech"
   | "updates"
@@ -91,7 +92,7 @@ export const PLACES: readonly Place[] = [
     title: "keeper.title",
     needs: ["catalyst"],
     aliases: ["agents", "linking"],
-    pages: [],
+    pages: [{ id: "crystals", title: "settings.s_storage", needs: ["owner"] }],
   },
   {
     id: "general",
@@ -158,6 +159,7 @@ export function metNeeds(session: Session | undefined, connect: boolean): Readon
   const met = new Set<Need>(session?.role ? ["server"] : ["home"]);
   if (person && session?.local && !session.role) met.add("own");
   if (person && session?.can_write) met.add("writes");
+  if (session?.owner) met.add("owner");
   if (connect) met.add("connect");
   for (const feature of ["documents", "speech", "updates", "catalyst"] as const)
     if (!off.has(feature)) met.add(feature);
@@ -275,6 +277,14 @@ export const SETTINGS: readonly Setting[] = [
     words:
       "провайдер модель усилие проверять другой моделью фоновая работа расходы память " +
       "provider model effort check with another model background work costs memory",
+  },
+  {
+    id: "keeper-crystals",
+    at: "keeper/crystals",
+    words:
+      "доступ к кристаллам права агента читать писать облачные " +
+      "crystal access rights of the agent read write cloud",
+    needs: ["owner"],
   },
   {
     id: "usage",

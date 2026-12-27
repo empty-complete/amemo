@@ -16,6 +16,7 @@ import { handlersF } from "./handlers-f";
 import { handlersLinking } from "./handlers-linking";
 import { handlersRoles } from "./handlers-roles";
 import { handlersU } from "./handlers-u";
+import { handlersRights } from "./rights";
 import { handlersSpeech } from "./speech";
 import { handlersTags } from "./tags";
 import { handlersTeam } from "./team";
@@ -38,6 +39,7 @@ export const worker = setupWorker(
   ...handlersTeam,
   ...handlersTeamWork,
   ...handlersCrystals,
+  ...handlersRights,
   ...handlersTags,
   ...chatHandlers(),
   ...handlersLinking,

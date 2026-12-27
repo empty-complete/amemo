@@ -1,20 +1,29 @@
-// «Каталист»: какая модель отвечает, работа в фоне, память; и расход лимитов в строке состояния.
+// «Каталист»: какая модель отвечает, что ему открыто, работа в фоне, память; и расход лимитов в строке состояния.
 import { lazy, Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { RegionState } from "../../../ui/RegionState";
 import { usagePolling, useUsagePolling } from "../../statusbar/usage";
+import type { PageProps } from "../places";
 import { Group, Row, Switch } from "../Row";
 
 const KeeperSettings = lazy(() =>
   import("../../keeper/KeeperSettings").then((m) => ({ default: m.KeeperSettings })),
 );
 
-export function CatalystPage() {
+const RightsList = lazy(() => import("../../rights/RightsList").then((m) => ({ default: m.RightsList })));
+
+export function CatalystPage({ page, go }: PageProps) {
   const { t } = useTranslation();
+  if (page === "crystals")
+    return (
+      <Suspense fallback={<RegionState state="loading" />}>
+        <RightsList who="catalyst" />
+      </Suspense>
+    );
   return (
     <>
       <Suspense fallback={<RegionState state="loading" />}>
-        <KeeperSettings />
+        <KeeperSettings go={go} />
       </Suspense>
       <Group>
         <Row label={t("statusbar.polling")}>

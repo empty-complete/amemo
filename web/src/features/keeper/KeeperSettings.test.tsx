@@ -2,14 +2,18 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import type { components } from "../../api/schema";
+import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { rightsMock } from "../../mocks/rights";
 import { renderWithApp } from "../../test/render";
-import { chooseValue, selectTrigger } from "../../test/select";
+import { choose, selectTrigger } from "../../test/select";
 import { type MaintenanceStatus, pollEvery, reasonBase } from "../maintenance/api";
 import synthetic from "../maintenance/synthetic.json";
 import { SettingsView } from "../settings/SettingsView";
 import { KeeperSettings } from "./KeeperSettings";
+
+const DIARY = "0193b000-0000-7000-8000-000000000201";
 
 function serve() {
   const calls: { path: string; body: unknown }[] = [];
@@ -468,32 +472,18 @@ test("после обрыва платного вызова можно оста�
   expect(actions).toEqual([{ action: "cancel", expected_version: 3, action_key: expect.any(String) }]);
 });
 
-test("после сохранения запрет загружается заново с сервера", async () => {
+test("«Кристаллы»: строка говорит, сколько он видит, страница закрывает, после перезагрузки так и есть", async () => {
   const user = userEvent.setup();
   serve();
-  const crystal = "0193b000-0000-7000-8000-000000000001";
-  let epoch = 0;
-  let mode = "service";
-  const policy = () => ({
-    epoch,
-    version: epoch,
-    crystals: [{ crystal, name: "Личный", mode, effective: mode, server: "service", priority: "auto" }],
-  });
-  server.use(
-    http.get("/api/v1/catalyst/policy", () => HttpResponse.json(policy())),
-    http.put("/api/v1/catalyst/policy", async ({ request }) => {
-      expect(await request.json()).toEqual({ version: 0, crystal, mode: "deny", priority: "auto" });
-      mode = "deny";
-      epoch++;
-      return HttpResponse.json(policy());
-    }),
-  );
-  const first = await renderWithApp(<KeeperSettings />);
-  await screen.findByRole("button", { name: /Личный · Доступ$/ });
-  await chooseValue(user, "Личный · Доступ", "deny");
-  await waitFor(() => expect(epoch).toBe(1));
+  db.crystals.push({ id: DIARY, name: "Дневник", main: false, created_at: "2026-01-10T09:00:00Z" });
+  const first = await renderWithApp(<SettingsView initial="keeper" />);
+  await user.click(await screen.findByRole("button", { name: /^Кристаллы\s*Все 2$/ }));
+  const page = within(await screen.findByRole("region", { name: "Кристаллы" }));
+  await page.findByRole("button", { name: /Свои$/ });
+  await choose(user, "Ещё кристалл", "Дневник");
+  await user.click(await screen.findByRole("option", { name: "Нет" }));
+  await waitFor(() => expect(rightsMock.state.version).toBe(1));
   first.unmount();
-  await renderWithApp(<KeeperSettings />);
-  const access = await screen.findByRole("button", { name: /Личный · Доступ$/ });
-  await waitFor(() => expect(access).toHaveTextContent("Запрещено"));
+  await renderWithApp(<SettingsView initial="keeper" />);
+  expect(await screen.findByRole("button", { name: /^Кристаллы\s*1 из 2$/ })).toBeInTheDocument();
 });
