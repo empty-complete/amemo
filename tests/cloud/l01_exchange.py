@@ -69,7 +69,8 @@ def run(world):
             check(m.remote().get("state") == "in_sync", f"{m.name} is not in sync after connecting", m.remote())
     with step(f"{many} records once, without delay; the others receive them through their delay"):
         timed(f"{fast.name}: writes {many}", lambda: _write(fast, tag, "a", many))
-        timed(f"{fast.name}: sends {many}", fast.exchange)
+        fast.idle()                            # a part may have left by itself while the rest was written
+        timed(f"{fast.name}: sends {many} ({fast.remote()['unsent']} still here)", fast.exchange)
         check(fast.remote()["unsent"] == 0, f"{many} records stay unsent", fast.remote())
         for m in (d100, d300):
             timed(f"{m.name}: receives {many}", m.exchange)

@@ -155,6 +155,46 @@ def test_a_text_of_a_model_is_signed_as_agent_and_a_bundle_text_as_sender(signin
     assert roles == ["agent"]
 
 
+class _Counted:
+    """A connection that counts its statements."""
+
+    def __init__(self, conn):
+        self.conn, self.n = conn, 0
+
+    def execute(self, *a, **k):
+        self.n += 1
+        return self.conn.execute(*a, **k)
+
+
+def test_the_roles_of_a_unit_are_read_together_and_are_those_of_each_revision(signing):
+    """Sending 2000 records read the whole check report of their package once for each of them: about 40 seconds."""
+    from amemo import tags
+    from sync_support import doc
+    a = signing["a"]
+
+    def written(*payloads, agent=None):
+        made = api.submit(a.conn, a.store, a.docs, agent=agent or a.agent, typed=agent is None,
+                          proposals=[{"target": "atom", "payload": p} for p in payloads])
+        return [r[0] for r in a.conn.execute("SELECT id FROM atom_revision WHERE changeset_id = %s",
+                                             (made["changeset_id"],)).fetchall()]
+
+    typed = written(doc("Ель одна"), doc("Ель две"), {**doc("Ель три"), "tags": ["ель"]})
+    model = written(doc("Сосна от модели"), agent="model:claude")
+    tags.rename(a.conn, "ель", "ёлка", agent=a.agent)           # a rename keeps the role of the text under it
+    renamed = [r[0] for r in a.conn.execute("SELECT r.id FROM atom_revision r JOIN changeset c ON c.id = "
+                                            "r.changeset_id WHERE c.check_report->>'format' = 'amem.tags/1'")]
+    assert len(typed) == 3 and len(model) == len(renamed) == 1
+    everything = typed + model + renamed
+    want = {**{r: "author" for r in typed + renamed}, model[0]: "agent"}
+    many, few = _Counted(a.conn), _Counted(a.conn)
+    assert text_signatures.roles(many, everything) == want
+    assert {r: text_signatures.role(a.conn, r) for r in everything} == want
+    text_signatures.roles(few, [typed[0], model[0], renamed[0]])
+    assert many.n == few.n                                        # no question for each record
+    gone = uuid.uuid4()
+    assert text_signatures.roles(a.conn, [gone]) == {gone: None} and text_signatures.role(a.conn, gone) is None
+
+
 def test_a_bad_signature_is_refused_and_the_text_is_written(signing, monkeypatch):
     from sync_support import doc
     two = signing

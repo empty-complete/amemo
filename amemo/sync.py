@@ -1947,12 +1947,16 @@ def queue_units(conn: psycopg.Connection, remote: Remote) -> int:
             for i, atom_id in enumerate(recs):
                 if state in ("unsent", "sent"):
                     open_of[atom_id] = (unit_id, state, revs[i], unit_agent)
+        # the records first, then the current revisions of these records: joined in one statement, the whole view
+        # atom_current was compared with every record that waits
+        waiting = [r[0] for r in conn.execute(
+            "SELECT a.id FROM atom a WHERE a.crystal = %s AND NOT EXISTS "
+            f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')}",
+            (remote.crystal,)).fetchall()]
         revs = conn.execute(
             f"SELECT c.atom_id, c.id, c.changeset_id, coalesce({authorship.text_agent_sql('c.atom_id', 'c.n')}, "
-            "cs.agent) FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-            "JOIN changeset cs ON cs.id = c.changeset_id WHERE a.crystal = %s AND NOT EXISTS "
-            f"(SELECT 1 FROM sync_known k WHERE k.ref = a.id) AND NOT {_withdrawn('a')} ORDER BY cs.created_at, c.id",
-            (remote.crystal,)).fetchall()
+            "cs.agent) FROM atom_current c JOIN changeset cs ON cs.id = c.changeset_id WHERE c.atom_id = ANY(%s) "
+            "ORDER BY cs.created_at, c.id", (waiting,)).fetchall() if waiting else []
         items: dict = {}
         for atom_id, rev_id, cs, agent in revs:
             if rev_id in taken:
@@ -2137,6 +2141,10 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
     out_records, hashes = [], {}
     # witnesses of the author (literature 10.6, lit-30a): only to a server that names files_optional
     witnessing, witnesses = server_has(conn, remote.crystal, "files_optional"), []
+    known: dict = {}                             # the roles of the signatures, read once for the whole unit
+    if signing is not None and recs:
+        from . import text_signatures
+        known = text_signatures.unit_roles(conn, signing, [r[1] for r in recs])
     for atom_id, rev_id, n, payload, content_hash, origin_hash, kind, moved, status in recs:
         body, _ = outgoing.wire(payload)
         refused, _ = outgoing.refusals(conn, kind=kind, source=payload, body=body, crystal=remote.crystal,
@@ -2159,7 +2167,7 @@ def _unit_body(conn, remote: Remote, unit: dict, *, signing: dict | None = None
             from . import person_keys, text_signatures
             signature = text_signatures.sign_revision(
                 conn, person_keys.HOME[0], signing, revision=rev_id, record_wire=record_out["id"], base_wire=None,
-                wire_body=on_wire, ids=ids, crystal=remote.crystal)
+                wire_body=on_wire, ids=ids, crystal=remote.crystal, known=known)
             if signature is not None:
                 record_out["signature"] = signature
         if witnessing:
