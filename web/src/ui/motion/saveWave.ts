@@ -1,31 +1,17 @@
-// The save wave (frame D-03): when a thought is saved from the capture field, a `distortion-waves` wave goes out
-// from the save button over the work area. The record is already saved when this runs; the wave only pictures it.
+// The save wave (frame D-03): when a thought is saved on the home page, a soft wave leaves the text field by its own
+// outline and runs out over the work area. The record is already saved when this runs; the wave only pictures it.
 // Not under «calm» or «off», not without WebGL2 on a GPU, not in a hidden window. Any failure is swallowed: the receipt
 // line under the field shows the save as before.
 import { effectsLevel, effectsStill, hasFastWebGL2, hasWebGL2, stillWavePoint } from "./effects";
+import { FieldWave } from "./fieldWave";
 
-type Controller = { destroy: () => void };
-let running: Controller | null = null;
+/** The whole run, ms. The front leaves at the first frame and slows down on its way out. */
+const RUN = 1600;
+/** The field at the start of a wave: pressed in a little, a little out, at rest. */
+const GIVE: Keyframe[] = [{ scale: "0.993" }, { scale: "1.003", offset: 0.45 }, { scale: "1" }];
 
-export interface WaveRun {
-  /** Resolves true when a wave was started, false when the static path stays. */
-  started: Promise<boolean>;
-}
-
-/** The wave alone, short and quiet: no sparks, no hairline left on the edges; on a dark page a dimmer rim. */
-export function waveStyle(dark: boolean) {
-  return {
-    particleCount: 0,
-    particleLife: 0,
-    gatherDots: 0,
-    hairlineOpacity: 0,
-    hairlineLinger: 0,
-    hairlineFade: 0,
-    travel: 2.2,
-    rimFade: 1.6,
-    ...(dark ? { strength: 0.16, rimStrength: 0.1 } : { strength: 0.4, rimStrength: 0.4 }),
-  };
-}
+let wave: FieldWave | null = null;
+let frame = 0;
 
 export function canWave(): boolean {
   return (
@@ -37,70 +23,58 @@ export function canWave(): boolean {
   );
 }
 
-/** Starts the wave over `root` from `from` (a viewport rectangle, taken before the button went away). */
-export function playSaveWave(root: HTMLElement, content: HTMLElement, from: DOMRect): WaveRun {
-  if (!canWave()) return { started: Promise.resolve(false) };
-  // whatever the library does or throws, its canvas leaves the work area
-  const sweep = () => {
-    for (const canvas of root.querySelectorAll(":scope > canvas[data-dw-skip]")) canvas.remove();
-  };
-  const started = import("./lazy/WaveLive")
-    .then(({ WaveController }) => {
-      running?.destroy();
-      const box = root.getBoundingClientRect();
-      const source = { x: from.left - box.left, y: from.top - box.top, w: from.width, h: from.height };
-      let wave: InstanceType<typeof WaveController> | null = null;
-      let done = false;
-      let guard = 0;
-      const end = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(guard);
-        // let the last frame land before the canvas goes
-        window.setTimeout(() => {
-          try {
-            wave?.destroy();
-          } catch {
-            // the sweep below removes the canvas
-          }
-          sweep();
-        }, 34);
-        if (running === handle) running = null;
-      };
-      const handle: Controller = { destroy: end };
-      running = handle;
-      const still = effectsStill();
-      // a wave never outlives three seconds, whatever happens to its clock; a still frame stays for the shot
-      if (!still) guard = window.setTimeout(end, 3000);
-      try {
-        wave = new WaveController(root, content);
-        wave.update({
-          type: "center",
-          palette: "mono",
-          capture: false,
-          live: false,
-          prewarm: false,
-          reducedMotion: "never",
-          source,
-          scrub: still ? stillWavePoint() : null,
-          waveStyle: waveStyle(document.documentElement.dataset.theme === "dark"),
-          onFinish: end,
-        });
-        if (!still) wave.play({ source });
-      } catch {
-        end();
-        return false;
-      }
-      return true;
-    })
-    .catch(() => {
-      sweep();
-      return false;
-    });
-  return { started };
+function ready(): FieldWave | null {
+  if (wave && !wave.lost) return wave;
+  wave?.free();
+  wave = null;
+  try {
+    wave = new FieldWave();
+  } catch {
+    // no context or no shader here: the static path stays
+  }
+  return wave;
 }
 
-/** Drops a running wave at once (route change, unmount). */
+/** Compiles the shader ahead of time, so the first wave leaves with the press and not a moment later. */
+export function warmSaveWave() {
+  if (canWave()) ready();
+}
+
+/** Sends the wave out from `field` over `root`. The field is measured now, before it is emptied and gets shorter.
+ * False when no wave runs: the static path stays. */
+export function playSaveWave(root: HTMLElement, field: HTMLElement): boolean {
+  if (!canWave()) return false;
+  const live = ready();
+  if (!live) return false;
+  cancelAnimationFrame(frame);
+  try {
+    live.aim(root, field, document.documentElement.dataset.theme === "dark");
+    if (effectsStill()) {
+      live.draw(stillWavePoint());
+      return true;
+    }
+    let start = 0;
+    const step = (now: number) => {
+      start ||= now;
+      const at = (now - start) / RUN;
+      if (at >= 1 || live.lost) return live.leave();
+      live.draw(at);
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    // the field gives a little and comes back as the wave leaves it
+    field.animate(GIVE, { duration: 460, easing: "cubic-bezier(0.2, 0.8, 0.3, 1)" });
+    return true;
+  } catch {
+    cancelAnimationFrame(frame);
+    live.leave();
+    return false;
+  }
+}
+
+/** Drops the wave and its context at once (route change, unmount). */
 export function stopSaveWave() {
-  running?.destroy();
+  cancelAnimationFrame(frame);
+  wave?.free();
+  wave = null;
 }

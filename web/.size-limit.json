@@ -35,7 +35,6 @@
       "!python/amemo_web/dist/assets/lab.crystal-*.js",
       "!python/amemo_web/dist/assets/TeamDialogs-*.js",
       "!python/amemo_web/dist/assets/DictationSceneLive-*.js",
-      "!python/amemo_web/dist/assets/WaveLive-*.js",
       "!python/amemo_web/dist/assets/ThinkingOrbLive-*.js",
       "!python/amemo_web/dist/assets/shell-demo-*.js",
       "!python/amemo_web/dist/assets/AgentChat-*.js",
@@ -107,12 +106,6 @@
     "name": "Лениво: сцена диктовки (voice-ring и спектр)",
     "path": "python/amemo_web/dist/assets/DictationSceneLive-*.js",
     "limit": "24 kB",
-    "gzip": true
-  },
-  {
-    "name": "Лениво: волна сохранения (distortion-waves)",
-    "path": "python/amemo_web/dist/assets/WaveLive-*.js",
-    "limit": "30 kB",
     "gzip": true
   },
   {
