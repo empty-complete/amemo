@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { delay, HttpResponse, http } from "msw";
 import { useState } from "react";
@@ -776,6 +776,72 @@ for (const [name, over] of [
     expect(onward).toBeTruthy();
   });
 }
+
+test("мастер: человек разрешил в браузере — шаг идёт дальше сам, без нажатия в мастере", async () => {
+  let state: Record<string, unknown> = {
+    ...cloudOff,
+    enabled: true,
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/f/x",
+  };
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(state)));
+  const user = userEvent.setup();
+  // the browser covers the window: a hidden page asks nothing by default
+  const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  try {
+    await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+    await skipPrograms(user);
+    await screen.findByText("Подтвердите адрес в браузере. Потом вернитесь сюда.");
+    state = { ...cloudOff, enabled: true, state: "starting" };
+    expect(await screen.findByText("Получаем адрес…", {}, { timeout: 4000 })).toBeInTheDocument();
+    // the person is back: asked at once, the next question of the timer is 2 seconds away
+    seen.mockReturnValue("visible");
+    state = {
+      ...cloudOff,
+      enabled: true,
+      state: "on",
+      address: "https://amemo.tail0.ts.net",
+      connector_url: "https://amemo.tail0.ts.net/mcp",
+    };
+    fireEvent.focus(window);
+    expect(await screen.findByText("https://amemo.tail0.ts.net/mcp")).toBeInTheDocument();
+  } finally {
+    seen.mockRestore();
+  }
+}, 10_000);
+
+test("мастер: и ожидание, и ошибка названы словами, вместо вопроса об открытом доступе", async () => {
+  const shown = (over: Record<string, unknown>) =>
+    server.use(
+      http.get("/api/v1/cloud-access", () => HttpResponse.json({ ...cloudOff, enabled: true, ...over })),
+    );
+  const policy = "https://login.tailscale.com/admin/acls";
+  shown({
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/f/x",
+    detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
+  });
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  const first = await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  expect(
+    await screen.findByText("Уже разрешили? Добавьте этот компьютер в правила Tailscale."),
+  ).toBeInTheDocument();
+  // the consent page may have nothing more to do: the policy page is there too
+  expect(screen.getByRole("button", { name: "Подтвердить" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "Правила" }));
+  expect(opened).toHaveBeenCalledWith(policy, "_blank", "noopener,noreferrer");
+  opened.mockRestore();
+  first.unmount();
+  shown({ state: "error", detail: "the public address stopped working: amemo is trying again" });
+  await renderWithApp(<ConnectionWizard onClose={() => {}} />);
+  await skipPrograms(user);
+  expect(
+    await screen.findByText("Адрес перестал работать. amemo пробует вернуть его сам."),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/через сторонний сервис Tailscale/)).toBeNull();
+});
 
 test("мастер, доступ был включён, но не работал: «Принять» не делает его открытым этим мастером", async () => {
   let state: Record<string, unknown> = {

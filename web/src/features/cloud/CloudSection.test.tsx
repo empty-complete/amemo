@@ -1,5 +1,5 @@
 // «Облачные чаты»: одна кнопка, вход и разрешение в браузере, готовый адрес, отказ одной фразой, «Свой адрес».
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
@@ -73,6 +73,79 @@ test("разрешение публичного адреса: «Разрешит
   ).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Разрешить" })).toBeEnabled();
 });
+
+test("ожидание сказано словами: чего нет и что сделать", async () => {
+  // the details of the helper: gate/main.go
+  status({
+    enabled: true,
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/admin/machines",
+    detail: "the tailnet asks its admin to approve a new computer",
+  });
+  const first = await renderWithApp(<CloudSection />);
+  expect(
+    await screen.findByText("Одобрите новый компьютер в Tailscale и вернитесь сюда."),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Правила" })).toBeNull();
+  first.unmount();
+  status({ enabled: true, state: "starting", detail: "cannot reach Tailscale yet" });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByText("Tailscale не отвечает. Проверьте интернет.")).toBeInTheDocument();
+});
+
+test("правила не пускают этот компьютер: «Правила» открывают их страницу, «Разрешить» остаётся", async () => {
+  const consent = "https://login.tailscale.com/f/funnel";
+  const policy = "https://login.tailscale.com/admin/acls";
+  const wait = {
+    enabled: true,
+    state: "needs_approval",
+    detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
+  };
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  // the consent page is still offered: whether the person has allowed is not known
+  status({ ...wait, action_url: consent });
+  const first = await renderWithApp(<CloudSection />);
+  expect(
+    await screen.findByText("Уже разрешили? Добавьте этот компьютер в правила Tailscale."),
+  ).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Правила" }));
+  expect(opened).toHaveBeenLastCalledWith(policy, "_blank", "noopener,noreferrer");
+  expect(await screen.findByText(policy)).toBeInTheDocument(); // the link itself, if the browser did not open
+  await user.click(screen.getByRole("button", { name: "Разрешить" }));
+  expect(opened).toHaveBeenLastCalledWith(consent, "_blank", "noopener,noreferrer");
+  first.unmount();
+  // nothing more to allow: the policy alone is left
+  status({ ...wait, action_url: policy });
+  await renderWithApp(<CloudSection />);
+  expect(await screen.findByRole("button", { name: "Правила" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Разрешить" })).toBeNull();
+  opened.mockRestore();
+});
+
+test("человек в браузере: состояние спрашивается и за закрытым окном, а по возвращении сразу", async () => {
+  let body: Record<string, unknown> = {
+    ...off,
+    enabled: true,
+    state: "needs_approval",
+    action_url: "https://login.tailscale.com/f/funnel",
+  };
+  server.use(http.get("/api/v1/cloud-access", () => HttpResponse.json(body)));
+  const seen = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  try {
+    await renderWithApp(<CloudSection />);
+    await screen.findByText("Разрешите в Tailscale публичный адрес и вернитесь сюда.");
+    body = { ...off, enabled: true, state: "starting" };
+    expect(await screen.findByText("Получаем адрес…", {}, { timeout: 5000 })).toBeInTheDocument();
+    // the next question of the timer is 3 seconds away: the window that got the focus does not wait for it
+    seen.mockReturnValue("visible");
+    body = { ...off, enabled: true, state: "on", address: "https://amemo.tail0.ts.net" };
+    fireEvent.focus(window);
+    expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
+  } finally {
+    seen.mockRestore();
+  }
+}, 10_000);
 
 test("готово: адрес для чата с копированием и «Подключить чат»", async () => {
   status({

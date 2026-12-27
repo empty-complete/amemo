@@ -46,6 +46,7 @@ for (const feature of [
   "documents",
   "versions",
   "live",
+  "cloud",
 ]) {
   merge(
     dict,
@@ -2024,11 +2025,19 @@ const scenes = {
     await wizard.getByText(t("connections.wizard.cloud_needs_approval")).waitFor();
     await page.waitForTimeout(400);
     await shot(page, "39-connection-wizard-4-cloud-approve");
+    state.cloud = {
+      ...state.cloud,
+      detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
+    };
+    await wizard.getByRole("button", { name: t("cloud.policy"), exact: true }).waitFor();
+    await page.waitForTimeout(400);
+    await shot(page, "39-connection-wizard-4-not-covered");
     const ready = "https://amemo.tail0c0ffee.ts.net";
     state.cloud = {
       ...state.cloud,
       state: "on",
       action_url: null,
+      detail: null,
       address: ready,
       connector_url: `${ready}/mcp`,
     };
@@ -2143,7 +2152,7 @@ const scenes = {
   },
   // 50. «Облачные чаты» по шагам одной кнопки: выключено (одна кнопка и фраза о Tailscale) → получаем адрес → вход
   // → разрешение → проверка из интернета → готово (адрес, «Подключить чат», значок облака в строке состояния) →
-  // отказ одной фразой → без помощника: «Свой адрес» раскрыт
+  // отказ одной фразой → без помощника: «Свой адрес» раскрыт → разрешение не дошло до этого компьютера
   async "50-cloud-one-button"(page) {
     const off = {
       enabled: false,
@@ -2215,6 +2224,16 @@ const scenes = {
           address: "https://amemo.example.org",
           connector_url: "https://amemo.example.org/mcp",
           own_address: true,
+        },
+      ],
+      [
+        "13-not-covered",
+        {
+          ...off,
+          enabled: true,
+          state: "needs_approval",
+          action_url: "https://login.tailscale.com/f/funnel",
+          detail: "the permission has not reached this computer: the Tailscale policy may not cover it",
         },
       ],
     ];

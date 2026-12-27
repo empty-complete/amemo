@@ -1,6 +1,7 @@
 // Доступ из облачных чатов (OAuth службы): состояние, включение, адрес, ожидающие входы и выданный доступ.
 // Тот же GET /cloud-access читает мастер «Подключения» (feat/connections): 404 — шаг скрыт.
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
 import { q } from "../../api/queries";
@@ -56,6 +57,25 @@ export const cloudGrants = queryOptions({
   queryFn: async () => data(await api.GET("/cloud-access/grants")).grants,
 });
 
+/** Адрес ещё делается: человек сейчас, скорее всего, в браузере — входит в Tailscale или разрешает адрес. */
+export const addressPending = (s: CloudAccess | null | undefined): boolean =>
+  !!s?.enabled && (s.state === "starting" || s.state === "needs_sign_in" || s.state === "needs_approval");
+
+/** Для refetchIntervalInBackground: пока адрес делается, состояние спрашивается и тогда, когда окно закрыто
+ * браузером. Вернулся человек — сразу: о возвращении говорит focus, видимость окна при этом меняется не всегда. */
+export function useAskAway(): boolean {
+  const client = useQueryClient();
+  const pending = addressPending(client.getQueryData(cloudAccess.queryKey));
+  useEffect(() => {
+    if (!pending) return;
+    const ask = () =>
+      void client.refetchQueries({ queryKey: cloudAccess.queryKey, exact: true }, { cancelRefetch: false });
+    window.addEventListener("focus", ask);
+    return () => window.removeEventListener("focus", ask);
+  }, [client, pending]);
+  return pending;
+}
+
 export const startCloud = async () => data(await api.POST("/cloud-access/start"));
 export const stopCloud = async () => data(await api.POST("/cloud-access/stop"));
 export const checkCloud = async () => data(await api.POST("/cloud-access/check"));
@@ -80,6 +100,28 @@ export async function revokeGrant(id: string): Promise<void> {
   await api.DELETE("/cloud-access/grants/{id}", { params: { path: { id } } });
 }
 
+/** Служба проверяет адрес помощника из интернета (http_cloud.CHECKING). */
+export const CHECKING = "checking the address from the internet";
+
+/** Слова ожидания: что его держит, если это известно, иначе plain — обычная фраза этого шага. */
+export function waitKey(s: CloudAccess, plain: string): string {
+  if (s.detail === CHECKING) return "cloud.checking";
+  const key = detailKey(s.detail);
+  return key === "unknown" ? plain : `cloud.detail.${key}`;
+}
+
+/** Правила Tailscale: какие компьютеры человека могут открыть публичный адрес (gate/main.go, policyPage). */
+const POLICY_PAGE = "https://login.tailscale.com/admin/acls";
+/** Страница правил, когда ожидание назвало их: страница разрешения тогда говорит, что всё уже настроено. only —
+ * разрешать больше нечего, осталась она одна. */
+export function policyPage(s: CloudAccess): { url: string; only: boolean } | null {
+  if (detailKey(s.detail) !== "not_covered") return null;
+  return { url: POLICY_PAGE, only: s.action_url === POLICY_PAGE };
+}
+/** Открытая человеком страница, если она из этого шага (разрешение или правила): для неё есть запасной путь. */
+export const openedHere = (s: CloudAccess, opened: string | null): string | null =>
+  opened === s.action_url || opened === policyPage(s)?.url ? opened : null;
+
 /** Причина службы (английская фраза) → ключ перевода; незнакомая — общий текст и сама фраза. */
 export function detailKey(detail: string | null): string {
   if (!detail) return "unknown";
@@ -89,6 +131,9 @@ export function detailKey(detail: string | null): string {
   if (detail.includes("not installed with this amemo")) return "not_shipped";
   if (detail.includes("is damaged")) return "damaged";
   if (detail.includes("does not allow public addresses")) return "funnel_off";
+  if (detail.includes("policy may not cover")) return "not_covered";
+  if (detail.includes("approve a new computer")) return "new_computer";
+  if (detail.includes("cannot reach Tailscale")) return "no_tailscale";
   if (
     detail.includes("helper stopped") ||
     detail.includes("did not start") ||

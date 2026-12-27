@@ -4,10 +4,12 @@
 // state in the directory amemo passes, serves Funnel on 443 and forwards to 127.0.0.1:<cloud port> only. amemo
 // starts it after the person's click and reads its state from JSON lines on stdout:
 //
-//	{"state":"starting"}
+//	{"state":"starting"}                  at the start, and again when the person has done their part: only the address
+//	                                      and its certificate are still to come; "detail": why it takes longer
 //	{"state":"needs_sign_in","url":"https://login.tailscale.com/a/…"}   the person signs in to Tailscale
 //	{"state":"needs_approval","url":"https://login.tailscale.com/…"}    the person allows public addresses (HTTPS
-//	                                                                     and Funnel) for the tailnet, one consent page
+//	                                                                     and Funnel) for the tailnet, one consent page;
+//	                                                                     "detail": what else can hold the permission
 //	{"state":"ready","address":"https://amemo.<tailnet>.ts.net"}        node up, Funnel serving, certificate issued
 //	{"state":"error","detail":"…"}                                      then it exits with status 1
 //	{"state":"lost","detail":"…"}         after ready: the node left the tailnet or lost Funnel; exits with status 3
@@ -39,12 +41,14 @@ import (
 
 	"tailscale.com/client/local"
 	"tailscale.com/ipn/ipnstate"
+	"tailscale.com/tailcfg"
 	"tailscale.com/tailcfg/nodecap"
 	"tailscale.com/tsnet"
 )
 
 // version is the protocol of the JSON lines; it is not the amemo version, so the binary stays the same between
-// amemo releases and its pinned checksum does not change.
+// amemo releases and its pinned checksum does not change. A state that comes again and a new "detail" keep it: a reader
+// that does not know them loses nothing.
 const version = "1"
 
 // servicePort is the main port of amemo (its whole API and the person's session): the helper never forwards there.
@@ -134,7 +138,7 @@ func run(ctx context.Context, dir string, port int, hostname string) error {
 	if err != nil {
 		return fmt.Errorf("cannot start: %w", err)
 	}
-	if err := waitUntilAllowed(ctx, lc); err != nil {
+	if err := waitUntilAllowed(ctx, lc, emit); err != nil {
 		return err
 	}
 	if ctx.Err() != nil {
@@ -345,48 +349,113 @@ func waitForCertificate(ctx context.Context, lc *local.Client, domain string) er
 	return fmt.Errorf("the address got no certificate: %w", last)
 }
 
+// tailnet is what waitUntilAllowed asks the node (local.Client; a scripted one in the tests).
+type tailnet interface {
+	StatusWithoutPeers(context.Context) (*ipnstate.Status, error)
+	QueryFeature(context.Context, string) (*tailcfg.QueryFeatureResponse, error)
+}
+
+var (
+	lookEvery   = time.Second      // between two looks at the node
+	askEvery    = 20 * time.Second // between two questions about Funnel
+	policyAfter = 2 * time.Minute  // a given permission reaches the node in seconds: then name the policy
+	silentAfter = time.Minute      // Tailscale gives neither a sign-in link nor the node: say so
+)
+
+const (
+	askWait   = 15 * time.Second // for one answer about Funnel
+	maxFailed = 5                // questions in a row without an answer: a short loss of the network ends nothing
+
+	machinesPage = "https://login.tailscale.com/admin/machines"
+	policyPage   = "https://login.tailscale.com/admin/acls" // which computers of the tailnet may use Funnel
+
+	// the details of a wait: the web interface knows them by their words (web/src/features/cloud/api.ts, detailKey)
+	newComputer = "the tailnet asks its admin to approve a new computer"
+	notCovered  = "the permission has not reached this computer: the Tailscale policy may not cover it"
+	unreachable = "cannot reach Tailscale yet"
+)
+
 // waitUntilAllowed follows the node until it is signed in and may use Funnel. It reports the sign-in link and the
-// one consent link that turns on HTTPS and Funnel for the tailnet (the same link the Tailscale CLI prints).
-func waitUntilAllowed(ctx context.Context, lc *local.Client) error {
-	tick := time.NewTicker(time.Second)
+// one consent link that turns on HTTPS and Funnel for the tailnet (the same link the Tailscale CLI prints), says
+// starting as soon as the person has done their part, and names what holds the permission when it does not come: the
+// consent page says «already configured» also when the policy covers other computers only. out gets each change once.
+func waitUntilAllowed(ctx context.Context, node tailnet, out func(event)) error {
+	tick := time.NewTicker(lookEvery)
 	defer tick.Stop()
-	var shown string
-	var asked time.Time
-	show := func(state, link string) {
-		if link != "" && link != shown {
-			shown = link
-			emit(event{State: state, URL: link})
-		}
-	}
+	starting := event{State: "starting"}
+	var (
+		said   = starting   // run has said it
+		answer = starting   // what the tailnet asks of the person, by its last answer about Funnel
+		since  time.Time    // when it began to answer so; zero before the first answer and after a new sign-in
+		asked  time.Time    // the last question about Funnel
+		failed int          // questions in a row without an answer
+		heard  = time.Now() // the last look that led further: a link, or the node itself
+	)
 	for {
-		st, err := lc.StatusWithoutPeers(ctx)
+		next := said
+		st, err := node.StatusWithoutPeers(ctx)
 		if err == nil {
 			switch st.BackendState {
 			case "NeedsLogin":
-				show("needs_sign_in", st.AuthURL)
+				since = time.Time{}
+				if st.AuthURL != "" {
+					heard = time.Now()
+					next = event{State: "needs_sign_in", URL: st.AuthURL}
+				}
 			case "NeedsMachineAuth":
-				show("needs_approval", "https://login.tailscale.com/admin/machines")
+				since, heard = time.Time{}, time.Now()
+				next = event{State: "needs_approval", URL: machinesPage, Detail: newComputer}
+			case "Starting": // signed in
+				next = starting
 			case "Running":
+				heard = time.Now()
 				if allowed(st.Self) {
+					if said != starting {
+						out(starting)
+					}
 					return nil
 				}
-				if time.Since(asked) > 20*time.Second {
+				if time.Since(asked) > askEvery {
 					asked = time.Now()
-					info, err := lc.QueryFeature(ctx, "funnel")
+					asking, stop := context.WithTimeout(ctx, askWait) // a stuck question must not hide the permission
+					info, err := node.QueryFeature(asking, "funnel")
+					stop()
 					switch {
+					case ctx.Err() != nil:
+						return nil
 					case err != nil:
-						if ctx.Err() == nil {
+						if failed++; failed == maxFailed {
 							return fmt.Errorf("cannot ask the tailnet about public addresses: %w", err)
 						}
-					case info.Complete:
-						// already allowed: the capabilities reach the node with the next network map
-					case info.URL != "":
-						show("needs_approval", info.URL)
+					case info.Complete || info.URL != "":
+						failed = 0
+						now := starting // complete: the capabilities reach the node with the next network map
+						if !info.Complete {
+							now = event{State: "needs_approval", URL: info.URL}
+						}
+						if since.IsZero() || now.State != answer.State {
+							since = time.Now()
+						}
+						answer = now
 					default:
 						return errors.New("this tailnet does not allow public addresses: its admin must turn on Funnel")
 					}
 				}
+				next = answer
+				if !since.IsZero() && time.Since(since) > policyAfter {
+					next = event{State: "needs_approval", URL: answer.URL, Detail: notCovered}
+					if next.URL == "" { // the tailnet has nothing more to ask: only its policy is left to look at
+						next.URL = policyPage
+					}
+				}
 			}
+		}
+		if time.Since(heard) > silentAfter {
+			next = event{State: "starting", Detail: unreachable}
+		}
+		if next != said {
+			said = next
+			out(next)
 		}
 		select {
 		case <-ctx.Done():

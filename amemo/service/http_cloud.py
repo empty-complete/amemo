@@ -355,7 +355,8 @@ def available(request: Request) -> oauth.Cloud:
 def status_body(request: Request, cloud: oauth.Cloud, grants: int) -> dict:
     """Состояние по договорённости с мастером «Подключения»: off | starting | needs_sign_in | needs_approval | on |
     error. starting, needs_sign_in и needs_approval даёт помощник публичного адреса (gate.py), action_url — его
-    ссылка для человека. Выключено после отказа — detail: причина одной фразой (откат, аудит G4)."""
+    ссылка для человека, detail — что держит ожидание. Выключено после отказа — detail: причина одной фразой (откат,
+    аудит G4)."""
     return state_of(request.app, cloud, grants)
 
 
@@ -382,7 +383,7 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
         body.update(state="error", detail=f"the cloud port {app.state.settings.cloud_port} is busy: "
                                           "free it and restart amemo")
     elif running:
-        body.update(state=helper.status.state, action_url=helper.status.url)
+        body.update(state=helper.status.state, action_url=helper.status.url, detail=helper.status.detail)
     elif not own and helper is not None:
         # адрес помощника: помощник сказал ready (узел, Funnel, сертификат), и проверка снаружи прошла или её окно
         # кончилось (тогда «on» с заметкой) — новое имя появляется в DNS за минуты (recheck N4). Адрес, уже
@@ -399,9 +400,11 @@ def state_of(app, cloud: oauth.Cloud, grants: int = 0) -> dict:
                 body.update(state="starting", detail=CHECKING)
         elif getattr(app.state, "gate_problem", None) and not helper.running:
             body.update(state="error", detail=app.state.gate_problem)
-        elif address is None:
+        elif address is None and not getattr(app.state, "gate_wanted", False):
             body.update(state="error", detail="no public address yet")
         else:
+            # и между шагами помощника (адрес готов, но ещё не записан; отказ ещё не разобран): следующий шаг sync()
+            # скажет итог, а «укажите адрес» здесь было бы неправдой
             body.update(state="starting")
     elif address is None:
         body.update(state="error", detail="no public address yet")
@@ -571,6 +574,7 @@ NOT_FROM_HERE = "the address could not be checked from this computer: cloud chat
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
 PENDING_LIMIT = 1800.0  # с: вход и разрешение в Tailscale после нажатия; не закончены за это время — откат (ревью R15)
+ISSUE_LIMIT = 900.0     # с сверх того, когда человек своё сделал: сертификат выпускается, об отказе помощник скажет сам
 NOT_FINISHED = "the sign-in to Tailscale was not finished"
 BACKOFF = (5.0, 15.0, 60.0, 300.0)   # с до новой попытки запустить помощник после сбоя, который может пройти сам
 
@@ -633,6 +637,20 @@ async def _hold_port(app, helper) -> bool:
     return _port_ours(app)
 
 
+def _wait_ended(status: gate.Status, waited: float) -> str | None:
+    """Причина, если помощник ждёт дольше отведённого (waited — с от нажатия), иначе None: человек закрыл страницу
+    или нет сети — не ждать вечно с иконкой. Помощник назвал, что держит ожидание, — причина эта. Его догадка о
+    правилах Tailscale — подсказка только на время ожидания: после него вход не закончен и кнопку нажимают снова."""
+    if status.state not in ("starting", "needs_sign_in", "needs_approval"):
+        return None
+    issuing = status.state == "starting" and status.detail is None
+    if waited <= PENDING_LIMIT + (ISSUE_LIMIT if issuing else 0.0):
+        return None
+    if status.detail is None or gate.POLICY_GUESS in status.detail:
+        return NOT_FINISHED
+    return status.detail
+
+
 async def sync(app) -> None:
     """Шаг помощника: отказ до первого адреса — выключить доступ с причиной; адрес готов — записать его и проверить
     снаружи (GET <адрес>/oauth/instance через публичное имя). «on» — когда проверка прошла (итог хранится с
@@ -662,12 +680,11 @@ async def sync(app) -> None:
                 await _rollback(app, failure.detail or gate.STOPPED)
             return
         cloud = app.state.cloud
-        if (cloud.enabled and app.state.gate_wanted and not app.state.gate_ever_ready
-                and helper.status.state in ("starting", "needs_sign_in", "needs_approval")
-                and anyio.current_time() - app.state.gate_started > PENDING_LIMIT):
-            # человек не закончил вход или разрешение (закрыл страницу, нет сети): не ждать вечно с иконкой
-            await _rollback(app, NOT_FINISHED)
-            return
+        if cloud.enabled and app.state.gate_wanted and not app.state.gate_ever_ready:
+            ended = _wait_ended(helper.status, anyio.current_time() - app.state.gate_started)
+            if ended is not None:
+                await _rollback(app, ended)
+                return
         if cloud.enabled and app.state.gate_wanted and helper.status.state == "idle" and not helper.running:
             if anyio.current_time() >= app.state.gate_retry_at:
                 await _launch(app, helper)

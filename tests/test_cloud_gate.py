@@ -4,6 +4,7 @@ JSON и ждёт закрытия stdin. Проверка адреса снар�
 import json
 import sys
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -23,6 +24,10 @@ PERSON = {"Sec-Fetch-Site": "same-origin"}
 ADDRESS = "https://amemo.tail0000.ts.net"
 SIGN_IN = "https://login.tailscale.com/a/0123456789"
 APPROVE = "https://login.tailscale.com/f/funnel?node=n0123"
+# the details of a wait: gate/main.go
+NOT_COVERED = "the permission has not reached this computer: the Tailscale policy may not cover it"
+NEW_COMPUTER = "the tailnet asks its admin to approve a new computer"
+UNREACHABLE = "cannot reach Tailscale yet"
 
 FAKE = """#!{python}
 import json, os, sys, time
@@ -170,6 +175,31 @@ def test_one_button_signs_in_approves_and_gives_a_checked_address(svc, tmp_path)
     assert port == "8768" and "8767" not in args
     assert args[args.index("--dir") + 1] == str(tmp_path / "state" / "gate" / "node")
     assert args[args.index("--hostname") + 1] == "amemo"
+
+
+def test_every_wait_of_the_helper_is_told_and_none_asks_for_an_address(tmp_path):
+    """A helper that says starting again after the permission and names what holds it; the older one says neither
+    (the test above): its wait simply ends with ready."""
+    fake = Fake(tmp_path, [{"state": "starting", "detail": UNREACHABLE},
+                           {"state": "needs_approval", "url": APPROVE, "detail": NOT_COVERED}, {"state": "starting"},
+                           {"state": "ready", "address": ADDRESS}], steps=True)
+    helper = Gate(state_dir=tmp_path / "gate", binary=fake.script, digest=gate_.sha256(fake.script))
+    app = SimpleNamespace(state=SimpleNamespace(gate=helper, gate_wanted=True,
+                                                settings=SimpleNamespace(cloud_port=8768)))
+    told = lambda: http_cloud.state_of(app, oauth.Cloud(enabled=True, public_url=None, instance="x"))  # noqa: E731
+    helper.start(8768, 8767)
+    try:
+        for state, url, detail in (("starting", None, UNREACHABLE),
+                                   ("needs_approval", APPROVE, NOT_COVERED), ("starting", None, None)):
+            _wait(lambda: helper.status == gate_.Status(state=state, url=url, detail=detail))
+            body = told()
+            assert (body["state"], body["action_url"], body["detail"]) == (state, url, detail), body
+            fake.next()
+        _wait(lambda: helper.status.state == "ready")
+        body = told()                       # ready, the address is not written yet: no «no public address yet»
+        assert (body["state"], body["detail"]) == ("starting", None), body
+    finally:
+        helper.stop()
 
 
 def test_the_helper_never_starts_without_the_persons_click(svc, tmp_path):
@@ -662,6 +692,26 @@ def test_an_unfinished_sign_in_ends_after_a_time_limit(svc, tmp_path, monkeypatc
     body = _until(svc, lambda b: not b["enabled"])
     assert body["state"] == "off" and body["detail"] == http_cloud.NOT_FINISHED, body
     _wait(fake.stopped)
+
+
+@pytest.mark.parametrize("state, detail, over, reason", [
+    ("needs_sign_in", None, 1, http_cloud.NOT_FINISHED),
+    ("needs_approval", NOT_COVERED, 1, http_cloud.NOT_FINISHED),    # a guess: the person may not have allowed yet
+    ("needs_approval", NEW_COMPUTER, 1, NEW_COMPUTER),
+    ("starting", UNREACHABLE, 1, UNREACHABLE),
+    ("starting", None, 1, None),                                    # the person is done, the certificate is coming
+    ("starting", None, http_cloud.ISSUE_LIMIT + 1, http_cloud.NOT_FINISHED)])
+def test_a_wait_that_ran_out_ends_with_a_fact_or_with_press_again(state, detail, over, reason):
+    status = gate_.Status(state=state, detail=detail)
+    assert http_cloud._wait_ended(status, http_cloud.PENDING_LIMIT) is None
+    assert http_cloud._wait_ended(status, http_cloud.PENDING_LIMIT + over) == reason
+
+
+def test_the_details_of_a_wait_are_the_words_of_the_helper():
+    from pathlib import Path
+    said = (Path(__file__).resolve().parents[1] / "gate" / "main.go").read_text(encoding="utf-8")
+    assert all(f'"{detail}"' in said for detail in (NOT_COVERED, NEW_COMPUTER, UNREACHABLE))
+    assert gate_.POLICY_GUESS in NOT_COVERED
 
 
 def test_restart_does_not_relaunch_a_helper_that_never_gave_an_address(svc, tmp_path):
