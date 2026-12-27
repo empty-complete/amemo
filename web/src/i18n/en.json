@@ -1626,6 +1626,7 @@
   },
   "error": {
     "unknown": "Error",
+    "partly": "Not every folder was searched.",
     "status": {
       "400": "Bad request",
       "401": "Sign-in required",

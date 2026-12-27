@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { DocumentsPage } from "./DocumentsPage";
+import CheckFiles from "./more/check";
 
 const ID = "0193b7c2-5e1a-7d40-9f2e-0000000000a1";
 const CARD = "0193b7c2-5e1a-7d40-9f2e-0000000000c1";
@@ -88,6 +89,46 @@ test("файл, который меняется или не скачан, наз
   await user.click(screen.getByRole("button", { name: "Добавить" }));
   expect(await screen.findByText("статья.pdf: Меняется")).toBeInTheDocument();
   expect(screen.getByText("обзор.pdf: Файл не скачан. Сначала откройте его.")).toBeInTheDocument();
+});
+
+test("«Искали не везде.»: предел остановил поиск выбранного или брошенного файла", async () => {
+  mock([]);
+  let cut = false;
+  server.use(
+    http.post("/api/v1/documents/add", () => {
+      const file = { id: ID, version: 1, name: "статья.pdf", created: true, changing: false, pages: 14 };
+      const added = [{ ...file, card: CARD, state: "no_place", ...(cut ? { cut } : {}) }];
+      return HttpResponse.json({ added, refused: [] });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  const file = new File(["%PDF-1.4"], "статья.pdf");
+  await user.upload(await screen.findByLabelText("Выбрать", { selector: "input" }), file);
+  expect(await screen.findByText("Добавлено: 1")).toBeInTheDocument();
+  cut = true;
+  const drop = { dataTransfer: { types: ["Files"], files: [file] } };
+  fireEvent.drop(screen.getByRole("region", { name: "Документы" }), drop);
+  const partly = "Добавлено: 1 · Искали не везде.";
+  expect(await screen.findByText(partly)).toBeInTheDocument();
+  await user.upload(screen.getByLabelText("Выбрать", { selector: "input" }), file);
+  await waitFor(() => expect(screen.getAllByText(partly)).toHaveLength(2));
+});
+
+test("«Проверить файлы»: искали не везде — строка говорит это", async () => {
+  let cut = false;
+  server.use(
+    http.post("/api/v1/documents/check", () =>
+      HttpResponse.json({ not_found: 3, changed: 1, ...(cut ? { cut } : {}) }),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<CheckFiles />);
+  await user.click(await screen.findByRole("button", { name: "Проверить файлы" }));
+  expect(await screen.findByText("Не найдено: 3 · Изменилось: 1")).toBeInTheDocument();
+  cut = true;
+  await user.click(screen.getByRole("button", { name: "Проверить файлы" }));
+  expect(await screen.findByText("Не найдено: 3 · Изменилось: 1 · Искали не везде.")).toBeInTheDocument();
 });
 
 test("в приложении поля пути нет: окно выбора отдаёт странице только билет", async () => {

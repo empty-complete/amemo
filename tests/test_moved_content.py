@@ -51,6 +51,11 @@ def test_p6_24_a_stamped_copy_is_offered_by_the_doi_of_the_card_and_joins_it(sta
     assert result.state == "approved", result.report["issues"]
     got = client.post(find, json=body).json()
     assert (got["found"], got["total"]) == (0, 1)
+    from amemo.service import http_held
+    with monkeypatch.context() as m:                         # more files than one press offers: the rest is not hidden
+        m.setattr(http_held, "OFFERS", 0)
+        many = client.post(find, json=body).json()
+    assert got["cut"] is False and many["cut"] is True and "other" not in many
     [offer] = got["other"]
     assert (offer["name"], offer["card"]) == ("s-0017.pdf", card)
     assert str(tmp_path) not in json.dumps(got)              # the answer names no path

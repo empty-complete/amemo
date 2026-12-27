@@ -152,7 +152,12 @@ export function DocumentsPage() {
           {t("docs.drop")}
         </p>
       )}
-      {dropped.data?.added ? <p role="status">{t("docs.added", { count: dropped.data.added })}</p> : null}
+      {dropped.data?.added ? (
+        <p role="status">
+          {t("docs.added", { count: dropped.data.added })}
+          {dropped.data.cut && ` · ${t("error.partly")}`}
+        </p>
+      ) : null}
       {dropped.data?.refused.map((r) => (
         <p key={r.name} role="alert" className="docs-add__refused">
           {r.name}: {errorText(r.error, t("chat.offline"))}

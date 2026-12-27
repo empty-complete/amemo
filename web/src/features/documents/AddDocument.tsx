@@ -122,6 +122,7 @@ export function AddDocument() {
       <p role="status" aria-live="polite" className="docs-add__status">
         {oldApp && t("docs.old_app")}
         {added > 0 && t("docs.added", { count: added })}
+        {chosen.data?.cut && ` · ${t("error.partly")}`}
       </p>
       {result?.added
         .filter((a) => a.changing)

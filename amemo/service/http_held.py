@@ -142,11 +142,13 @@ async def endpoint(request):
             bound = held.bind_folder(conn, store, Path(folder), agent=agent, cut=cut)
             # «Найти» (lit-9): documents that are not found, by their fingerprint: «Найдено 214 из 230»
             left: list = []
-            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left)
+            found, total = moved.find_folder(conn, store, Path(folder), agent=agent, also=also, left=left, cut=cut)
             other = []
             if also is not None:                # the second step (6.5): files that name the DOI of their card
                 works = moved.same_work(conn, Path(folder), left, forbidden=_forbidden(settings), cut=cut)
                 other = _offer(conn, works[:OFFERS])
+                if len(works) > OFFERS:         # the rest is not offered: a narrower folder shows it
+                    cut.append(True)
             return {"bound": bound, "found": found, "total": total, "cut": bool(cut),
                     **({"other": other} if other else {})}
         if path.endswith("/save"):

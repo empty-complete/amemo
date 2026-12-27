@@ -1,5 +1,6 @@
 // «Проверить файлы» under «Ещё» of «Документы» (lit-9): every place by a press, the fingerprint again only for files
-// that changed; the answer «Не найдено: 3 · Изменилось: 1». No watcher walks the folders by itself.
+// that changed; the answer «Не найдено: 3 · Изменилось: 1», and «Искали не везде.» when a limit stopped the search.
+// No watcher walks the folders by itself.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -21,7 +22,12 @@ export default function CheckFiles() {
         <Icon name="refresh" />
         {t("docs.do.check")}
       </Button>
-      {check.data && <span role="status">{t("docs.checked", check.data)}</span>}
+      {check.data && (
+        <span role="status">
+          {t("docs.checked", check.data)}
+          {check.data.cut && ` · ${t("error.partly")}`}
+        </span>
+      )}
       {check.error && <span role="alert">{errorText(check.error, t("chat.offline"))}</span>}
     </span>
   );

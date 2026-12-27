@@ -9,7 +9,8 @@
 
   configure(state) — папка состояния службы или команды (держит held/ и held-folders.json).
   take(conn, store, file, name, source=…, agent=…) — байты временного файла file → объект и версия, место или
-    придержанные байты; временный файл забирается (переносится или удаляется).
+    придержанные байты; временный файл забирается (переносится или удаляется). cut в ответе — искали не везде: папка
+    больше SEARCH_MAX записей или папок больше FOLDERS_MAX.
   file_of(digest) — придержанные байты этого отпечатка или None (objects.locate смотрит и их).
   bind_folder(conn, store, folder, agent=…) — «Указать папку»: каждый придержанный файл, найденный там, получает место
     и отпускается; папка запоминается.
@@ -25,6 +26,7 @@ import json
 import os
 import shutil
 import unicodedata
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,7 +37,7 @@ from .ocfl_store import ObjectStore
 
 _ROOT: list[Path] = []
 SEARCH_MAX = 20_000           # записей папки на один поиск: поиск не обходит весь диск
-FOLDERS_MAX = 20              # запомненных папок «Указать папку»
+FOLDERS_MAX = 200             # папок одного поиска; столько же папок помнит «Указать папку»
 
 
 class HeldError(ValueError):
@@ -97,25 +99,26 @@ def _remember(folder: Path) -> None:
         pass
 
 
-def _folders(conn, docs: Path | None) -> list[Path]:
-    """Где искать: папка документов, папки известных мест, запомненные папки — без повторов."""
-    out: list[Path] = []
-    if docs is not None:
-        out.append(Path(docs))
+def _folders(conn, docs: Path | None, *, cut: list | None = None) -> list[Path]:
+    """Где искать: папка документов, запомненные папки, папки известных мест (сначала последние) — без повторов и не
+    больше FOLDERS_MAX. Осталась папка вне взятых — отметка в cut (True)."""
+    out = ([Path(docs)] if docs is not None else []) + [Path(p) for p in _remembered()]
     if conn.execute("SELECT to_regclass('object_place')").fetchone()[0] is not None:
-        for host, value in conn.execute("SELECT DISTINCT host, value FROM object_place WHERE kind = 'path' AND "
-                                        "gone_at IS NULL LIMIT 200").fetchall():
+        for host, value in conn.execute(
+                "SELECT host, regexp_replace(value, '[^/]*$', '') FROM object_place WHERE kind = 'path' "
+                "AND gone_at IS NULL GROUP BY 1, 2 ORDER BY max(added_at) DESC").fetchall():
             path = places.path_of(host, value)
             if path is not None:
-                out.append(Path(path).parent)
-    out.extend(Path(p) for p in _remembered())
-    seen, unique = set(), []
+                out.append(Path(path))
+    unique: dict[str, Path] = {}
     for folder in out:
-        key = os.path.normcase(str(folder))
-        if key not in seen and folder.is_dir():
-            seen.add(key)
-            unique.append(folder)
-    return unique
+        unique.setdefault(os.path.normcase(str(folder)), folder)
+    # gone folders count too: on a share that does not answer each is_dir waits, so their number is limited
+    taken = dict(list(unique.items())[:FOLDERS_MAX])
+    rest = [folder for key, folder in unique.items() if key not in taken]
+    if cut is not None and any(all(os.path.normcase(str(p)) not in taken for p in folder.parents) for folder in rest):
+        cut.append(True)
+    return [folder for folder in taken.values() if folder.is_dir()]
 
 
 def _sha(file: Path) -> str | None:
@@ -126,16 +129,21 @@ def _sha(file: Path) -> str | None:
         return None
 
 
-def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int = SEARCH_MAX,
-            cut: list | None = None) -> Path | None:
-    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток. limit — записей одной
-    папки; поиск, остановленный на нём, отмечается в cut (True)."""
-    want = _nfc(name)
-    same_size: list[Path] = []
+def _files(folders: list[Path], sizes, *, limit: int, cut: list) -> Iterator[tuple[Path, int]]:
+    """(файл, размер) — файлы папок с размером из sizes. limit — записей одной папки: дальше её подпапки не читаются, и
+    это отмечается в cut (True)."""
+    walked: set[str] = set()
     for folder in folders:
         seen = 0
         for here, dirs, files in os.walk(folder):
             dirs[:] = [d for d in dirs if not d.startswith(".")]
+            key = os.path.normcase(here)
+            if key in walked:                    # a folder inside one of the former
+                continue
+            if seen > limit:
+                cut.append(True)
+                break
+            walked.add(key)
             for entry in files:
                 seen += 1
                 file = Path(here) / entry
@@ -144,29 +152,64 @@ def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: in
                 except OSError:
                     continue
                 # a file that is only online is not read: the search would make the cloud drive download it
-                if st.st_size != size or file.is_symlink() or places.online_only(file, st):
-                    continue
-                if _nfc(entry) == want and _sha(file) == digest:
-                    return file
-                same_size.append(file)
-            if seen > limit:
-                if cut is not None:
-                    cut.append(True)
-                break
-    return next((f for f in same_size if _sha(f) == digest), None)
+                if st.st_size in sizes and not file.is_symlink() and not places.online_only(file, st):
+                    yield file, st.st_size
+
+
+def _search_all(folders: list[Path], wanted: list[tuple[str, str, int]], *, limit: int,
+                cut: list | None = None) -> dict[str, Path]:
+    """{отпечаток: файл} для wanted (отпечаток, имя, размер), все за один обход папок: сначала то же имя и размер,
+    потом тот же размер и отпечаток. limit — записей одной папки; кто-то не нашёлся, а папка пройдена не до конца, —
+    отметка в cut (True)."""
+    named: dict[tuple[str, int], set[str]] = {}
+    sized: dict[int, set[str]] = {}
+    for digest, name, size in wanted:
+        named.setdefault((_nfc(name), size), set()).add(digest)
+        sized.setdefault(size, set()).add(digest)
+    every = {digest for digest, _, _ in wanted}
+    found: dict[str, Path] = {}
+    hashed: dict[Path, str | None] = {}
+    others: list[tuple[Path, int]] = []
+    stopped: list = []
+    for file, size in _files(folders, sized, limit=limit, cut=stopped) if wanted else ():
+        same = named.get((_nfc(file.name), size))
+        if same:
+            sha = hashed[file] = _sha(file)
+            if sha is not None and sha in same:
+                found.setdefault(sha, file)
+                if len(found) == len(every):
+                    return found
+        others.append((file, size))
+    for file, size in others:
+        if all(digest in found for digest in sized[size]):
+            continue
+        sha = hashed[file] if file in hashed else _sha(file)
+        if sha is not None and sha in sized[size]:
+            found.setdefault(sha, file)
+    if stopped and cut is not None and len(found) < len(every):
+        cut.append(True)
+    return found
+
+
+def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int | None = None,
+            cut: list | None = None) -> Path | None:
+    """Файл с теми же байтами (_search_all); предел папки без limit — SEARCH_MAX."""
+    return _search_all(folders, [(digest, name, size)], limit=SEARCH_MAX if limit is None else limit,
+                       cut=cut).get(digest)
 
 
 def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, source: str,
          agent: str) -> dict:
     """Байты без пути → объект и версия (описание модуля). Ответ: id, version, name, created, state (in_place или
-    no_place). Из поля записи (capture) читаются страницы карточки: «Запомнить» ждёт этого ответа, остальные страницы
-    прочтёт сверка цитаты."""
+    no_place) и у no_place — cut, если искали не везде. Из поля записи (capture) читаются страницы карточки:
+    «Запомнить» ждёт этого ответа, остальные страницы прочтёт сверка цитаты."""
     only = objects.COVER_PAGES if source == "capture" else None
     name = _nfc(Path(name.replace("\\", "/")).name) or "file"
     size = file.stat().st_size
     with open(file, "rb") as f:
         digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
-    found = _search(_folders(conn, store.docs), name, size, digest)
+    cut: list = []
+    found = _search(_folders(conn, store.docs, cut=cut), name, size, digest, cut=cut)
     if found is not None and places.counts(found):
         got = objects.add_file(conn, store, found, agent=agent, only=only)
         file.unlink(missing_ok=True)
@@ -186,7 +229,8 @@ def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *,
         conn.execute("INSERT INTO object_held (digest, name, size, source, held_at) VALUES (%s, %s, %s, %s, %s) "
                      "ON CONFLICT (digest) DO NOTHING", (digest, name, size, source, _now()))
     return {"id": str(got.version.object_id), "version": got.version.n, "name": name,
-            "created": got.version.created, "state": "no_place"}
+            "created": got.version.created, "state": "no_place",
+            **({"cut": True} if cut and found is None else {})}
 
 
 def release(conn, digest: str) -> None:
@@ -240,8 +284,10 @@ def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
     from .doc_jobs import FOLDER_MAX
     _remember(folder)
     bound = 0
-    for digest, name, size in _held(conn):
-        found = _search([folder], name, size, digest, limit=FOLDER_MAX, cut=cut)
+    files = _held(conn)
+    there = _search_all([folder], files, limit=FOLDER_MAX, cut=cut)
+    for digest, _, _ in files:
+        found = there.get(digest)
         if found is None:
             continue
         objects.add_file(conn, store, found, agent=agent)

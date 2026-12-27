@@ -7522,6 +7522,8 @@ export interface components {
                  * @enum {string}
                  */
                 state?: "in_place" | "no_place";
+                /** @description With no_place: not every folder was searched, a limit stopped it */
+                cut?: boolean;
             }[];
             refused: {
                 name: string;
@@ -8972,7 +8974,7 @@ export interface components {
             ru?: string;
             en?: string;
         };
-        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок…) */
+        /** @description RFC 9457; кроме полей ниже — расширения по code (by и at у review_closed, missing и collisions у подборок, cut у открытия: переехавший файл искали не везде…) */
         Problem: {
             type: string;
             title: string;
@@ -14031,7 +14033,7 @@ export interface operations {
                         found?: number;
                         /** @description Documents that were not found (lit-9) */
                         total?: number;
-                        /** @description The search of a held file stopped at the limit of a folder: a narrower folder is needed */
+                        /** @description The search stopped at a limit of the folder, or only the first files of other are offered: a narrower folder is needed */
                         cut?: boolean;
                         /** @description «Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour */
                         other?: {
@@ -14173,6 +14175,8 @@ export interface operations {
                     "application/json": {
                         not_found: number;
                         changed: number;
+                        /** @description Files are not found and not every folder was searched, a limit stopped it */
+                        cut?: boolean;
                     };
                 };
             };

@@ -24,6 +24,7 @@ test("a refused file is named and the files after it are still sent", async () =
             changing: false,
             pages: null,
             state: "no_place",
+            ...(name === "а.pdf" ? { cut: true } : {}),
           },
         ],
         refused: [],
@@ -34,6 +35,7 @@ test("a refused file is named and the files after it are still sent", async () =
   const got = await addAll(files, "drop");
   expect(sent).toEqual(["а.pdf", "скан.pdf", "б.pdf"]);
   expect(got.added).toBe(2);
+  expect(got.cut).toBe(true); // one of them was not looked for everywhere
   expect(got.refused.map((r) => r.name)).toEqual(["скан.pdf"]);
   const [refused] = got.refused;
   expect((refused?.error as ApiError | undefined)?.code).toBe("document_too_large");
