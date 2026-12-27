@@ -102,7 +102,21 @@ def test_a_note_file_carries_the_text_and_brings_it_back_into_one_place():
     # выгрузка прежней версии: в ней одно body — description остаётся в записи
     assert notes_md.shown_text(BOTH, "ru", "Пролёт 43 м.") == ("Пролёт 42 м.", BOTH)
     assert notes_md.shown_text(HOUSE, "ru", "Мост. Пролёт 43 м.")[1]["body"] == HOUSE["description"]
-    assert notes_md.shown_text(DEVIATION, "ru") == ("Не держит.", DEVIATION)
+
+
+def test_the_second_text_of_a_deviation_leaves_under_its_name_and_comes_back():
+    """«Решили» — раздел под меткой: 0.1.0a19 его не читает и правки не видит, эта версия читает его обратно."""
+    assert notes_md.shown_text(DEVIATION, "ru", "Не держит.") == ("Не держит.", DEVIATION)
+    assert notes_md.shown_text(DEVIATION | {"body": None}, "ru", "")[0] == ""
+    part = notes_md._part(DEVIATION, "ru")
+    assert part[0] == "## Решили" and notes_md._part(BOTH, "ru") == []
+    links = [notes_md.mark(2), "", "## Связи", "", "- see_also: [[Другая]]"]
+    file = "\n".join(['---', 'amemo_id: "atm:x"', "---", "", "Не держит.", "", notes_md.mark(5), "", *part, *links])
+    note = notes_md.parse(file, "f")
+    assert (note["body"], note["description"], note["typed"]) == ("Не держит.", "Поставили М12.", False)
+    edited = notes_md.parse(file.replace("М12.", "М14.\n\nС капсулой."), "f")
+    assert (edited["description"], edited["typed"]) == ("Поставили М14.\n\nС капсулой.", False)
+    assert notes_md.parse(file + "\nДописано.", "f")["typed"]
 
 
 def test_the_chat_and_the_revision_read_both_texts_of_a_record():
