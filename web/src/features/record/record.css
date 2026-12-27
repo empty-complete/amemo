@@ -257,6 +257,148 @@ a.pill:hover {
 .prose li > :is(ul, ol) {
   margin-top: 4px;
 }
+/* a task: the box stands in the place of the mark, or after the number; it is not pressed */
+.prose ul > .task {
+  list-style: none;
+}
+.task__box {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+  vertical-align: middle;
+}
+.prose ul > .task > .task__box,
+.prose ul > .task > p > .task__box {
+  margin-left: -24px;
+}
+.task__box[data-done]::before {
+  content: "";
+  display: block;
+  height: 100%;
+  background: var(--muted);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.4 2.9 2.8 5.9-6.2'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+/* a number stays on one line with its unit; the editor marks the same ones */
+.nb {
+  white-space: nowrap;
+}
+/* a callout: its colour and icon, the same in the editor (features/write/write.css) */
+:is(.callout, .cm-lp-co) {
+  --co: var(--co-note);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 7.2v3.6M8 5.1v.1'/%3E%3C/svg%3E");
+  background: color-mix(in oklab, var(--co) var(--co-share), var(--background));
+}
+:is(.callout, .cm-lp-co)[data-look="tip"] {
+  --co: var(--co-tip);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='m5.4 8.2 1.8 1.8 3.4-3.6'/%3E%3C/svg%3E");
+}
+:is(.callout, .cm-lp-co)[data-look="warning"] {
+  --co: var(--co-warning);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.2 14.2 13H1.8Z'/%3E%3Cpath d='M8 6.4v3M8 11.3v.1'/%3E%3C/svg%3E");
+}
+:is(.callout, .cm-lp-co)[data-look="danger"] {
+  --co: var(--co-danger);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 4.8v3.8M8 11v.1'/%3E%3C/svg%3E");
+}
+:is(.callout, .cm-lp-co)[data-look="quote"] {
+  --co: var(--co-quote);
+  --co-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5h10M3 8h10M3 11.5h6'/%3E%3C/svg%3E");
+}
+:is(.callout__head, .cm-lp-co-head) {
+  position: relative;
+  color: var(--co);
+  font-weight: 600;
+}
+:is(.callout__head, .cm-lp-co-head)::before {
+  content: "";
+  position: absolute;
+  top: calc(12px + (var(--t-text-line) - 16px) / 2);
+  left: 16px;
+  width: 16px;
+  height: 16px;
+  background: var(--co);
+  mask: var(--co-icon) center / contain no-repeat;
+}
+.callout {
+  overflow: hidden;
+  margin: 0 0 14px;
+  border-radius: 8px;
+  color: var(--foreground);
+}
+.callout__head {
+  display: block;
+  padding: 12px 16px 4px 40px;
+}
+.callout__head:last-child,
+details.callout:not([open]) > .callout__head {
+  padding-bottom: 12px;
+}
+.callout > :not(.callout__head) {
+  margin-inline: 16px;
+}
+.callout > .callout__head + * {
+  margin-top: 0;
+}
+.callout > :last-child:not(.callout__head) {
+  margin-bottom: 12px;
+}
+summary.callout__head {
+  padding-right: 38px;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-micro) ease-out,
+    padding-bottom 300ms var(--sp-size);
+}
+summary.callout__head::-webkit-details-marker {
+  display: none;
+}
+summary.callout__head:hover {
+  background: color-mix(in oklab, var(--co) var(--co-share-hover), var(--background));
+}
+/* the callout cuts what stands outside of it: the ring of the focus is drawn inside */
+summary.callout__head:focus-visible {
+  border-radius: 8px;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+summary.callout__head::after {
+  content: "";
+  position: absolute;
+  top: calc(12px + (var(--t-text-line) - 14px) / 2);
+  right: 16px;
+  width: 14px;
+  height: 14px;
+  background: var(--co);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: rotate 320ms var(--sp-pop);
+}
+.callout[open] > .callout__head::after {
+  rotate: 180deg;
+}
+@media (pointer: coarse) {
+  summary.callout__head {
+    min-height: 44px;
+  }
+}
+/* opens as every fold of the page (styles/move.css); a browser that cannot move to «auto» opens it at once */
+:root:not([data-move="fade"], [data-move="still"]) .callout::details-content {
+  display: flow-root;
+  overflow: clip;
+  height: 0;
+  interpolate-size: allow-keywords;
+  transition:
+    height 200ms var(--mv-out),
+    content-visibility 200ms allow-discrete;
+}
+:root:not([data-move="fade"], [data-move="still"]) .callout[open]::details-content {
+  height: auto;
+  transition:
+    height 300ms var(--sp-size),
+    content-visibility 300ms allow-discrete;
+}
 .prose blockquote {
   padding-left: 16px;
   border-left: 2px solid var(--separator);

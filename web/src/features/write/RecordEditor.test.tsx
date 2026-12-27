@@ -1112,7 +1112,7 @@ test("what a deviation decided is read under its text", async () => {
     />,
   );
   const part = await screen.findByRole("region", { name: "Решили" });
-  expect(await within(part).findByText("Перенесли на 200 мм")).toBeInTheDocument();
+  await waitFor(() => expect(part).toHaveTextContent("Перенесли на 200 мм"));
 });
 
 test("a field another is in has their name and waits until they leave it (spec-28 live-4)", async () => {

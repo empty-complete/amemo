@@ -297,6 +297,30 @@ textarea.fld {
 .cm.cm--edit .cm-lp-quote.cm-lp-li {
   padding-left: calc(16px + 24px * var(--lp-level));
 }
+/* a callout: the ground and the icon as in reading (record.css), always open */
+.cm.cm--edit .cm-lp-co {
+  padding-inline: 16px;
+}
+.cm.cm--edit .cm-lp-co.cm-lp-li {
+  padding-left: calc(16px + 24px * var(--lp-level));
+}
+.cm.cm--edit .cm-lp-co-head {
+  padding-left: 40px;
+}
+.cm.cm--edit .cm-lp-co:not(.cm-lp-co + .cm-lp-co) {
+  padding-top: 12px;
+  border-top-left-radius: 8px;
+  border-top-right-radius: 8px;
+}
+.cm.cm--edit .cm-lp-co:not(:has(+ .cm-lp-co)) {
+  padding-bottom: 12px;
+  border-bottom-left-radius: 8px;
+  border-bottom-right-radius: 8px;
+}
+/* the head of a callout inside another one has no space above it */
+.cm.cm--edit .cm-lp-co + .cm-lp-co-head::before {
+  top: calc((var(--t-text-line) - 16px) / 2);
+}
 .cm--edit .cm-lp-code {
   padding: 0 4px;
   border-radius: 4px;
@@ -326,8 +350,9 @@ textarea.fld {
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.15em;
 }
-/* the parser takes [[name]] for a link too: one line under it, not two */
-.cm--edit .cm-lp-wiki * {
+/* the parser takes [[name]] for a link too: one line under it, not two; words in brackets without an address are no
+   link at all */
+.cm--edit :is(.cm-lp-wiki, .cm-lp-plain) * {
   text-decoration: none;
 }
 .cm--edit .cm-lp-bullet {

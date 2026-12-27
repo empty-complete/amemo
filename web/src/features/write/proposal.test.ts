@@ -47,6 +47,19 @@ test("параметр: величина по пути content.values с еди�
   expect(p.body).toBeUndefined();
 });
 
+test("ссылка со словами и с частью даёт связь по названию, ссылка по адресу — нет", () => {
+  const body = "[[Мачта|верх]], [[Опора#Расчёт]], | [[Рея\\|низ]] | [[atm:0193|С-1]] |";
+  const refs = new Map([
+    ["Мачта", "atm:1"],
+    ["Опора#Расчёт", "atm:2"],
+    ["Рея", "atm:3"],
+    ["atm:0193", "atm:4"],
+  ]);
+  const d = { ...emptyDraft("note"), label: "Трос", body };
+  const { links } = toProposal(d, T("note"), { resolve: (to) => refs.get(to) });
+  expect(links.map((x) => x.dst)).toEqual(["atm:1", "atm:2", "atm:3"]);
+});
+
 test("ревизия: record_id, своё свойство в qualifiers, неизвестные поля тела сохраняются", () => {
   const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
   const base = recs[A3 as keyof typeof recs].payload as Record<string, unknown>;

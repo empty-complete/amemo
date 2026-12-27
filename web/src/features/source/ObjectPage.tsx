@@ -20,6 +20,7 @@ import { fileVersion } from "../documents/fileVersion";
 import { Highlights } from "../documents/Highlights";
 import { useLook } from "../documents/useLook";
 import { Body } from "../record/Body";
+import { wikiTarget } from "../record/ref";
 import { DocumentActions } from "./DocumentActions";
 import "../record/record.css";
 import { kindLabel, recordPath } from "../records/RecordList";
@@ -113,7 +114,7 @@ function Brief({ objectId }: { objectId: string }) {
   return (
     <section className="widget" aria-label={t("source.brief")}>
       <h2>{t("source.brief")}</h2>
-      <Body text={md} target={(l) => ({ to: "/search", search: { q: l } })} />
+      <Body text={md} target={wikiTarget} />
       {first && (
         <Link className="muted" {...recordPath(first.ref)}>
           {first.label}

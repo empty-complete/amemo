@@ -13,6 +13,7 @@ import { Icon } from "../../ui/icons";
 import { type Lang, langOf, pickText, slotOf } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
 import { StatusText } from "../../ui/StatusText";
+import { namedLinks, wikiRef, wikiTitles } from "../../ui/textMarks";
 import {
   oneText,
   ownDescription,
@@ -78,6 +79,7 @@ import { MergedBar } from "./MergedBar";
 import { type Payload, Properties, valueLine } from "./Properties";
 import { MentionsWidget, PropertyView } from "./PropertyView";
 import { RecordText } from "./RecordText";
+import { wikiTarget } from "./ref";
 import { SessionLine } from "./SessionLine";
 import { SidePanel } from "./SidePanel";
 import { TitleProposal } from "./TitleProposal";
@@ -151,28 +153,26 @@ function cardOnly(view: View, open: boolean): boolean {
 type View = components["schemas"]["RecordView"];
 export type RecordMode = "human" | "source" | "agent" | "versions";
 
-/** Ссылки [[подписей]] текста по точному названию записи или объекта: подпись (в нижнем регистре) → ref. Один
- * запрос на текст (подсказки службы по каждой подписи), без useQueries — он тяжёлый для основного куска. */
+/** Ссылки [[названий]] текста по точному названию записи или объекта: название (в нижнем регистре) → ref. Один
+ * запрос на текст (подсказки службы по каждому названию), без useQueries — он тяжёлый для основного куска. */
 function useWikiRefs(body: string): Record<string, string> {
   const qc = useQueryClient();
-  const labels = useMemo(
-    () => [
-      ...new Set([...body.matchAll(/\[\[([^\]\n|]+)/g)].map((m) => (m[1] ?? "").trim()).filter(Boolean)),
-    ],
-    [body],
-  );
+  const labels = useMemo(() => [...new Set(namedLinks(body))], [body]);
   const found = useQuery({
     queryKey: ["wiki-refs", labels],
     enabled: labels.length > 0,
     staleTime: 15_000,
     queryFn: async () => {
       const out: Record<string, string> = {};
-      for (const l of labels) {
-        const key = l.toLowerCase();
-        const items = (await qc.fetchQuery(q.pick("atom", l)).catch(() => ({ items: [] }))).items ?? [];
-        const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === key);
-        if (hit) out[key] = hit.ref;
-      }
+      for (const l of labels)
+        for (const name of wikiTitles(l)) {
+          const key = name.toLowerCase();
+          const items = (await qc.fetchQuery(q.pick("atom", name)).catch(() => ({ items: [] }))).items ?? [];
+          const hit = items.find((h) => (h.label ?? "").trim().toLowerCase() === key);
+          if (!hit) continue;
+          out[key] = hit.ref;
+          break;
+        }
       return out;
     },
   });
@@ -695,17 +695,20 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const label = pickText(p.label, lang);
   const main = p.content?.values?.[0];
 
-  // [[подпись]] ведёт на запись: из связей и «О чём», иначе — запись или объект с тем же названием в базе (как в
+  // [[название]] ведёт на запись: из связей и «О чём», иначе — запись или объект с тем же названием в базе (как в
   // Obsidian); не нашлось — поиск
   const wiki = useWikiRefs(wholeText(p, lang));
   const target = useCallback(
-    (l: string): WikiTarget => {
-      const key = l.trim().toLowerCase();
-      const hit =
-        links.data?.find((x) => x.other.label.trim().toLowerCase() === key)?.other.ref ??
-        view.about?.find((a) => a.label.trim().toLowerCase() === key)?.ref ??
-        wiki[key];
-      return hit ? recordPath(hit) : { to: "/search", search: { q: l } };
+    (to: string): WikiTarget => {
+      for (const title of wikiRef(to) ? [] : wikiTitles(to)) {
+        const key = title.toLowerCase();
+        const hit =
+          links.data?.find((x) => x.other.label.trim().toLowerCase() === key)?.other.ref ??
+          view.about?.find((a) => a.label.trim().toLowerCase() === key)?.ref ??
+          wiki[key];
+        if (hit) return recordPath(hit);
+      }
+      return wikiTarget(to);
     },
     [links.data, view.about, wiki],
   );

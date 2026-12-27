@@ -5,6 +5,7 @@ import { type LangString, pickText } from "../../ui/lang";
 import { ownDescription, type TextField, textOf } from "../../ui/textOf";
 import type { selectionRange } from "../chat/context";
 import { Body, type WikiTarget } from "./Body";
+import { wikiTarget } from "./ref";
 
 /** Выделение в тексте записи; field — текст, показанный своим полем: место в нём и есть место в поле. */
 type OnTextSelection = (
@@ -18,18 +19,16 @@ const FIELDS = [
   ["description", "teamwork.deviation.decided"],
 ] as const;
 
-const toSearch = (label: string): WikiTarget => ({ to: "/search", search: { q: label } });
-
 /** Текст под своим названием — так, как если бы заголовок стоял в самом тексте. */
 export function NamedText({
   name,
   text,
-  target = toSearch,
+  target = wikiTarget,
   onSelection,
 }: {
   name: string;
   text: string;
-  target?: (label: string) => WikiTarget;
+  target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
 }) {
   return (
@@ -42,11 +41,11 @@ export function NamedText({
 
 export function RecordText({
   payload,
-  target = toSearch,
+  target = wikiTarget,
   onSelection,
 }: {
   payload: unknown;
-  target?: (label: string) => WikiTarget;
+  target?: (to: string) => WikiTarget;
   onSelection?: OnTextSelection;
 }) {
   const { t, i18n } = useTranslation();

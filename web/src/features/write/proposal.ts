@@ -15,6 +15,7 @@ import {
   textLang,
   withText,
 } from "../../ui/lang";
+import { namedLinks, wikiTitles } from "../../ui/textMarks";
 import { oneText, sameText, wholeText } from "../../ui/textOf";
 import { same } from "../live/fields";
 import type { Session } from "./session";
@@ -140,7 +141,6 @@ export function typedSlots(d: Draft, lang: string = i18n.language): Draft["slots
 
 /** Имя новой записи внутри пакета (`@[a-z0-9_]+`). */
 export const NEW_REF = "@n0";
-const WIKI = /\[\[([^\]\n]+)\]\]/g;
 /** The key of a [[label]] in Draft.wiki. */
 export const wikiKey = (label: string) => label.trim().toLowerCase();
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
@@ -354,8 +354,8 @@ export function toProposal(
   if (!opts.recordId) payload.ref = NEW_REF;
   else delete payload.ref;
   const src = opts.recordId ?? NEW_REF;
-  const links = [...d.body.matchAll(WIKI)]
-    .map((m) => opts.resolve?.(m[1] as string))
+  const links = namedLinks(d.body)
+    .map((label) => opts.resolve?.(label))
     .filter((x): x is string => !!x)
     .map((dst) => ({ src, dst, rel: "see_also" }))
     .concat(
@@ -405,7 +405,7 @@ export function saysNothingNew(
 ): boolean {
   // the words of description are the text on every side: their move into the body alone is no news
   const [d, was, now] = [upgraded(left, begun), oneText(begun), oneText(current)];
-  const named = new Set([...d.body.matchAll(WIKI)].map((m) => wikiKey((m[1] ?? "").split("|")[0] ?? "")));
+  const named = new Set(namedLinks(d.body).flatMap(wikiTitles).map(wikiKey));
   const picks = Object.entries(d.wiki ?? {}).filter(([label]) => named.has(label));
   const links = Object.entries(d.links ?? {}).flatMap(([rel, refs]) => refs.map((ref) => ({ rel, ref })));
   if (!picks.every(([, ref]) => linked(ref)) || !links.every((l) => linked(l.ref, l.rel))) return false;

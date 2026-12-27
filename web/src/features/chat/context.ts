@@ -1,5 +1,6 @@
 import { auth } from "../../api/auth";
 import type { components } from "../../api/schema";
+import { selectedWords, WIKI, wikiParts, writtenWords } from "../../ui/textMarks";
 
 export type Source = components["schemas"]["DialogueSource"];
 export type Entry =
@@ -45,11 +46,51 @@ export function selectionRange(text: string, from: number, to: number) {
   return { start, end: start + Array.from(quote).length, quote };
 }
 
+/** Stands for a letter the page does not show; it may come between two letters of one word. */
+const HIDDEN = "\ue000";
+const hide = (words: string) => HIDDEN.repeat(words.length);
+/** The stored text without what the page does not show: addresses of links, the marks of headings, lists, tasks and
+ * callouts, the line under the head of a table. Every letter keeps its place. */
+const withoutHidden = (text: string) =>
+  text
+    .replace(WIKI, (all, inside: string) => {
+      const { from, till } = wikiParts(inside);
+      return hide(all.slice(0, from + 2)) + inside.slice(from, till) + hide(all.slice(till + 2));
+    })
+    .replace(/(?<=\])\([^()\n]*\)|!(?=\[)/g, hide)
+    .replace(/^[ \t>|:-]+$/gm, hide)
+    .replace(/^(?:[ \t>]|(?:#{1,6}|[-+*]|\d+[.)])[ \t]|\[[ xX]\][ \t]|\[![^[\]\n]+\][+-]?)+/gm, hide);
+
+/** Where drawn words stand in the stored text. Signs of Markdown are passed over everywhere; spaces, lines and the
+ * bars of a table only between two words: the cells «1» and «5» are not «15». */
+function storedPlaces(text: string, words: string) {
+  const shown = withoutHidden(text);
+  const drawn = words.replace(/\s+/g, " ");
+  const first = drawn.charAt(0);
+  const found: [number, number][] = [];
+  for (let from = shown.indexOf(first); first && from >= 0; from = shown.indexOf(first, from + 1)) {
+    let at = from;
+    let n = 0;
+    let apart = false;
+    for (; n < drawn.length && at < shown.length; at++) {
+      const sign = shown.charAt(at);
+      const between = drawn[n] === " ";
+      if (between ? apart && sign === drawn[n + 1] : sign === drawn[n]) {
+        n += between ? 2 : 1;
+        apart = false;
+      } else if (between && /[\s|]/.test(sign)) apart = true;
+      else if (sign !== HIDDEN && !"*_~=`[]\\".includes(sign)) break;
+    }
+    if (n === drawn.length) found.push([from, at]);
+  }
+  return found;
+}
+
 export function renderedRange(root: HTMLElement, text: string, selection: Selection | null) {
   if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return null;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.commonAncestorContainer)) return null;
-  const quote = range.toString();
+  const quote = selectedWords(range);
   if (!quote) return null;
   let from: number;
   if (root.textContent === text || root.textContent === text + "\n") {
@@ -58,6 +99,16 @@ export function renderedRange(root: HTMLElement, text: string, selection: Select
     prefix.setEnd(range.startContainer, range.startOffset);
     from = prefix.toString().length;
   } else {
+    const words = quote.trim();
+    // twice on the page, be it in code or in an address: which of them is meant is not known
+    const page = writtenWords(root.cloneNode(true) as HTMLElement);
+    if (page.indexOf(words) !== page.lastIndexOf(words)) return null;
+    const places = storedPlaces(text, words);
+    // once on the page and twice in the text: «1*5» is not «15», its sign is drawn
+    const exact = places.filter(([start, end]) => text.slice(start, end) === words);
+    const [place, another] = exact.length ? exact : places;
+    if (another) return null;
+    if (place) return selectionRange(text, ...place);
     from = text.indexOf(quote);
     if (from < 0 || text.indexOf(quote, from + 1) !== -1) return null;
   }

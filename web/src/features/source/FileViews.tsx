@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { RegionState } from "../../ui/RegionState";
+import { selectedWords } from "../../ui/textMarks";
 import { renderMarkdown } from "../record/markdown";
 import { reachWide } from "../record/wide";
 import { markQuote, scrollWithin } from "./mark";
@@ -23,9 +24,15 @@ export function SelectQuote({
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: выделение мышью; с клавиатуры цитата вводится полем рядом
     <div
-      onMouseUp={() => {
-        const text = window.getSelection()?.toString().replace(/\s+/g, " ").trim();
-        if (text && onQuote) onQuote(text);
+      onMouseUp={(e) => {
+        const selection = window.getSelection();
+        if (!selection?.rangeCount || !onQuote) return;
+        // слова, которое нарисовала выноска, в файле нет; прочие файлы делит на абзацы сам браузер
+        const words = e.currentTarget.querySelector("[data-drawn]")
+          ? selectedWords(selection.getRangeAt(0))
+          : selection.toString();
+        const text = words.replace(/\s+/g, " ").trim();
+        if (text) onQuote(text);
       }}
     >
       {children}
@@ -35,12 +42,12 @@ export function SelectQuote({
 
 /** Файл Markdown — отрисованным, как тело записи (без HTML, формулы KaTeX); цитата подсвечена. */
 export function MarkdownView({ id, version, quotes }: { id: string; version: number; quotes: string[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const text = useQuery(q.objectText(id, version));
   const box = useRef<HTMLDivElement>(null);
   const src = (text.data?.pages ?? []).join("\n\n");
   const key = quotes.join("\n");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key)
+  // biome-ignore lint/correctness/useExhaustiveDependencies: quotes — по содержимому (key), язык — слова выносок
   useEffect(() => {
     let live = true;
     let end = () => {};
@@ -50,13 +57,16 @@ export function MarkdownView({ id, version, quotes }: { id: string; version: num
       box.current.replaceChildren(frag);
       end = reachWide(box.current);
       const first = quotes.map((x) => (box.current ? markQuote(box.current, x) : null)).find(Boolean);
+      // цитата в свёрнутой выноске раскрывает её
+      for (const fold of box.current.querySelectorAll("details"))
+        if (fold.querySelector(".docx__quote")) fold.open = true;
       scrollWithin(first ?? null);
     });
     return () => {
       live = false;
       end();
     };
-  }, [src, key]);
+  }, [src, key, i18n.language]);
   if (text.isPending) return <RegionState state="loading" />;
   if (text.isError) return <RegionState state="error" message={errorText(text.error, t("region.offline"))} />;
   if (!src.trim()) return <p className="muted">{t("source.no_preview")}</p>;

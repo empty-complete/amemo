@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { MarkdownView, SelectQuote } from "./FileViews";
 import { ObjectPage, unparsed } from "./ObjectPage";
 import { parseRange } from "./SheetPreview";
 
@@ -23,6 +24,36 @@ test("диапазон A1 в номера", () => {
   expect(parseRange("B4:C9")).toEqual({ c1: 2, c2: 3, r1: 4, r2: 9 });
   expect(parseRange("AA10")).toEqual({ c1: 27, c2: 27, r1: 10, r2: 10 });
   expect(parseRange("нет")).toBeNull();
+});
+
+test("цитата файла Markdown видна и в свёрнутой выноске", async () => {
+  const pages = ["> [!note]- Замер\n> Динамометр ставят выше талрепа."];
+  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages })));
+  await renderWithApp(<MarkdownView id={MANUAL} version={1} quotes={["Динамометр ставят"]} />);
+  const quote = await screen.findByText("Динамометр ставят");
+  expect(quote.closest("details")).toHaveProperty("open", true);
+});
+
+test("в цитате из файла Markdown нет слова, которое нарисовала выноска", async () => {
+  const pages = ["> [!tip]\n> Динамометр ставят выше талрепа."];
+  server.use(http.get("/api/v1/objects/:id/versions/:n/text", () => HttpResponse.json({ pages })));
+  const onQuote = vi.fn();
+  await renderWithApp(
+    <SelectQuote onQuote={onQuote}>
+      <MarkdownView id={MANUAL} version={1} quotes={[]} />
+    </SelectQuote>,
+  );
+  const word = await screen.findByText("Совет");
+  const range = document.createRange();
+  range.selectNodeContents(word.closest(".callout") as Element);
+  const selection = window.getSelection() as Selection;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  fireEvent.mouseUp(word);
+  selection.selectAllChildren(word);
+  fireEvent.mouseUp(word);
+  selection.removeAllRanges();
+  expect(onQuote.mock.calls).toEqual([["Динамометр ставят выше талрепа."]]);
 });
 
 test("не разобрано: листы без цитат при частичном разборе", () => {

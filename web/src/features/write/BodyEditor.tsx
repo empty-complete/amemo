@@ -2,7 +2,7 @@
 // Лениво.
 import { autocompletion, type Completion, type CompletionContext } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { syntaxHighlighting } from "@codemirror/language";
 import { Compartment, EditorSelection, EditorState, type Extension } from "@codemirror/state";
 import { EditorView, keymap, placeholder as ph } from "@codemirror/view";
@@ -214,7 +214,8 @@ const BodyEditor = forwardRef<
           EditorView.lineWrapping,
           EditorView.cursorScrollMargin.of(CLEAR),
           followInPage,
-          markdown(),
+          // tables, tasks and «~~» are known to the parser, as they are to the page
+          markdown({ base: markdownLanguage }),
           syntaxHighlighting(markdownStyle),
           p.live ? livePreview : [],
           hint.of(ph(p.placeholder)),

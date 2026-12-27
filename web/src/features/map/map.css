@@ -118,7 +118,6 @@
   line-clamp: 3;
   overflow: hidden;
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
 }
 .mapcard__meta {
   font-size: var(--t-meta);
