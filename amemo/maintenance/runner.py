@@ -271,6 +271,27 @@ def _one(conn, *, role: Role, prompt: str, interval_end, flags, spawn, executors
     return out
 
 
+def _nothing_new(conn, *, role: Role, interval_start, interval_end, flags, store) -> dict:
+    """An empty window costs no start of a model: the run is recorded as read to its end, so the checkpoint moves."""
+    run = runs.start(conn, role=role.role, client=role.client, requested=role.model, interval_start=interval_start,
+                     interval_end=interval_end, flags=[*flags, "empty"], writer_role="catalyst")
+    try:
+        with runs.run_operation(conn, run):
+            conn.execute("UPDATE maintenance_run SET scan_complete_at = now() WHERE id = %s", (run,))
+            state, reason = runs.finish(conn, run, state="done")
+    except (api.Forbidden, api.Conflict):
+        runs.finish(conn, run, state="failed", reason="policy_changed")
+        raise
+    _seal(conn, store, run)
+    return _outcome(conn, run, state, reason)
+
+
+def _outcome(conn, run, state, reason) -> dict:
+    row = runs.get(conn, run)
+    return {"run": str(run), "state": state, "reason": reason, "model_source": row["model_source"],
+            "observed_model": row["observed_model"]}
+
+
 def _handled(conn, run, role: str) -> int:
     """How many records the run went through, or how many proposals it judged."""
     if role != "reviewer":
@@ -365,9 +386,7 @@ def _carry_out(conn, run, *, role: Role, prompt: str, flags, spawn, executors, s
             verify.seal(conn, run)                  # вердикты — только после конца запуска; не done — всё void
         else:
             _seal(conn, store, run)
-    row = runs.get(conn, run)
-    return {"run": str(run), "state": state, "reason": reason, "model_source": row["model_source"],
-            "observed_model": row["observed_model"]}
+    return _outcome(conn, run, state, reason)
 
 
 def _duplicates(conn) -> dict:
@@ -544,12 +563,18 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
             else:
                 _seal(conn, store, run_id)
         since = st["checkpoint"].isoformat() if st["checkpoint"] else "the beginning (backfill)"
-        out["linker"] = _one(
-            conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn, executors=executors, store=store, env=env,
-            amemo=list(amemo), prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each "
-                                      f"returned cursor, until it answers complete: true; it lists every atom changed "
-                                      f"since {since}, up to {end.isoformat()}. The pass counts only if you page "
-                                      f"through all of it. rules_version={RULES_VERSION}.")
+        read = linker.problem is not None or scan.waiting(conn, st["checkpoint"], end)
+        if not read:
+            out["linker"] = _nothing_new(conn, role=linker, interval_start=st["checkpoint"], interval_end=end,
+                                         flags=flags, store=store)
+        else:
+            out["linker"] = _one(
+                conn, role=linker, interval_start=st["checkpoint"], interval_end=end, flags=flags, spawn=spawn,
+                executors=executors, store=store, env=env, amemo=list(amemo),
+                prompt=f"Use the amemo-link skill. Call amemo_link_changes repeatedly, passing each returned cursor, "
+                       f"until it answers complete: true; it lists every atom changed since {since}, up to "
+                       f"{end.isoformat()}. The pass counts only if you page through all of it. "
+                       f"rules_version={RULES_VERSION}.")
         if out["linker"]["state"] != "done":
             out["result"] = out["linker"]["state"]
             out["reasons"].append(out["linker"]["reason"])
@@ -562,12 +587,14 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn,
                                                 executors=executors, env=env, amemo=list(amemo), holder=holder)
             return _finish(conn, out, started_at=end)
-        if strict and out["linker"]["model_source"] != "observed":
+        if strict and read and out["linker"]["model_source"] != "observed":
             out["reasons"].append("model_unattested")
         runs.renew(conn, holder=holder)
         if not pub["enabled"]:
             out["reviewer"] = {"state": "skipped", "reason": reviewer.problem or pub["reason"]}
             out["reasons"].append(pub["reason"])
+        elif not store.reviewable(conn):
+            out["reviewer"] = {"state": "skipped", "reason": "nothing_to_review"}
         else:
             out["reviewer"] = _one(
                 conn, role=reviewer, interval_end=None, flags=flags, spawn=spawn, executors=executors, store=store,
@@ -577,7 +604,7 @@ def _pass(conn, env, *, spawn, executors, store, amemo, semantic_ok, scheduled, 
                 out["reasons"].append(out["reviewer"]["reason"])
             elif strict and out["reviewer"]["model_source"] != "observed":
                 out["reasons"].append("model_unattested")
-        if out["reviewer"]["state"] != "done":
+        if out["reviewer"]["state"] != "done" and out["reviewer"]["reason"] != "nothing_to_review":
             with runs.publication(conn):
                 store.mark_waiting(conn, reason="reviewer_unavailable")
         out["verifier"] = _verify_stage(conn, st=st, linker=linker, flags=flags, spawn=spawn, executors=executors,

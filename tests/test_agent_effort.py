@@ -9,7 +9,7 @@ import pytest
 from amemo import db
 from amemo.agents import accounts, chat, providers
 from amemo.maintenance import executors, runner, runs
-from test_maintenance_runner import FakeExecutors, FakeStore, Spawner
+from test_maintenance_runner import FakeExecutors, FakeStore, Spawner, something_new
 
 OPENAI_KEY = "sk-proj-openai-key-5555"
 
@@ -101,8 +101,9 @@ def test_background_runs_pass_the_effort_of_each_role(kb):
     runs.set_executor(kb, "linker", "claude-code:claude-opus-5-5", "high")
     runs.set_executor(kb, "reviewer", "codex:gpt-6.2-sol", "low")
     spawn = Spawner(kb)
-    runner.run_once(kb, {"PATH": "/usr/bin"}, spawn=spawn, store=FakeStore(), executors=EffortExecutors(),
-                    amemo=["amemo"])
+    with something_new():
+        runner.run_once(kb, {"PATH": "/usr/bin"}, spawn=spawn, store=FakeStore(), executors=EffortExecutors(),
+                        amemo=["amemo"])
     linker, reviewer = spawn.seen
     assert linker["argv"][linker["argv"].index("--effort") + 1] == "high"
     assert 'model_reasoning_effort="low"' in reviewer["argv"]

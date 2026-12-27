@@ -1,4 +1,5 @@
 """One background pass with an injected spawn, executors and link store: lease, pause, checkpoint, roles, sealing."""
+import contextlib
 import hashlib
 import json
 from datetime import datetime, timedelta, timezone
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from amemo import db
-from amemo.maintenance import runner, runs
+from amemo.maintenance import runner, runs, scan
 from amemo.maintenance.attest import ModelEvidence
 
 
@@ -56,6 +57,9 @@ class FakeStore:
         self.calls.append(("reconcile",))
         return {}
 
+    def reviewable(self, conn):
+        return True
+
     def mark_waiting(self, conn, *, reason):
         self.calls.append(("mark_waiting", reason))
         return 0
@@ -77,7 +81,6 @@ class Spawner:
         p = runs.principal(self.kb, secret)
         self.seen.append({"role": role, "argv": argv, "principal": p, "env": env, "secret": secret})
         if role == "linker" and p is not None and self.scan_window:     # what amemo_link_changes does for an agent
-            from amemo.maintenance import scan
             cursor = None
             while True:
                 page = scan.changed(self.kb, p, cursor=cursor, limit=200)
@@ -89,12 +92,21 @@ class Spawner:
         return SimpleNamespace(state=state, reason=reason, stdout=out, detail=None)
 
 
-def go(kb, env=None, **kw):
+@contextlib.contextmanager
+def something_new():
+    """A window with something to read: most tests write no records at all, or write them a moment ago."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(scan, "waiting", lambda *_: True)
+        yield
+
+
+def go(kb, env=None, *, window=something_new, **kw):
     spawn = kw.pop("spawn", None) or Spawner(kb)
     store = kw.pop("store", None) or FakeStore()
     ex = kw.pop("executors", None) or FakeExecutors()
     env = {"PATH": "/usr/bin", **(env or {})}
-    out = runner.run_once(kb, env, spawn=spawn, store=store, executors=ex, amemo=["amemo"], **kw)
+    with window():
+        out = runner.run_once(kb, env, spawn=spawn, store=store, executors=ex, amemo=["amemo"], **kw)
     return out, spawn, store
 
 
@@ -206,6 +218,37 @@ def test_next_pass_finishes_a_review_after_runner_stopped_between_finish_and_sea
     go(kb, SAME_CLI, store=enrichment.STORE)
     assert kb.execute("SELECT state FROM link_proposal WHERE id = %s", (pid,)).fetchone() == ("published",)
     assert kb.execute("SELECT count(*) FROM link WHERE retired_at IS NULL").fetchone() == (1,)
+
+
+def test_models_start_only_for_something_to_read_or_to_judge(kb, strict):
+    from amemo import enrichment, link_review
+    from test_link_review import end, note
+
+    def real():
+        out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE, window=contextlib.nullcontext)
+        assert out["result"] == "done"
+        return out, [c["role"] for c in spawn.seen]
+
+    q = note(kb, "question", "When did it arrive?", kind="question")
+    a = note(kb, "answer", "It arrived at noon.")
+    out, started = real()                                              # the notes are younger than the window's end
+    assert started == [] and out["reasons"] == [] and out["reviewer"]["reason"] == "nothing_to_review"
+    checkpoint = runs.state(kb)["checkpoint"]
+    assert checkpoint is not None
+    assert [(r["state"], "empty" in r["flags"]) for r in runs.recent(kb)] == [("done", True)]
+    assert kb.execute("SELECT count(*) FROM model_run").fetchone() == (0,)
+
+    run = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+    link_review.propose(kb, principal=runs.principal(kb, runs.issue_credential(kb, run)), rel="answers",
+                        src=end(kb, a, "at noon"), dst=end(kb, q, "When"), reason="gives the arrival time",
+                        rules_version="linking/1")
+    runs.finish(kb, run, state="done")
+    out, started = real()
+    assert started == ["reviewer"] and "backfill" not in out["flags"]
+
+    now = datetime.now(timezone.utc)
+    assert scan.waiting(kb, None, now + timedelta(minutes=1)) and scan.waiting(kb, checkpoint, now)
+    assert not scan.waiting(kb, now + timedelta(minutes=1), now + timedelta(minutes=2))
 
 
 def test_isolated_children_receive_their_packaged_skill(kb):

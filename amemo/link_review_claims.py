@@ -127,6 +127,20 @@ def claim(conn, *, principal, limit: int = 1) -> list[dict]:
     return out
 
 
+def waiting(conn) -> bool:
+    """Is there a pending proposal that a new reviewer run could claim now?"""
+    run = lr._Run(uuid.UUID(int=0), "reviewer", None, "unknown")
+    after = run.run_id
+    with conn.cursor(row_factory=dict_row) as cur:
+        while rows := cur.execute(_CANDIDATES.format(visible=lr.visible_proposal()),
+                                  {"after": after, "run": run.run_id, "model": run.model,
+                                   "inactive": list(lr.INACTIVE), "batch": MAX_LIMIT}).fetchall():
+            if any(_item(conn, run, p) is not None for p in rows):
+                return True
+            after = rows[-1]["id"]
+    return False
+
+
 # --- release ---------------------------------------------------------------------------------------------------
 
 def _lock(conn, pid: uuid.UUID) -> dict:
