@@ -62,6 +62,8 @@ type Own = {
   card: { name: string | null; about: string | null; at: string | null; gone: boolean } | null;
   crystals: { remote: string; crystal: string; want: boolean; result: string | null }[];
   name_changed: boolean;
+  /** the removal is signed already: «Убрать» needs no password */
+  revocable?: boolean;
   /** the secret is locked: «Показать» without a password answers 409 key_needed */
   locked?: boolean;
   /** «Убрать» came with the password: the revocation is signed and reaches the others */
@@ -177,6 +179,7 @@ export const peopleHandlers = [
       );
     o.id = "jv5yl7W5ArXzS7iJxD_Ki5yBmxfvkNLuY4VYsRPR9C0";
     o.card = { name: db.person.name, about: o.draft.about ?? null, at: "2026-12-24", gone: false };
+    o.revocable = true;
     for (const c of o.crystals) c.want = (o.draft.where ?? []).includes(c.remote);
     return HttpResponse.json(ownView());
   }),

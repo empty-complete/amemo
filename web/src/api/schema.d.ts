@@ -2262,7 +2262,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server */
+        /** «Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body, else the one signed at «Show» is taken (OwnCard: revocable); without it a threshold stays here and the servers drop the card by the token. A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server */
         post: operations["removeOwnCard"];
         delete?: never;
         options?: never;
@@ -9298,6 +9298,8 @@ export interface components {
             proven?: string[];
             /** @description Cards that name the own id as former: «Claim to be you: 2» */
             claims?: number;
+            /** @description The revocation of this card is signed already (at «Show», kept on this computer only): «Remove» reaches everybody without a password */
+            revocable?: boolean;
         };
         PeopleSettings: {
             pass?: boolean;

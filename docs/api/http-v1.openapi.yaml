@@ -2131,7 +2131,7 @@ paths:
     post:
       tags: [session]
       operationId: removeOwnCard
-      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body (else a threshold stays here and the servers drop it by the token). A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server"
+      summary: "«Remove» the own card without a password: the name and «About» go back to the draft, a revocation is signed when the secret is open or opened by the body, else the one signed at «Show» is taken (OwnCard: revocable); without it a threshold stays here and the servers drop the card by the token. A server that kept the card (result held) gets the removal again; one of a crystal kept in brief that did not answer — with the same request again. Only the person of the app; off on a team server"
       requestBody:
         required: false
         content: { application/json: { schema: { type: object, properties: { opener: { $ref: "#/components/schemas/KeyOpener" } } } } }
@@ -9683,6 +9683,7 @@ components:
           items: { type: object, required: [id, name], properties: { id: { type: string }, name: { type: [string, "null"] } } }
         proven: { type: array, items: { type: string }, description: "Former ids of the own card proven by their key: both cards name each other" }
         claims: { type: integer, description: "Cards that name the own id as former: «Claim to be you: 2»" }
+        revocable: { type: boolean, description: "The revocation of this card is signed already (at «Show», kept on this computer only): «Remove» reaches everybody without a password" }
 
     PeopleSettings:
       type: object

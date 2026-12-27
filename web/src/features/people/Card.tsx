@@ -1,6 +1,6 @@
 // Профиль, строка «Визитка» (net-12): «не показана» · «Показать»; показана — кристаллы с состояниями · «Изменить» ·
-// «Убрать»; имя в Профиле и в визитке разное — «Имя изменилось» · «Обновить». «Убрать» спрашивает одну строку; ключ
-// заперт — поле пароля можно оставить пустым: визитку уберёт сервер; с паролем отзыв подписан и доходит до других.
+// «Убрать»; имя в Профиле и в визитке разное — «Имя изменилось» · «Обновить». «Убрать» спрашивает одну строку: отзыв
+// подписан вместе с визиткой. Подписанного нет, а ключ заперт — поле пароля; пустое — визитку уберёт только сервер.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useState } from "react";
@@ -95,8 +95,9 @@ export default function Card({ name }: { name: string }) {
   // repairs-net-4: a server kept the card (another member of it presented the id first): only a revocation signed
   // with the password removes it
   const held = own.data.crystals.some((c) => c.result === "held");
-  // a key saved with a password signs nothing by itself: the password is offered, and may stay empty
-  const locked = me.data?.key?.state === "locked";
+  // a key saved with a password signs nothing by itself. The removal is signed when the card is shown; a card shown
+  // by an older amemo or on another computer has none here: the password is offered, and may stay empty
+  const unsigned = me.data?.key?.state === "locked" && !own.data.revocable;
   const left = leaving(own.data);
   const remove = async () => {
     setBusy(true);
@@ -249,7 +250,7 @@ export default function Card({ name }: { name: string }) {
           <Dialog className="modal__in">
             <Heading slot="title">{t("people.card.remove_title")}</Heading>
             <p>{t("people.card.remove_line")}</p>
-            {(held || locked) && (
+            {(held || unsigned) && (
               <label className="people__label">
                 <span>{t(held ? "people.card.password" : "people.card.password_others")}</span>
                 <input

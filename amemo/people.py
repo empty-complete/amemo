@@ -1025,7 +1025,45 @@ def mine(conn: psycopg.Connection, uid: str, name: str | None) -> dict:
                           (kid, kid)).fetchone()[0] if kid else 0
     return {"id": kid, "draft": draft or {}, "card": card, "crystals": _clouds(conn),
             "name_changed": bool(card and not card["gone"] and name and card["name"] != name.strip()),
-            "before": before, "proven": proven, "claims": claims}
+            "before": before, "proven": proven, "claims": claims, "revocable": _revocable(conn, kid)}
+
+
+def _gone_ready(conn, pair, kid: str, n: int) -> None:
+    """Отзыв, подписанный вместе с визиткой, пока секрет открыт: «Убрать» дойдёт до всех и без пароля. Лежит только
+    здесь, пока не нужен; номер — следующий за визиткой, новая версия берёт его себе и оставляет новый отзыв. После
+    сотой версии за день номера нет: отзыва не остаётся, пароль спросит окно."""
+    if n % 100 >= 99:
+        conn.execute("DELETE FROM meta WHERE key = 'people_gone'")
+        return
+    envelope = sign_own(pair, kid, n=n + 1, today=card_day(n), gone=True)
+    conn.execute("INSERT INTO meta (key, value) VALUES ('people_gone', %s) ON CONFLICT (key) DO UPDATE "
+                 "SET value = EXCLUDED.value", (Jsonb({"id": kid, "n": n + 1, **envelope}),))
+
+
+def _kept_gone(conn, kid: str | None) -> dict:
+    """{id, n, signed, sig} — подписанный вперёд отзыв этого id; нет — пусто."""
+    held = (conn.execute("SELECT value FROM meta WHERE key = 'people_gone'").fetchone() or (None,))[0] or {}
+    return held if kid is not None and held.get("id") == kid else {}
+
+
+def _revocable(conn, kid: str | None) -> bool:
+    """Отзыв уже стоит здесь или подписан вперёд для этой версии (_gone_ready): пароль для «Убрать» не нужен."""
+    card = conn.execute("SELECT n, gone FROM people_card WHERE id = %s AND signed IS NOT NULL AND now_id IS NULL",
+                        (kid,)).fetchone()
+    return card is not None and (card[1] or _kept_gone(conn, kid).get("n", 0) > card[0])
+
+
+def _signed_before(conn, kid: str, today: date) -> tuple[dict, bytes, dict] | None:
+    """Подписанный вперёд отзыв, если он для этой визитки: (оболочка, открытый ключ, поля) для keep_card. Визитку
+    позже изменил другой компьютер — номер отзыва уже занят, и он не годится."""
+    held = _kept_gone(conn, kid)
+    card = conn.execute("SELECT n, public FROM people_card WHERE id = %s AND signed IS NOT NULL AND NOT gone",
+                        (kid,)).fetchone()
+    if card is None or not held:
+        return None
+    envelope, public = {k: held[k] for k in ("signed", "sig")}, bytes(card[1])
+    verdict, fields = judge_card(envelope, public, today=today)
+    return (envelope, public, fields) if verdict == "fits" and fields["gone"] and fields["n"] > card[0] else None
 
 
 def not_before(conn: psycopg.Connection, uid: str, old) -> None:
@@ -1140,6 +1178,7 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
     with conn.transaction():
         if same is None:
             keep_card(conn, envelope, pair.public(), fields)
+            _gone_ready(conn, pair, kid, fields["n"])
         # снятая галочка: визитку убирает DELETE /people/cards/me при обмене. Ответа на последнюю версию могло ещё не
         # быть, а прежняя там лежит: убрать просят всегда, где её не было — ничего не изменится
         # (сервер без визиток об этом не спрашивают: строка не ждёт)
@@ -1188,9 +1227,11 @@ def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = No
     if card is None and before is not None and before[1] and not draft.get("about"):
         draft["about"] = before[1]
 
-    def lay(pair, **fields) -> None:
-        envelope = sign_own(pair, pair.id(), n=next_n(today, _former_n(conn, pair.id(), today)), today=today, **fields)
+    def lay(pair, **fields) -> int:
+        n = next_n(today, _former_n(conn, pair.id(), today))
+        envelope = sign_own(pair, pair.id(), n=n, today=today, **fields)
         keep_card(conn, envelope, pair.public(), judge_card(envelope, pair.public(), today=today)[1])
+        return n
 
     with conn.transaction():
         conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (me,))
@@ -1201,7 +1242,7 @@ def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = No
                 lay(former, now=kid)
                 conn.execute("UPDATE people_there SET result = NULL, n = NULL WHERE id = %s", (old,))
             if card is not None and set(ids := was(card[2])) != set(card[2] or []):
-                lay(own, name=card[0], about=card[1] or "", was=ids, denies=card[3])
+                _gone_ready(conn, own, kid, lay(own, name=card[0], about=card[1] or "", was=ids, denies=card[3]))
                 conn.execute("UPDATE people_there SET result = NULL, n = NULL WHERE id = %s AND want", (kid,))
     except CardError:
         return                            # сто версий за день: прежний ключ введён, завтра его можно ввести ещё раз
@@ -1209,14 +1250,17 @@ def found(conn: psycopg.Connection, uid, former, own, *, today: date | None = No
 
 def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, today: date | None = None,
                opener: dict | None = None) -> dict:
-    """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека, если секрет открыт
-    или введён (opener), иначе здесь остаётся порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки
-    сняты. repairs-net-4: a server that kept the card (`held`) gets the removal again, now with a revocation."""
+    """«Убрать» свою визитку, без пароля: имя и «О себе» — в черновик; отзыв ключом человека: подписанный сейчас, если
+    секрет открыт или введён (opener), иначе подписанный вместе с визиткой (_gone_ready). Нет и его — здесь остаётся
+    порог, а сервер убирает её токеном: DELETE /people/cards/me; галочки сняты. Повтор, пока сервер не ответил, шлёт
+    тот же отзыв. repairs-net-4: a server that kept the card (`held`) gets the removal again, now with a revocation."""
     from . import keyfile, keys
 
     today = today or _utc_today()
     kid = _own_id(conn)
-    row = conn.execute("SELECT n, about FROM people_card WHERE id = %s", (kid,)).fetchone() if kid else None
+    row = conn.execute("SELECT n, about, gone AND signed IS NOT NULL, EXISTS (SELECT 1 FROM people_there t "
+                       "WHERE t.id = c.id AND t.result = 'held') FROM people_card c WHERE id = %s",
+                       (kid,)).fetchone() if kid else None
     if row is None:
         return mine(conn, uid, name)
     with conn.transaction():
@@ -1225,10 +1269,15 @@ def remove_own(conn: psycopg.Connection, state, uid: str, name: str | None, *, t
         conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(
             {**draft, "about": row[1] or draft.get("about", ""), "where": []}), uid))
         person = (keyfile.read(state) or {}).get("person") or {}
-        if person.get("state") == "open" or opener is not None:
+        can_sign, revoked, held = person.get("state") == "open" or opener is not None, row[2], row[3]
+        if revoked and not (can_sign and held):
+            pass                                    # подписан и ещё едет: порог на его месте оставил бы копии у других
+        elif can_sign:
             pair = keys.derive(keyfile.opened(state, opener), "identity")
             envelope = sign_own(pair, kid, n=next_n(today, _former_n(conn, kid, today)), today=today, gone=True)
             keep_card(conn, envelope, pair.public(), judge_card(envelope, pair.public(), today=today)[1])
+        elif (ready := _signed_before(conn, kid, today)) is not None:
+            keep_card(conn, *ready)
         else:
             threshold(conn, kid, today=today)
         conn.execute("UPDATE people_there SET want = false, result = 'remove' WHERE id = %s "

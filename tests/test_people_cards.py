@@ -92,6 +92,73 @@ def test_only_a_card_with_a_text_grows_too_old(days, old):
     assert not people.aged(fields(now=OTHER.id()), today) and not people.aged(fields(gone=True), today)
 
 
+def _locked(kb, monkeypatch):
+    """Свой ключ заперт паролем: секрет открывает только opener. Кристалл отмечен, сервер ещё ничего не ответил."""
+    from amemo import ids, keyfile
+    from amemo.keyfile import KeyfileError
+    me, remote, secret = str(uuid.uuid4()), str(ids.uuid7()), bytes(range(16))
+
+    def opened(state, opener):
+        if opener is None:
+            raise KeyfileError("bad_request", "the password", 400)
+        return secret
+    monkeypatch.setattr(keyfile, "read", lambda state: {"person": {"state": "locked"}})
+    monkeypatch.setattr(keyfile, "opened", opened)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal_name) VALUES (%s, 'lab', 'https://lab.example.org', "
+               "'amt_x', 'Лаборатория')", (remote,))
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, NULL, %s, 'own', 'here')", (me, ID))
+
+    def show(about: str = "", day=TODAY):
+        people.save_draft(kb, me, {"about": about, "where": [remote]})
+        return people.show(kb, None, me, "Анна", {"password": "x"}, today=day)
+
+    def remove(day=TODAY):
+        return people.remove_own(kb, None, me, "Анна", today=day)
+    return show, remove
+
+
+def _here(kb) -> tuple:
+    """(номер, подписанный ли это отзыв) своей визитки."""
+    return kb.execute("SELECT n, gone AND signed IS NOT NULL FROM people_card WHERE id = %s", (ID,)).fetchone()
+
+
+def test_a_card_is_removed_everywhere_without_the_password_it_was_shown_with(kb, monkeypatch):
+    """Отзыв подписан вместе с визиткой: «Убрать» без пароля кладёт его и через 200 дней. Второе нажатие, пока сервер
+    не ответил, его не портит: обмен несёт подписанный отзыв. Показать снова — номер больше."""
+    from amemo import people_net
+    show, remove = _locked(kb, monkeypatch)
+    assert show("раз")["revocable"] is True
+    later = TODAY + timedelta(days=200)
+    for _ in range(2):
+        gone = remove(later)
+        assert _here(kb) == (N + 1, True) and gone["revocable"] is True
+        assert [(c["want"], c["result"]) for c in gone["crystals"]] == [(False, "remove")]
+    assert gone["draft"]["about"] == "раз"
+    server = _ClickedMeanwhile(kb, "SELECT 1")
+    remote = type("R", (), {"id": gone["crystals"][0]["remote"], "name": "lab"})()
+    assert people_net._send_own(kb, remote, server) == 1 and [m for m, _ in server.calls] == ["PUT"]
+    assert show("раз", later)["card"]["gone"] is False and _here(kb)[0] > N + 1
+
+
+@pytest.mark.parametrize("change", ["another computer", "a hundredth version", "another id"])
+def test_a_revocation_signed_for_another_card_is_not_used(kb, monkeypatch, change):
+    """Номер уже занят версией с другого компьютера, номеров за день больше нет, отзыв подписан прежним id: остаётся
+    порог, и визитку уберёт сервер по токену."""
+    show, remove = _locked(kb, monkeypatch)
+    if change == "a hundredth version":
+        env = card(n=N + 98)
+        people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=TODAY)[1])
+    show("раз")
+    if change == "another computer":
+        env = card(n=N + 1, about="с другого компьютера")
+        people.keep_card(kb, env, PAIR.public(), people.judge_card(env, PAIR.public(), today=TODAY)[1])
+    if change == "another id":
+        kb.execute("UPDATE meta SET value = jsonb_set(value, '{id}', to_jsonb(%s::text)) WHERE key = 'people_gone'",
+                   (OTHER.id(),))
+    assert remove()["revocable"] is False
+    assert _here(kb)[1] is False and kb.execute("SELECT signed FROM people_card").fetchone() == (None,)
+
+
 def test_the_larger_n_wins_and_a_threshold_holds_older_versions(kb):
     first, second = card(), card(about="новое", n=N + 1)
     for env in (second, first):                            # order of arrival does not matter

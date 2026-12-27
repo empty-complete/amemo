@@ -185,6 +185,24 @@ test("a key saved with a password: «Убрать» offers it for the others too
   expect(peopleMock.own.signed).toBe(false);
 });
 
+test("the removal is signed with the card: «Убрать» asks no password of a locked key", async () => {
+  const user = userEvent.setup();
+  Object.assign(db.key, { state: "locked", id: SAMPLE_IDS.made, saved: "2026-12-24T05:02:11Z" });
+  Object.assign(peopleMock.own, {
+    id: SAMPLE_IDS.made,
+    card: { name: "Анна", about: null, at: "2026-12-24", gone: false },
+    revocable: true,
+  });
+  for (const c of peopleMock.own.crystals.slice(0, 1)) c.want = true;
+  const { client } = await renderWithApp(<Card name="Анна" />);
+  await user.click(await screen.findByRole("button", { name: w.remove }));
+  const ask = await screen.findByRole("dialog", { name: w.remove_title });
+  await waitFor(() => expect(client.getQueryData(["identity"])).toMatchObject({ key: { state: "locked" } }));
+  expect(within(ask).queryByLabelText(w.password_others)).toBeNull();
+  await user.click(within(ask).getByRole("button", { name: w.remove }));
+  await waitFor(() => expect(screen.getByText(w.not_shown)).toBeInTheDocument());
+});
+
 test("a server kept the card: «Убрать» asks for the password and sends the revocation", async () => {
   const user = userEvent.setup();
   Object.assign(peopleMock.own, {

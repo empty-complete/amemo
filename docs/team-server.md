@@ -310,9 +310,10 @@ A member may write a business card (Profile → «Визитка»): the name of
 the member's own key. It reaches a server only after «Показать» for that crystal; the server keeps it only for an id it
 knows for that member (`GET`/`PUT /api/v1/people/cards`, feature `people`), and every member's amemo checks the
 signature and keeps the card, so it stays when the server is gone; a changed or foreign card is not kept. «Убрать»
-lays a revocation. When the key is saved with a password, the window offers a field for it: with the password the
-revocation is signed and reaches the others, without it the servers drop the card by the token and copies others hold
-may stay. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
+lays a revocation, which reaches the others too. It is signed together with the card, at «Показать», and until then lies
+only in the member's own base, so no password is asked. A card shown by 0.1.0a19 or changed on another computer has none
+there: when the key is saved with a password, the window offers a field for it; without it the servers drop the card by
+the token and copies others hold may stay. An administrator removes a card from the server and closes its id («Убрать с сервера» on the person's page,
 `DELETE /api/v1/team/people/{id}`) and opens it again («Вернуть на сервер» in the same place, `PUT`; access log
 `people_close`, `people_open`); the card itself returns when the member shows it again. The closed ids stand in
 `GET /api/v1/team/people` (`closed`). Two members with one id show the administrator «Тот же id: Анна (2)» on the
