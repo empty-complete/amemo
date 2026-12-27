@@ -140,22 +140,27 @@ async def file_item(request: Request) -> Response:
 async def conversation(request: Request) -> JSONResponse:
     owner = _owner(request)
     slot, login = request.path_params["slot"], _login(request)
+    root = request.app.state.catalyst_registry.chat_files
     if slot not in chat.SLOTS:
         raise problems.Problem(404, "not_found", "unknown agent slot")
     if request.method == "POST":
         body = await _body(request)
         required = {"profile", "client_key", "message"}
-        if not required <= body.keys() or body.keys() - required - {"task", "thread"}:
+        if "files" in body:
+            session.person_only(request, "chat attachments")
+        if (not required <= body.keys() or body.keys() - required - {"task", "thread", "files"}
+                or not isinstance(body.get("files", []), list)):
             raise problems.Problem(400, "bad_request", "expected profile, client_key and message")
         activity = _activity(request)
         return await _scoped(request, lambda c: chat.respond(
             c, login=login, owner=owner, slot=slot, profile=body["profile"], key=body["client_key"],
             question=body["message"], task=body.get("task", "ask"), activity=activity, env=os.environ,
             search_provider=lambda: provider(request), store=request.app.state.store,
-            docs=request.app.state.settings.docs, thread=body.get("thread")))
+            docs=request.app.state.settings.docs, thread=body.get("thread"), files=body.get("files"), root=root))
     thread, activity = request.query_params.get("thread") or None, _activity(request)
     return await _scoped(request, lambda c: chat.history(c, login, slot, request.query_params.get("profile"),
-                                                          os.environ, thread=thread, owner=owner, activity=activity))
+                                                          os.environ, thread=thread, owner=owner,
+                                                          activity=activity, root=root))
 
 
 async def stop(request: Request) -> JSONResponse:
@@ -181,7 +186,8 @@ async def thread_list(request: Request) -> JSONResponse:
     """Чаты этого человека с Каталистом, свежие первыми (только локальная база)."""
     _owner(request)
     slot, login = _slot(request), _login(request)
-    return await _scoped(request, lambda c: chat.threads(c, login, slot))
+    root = request.app.state.catalyst_registry.chat_files
+    return await _scoped(request, lambda c: chat.threads(c, login, slot, root=root))
 
 
 async def thread_item(request: Request) -> JSONResponse:
@@ -190,7 +196,8 @@ async def thread_item(request: Request) -> JSONResponse:
     slot, login, thread = _slot(request), _login(request), str(request.path_params["thread_id"])
     if request.method == "DELETE":
         activity = _activity(request)
-        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity))
+        root = request.app.state.catalyst_registry.chat_files
+        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity, root=root))
     else:
         body = await _body(request)
         if set(body) != {"title"}:

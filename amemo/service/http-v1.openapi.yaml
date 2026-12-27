@@ -4976,6 +4976,7 @@ paths:
                 client_key: { type: string, format: uuid }
                 task: { type: string, enum: [ask, statistics, organize, duplicates], default: ask, description: "duplicates — list the duplicate pairs (also chosen for an ask like «найди дубликаты»)" }
                 message: { type: string, minLength: 1, maxLength: 4000 }
+                files: { type: array, maxItems: 5, uniqueItems: true, items: { type: string, format: uuid }, description: "Own uploads for an ordinary question. A repeated client key must name the same files in order. Pictures expire with the answer, including failures." }
                 thread: { type: string, format: uuid, description: "The open chat; omitted — start a new chat" }
       responses:
         "200": { description: Exchange, content: { application/json: { schema: { $ref: "#/components/schemas/ChatTurn" } } } }
@@ -12779,6 +12780,7 @@ components:
       type: object
       required: [id, created_at, question, answer, sources, task, thread, followups]
       properties:
+        files: { type: array, items: { $ref: "#/components/schemas/ChatAttachment" } }
         id: { type: string, format: uuid }
         task: { type: string, enum: [ask, statistics, organize, duplicates] }
         thread: { type: string, format: uuid, description: "The chat of this exchange" }
@@ -12862,6 +12864,7 @@ components:
       type: object
       required: [id, thread, question, task, created_at, state, stage, reason]
       properties:
+        files: { type: array, items: { $ref: "#/components/schemas/ChatAttachment" } }
         id: { type: string, format: uuid, description: "The client_key it was sent with" }
         thread: { type: string, format: uuid }
         question: { type: string }

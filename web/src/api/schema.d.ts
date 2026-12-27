@@ -13141,6 +13141,7 @@ export interface components {
             kind: string;
         };
         ChatTurn: {
+            files?: components["schemas"]["ChatAttachment"][];
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -13233,6 +13234,7 @@ export interface components {
             unanswered?: components["schemas"]["ChatQuestion"][];
         };
         ChatQuestion: {
+            files?: components["schemas"]["ChatAttachment"][];
             /**
              * Format: uuid
              * @description The client_key it was sent with
@@ -24037,6 +24039,8 @@ export interface operations {
                      */
                     task?: "ask" | "statistics" | "organize" | "duplicates";
                     message: string;
+                    /** @description Own uploads for an ordinary question. A repeated client key must name the same files in order. Pictures expire with the answer, including failures. */
+                    files?: string[];
                     /**
                      * Format: uuid
                      * @description The open chat; omitted — start a new chat

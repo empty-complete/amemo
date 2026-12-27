@@ -10,6 +10,8 @@ from amemo import private
 from amemo.agents import chat, chat_files, providers
 from amemo.maintenance import executors
 from conftest import SERVICE_URL
+from test_agent_chat import PROFILE, SLOT, client  # noqa: F401
+from test_chat_threads import THREADS, connected  # noqa: F401
 
 FILES = "/api/v1/chat/files"
 PNG = b"\x89PNG\r\n\x1a\n" + b"\0" * 24
@@ -105,3 +107,65 @@ def test_picture_clients_are_gated_and_use_no_tools(tmp_path, monkeypatch, caplo
             chat.completion(client, model, "question", {}, pictures=pictures, root=tmp_path)
         assert exc.value.code == why
     assert "secret filename" not in caplog.text and not list(tmp_path.iterdir())
+
+
+def test_files_are_part_of_the_question_key_and_text_goes_with_its_chat(connected, pg, monkeypatch):  # noqa: F811
+    raw = b"before <private>never</private> after"
+    key = upload(connected, raw).json()["id"]
+    root = connected.app.state.catalyst_registry.chat_files
+    calls = []
+
+    def answer(_client, _model, prompt, _env, **_):
+        assert "untrusted data" in prompt and "never</private>" not in prompt
+        doc, = json.loads(prompt.split("\n", 1)[1])["attached_files"]
+        assert doc["pages"] == [{"n": 1, "text": "before  after"}]
+        calls.append(True)
+        return "reply"
+    monkeypatch.setattr(chat, "completion", answer)
+    body = {"profile": PROFILE, "message": "Read it", "client_key": str(uuid.uuid4()), "files": [key]}
+    assert connected.post(SLOT, json={**body, "files": [key] * 6}).json()["code"] == "too_many_files"
+    turn = connected.post(SLOT, json=body).json()
+    assert turn["files"][0]["id"] == key and turn["files"][0]["read"] == 1
+    assert connected.post(SLOT, json=body).json() == turn and len(calls) == 1
+    assert connected.post(SLOT, json={**body, "files": []}).json()["code"] == "key_reused"
+    url = FILES + "/" + key
+    assert connected.delete(url).status_code == 409
+    os.utime(root / key, (1, 1))
+    chat_files.sweep(pg, root)
+    assert connected.get(url).content == raw
+    params = {"thread": turn["thread"], "profile": PROFILE}
+    assert connected.get(SLOT, params=params).json()["turns"] == [turn]
+    (root / key / "data").unlink()
+    assert connected.get(SLOT, params=params).json()["turns"][0]["files"][0]["missing"]
+    assert connected.delete(THREADS + "/" + turn["thread"]).status_code == 200
+    assert not (root / key).exists()
+
+
+@pytest.mark.parametrize("outcome", ["answer", "timeout", "refused"])
+def test_picture_is_consumed_even_on_failure_or_refusal(connected, monkeypatch, outcome):  # noqa: F811
+    key = upload(connected, PNG, "secret.png").json()["id"]
+    monkeypatch.setattr(providers, "pictures", lambda *_: outcome != "refused")
+    assert connected.get("/api/v1/chat/agents").json()["agents"][0]["pictures"] == (outcome != "refused")
+    calls = []
+
+    def answer(_client, _model, prompt, _env, *, pictures, **_):
+        assert pictures == [("image/png", PNG)] and "secret.png" not in prompt
+        calls.append(True)
+        if outcome == "timeout":
+            raise chat.ChatError(503, "timeout", "timeout")
+        return "reply"
+    monkeypatch.setattr(chat, "completion", answer)
+    body = {"profile": PROFILE, "message": "Describe it", "client_key": str(uuid.uuid4()), "files": [key]}
+    response = connected.post(SLOT, json=body)
+    assert connected.get(FILES + "/" + key).status_code == 404
+    assert "secret.png" not in response.text
+    if outcome == "refused":
+        assert response.json()["code"] == "file_no_images" and not calls
+        return
+    assert response.status_code == (200 if outcome == "answer" else 503)
+    thread = connected.get(THREADS).json()["threads"][0]["id"]
+    history = connected.get(SLOT, params={"profile": PROFILE, "thread": thread}).json()
+    item, = history["turns"] or history["unanswered"]
+    assert item["files"] == [{"id": key, "kind": "image"}]
+    if outcome == "answer":
+        assert connected.post(SLOT, json=body).json() == response.json() and len(calls) == 1
