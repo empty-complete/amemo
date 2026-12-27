@@ -239,7 +239,7 @@ export function DictationButton({
   }
   const label = t(`speech.${phase === "failed" ? "idle" : phase}`);
   return (
-    <span className="dictation">
+    <span className="dictation" data-busy={!resting || undefined}>
       <span className="dictation__micwrap">
         <button
           type="button"

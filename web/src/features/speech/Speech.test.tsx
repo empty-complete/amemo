@@ -164,6 +164,8 @@ it("keeps the sound of a failed recognition and sends the same one again", async
   await dictate();
   const line = await screen.findByText("Not recognised");
   expect(line).toHaveAttribute("title", en.speech.errors.speech_busy);
+  // the mark takes the save button away on a phone (capture.css): only while the dictation is under way
+  expect(line.closest(".dictation")).not.toHaveAttribute("data-busy");
   expect(screen.getByRole("button", { name: "Dictate a thought" })).toBeDisabled();
   // the field is free while the sound waits
   expect(busy.mock.calls).toEqual([[true], [false]]);
@@ -198,7 +200,8 @@ it("recognises what was said before the recording broke", async () => {
   const onTranscript = vi.fn();
   await renderWithApp(<DictationButton onTranscript={onTranscript} />);
   await userEvent.click(screen.getByRole("button", { name: "Dictate a thought" }));
-  await screen.findByRole("button", { name: "Finish dictation" });
+  const mic = await screen.findByRole("button", { name: "Finish dictation" });
+  expect(mic.closest(".dictation")).toHaveAttribute("data-busy");
   await act(async () => {
     made?.onerror?.();
     made?.stop();

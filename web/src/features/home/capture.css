@@ -98,10 +98,14 @@
   background: var(--press);
   color: var(--press-ink);
 }
-/* On phones, give recording status and Cancel the room normally used by the save controls. */
+/* On phones, give recording status and Cancel the room normally used by the save controls. A sound that was not
+ * recognised waits for the person: the text is free meanwhile, and its save button stands on a line below. */
 @media (max-width: 30rem) {
-  .thought-composer .quick__foot:has(.dictation__cancel) > :is(.crystal-target, .thought-submit) {
+  .thought-composer .quick__foot:has(.dictation[data-busy]) > :is(.crystal-target, .thought-submit) {
     display: none;
+  }
+  .thought-composer .quick__foot:has(.dictation__cancel) {
+    flex-wrap: wrap;
   }
 }
 .capture-receipt {
