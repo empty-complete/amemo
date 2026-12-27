@@ -264,27 +264,32 @@ def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
 # --- страницы входа ---
 
 TEXT = {
-    "ru": {"title": "Вход в amemo", "waiting": "Подтвердите вход в приложении amemo на своём компьютере.",
-           "client": "Программа", "code": "Код из приложения amemo", "enter": "Войти",
-           "code_prompt": "Введите код, который показало приложение amemo на вашем компьютере.",
-           "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
-           "window": "Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
-           "refused": "Вход не начат. Откройте amemo на компьютере, нажмите «Подключить чат» и начните вход снова.",
+    "ru": {"title": "Вход в amemo", "client": "Программа",
+           "steps": ("Откройте amemo на компьютере: «Настройки → Подключения».",
+                     "Выберите «Читать и писать» или «Только читать».",
+                     "Введите здесь код, который покажет amemo."),
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
-           "done": "Вход завершён. Эту страницу можно закрыть.", "expired": "Время вышло. Начните вход снова.",
-           "unknown": "Запрос входа не найден. Начните вход снова.", "error": "Вход невозможен.",
+           "code_prompt": "Введите код, который показывает amemo на вашем компьютере.",
+           "code": "Код из amemo", "enter": "Войти", "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
+           "refused": "Вход не начат. Откройте amemo на компьютере: «Настройки → Подключения». Нажмите "
+                      "«Подключить чат» и начните вход снова.",
+           "done": "Вход завершён. Эту страницу можно закрыть.",
+           "expired": "Время вышло. Начните вход в чате снова.",
+           "unknown": "Запрос входа не найден. Начните вход в чате снова.", "error": "Вход невозможен.",
            "repeated": "Параметр запроса повторяется."},
-    "en": {"title": "Sign in to amemo", "waiting": "Approve the sign-in in the amemo app on your computer.",
-           "client": "Program", "code": "Code from the amemo app", "enter": "Sign in",
-           "code_prompt": "Type the code the amemo app on your computer shows.",
-           "code_wrong": "The code is wrong. Tries left: {left}.",
-           "window": "Open amemo on your computer, press «Connect a chat» and start the sign-in again.",
-           "refused": "The sign-in did not start. Open amemo on your computer, press «Connect a chat» and start the "
-                      "sign-in again.",
+    "en": {"title": "Sign in to amemo", "client": "Program",
+           "steps": ("Open amemo on your computer: “Settings → Connections”.",
+                     "Choose “Read and write” or “Read only”.",
+                     "Type here the code that amemo shows."),
            "keep": "Keep this page open. It updates itself.",
-           "done": "Sign-in is complete. You can close this page.", "expired": "Time is up. Start the sign-in again.",
-           "unknown": "The sign-in request is not found. Start again.", "error": "Sign-in is not possible.",
-           "repeated": "A request parameter is repeated."},
+           "code_prompt": "Type the code that amemo shows on your computer.",
+           "code": "Code from amemo", "enter": "Sign in", "code_wrong": "The code is wrong. Tries left: {left}.",
+           "refused": "The sign-in did not start. Open amemo on your computer: “Settings → Connections”. Press "
+                      "“Connect a chat” and start the sign-in again.",
+           "done": "Sign-in is complete. You can close this page.",
+           "expired": "Time is up. Start the sign-in in the chat again.",
+           "unknown": "The sign-in request is not found. Start the sign-in in the chat again.",
+           "error": "Sign-in is not possible.", "repeated": "A request parameter is repeated."},
 }
 
 
@@ -299,7 +304,9 @@ def _page(language: str, kind: str, *, client: str | None = None, handle: str | 
     e = html.escape
     body = [f"<h1>{e(t['title'])}</h1>"]
     if kind == "waiting":
-        body += [f"<p>{e(t['waiting'])}</p>", f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd></dl>",
+        # что нажать сейчас и куда пойдёт код: человек видит дорогу целиком, прежде чем уйти с этой страницы
+        body += [f"<dl><dt>{e(t['client'])}</dt><dd>{e(client or '')}</dd></dl>",
+                 f"<ol>{''.join(f'<li>{e(step)}</li>' for step in t['steps'])}</ol>",
                  f"<p class=muted>{e(t['keep'])}</p>"]
     elif kind == "code":
         body += [f"<p>{e(t['code_prompt'])}</p>"]
@@ -320,6 +327,7 @@ def _page(language: str, kind: str, *, client: str | None = None, handle: str | 
             "body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}"
             "main{max-width:28rem;margin:10vh auto;padding:24px 16px;background:var(--card);border-radius:16px}"
             "h1{font-size:1.25rem;margin:0 0 12px}dt{color:var(--muted);font-size:.875rem}dd{margin:0 0 12px}"
+            "ol{margin:0 0 12px;padding-left:1.25rem}li{margin:0 0 4px}"
             ".code{font:600 1.5rem/1.2 ui-monospace,monospace;letter-spacing:.1em}.muted{color:var(--muted)}"
             "form{display:flex;flex-direction:column;gap:12px}input.code{width:10ch;padding:8px}"
             "button{padding:10px;border-radius:10px;border:0;background:var(--fg);color:var(--bg);font:inherit}"

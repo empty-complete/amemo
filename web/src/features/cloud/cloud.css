@@ -100,6 +100,7 @@
 }
 .cloud-item__code {
   font-family: ui-monospace, monospace;
+  font-size: var(--t-section);
   letter-spacing: 0.08em;
 }
 .cloud-item__acts {
@@ -108,6 +109,33 @@
   align-items: center;
   gap: var(--s-xs);
   margin-left: auto;
+}
+/* «Чат просит доступ»: the first block of «Подключения»; out of the flow while nothing waits, so it adds no gap */
+.cloud-asks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+  padding: var(--s-md);
+  border-radius: var(--radius);
+  background: var(--surface-secondary);
+}
+.cloud-asks--off {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+}
+.cloud-asks:focus {
+  outline: none;
+}
+.cloud-asks:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.cloud-asks .cloud-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .cloud-item--ask {
   align-items: flex-start;
@@ -125,11 +153,6 @@
 .cloud-item__code-label {
   flex-basis: 100%;
   font-size: var(--t-meta);
-}
-.cloud-item__code-input {
-  width: 10ch;
-  font-family: ui-monospace, monospace;
-  letter-spacing: 0.08em;
 }
 .cloud-item__crystals {
   display: flex;

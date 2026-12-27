@@ -1,8 +1,9 @@
 // Доступ из облачных чатов (OAuth службы): состояние, включение, адрес, ожидающие входы и выданный доступ.
 // Тот же GET /cloud-access читает мастер «Подключения» (feat/connections): 404 — шаг скрыт.
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, useQuery } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import { ApiError } from "../../api/errors";
+import { q } from "../../api/queries";
 import type { components } from "../../api/schema";
 
 export type CloudAccess = components["schemas"]["CloudAccess"];
@@ -19,6 +20,14 @@ const CHATS: Record<string, string> = {
   "chatgpt.com": "ChatGPT",
 };
 export const chatName = (host: string): string => CHATS[host] ?? host;
+
+export const POLL = 3000; // мс: вход из чата, пропавший адрес и новый доступ видны сами, пока экран открыт
+
+/** Решает и меняет только человек своей службы; прочим показано то же, но кнопки недоступны. */
+export function usePerson(): boolean {
+  const session = useQuery(q.session()).data;
+  return !!session?.agent.startsWith("person:") && session.can_write !== false;
+}
 
 /** null — доступа из облака у этой службы нет (сервер команды, общая служба): раздел это говорит. */
 export const cloudAccess = queryOptions({

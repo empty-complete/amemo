@@ -618,7 +618,7 @@ test("мастер, адрес готов: «Подключить чат» об�
   );
   await skipPrograms(user);
   await user.click(await screen.findByRole("button", { name: /Подключить чат/ }));
-  expect(await screen.findByText(/Окно открыто до/)).toBeInTheDocument();
+  expect(await screen.findByText(/Теперь начните вход в чате/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Открыть «Облачные чаты»" }));
   expect(closed).toBe(true);
   expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");

@@ -1,12 +1,11 @@
-// «Настройки → Облачные чаты»: доступ из облачных чатов (Claude, ChatGPT) к amemo на этом компьютере.
-// Выключено по умолчанию; включает, задаёт адрес и пускает чат только человек. Позже раздел войдёт в экран
-// «Подключения» (feat/connections): там строка «Облачные чаты» берёт состояние из того же GET /cloud-access.
+// «Подключения → Облачные чаты»: доступ из облачных чатов (Claude, ChatGPT) к amemo на этом компьютере. Выключен по
+// умолчанию; включает, задаёт адрес, подключает чат и меняет его права только человек. Чат, который ждёт решения, —
+// выше на том же экране (CloudAsks).
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
-import { q } from "../../api/queries";
 import { IconButton } from "../../ui/IconButton";
 import { InfoTip } from "../../ui/InfoTip";
 import { Icon } from "../../ui/icons";
@@ -14,31 +13,26 @@ import { useRowsFollowCloud } from "../connections/connections";
 import { Switch } from "../settings/Row";
 import {
   type CloudAccess,
-  type CloudCrystal,
-  type CloudSignIn,
   checkCloud,
   cloudAccess,
   cloudGrants,
   cloudSignIns,
-  decideSignIn,
   detailKey,
   openCloudWindow,
+  POLL,
   setCloudAddress,
   startCloud,
   stopCloud,
+  usePerson,
 } from "./api";
 import { Grants } from "./Grants";
 import { LinkFallback, useOpenLink } from "./OpenLink";
-import { ChatClaims, ChatTitle, CrystalChecks } from "./parts";
 import "./cloud.css";
-
-const POLL = 3000; // мс: новый вход из чата появляется сам, пока раздел открыт и доступ включён
 
 export function CloudSection() {
   const { t } = useTranslation();
   const client = useQueryClient();
-  const session = useQuery(q.session());
-  const person = !!session.data?.agent.startsWith("person:") && session.data?.can_write !== false;
+  const person = usePerson();
   const status = useQuery({
     ...cloudAccess,
     // while access is on the section keeps rereading it: a lost address or a new grant shows without reopening
@@ -46,8 +40,7 @@ export function CloudSection() {
     refetchInterval: (query) => (query.state.data?.enabled ? POLL : false),
   });
   useRowsFollowCloud(status.data);
-  const on = !!status.data?.enabled;
-  const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data, refetchInterval: on ? POLL : false });
+  const signIns = useQuery({ ...cloudSignIns, enabled: !!status.data }); // names of the crystals
   const grants = useQuery({ ...cloudGrants, enabled: !!status.data });
   // a chat's code was typed on its page: the grant count changed, the list is read again
   const granted = status.data?.grants;
@@ -134,11 +127,6 @@ export function CloudSection() {
         <>
           {s.connector_url && <Connector url={s.connector_url} />}
           <ConnectWindow s={s} person={person} onDone={put} />
-          <SignIns
-            items={signIns.data?.requests ?? []}
-            crystals={signIns.data?.crystals ?? []}
-            person={person}
-          />
         </>
       )}
       <OwnAddress s={s} person={person} onDone={put} />
@@ -301,113 +289,6 @@ function Connector({ url }: { url: string }) {
       </div>
       <small className="muted">{t("cloud.connector_hint")}</small>
     </div>
-  );
-}
-
-function SignIns({
-  items,
-  crystals,
-  person,
-}: {
-  items: CloudSignIn[];
-  crystals: CloudCrystal[];
-  person: boolean;
-}) {
-  const { t } = useTranslation();
-  if (!items.length) return null;
-  return (
-    <section className="cloud-set__group" aria-label={t("cloud.waiting")}>
-      <h3 className="cloud-set__name">{t("cloud.waiting")}</h3>
-      <ul className="cloud-list">
-        {items.map((r) => (
-          <SignInRow key={r.id} r={r} crystals={crystals} person={person} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-const FRESH = 120; // с: пустить можно только свежий запрос (служба отвечает 409 too_old на старый)
-
-/** Снятые галочки после нажатия на галочку id. */
-function ticked(off: ReadonlySet<string>, id: string, on: boolean): ReadonlySet<string> {
-  const next = new Set(off);
-  if (on) next.delete(id);
-  else next.add(id);
-  return next;
-}
-
-/** Одна просьба о входе: кто это — по адресу возврата; «Пустить» показывает код, который человек вводит на
- * странице входа в чате. Сам код никому не сообщают. */
-function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCrystal[]; person: boolean }) {
-  const { t } = useTranslation();
-  const client = useQueryClient();
-  // отмечены все, лишние человек снимает; помнятся снятые, поэтому кристалл, пришедший позже, тоже отмечен
-  const [off, setOff] = useState<ReadonlySet<string>>(new Set());
-  const chosen = crystals.filter((c) => !off.has(c.id)).map((c) => c.id);
-  const [code, setCode] = useState<string | null>(null);
-  const decide = useMutation({
-    mutationFn: (v: { decision: "approve" | "deny"; write: boolean }) =>
-      decideSignIn(r.id, v.decision, v.write, chosen),
-    onSuccess: (done) => setCode(done.confirm ?? null),
-    onSettled: () => client.invalidateQueries({ queryKey: ["cloud-access"] }),
-  });
-  const busy = !person || decide.isPending;
-  const stale = r.age_seconds > FRESH && !r.approved;
-  if (code)
-    return (
-      <li className="cloud-item cloud-item--ask">
-        <span className="cloud-item__main">
-          <ChatTitle who={r} />
-          <small className="muted">{t("cloud.type_code")}</small>
-        </span>
-        <span className="sr-only">{t("cloud.code_label")}</span>
-        <strong className="cloud-item__code">{code}</strong>
-        <p className="cloud-item__warn cloud-item__secret">{t("cloud.never_share")}</p>
-      </li>
-    );
-  return (
-    <li className="cloud-item cloud-item--ask">
-      <span className="cloud-item__main">
-        <ChatTitle who={r} />
-        <small className="muted">
-          <ChatClaims who={r} />
-          {t("cloud.age", { seconds: r.age_seconds })}
-        </small>
-      </span>
-      <CrystalChecks
-        crystals={crystals}
-        chosen={chosen}
-        disabled={busy}
-        onChange={(id, on) => setOff((was) => ticked(was, id, on))}
-      />
-      {stale && <p className="muted">{t("cloud.too_old")}</p>}
-      <span className="cloud-item__acts">
-        <Button
-          size="sm"
-          isDisabled={busy || stale || chosen.length === 0}
-          onPress={() => decide.mutate({ decision: "approve", write: true })}
-        >
-          {t("cloud.allow_write")}
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="cloud-item__read"
-          isDisabled={busy || stale || chosen.length === 0}
-          onPress={() => decide.mutate({ decision: "approve", write: false })}
-        >
-          {t("cloud.allow_read")}
-        </Button>
-        <IconButton
-          icon="cross"
-          label={t("cloud.deny")}
-          isDisabled={busy}
-          onPress={() => decide.mutate({ decision: "deny", write: false })}
-        />
-      </span>
-      {decide.error && <p role="alert">{errorText(decide.error, t("cloud.offline"))}</p>}
-    </li>
   );
 }
 

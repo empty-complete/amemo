@@ -147,6 +147,12 @@ def _open_mcp(client, token) -> str:
     return sid
 
 
+def _words(language) -> dict:
+    """The texts of the app: what a page or a refusal calls a button must be its name on the screen."""
+    return json.loads((Path(__file__).resolve().parents[1] / "web/src/i18n" / f"{language}.json")
+                      .read_text(encoding="utf-8"))
+
+
 def _tool(client, token, sid, name, arguments) -> dict:
     answer = _mcp(client, {"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                            "params": {"name": name, "arguments": arguments}}, token, sid)
@@ -262,6 +268,19 @@ def test_full_flow_and_no_token_without_the_person(svc):
     assert grants[0]["last_used_at"] is not None
 
 
+def test_the_sign_in_page_names_what_to_press_in_the_app():
+    from amemo.service import http_cloud
+
+    for language in ("ru", "en"):
+        words = _words(language)
+        waiting = http_cloud._page(language, "waiting", client="Claude").body.decode()
+        refused = http_cloud._page(language, "refused").body.decode()
+        for page in (waiting, refused):
+            assert f"{words['settings']['title']} → {words['connections']['title']}" in page
+        assert words["cloud"]["allow_write"] in waiting and words["cloud"]["allow_read"] in waiting
+        assert words["cloud"]["connect"] in refused
+
+
 def test_deny_redirects_with_access_denied(svc):
     svc.open_()
     handle = _handle(_authorize(svc, _register(svc)))
@@ -368,8 +387,7 @@ def test_read_only_cannot_write_and_never_gets_maintenance_tools(svc):
     assert refused["isError"] and refused["structuredContent"]["code"] == "insufficient_scope"
     # the chat tells the person where the switch is, by its name on the screen
     for language in ("ru", "en"):
-        words = json.loads((Path(__file__).resolve().parents[1] / "web/src/i18n" / f"{language}.json")
-                           .read_text(encoding="utf-8"))
+        words = _words(language)
         assert f"«{words['cloud']['scope_write']}»" in refused["structuredContent"]["detail"]
         assert words["connections"]["title"] in refused["structuredContent"]["detail"]
     hook = _tool(svc, token, sid, "amemo_hook", {"event": "SessionStart"})

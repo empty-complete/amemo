@@ -2039,8 +2039,9 @@ const scenes = {
     await wizard.getByRole("button", { name: t("connections.wizard.close"), exact: true }).click();
     await wizard.waitFor({ state: "detached" });
   },
-  // 40. «Подключения → Облачные чаты»: один блок — доступ включён, окно «Подключить чат» открыто, вход ждёт
-  // решения (кристаллы, командный отмечен), выданный доступ; затем «Пустить» показывает код для страницы входа
+  // 40. «Подключения», доступ включён: первым — «Чат просит доступ» (отмечены все кристаллы, главная кнопка «Читать
+  // и писать»); блок «Облачные чаты» с чатом прежней версии (только читает, один кристалл, «Разрешить всё»);
+  // затем код для страницы входа
   async "40-connections-cloud"(page) {
     const soon = new Date(Date.now() + 8 * 60_000).toISOString();
     const now = new Date().toISOString();
@@ -2112,8 +2113,8 @@ const scenes = {
           id: "01900000-0000-7000-8000-0000000000bb",
           decision: "approved",
           confirm: "K7M-2QX",
-          scope: "amemo.read",
-          crystals: [main],
+          scope: "amemo.read amemo.write",
+          crystals: [main, "01900000-0000-7000-8000-0000000000cc"],
         }),
     );
     await open(page, "/ui/");
@@ -2122,14 +2123,18 @@ const scenes = {
       .locator(".setview__sec")
       .filter({ hasText: t("connections.title") })
       .click();
+    const ask = page.locator(".cloud-asks");
+    await ask.getByRole("button", { name: t("cloud.allow_write"), exact: true }).waitFor();
+    await page.waitForTimeout(500);
+    await shot(page, "40-connections-cloud-ask");
     const block = page.locator(".cloud-set");
     await block.waitFor();
     await block.scrollIntoViewIfNeeded();
     await page.waitForTimeout(500);
     await shot(page, "40-connections-cloud");
-    await block.getByRole("button", { name: t("cloud.allow_read"), exact: true }).click();
-    await block.getByText(t("cloud.never_share")).waitFor();
-    await block.scrollIntoViewIfNeeded();
+    await ask.getByRole("button", { name: t("cloud.allow_write"), exact: true }).click();
+    await ask.getByText(t("cloud.never_share")).waitFor();
+    await ask.scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await shot(page, "40-connections-cloud-code");
   },

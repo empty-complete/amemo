@@ -12,6 +12,7 @@ import { ProviderMark } from "../../ui/ProviderMark";
 import { RegionState } from "../../ui/RegionState";
 import { RelativeTime } from "../../ui/RelativeTime";
 import { useCopy } from "../../ui/useCopy";
+import { CloudAsks } from "../cloud/CloudAsks";
 import { CloudSection } from "../cloud/CloudSection";
 import { CLOUD_CHATS, useSettingsWindow } from "../settings/store";
 import { RawDetails } from "../team/RawDetails";
@@ -341,6 +342,7 @@ export function ConnectionsSection() {
   const results = act.connect.variables === "all" ? act.connect.data?.results : undefined;
   return (
     <div className="conn">
+      <CloudAsks />
       <div className="conn__top">
         {/* nothing to connect — no primary button that would do nothing */}
         {toConnect(rows).length > 0 && (
@@ -396,7 +398,7 @@ export function ConnectionsSection() {
       <h3 className="settings__sub conn__sub" ref={scrollToCloud}>
         {t("connections.cloud")}
       </h3>
-      {/* один блок «Облачные чаты»: доступ, «Подключить чат», адрес, входы и выданный доступ — здесь и только здесь */}
+      {/* один блок «Облачные чаты»: доступ, «Подключить чат», адрес, выданный доступ; просьбы — наверху */}
       <CloudSection />
       <ul className="conn__list" aria-label={t("connections.cloud")}>
         {cloud.map((r) => (
