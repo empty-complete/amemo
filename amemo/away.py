@@ -3,7 +3,8 @@
 Nothing is deleted: a record that is put away is deprecated, with a line in status_log. Its text, versions, links and
 tags stay, the lists leave it out. «Вернуть» gives back the status the record had before it went out of use, however it
 went: put away here, by the undo of a packet or of an import, refuted in a review. What waited for the person waits
-again: a closed question is never opened anew (review_item_check), so it is asked once more.
+again: a closed question is never opened anew (review_item_check), so it is asked once more, with the advice Catalyst
+gave on it.
 
 Each record on its own: the answer names what was done, and what was not and why. The records go in portions and in the
 order of their ids, as every writer locks them; one that somebody holds is tried once more alone, then it is busy."""
@@ -18,6 +19,7 @@ from typing import NamedTuple
 import psycopg
 
 from . import authorship, merges, records, review, visibility
+from .ids import uuid7
 
 PUT_AWAY, BACK = "put away", "brought back"     # the reasons in status_log
 PORTION = 100                                   # records in one transaction: a writer waits for these, not for all
@@ -238,6 +240,19 @@ def _still_true(conn, record: uuid.UUID, since: datetime) -> bool:
 
 # --- the questions about it ---
 
+def _ask(conn, closed: uuid.UUID, record: uuid.UUID, revision: uuid.UUID, why: str, **rest) -> None:
+    """The closed question once more, as a new one. What Catalyst advised on it goes along while the text is the same
+    (as review_batch.undo does): nobody would give that advice a second time."""
+    made = review.insert_item(conn, "atom", record, revision, why, **rest)
+    if made:
+        conn.execute(
+            "INSERT INTO catalyst_verdict (id, run_id, review_item_id, revision_id, kind, recommend, sure, reason, "
+            "place, state, decided_at) SELECT %s, run_id, %s, revision_id, kind, recommend, sure, reason, place, "
+            "state, decided_at FROM catalyst_verdict WHERE review_item_id = %s AND revision_id = %s "
+            "AND kind = 'recommendation' AND state = 'published' ORDER BY created_at DESC, id DESC LIMIT 1",
+            (uuid7(), made["id"], closed, revision))
+
+
 def _ask_again(conn, record: uuid.UUID, since: datetime, *, fell: bool, agent: str, at: datetime) -> None:
     """Ask again what the record waited with when it went out of use: about the edit that still waits, otherwise about
     the text that stands now. An open question is not doubled (insert_item)."""
@@ -245,9 +260,9 @@ def _ask_again(conn, record: uuid.UUID, since: datetime, *, fell: bool, agent: s
     if current is None:
         return
     text, number = current
-    for why, details, package, asker, about, n, state, verdict in conn.execute(
-            "SELECT i.reason, i.details, i.changeset_id, i.created_by, r.id, r.n, r.review_state, (SELECT v.id FROM "
-            "verification v WHERE v.review_item_id = i.id) FROM review_item i JOIN atom_revision r "
+    for item, why, details, package, asker, about, n, state, verdict in conn.execute(
+            "SELECT i.id, i.reason, i.details, i.changeset_id, i.created_by, r.id, r.n, r.review_state, (SELECT v.id "
+            "FROM verification v WHERE v.review_item_id = i.id) FROM review_item i JOIN atom_revision r "
             "ON r.id = i.atom_revision_id WHERE i.record_id = %(id)s AND i.reason <> 'duplicate' "
             # done at that very moment — the answer that refuted the record
             "AND (i.closed_at = %(since)s OR (i.state = 'obsolete' AND i.closed_at > %(since)s)) "
@@ -256,9 +271,8 @@ def _ask_again(conn, record: uuid.UUID, since: datetime, *, fell: bool, agent: s
         decided = state == "declined" or (state == "accepted" and why in ABOUT_EDIT)
         if decided or (state == "pending" and not waits):
             continue
-        review.insert_item(conn, "atom", record, about if waits else text, why, changeset_id=package,
-                           details={**(details or {}), **({"undo_of": str(verdict)} if verdict else {})}, agent=asker,
-                           at=at)
+        _ask(conn, item, record, about if waits else text, why, changeset_id=package,
+             details={**(details or {}), **({"undo_of": str(verdict)} if verdict else {})}, agent=asker, at=at)
     # a file that got a new version meanwhile: nobody was asked about a record out of use (review.on_new_version)
     newer = [old for old in review._stale_sources(conn, "atom", text) if conn.execute(
         "SELECT recorded_at > %s FROM object_version WHERE object_id = %s AND n = %s",
@@ -289,8 +303,8 @@ def _pairs_back(conn, ids: list[uuid.UUID]) -> None:
     if not ids:
         return
     pair = "CASE WHEN i.details->>'pair' ~ '^atm:[0-9a-f-]{36}$' THEN substr(i.details->>'pair', 5)::uuid END"
-    for record, text, details, package, asker in conn.execute(
-            "SELECT a.id, c.id, i.details, i.changeset_id, i.created_by FROM review_item i "
+    for item, record, text, details, package, asker in conn.execute(
+            "SELECT i.id, a.id, c.id, i.details, i.changeset_id, i.created_by FROM review_item i "
             f"JOIN atom a ON a.id = i.record_id JOIN atom b ON b.id = {pair} "
             f"JOIN {records.present_sql('a.id')} c ON true "
             "WHERE i.reason = 'duplicate' AND i.state = 'obsolete' AND (a.id = ANY(%(ids)s::uuid[]) "
@@ -301,5 +315,5 @@ def _pairs_back(conn, ids: list[uuid.UUID]) -> None:
             "AND l.details->>'pair' = i.details->>'pair' AND (l.created_at, l.id) > (i.created_at, i.id)) "
             "ORDER BY a.id, i.created_at, i.id FOR NO KEY UPDATE OF a, b",
             {"ids": ids, "out": list(review.CLOSING_STATUSES)}).fetchall():
-        review.insert_item(conn, "atom", record, text, "duplicate", changeset_id=package, details=details,
-                           agent=asker, at=records._now())
+        _ask(conn, item, record, text, "duplicate", changeset_id=package, details=details, agent=asker,
+             at=records._now())

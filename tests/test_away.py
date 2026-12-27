@@ -6,11 +6,13 @@ from datetime import datetime, timezone
 import pytest
 
 import contract
-from amemo import api, away, crystals, db, find, folders, merges, objects, records, review
+from amemo import api, away, crystals, db, find, folders, merges, objects, records, review, review_batch
 from amemo.ids import uuid7
+from amemo.maintenance import runs
 from amemo.records import Item
 from amemo.service import access
 from merge_support import active_links, status
+from test_review_batch import recommend
 from test_service_write import BOT, MD, PERSON, V1, fact, problem, ref_of, written
 from test_team_kinds import decision, deviation, ref as made_ref, supersedes, write as submit
 from versions_support import cloud_crystal, head, snapshot, twin, write
@@ -218,6 +220,33 @@ def test_a_question_about_a_record_somebody_holds_makes_one_record_busy(kb, dsn,
     assert got == {"done": [refs[1]], "skipped": [{"ref": refs[0], "why": "busy"}]}
     assert status(kb, older) == "deprecated" and asked(kb, newer) == []         # nothing of it is half done
     assert away.bring_back(kb, refs[:1], agent=PERSON)["done"] == refs[:1] and asked(kb, newer) == waits
+
+
+def test_the_advice_of_catalyst_stays_with_the_question(kb):
+    older, newer = (write(kb, note("Муфта"), agent=PERSON, status="verified") for _ in range(2))
+    text, refs = head(kb, newer)[0], [f"atm:{older}", f"atm:{newer}"]
+    ask(kb, newer, text, "audit")
+    ask(kb, newer, text, "duplicate", pair=refs[0], rule="same_name")
+    run = runs.start(kb, role="verifier", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+
+    def items() -> dict:
+        return dict(kb.execute("SELECT reason, id FROM review_item WHERE record_id = %s AND state = 'queued'",
+                               (newer,)).fetchall())
+
+    def advice() -> dict:
+        told = review_batch.recommendations(kb, items().values())
+        return {why: told.get(str(i)) for why, i in items().items()}
+
+    for item in items().values():
+        recommend(kb, run, item, {"revision_id": text})
+    before = advice()
+    assert set(before) == {"audit", "duplicate"} and all(before.values())
+    assert away.put_away(kb, refs, agent=PERSON)["skipped"] == [] and advice() == {}
+    assert away.bring_back(kb, refs, agent=PERSON)["skipped"] == [] and advice() == before
+    # other words: nobody gave advice about them
+    away.put_away(kb, refs, agent=PERSON)
+    write(kb, note("Муфта чугунная"), record_id=newer, agent=PERSON)
+    assert away.bring_back(kb, refs, agent=PERSON)["skipped"] == [] and advice() == {"audit": None, "duplicate": None}
 
 
 def test_only_the_person_of_the_app(start, kb):
