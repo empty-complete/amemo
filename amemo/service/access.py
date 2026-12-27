@@ -47,8 +47,8 @@ LOCAL = ("connecting a team crystal, its exchange and the team section of a conn
 HOOK = "the plugin hook reads files on the machine of the service: on a team server that is the server's disk"
 TAGS = ("renaming a tag rewrites every record that carries it; on a team server that is every member's records, "
         "and it is not offered there")
-CLOUD = ("access from cloud chats (OAuth) is a feature of the person's local amemo: a team server is never a direct "
-         "entry for chats")
+CLOUD = ("access of apps by a sign-in or a key is a feature of the person's local amemo: a team server is never a "
+         "direct entry for them")
 
 
 @dataclass(frozen=True)

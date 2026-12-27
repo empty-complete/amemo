@@ -179,7 +179,9 @@ def test_oauth_routes_never_answer_on_the_local_port(svc):
 
 
 def test_turning_on_and_the_address_are_person_only(svc):
-    assert svc.post(f"{API}/start").json()["code"] == "person_required"
+    for path in ("start", "stop", "window", f"requests/{uuid.uuid4()}"):
+        refused = svc.post(f"{API}/{path}").json()
+        assert refused["code"] == "person_required" and "chat" not in refused["detail"], path   # Claude is an app
     assert svc.put(f"{API}/address", json={"address": PUBLIC}).json()["code"] == "person_required"
     svc.human()
     assert svc.post(f"{API}/start", headers={"X-Amemo-Agent": "model:x"}).json()["code"] == "person_required"
@@ -595,6 +597,7 @@ def test_proxy_headers_are_never_local_even_with_cloud_access_off(svc):
                     {"CF-Connecting-IP": "1.2.3.4"}):
         answer = svc.post("/mcp", content=json.dumps(INIT), headers={**MCP_HEADERS, **headers})
         assert answer.status_code == 403 and answer.json()["code"] == "forwarded_request", headers
+        assert "chat" not in answer.json()["detail"]
         assert svc.get(f"{V1}/search", params={"q": "x"}, headers=headers).status_code == 403
     svc.human()
     svc.put(f"{API}/address", json={"address": PUBLIC})          # the address is known, the access stays off

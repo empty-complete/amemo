@@ -474,7 +474,7 @@ async def start(request: Request) -> JSONResponse | object:
     """«Открыть доступ облачным чатам». Свой адрес человека — включить и проверить его. Иначе — запустить помощник
     публичного адреса; не вышло — доступ остаётся выключенным, причина в detail (не включено без адреса, G4)."""
     cloud = available(request)
-    session.person_only(request, "opening amemo to cloud chats")
+    session.person_only(request, "opening amemo to apps on the internet")
     app = request.app
     app.state.cloud_failure = None
     settings = app.state.settings
@@ -523,7 +523,7 @@ async def _refuse(request: Request, reason: str) -> JSONResponse:
 @_serialised
 async def stop(request: Request) -> JSONResponse:
     available(request)
-    session.person_only(request, "closing amemo to cloud chats")
+    session.person_only(request, "closing amemo to apps on the internet")
     request.app.state.cloud_failure = None
     request.app.state.gate_wanted = False
     request.app.state.gate_problem = None
@@ -569,7 +569,7 @@ async def set_address(request: Request) -> JSONResponse | object:
 CHECK_WINDOW = 600.0    # с: новое имя *.ts.net появляется в DNS за минуты; не ответило за это время — заметка
 CHECK_EVERY = 10.0      # с между проверками адреса снаружи, пока он не ответил
 CHECKING = "checking the address from the internet"
-NOT_FROM_HERE = "the address could not be checked from this computer: cloud chats can still reach it"
+NOT_FROM_HERE = "the address could not be checked from this computer: apps can still reach it"
 WATCH_EVERY = 2.0       # с между шагами наблюдения за помощником
 PORT_RETRY = 30.0       # с между попытками снова занять облачный порт, пока его держит другая программа
 PENDING_LIMIT = 1800.0  # с: вход и разрешение в Tailscale после нажатия; не закончены за это время — откат (ревью R15)
@@ -840,7 +840,7 @@ async def watch(app) -> None:
 async def open_window(request: Request) -> JSONResponse:
     """«Подключить чат»: WINDOW минут входы чатов попадают в список ожидания; первое одобрение окно закрывает."""
     available(request)
-    session.person_only(request, "letting a chat start a sign-in")
+    session.person_only(request, "letting an app start a sign-in")
     return await _status(request, oauth.open_window)
 
 
@@ -859,7 +859,7 @@ async def list_requests(request: Request) -> JSONResponse:
 
 async def decide(request: Request) -> JSONResponse:
     available(request)
-    session.person_only(request, "letting a cloud chat in")
+    session.person_only(request, "letting an app in")
     from .http_v1 import _body
     body = await _body(request)
     decision = body.get("decision")

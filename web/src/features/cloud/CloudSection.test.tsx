@@ -158,7 +158,7 @@ test("готово, но с этого компьютера адрес не пр
     state: "on",
     address: "https://amemo.tail0.ts.net",
     connector_url: "https://amemo.tail0.ts.net/mcp",
-    detail: "the address could not be checked from this computer: cloud chats can still reach it",
+    detail: "the address could not be checked from this computer: apps can still reach it",
   });
   await renderWithApp(<CloudSection />);
   expect(await screen.findByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();

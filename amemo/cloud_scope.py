@@ -188,7 +188,7 @@ def keep_hidden(conn: psycopg.Connection, proposals):
                 merged[key] = list(mine) + [item for item in hidden if item not in mine]
                 visibility.keep(i for item in hidden for i in _ids(item) & bad)   # проверка пакета их найдёт
             elif _ids(value) & bad:
-                raise api.Conflict("this record refers to records this chat cannot see (in its text or details): "
+                raise api.Conflict("this record refers to records this app cannot see (in its text or details): "
                                    "edit it in the amemo app, so that nothing it refers to is lost",
                                    code="hidden_references")
         out.append({**proposal, "payload": merged})
@@ -202,7 +202,7 @@ def require_every_crystal(conn: psycopg.Connection, scope: Scope) -> None:
     active = {uuid.UUID(str(c["id"])) for c in crystals_.listing(conn)}
     if not active <= scope.crystals:
         raise problems.Problem(403, "off_for_cloud", "graph roles are computed over every crystal: they are "
-                               "available only to a chat that may read every crystal")
+                               "available only to an app that may read every crystal")
 
 
 def vocab(conn: psycopg.Connection, scope: Scope, scheme: str, entries: list[dict]) -> list[dict]:
@@ -266,5 +266,5 @@ def clean(conn: psycopg.Connection, scope: Scope, data, *, strict: bool = False)
 
     result = walk(data)
     if tainted(result):
-        raise OutsideGrant("the answer is about a record or crystal this chat has no access to")
+        raise OutsideGrant("the answer is about a record or crystal this app has no access to")
     return result

@@ -170,7 +170,7 @@ def public_url(text) -> str:
     except ValueError:
         raise CloudError("the port of the public address is wrong") from None
     if port not in (None, 443):
-        raise CloudError("cloud chats connect only on port 443: remove the port from the address")
+        raise CloudError("apps connect only on port 443: remove the port from the address")
     host = (parts.hostname or "").lower().rstrip(".")
     try:
         ipaddress.ip_address(host)

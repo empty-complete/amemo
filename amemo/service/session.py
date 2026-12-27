@@ -352,9 +352,9 @@ class Guard:
         if not on_cloud_port and (cloud is None or not cloud.serving):
             via = forwarded(scope, cloud)
             return problems.response(403, "forwarded_request", f"this request came through a proxy or tunnel ({via}): "
-                                     "amemo answers it only as a cloud chat, and cloud access is off. If a browser "
-                                     "extension or a proxy adds this header to requests to this computer, turn it "
-                                     "off for 127.0.0.1")
+                                     "amemo answers it only as an app on the internet, and that access is off. If a "
+                                     "browser extension or a proxy adds this header to requests to this computer, "
+                                     "turn it off for 127.0.0.1")
         if cloud is None or not cloud.serving:
             return problems.response(404, "not_found", "no such address")
         host = headers.get("host")
