@@ -4718,18 +4718,23 @@ const scenes = {
       await shot(page, "39-drafts-home", { card: after });
     }
     await open(page, "/ui/drafts");
-    await page.locator(".drafts .rows li").first().waitFor();
-    await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
-    await page.locator(".drafts .rows li").first().locator(".row__chk").check();
+    const rows = page.locator(".drafts .rowgrid__row");
+    await rows.first().waitFor();
+    await shot(page, "39-drafts-list", { rows: await rows.count() });
+    await rows.first().locator(".rowgrid__chk").check();
     await page.locator(".drafts .choicebar").waitFor();
     await shot(page, "39-drafts-selected");
-    await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
-    await page
-      .locator(".drafts .rows li")
-      .first()
-      .getByRole("button", { name: t("drafts.delete") })
+    await rows.first().locator(".rowgrid__chk").uncheck();
+    // a failed draft: on a phone its one button stands under ⋯
+    await rows
+      .nth(1)
+      .getByRole("button", { name: t("record.more"), exact: true })
       .click();
-    await page.getByRole("dialog").waitFor();
+    const remove = page.getByRole("menuitem", { name: t("drafts.delete") });
+    await remove.waitFor();
+    await shot(page, "39-drafts-row-menu");
+    await remove.click();
+    await page.getByRole("dialog", { name: t("drafts.ask_one").split("{{")[0].trim() }).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "39-drafts-delete");
     await page

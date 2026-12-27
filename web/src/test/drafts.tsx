@@ -1,4 +1,4 @@
-// The drafts list and the home capture field in one test app: «Продолжить» in the list opens the home field.
+// The drafts list and the home capture field in one test app: a press on a row of the list opens the home field.
 import { useQuery } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { screen, within } from "@testing-library/react";
@@ -25,15 +25,15 @@ export function DraftsOrHome() {
 
 /** The row of the drafts list that shows this text. */
 export async function draftRow(text: string) {
-  const row = (await screen.findByText(text, { selector: ".ttl" })).closest("li");
+  const row = (await screen.findByText(text, { selector: ".rowgrid__title" })).closest("li");
   if (!row) throw new Error(`no draft row ${text}`);
   return row;
 }
 
-/** Open the drafts list, press «Продолжить» on the row and return the home capture field. */
+/** Open the drafts list, press the title of the row and return the home capture field. */
 export async function continueFromList(text: string) {
   const app = await renderWithApp(<DraftsOrHome />, "/drafts");
-  await userEvent.click(within(await draftRow(text)).getByRole("button", { name: "Продолжить" }));
+  await userEvent.click(within(await draftRow(text)).getByText(text));
   const field = await screen.findByRole("textbox", { name: "Записать мысль" });
   return { ...app, field };
 }
