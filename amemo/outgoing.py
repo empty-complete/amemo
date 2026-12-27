@@ -202,7 +202,7 @@ def files_of(conn, body: dict, choice: dict | None = None) -> list[dict]:
             "SELECT digest FROM object_version WHERE object_id = %s AND n = ANY(%s) AND digest IS NOT NULL "
             "ORDER BY n", (object_id, versions)).fetchall()] if versions else []
         send = not choice or not digests or any(choice.get(d, True) for d in digests)
-        # digests (lit-31): the tick «Отправить файл» of the preview names the file by them
+        # digests (lit-31): the tick «Отправить» of the preview names the file by them
         out.append({"object": f"obj:{object_id}", **meta, "send": send, "digests": digests})
     return out
 

@@ -317,9 +317,7 @@ export function RecordList({
       />
       {toCrystal && (
         <MoveCrystalDialog
-          records={items
-            .filter((r) => all || sel.has(r.ref))
-            .map((r) => ({ ref: r.ref, label: r.label, crystal: r.crystal }))}
+          records={items.filter((r) => all || sel.has(r.ref))}
           count={chosen}
           refs={all ? () => allRecordRefs(folder, filter) : [...sel]}
           onClose={() => setToCrystal(false)}

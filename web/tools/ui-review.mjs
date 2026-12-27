@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+import crystalScenes, { storage as crystalStorage } from "./crystal-scenes.mjs";
 import { dictionaries, literatureScenes } from "./literature-scenes/index.mjs";
 import windowScenes from "./window-scenes.mjs";
 
@@ -44,6 +45,7 @@ for (const feature of [
   "chat",
   "crystals",
   "crystals/about",
+  "crystals/far",
   "settings",
   "review",
   "documents",
@@ -1070,6 +1072,8 @@ async function fakeTeam(
         ],
         unsent_links: 0,
         home: 5,
+        removed: action === "disable" ? 4 : 0,
+        homes: action === "disable" ? [{ crystal: teamId(30), name: "Основной", count: 5 }] : [],
         move_required: action === "disable",
         copy_kept: action === "disconnect",
         blocked: null,
@@ -3599,24 +3603,25 @@ const scenes = {
     await ensureCrystals(page);
     await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
-    await page.locator(".migr__apps").waitFor();
-    await page.locator(".migr__app", { hasText: "Notion" }).click();
+    const apps = page.getByRole("radiogroup", { name: t("migrate.app_label") });
+    await apps.waitFor();
+    await apps.locator(".uiradio", { hasText: "Notion" }).click();
     await page.waitForTimeout(300);
-    await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
+    await shot(page, "36-migration-choice", { apps: await box(apps) });
     const fixtures = join(here, "..", "..", "tests", "fixtures");
-    await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
+    await page.getByLabel(t("migrate.folder"), { exact: true }).fill(join(fixtures, "notion-export"));
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    await page.locator("#migr-name").waitFor();
+    await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
     await page
       .locator(".migr__source")
       .getByRole("button", { name: t("migrate.change") })
       .click();
-    await page.locator(".migr__app", { hasText: "Evernote" }).click();
-    await page.locator("#migr-path").fill(join(fixtures, "evernote"));
+    await apps.locator(".uiradio", { hasText: "Evernote" }).click();
+    await page.getByLabel(t("migrate.folder"), { exact: true }).fill(join(fixtures, "evernote"));
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    await page.locator("#migr-name").waitFor();
+    await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
     await page.locator(".migr__back").click();
@@ -3631,7 +3636,10 @@ const scenes = {
     await page.locator(".migr").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-source");
-    const path = page.locator("#migr-path");
+    const path = page.getByLabel(t("migrate.folder"), { exact: true });
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
+    await page.locator(".migr .fielderr").waitFor();
+    await shot(page, "36-migration-no-folder");
     await path.fill("/tmp/sample/state");
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
@@ -3642,21 +3650,29 @@ const scenes = {
       .click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    const name = page.locator("#migr-name");
+    const name = page.getByLabel(t("migrate.name"));
     await name.waitFor();
     await page.waitForTimeout(300);
-    await shot(page, "36-migration-preview");
+    const foot = page.locator(".migr__foot");
+    await shot(page, "36-migration-preview", { foot: await box(foot) });
+    const details = page.getByRole("button", { name: t("migrate.details") });
+    await details.click();
+    await page.waitForTimeout(300);
+    // the foot stays over the open list
+    await shot(page, "36-migration-details", { foot: await box(foot) });
+    await details.click();
     await name.fill("obsidian");
-    await page.locator(".migr .cryrow__error").waitFor();
+    await foot.locator("button[type=submit]").click();
+    await page.locator(".migr .fielderr").waitFor();
     await shot(page, "36-migration-name-taken");
     await name.fill("Заметки Obsidian");
-    await page.locator(".migr__name button[type=submit]").click();
+    await foot.locator("button[type=submit]").click();
     await page.locator(".migr__bar, .migr__done").first().waitFor();
     await shot(page, "36-migration-running");
     await page.locator(".migr__done").waitFor({ timeout: 60_000 });
     await page.waitForTimeout(400);
     await shot(page, "36-migration-result");
-    const rejected = page.locator(".migr__actions button", { hasText: /не принят/ });
+    const rejected = page.locator(".migr .settings__row--page");
     if (await rejected.count()) {
       await rejected.click();
       await page.locator(".migr__rejected").waitFor();
@@ -3784,8 +3800,93 @@ const scenes = {
     await dialog.getByRole("button", { name: t("team.connect_do"), exact: true }).click();
     await dialog.locator(".teamdlg__progress").waitFor();
     await shot(page, "40-team-connect-receiving");
-    await page.waitForTimeout(5000);
+    await page.getByRole("dialog").getByRole("button", { name: t("team.open_crystal") }).waitFor();
     await shot(page, "40-team-connect-received");
+  },
+  // 40. куда ещё ведёт ссылка: второй компьютер, сервер, созданный заново, прерванное подключение, кристалл, который
+  // уже здесь, страница кристалла
+  async "40-team-connect-ways"(page) {
+    await fakeTeam(page, { states: [] });
+    const crystal = { id: teamId(20), name: "Метеостанция" };
+    let more = {};
+    await page.route("**/api/v1/remotes/preview", (route) =>
+      json(route, {
+        url: TEAM_URL,
+        crystal,
+        role: "member",
+        label: crystal.name,
+        device: false,
+        expires_at: "2026-12-21T10:00:00Z",
+        name: "meteo",
+        connected: false,
+        detached: false,
+        ...more,
+      }),
+    );
+    await page.route("**/api/v1/remotes", (route) =>
+      json(route, { type: "about:blank", title: "x", status: 409, code: "connect_unfinished" }, 409),
+    );
+    await page.route("**/api/v1/remotes/pair", (route) =>
+      json(route, {
+        name: "Анна",
+        crystals: [
+          { crystal: teamId(20), name: "Метеостанция", state: "connected" },
+          { crystal: teamId(21), name: "Кухня", state: "waits" },
+        ],
+      }),
+    );
+    await page.route("**/api/v1/about/look", (route) =>
+      json(route, {
+        crystal,
+        about: "Замеры и приборы станции на крыше.",
+        topics: ["ветер", "влажность воздуха"],
+        records: 410,
+        link: `${TEAM_URL}/about#abc`,
+        features: ["ask"],
+      }),
+    );
+    await openStorage(page);
+    const dialog = page.getByRole("dialog", { name: t("team.connect_title") });
+    const press = (key) => dialog.getByRole("button", { name: t(key), exact: true });
+    const follow = async (link) => {
+      await page.getByRole("button", { name: t("team.connect"), exact: true }).click();
+      await dialog.getByLabel(t("team.link")).fill(link);
+    };
+    const leave = async () => {
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+    };
+    const second = { v: 1, uid: "u", name: "Анна", crystals: [{}, {}] };
+    await follow(`amemo-add:${Buffer.from(JSON.stringify(second)).toString("base64url")}`);
+    await dialog.getByText(t("team.pair.found", { name: "Анна", count: 2 })).waitFor();
+    await shot(page, "40-team-connect-pair");
+    await press("team.connect_do").click();
+    await dialog.getByText(t("team.pair.waits", { crystal: "Кухня" })).waitFor();
+    await shot(page, "40-team-connect-pair-rows");
+    await leave();
+    const invite = `${TEAM_URL}/join#m3f9a1c0e5b7d2a4c6e8f0a1b3c5d7e9`;
+    more = {
+      rebuilt: { crystal: teamId(3), name: "Метеостанция", url: TEAM_URL, by: "address", matched: 27 },
+    };
+    await follow(invite);
+    await dialog.getByRole("radiogroup").waitFor();
+    await shot(page, "40-team-connect-rebuilt");
+    await leave();
+    more = {};
+    await follow(invite);
+    await dialog.getByLabel(t("team.name")).waitFor();
+    await press("team.connect_do").click();
+    await press("team.error.finish").waitFor();
+    await shot(page, "40-team-connect-unfinished");
+    await leave();
+    more = { connected: true };
+    await follow(invite);
+    await press("team.open").waitFor();
+    await shot(page, "40-team-connect-already");
+    await leave();
+    await follow(`${TEAM_URL}/about#abc`);
+    await dialog.getByText("Замеры и приборы станции на крыше.").waitFor();
+    await shot(page, "40-team-connect-page");
   },
   // 89. ссылка со страницы приглашения (#open=): до «Продолжить» запросов нет, видно только имя сервера
   async "89-connect"(page) {
@@ -3842,32 +3943,31 @@ const scenes = {
   },
   async "42-team-leave"(page) {
     await fakeTeam(page, { states: [{ state: "pending", unsent: 3 }] });
+    await page.route(
+      (u) => /\/api\/v1\/crystals\/[^/]+\/sync$/.test(u.pathname),
+      (route) => json(route, { name: "team", state: "pending" }),
+    );
     await openStorage(page);
     const row = page.locator("[data-team-crystal]").first();
     await row.waitFor();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
     await page.getByRole("menuitem", { name: t("team.sync_off") }).click();
-    // net-9: the lines of what stays sit behind the «i» of the one line; the scene opens it as a person does
-    const tip = page.getByRole("dialog").locator(".infotip");
-    await tip.locator(".infotip__btn").click();
-    await page.getByRole("dialog").locator(".infotip[data-open]").waitFor();
-    await page.getByRole("dialog").getByText(t("team.off_anchors")).waitFor();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-off-confirm");
-    await page.getByRole("button", { name: t("teamwork.kinds.cancel") }).click();
+    // the server took none of them
+    await dialog.getByRole("button", { name: t("team.off_send") }).click();
+    await dialog.getByRole("alert").waitFor();
+    await shot(page, "42-team-off-not-sent");
+    await dialog.getByRole("button", { name: t("team.cancel") }).click();
     await row.getByRole("button", { name: /Действия с кристаллом/ }).click();
-    await page.getByRole("menuitem", { name: t("team.disconnect") }).click();
-    await page.getByRole("dialog").locator(".teamdlg__muted").waitFor();
-    await shot(page, "42-team-disconnect-confirm");
-    // own records go home first, by the same step
-    await page
-      .getByRole("dialog")
-      .getByRole("button", { name: t("team.home_do") })
-      .click();
-    await page
-      .getByRole("dialog")
-      .getByText(t("team.off_home_many", { count: 5 }))
-      .waitFor();
+    // own records go home first: a question of its own, then the one of disconnecting
+    await page.getByRole("menuitem", { name: t("team.disconnect"), exact: true }).click();
+    await dialog.getByText(t("team.off_removed")).waitFor();
     await shot(page, "42-team-home-first");
+    await dialog.getByRole("button", { name: t("team.home_stay") }).click();
+    await dialog.getByText(t("team.disconnect_own")).waitFor();
+    await shot(page, "42-team-disconnect-confirm");
   },
   async "43-team-records"(page) {
     const ref = await find("Проверить крепление мачты");
@@ -3934,13 +4034,25 @@ const scenes = {
     await page.getByRole("button", { name: t("record.more") }).click();
     await page.getByRole("menuitem", { name: t("team.publish.menu") }).click();
     const dialog = page.getByRole("dialog", { name: t("team.publish.title") });
-    await dialog.locator(".teampub__chain").waitFor();
+    const linked = dialog.getByRole("radio", { name: t("team.publish.with_few", { count: 2 }) });
+    await linked.waitFor();
     await shot(page, "44-team-publish-chain");
     await dialog.getByRole("radio", { name: t("team.publish.hand") }).click({ force: true });
+    const asked = page.waitForResponse((r) => r.url().endsWith("/publish/preview"));
     await dialog.locator(".teampub__pick").first().click();
-    await page.waitForTimeout(600);
+    await asked;
+    await dialog.getByText(t("team.publish.missing_one", { count: 1 })).waitFor();
     await shot(page, "44-team-publish-hand");
-    await dialog.getByRole("radio", { name: new RegExp(t("team.publish.chain")) }).click({ force: true });
+    // no answer about the choice: said, with «Повторить»
+    await page.route(
+      (u) => u.pathname.endsWith("/publish/preview"),
+      (route) => route.fulfill(problemJson(503, "unreachable")),
+      { times: 1 },
+    );
+    await dialog.locator(".teampub__pick").nth(1).click();
+    await dialog.getByRole("alert").waitFor();
+    await shot(page, "44-team-publish-hand-failed");
+    await linked.click({ force: true });
     await dialog.getByRole("button", { name: `${t("team.publish.do")}…` }).click();
     await dialog.locator(".teamdlg__confirm").waitFor();
     await shot(page, "44-team-publish-confirm");
@@ -4103,7 +4215,7 @@ const scenes = {
     }
   },
   // 53. audit «cloud»: «не принято: N» on the row, «Переименовать» in its menu with the inline field, the status bar
-  // before the first exchange, and a refused move that says why instead of vanishing
+  // before the first exchange, and a refused move: «Не перенесено: нет связи · Повторить»
   async "53-cloud-actions"(page) {
     const ref = await find("Проверить крепление мачты");
     await fakeTeam(page, { states: [{ state: "in_sync", rejected: 2 }, { state: "waiting" }] });
@@ -5590,14 +5702,19 @@ const scenes = {
     await page
       .locator(".cryrow__item")
       .first()
-      .getByRole("button", { name: t("ontology.title") })
+      .getByRole("button", { name: t("ontology.add") })
       .click();
-    await page.waitForLoadState("networkidle").catch(() => {});
-    await page.waitForTimeout(800);
+    const wizard = page.getByRole("region", { name: t("ontology.title") });
+    await wizard.getByRole("radio", { name: t("ontology.library") }).waitFor();
     await shot(page, "78-ontology-wizard");
+    await wizard.getByRole("button", { name: t("ontology.advanced") }).click();
+    await wizard.getByText(t("ontology.import"), { exact: true }).click();
+    await wizard.getByRole("button", { name: t("ontology.file") }).waitFor();
+    await wizard.getByText(t("ontology.question")).scrollIntoViewIfNeeded();
+    await shot(page, "78-ontology-wizard-more");
   },
-  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой «Применить»; ответ, который
-  // не похож на схему, — «Не получилось» и «Изменить описание».
+  // 79b. /ontology словами: предложение онтолога — превью мастера в карточке с одной кнопкой; ответ, который не похож
+  // на схему, — «Не получилось» и «Изменить описание».
   async "79b-ontologist-proposal"(page) {
     const crystal = "0193b7c2-0000-7000-8000-00000000c001";
     const step = (n, result) => ({
@@ -5636,7 +5753,7 @@ const scenes = {
     await card.scrollIntoViewIfNeeded();
     await shot(page, "79b-ontologist-proposal", {
       card: await box(card),
-      apply: await card.getByRole("button", { name: t("dialogue.ontology_apply") }).count(),
+      apply: await card.getByRole("button", { name: t("ontology.apply") }).count(),
     });
     // не получилось: слова запроса возвращаются в поле
     const edit = panel.getByRole("button", { name: t("dialogue.ontology_edit") });
@@ -6211,18 +6328,18 @@ const scenes = {
     );
     await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
-    await page.locator("#migr-path").fill(vault);
-    await page.locator("#migr-path").press("Enter");
-    await page.locator("#migr-name").waitFor();
+    const path = page.getByLabel(t("migrate.folder"), { exact: true });
+    await path.fill(vault);
+    await path.press("Enter");
+    await page.getByLabel(t("migrate.name")).waitFor();
     // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Заметки Obsidian»)
-    // the pill is what a person presses; React Aria's hidden input lies under it
-    await page.locator(".migr__choice", { hasText: t("migrate.target_into") }).click();
+    // the row is what a person presses; React Aria's hidden input lies under it
+    await page.locator(".migr__foot .uiradio", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
     await changes.waitFor();
     await page.waitForTimeout(300);
-    await changes.scrollIntoViewIfNeeded();
     await shot(page, "74-migration-into-preview", { changes: await box(changes) });
-    await page.locator(".migr__into .migr__buttons button").last().click();
+    await page.locator(".migr__foot > button").click();
     await page.locator(".migr__done").waitFor({ timeout: 60_000 });
     await page.waitForTimeout(400);
     await shot(page, "74-migration-into-result");
@@ -6280,15 +6397,12 @@ const scenes = {
     await ensureCrystals(page);
     await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
-    const browse = page
-      .locator(".migr__tile")
-      .first()
-      .getByRole("button", { name: t("migrate.folder_pick") });
+    const browse = page.getByRole("button", { name: t("migrate.folder_pick") });
     await browse.waitFor();
     await page.waitForTimeout(300);
-    await shot(page, "72-migration-folder-dialog", { tile: await box(page.locator(".migr__tile").first()) });
+    await shot(page, "72-migration-folder-dialog", { row: await box(page.locator(".migr__pick")) });
     await browse.click();
-    await page.locator("#migr-name").waitFor();
+    await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
@@ -6666,11 +6780,10 @@ const scenes = {
     await labCrystal(page);
     await openStorage(page);
     const row = page.locator(".cryrow__item").filter({ hasText: LAB });
-    await row.getByRole("button", { name: t("ontology.title") }).click();
+    await row.getByRole("button", { name: t("ontology.add") }).click();
     const wizard = page.getByRole("region", { name: t("ontology.title") });
     await wizard.waitFor();
-    await wizard.getByRole("button", { name: new RegExp(`${t("ontology.source")}$`) }).click();
-    await page.locator('.crymenu [role="option"]:has([data-value="project"])').click();
+    await wizard.getByText(t("ontology.project"), { exact: true }).click();
     await wizard.getByRole("button", { name: t("ontology.preview") }).click();
     await wizard.getByRole("button", { name: t("ontology.apply") }).waitFor();
     await wizard.scrollIntoViewIfNeeded();
@@ -7872,6 +7985,28 @@ const STORAGE = {
     ]),
   ),
 };
+
+// crystals that are not here, requests for access, computers and keys, after the others (crystal-scenes.mjs)
+Object.assign(
+  scenes,
+  crystalScenes({
+    base,
+    t,
+    open,
+    openPlace,
+    openStorage,
+    shot,
+    json,
+    problemJson,
+    find,
+    fakeTeam,
+    remoteOf,
+    teamId,
+    names: NAMES,
+    me: ME_UID,
+  }),
+);
+Object.assign(STORAGE, crystalStorage);
 
 // the scenes of the literature parts, after the others (literature-scenes/index.mjs)
 const literature = await literatureScenes({

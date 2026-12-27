@@ -116,11 +116,17 @@ def test_the_plan_of_disconnecting_counts_own_records_and_disable_first_brings_t
     path = f"{V1}/crystals/{a.crystal}/sync/plan"
     mine = a.write(doc("Моя запись"), crystal=None)["records"][0]["ref"]
     publish(a, [mine[4:]])
+    a.write(doc("Запись кристалла"))
     a.exchange()
     before = contract.check(local.get(path, params={"action": "disconnect"}), "/crystals/{id}/sync/plan")
     assert before["home"] == 1 and before["copy_kept"] is True and before["unsent_count"] == 0
+    off = contract.check(local.get(path, params={"action": "disable"}), "/crystals/{id}/sync/plan")
+    assert [(h["crystal"], h["count"]) for h in off["homes"]] == [(a.personal, 1)] and before["homes"] == []
     api.crystal_sync(a.conn, a.crystal, agent=a.agent, action="disable", confirm=True, store=a.store)
     assert a.conn.execute("SELECT crystal::text FROM atom WHERE id = %s", (mine[4:],)).fetchone()[0] == a.personal
+    # the number the window names is the number that went: neither the one that came home nor what stayed
+    left = a.conn.execute("SELECT count(*) FROM atom WHERE crystal = %s", (a.crystal,)).fetchone()[0]
+    assert off["removed"] == off["records"] - 1 - left
     assert local.get(path, params={"action": "disconnect"}).json()["home"] == 0
 
 

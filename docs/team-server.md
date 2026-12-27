@@ -733,8 +733,8 @@ rows, each with the mark «Есть и в кристалле …», until the pe
 ## Keeping a crystal in brief
 
 A member can keep a crystal **in brief** («кратко») instead of **in full** («целиком»): the connection and its token
-stay, but no copy of the records is made on the member's computer. The choice is in the connect window («Хранить:
-целиком · кратко», in full by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
+stay, but no copy of the records is made on the member's computer. The choice is in the connect window (the switch
+«Хранить целиком», on by default) and later in the menu of the crystal row («Хранить кратко», «Хранить целиком»).
 
 - A crystal in brief is never asked in the background. Its page, a topic, a record, a file of a source and «Искать в
   других» are each one click, and only that click reaches the server. In «Записи» the page «О кристалле» stands in
@@ -817,8 +817,8 @@ page they are the two buttons.
 
 A published record takes along the cards of the documents it cites, as copies; the own card stays at home whole. Some
 fields never leave: the abstract, the note, the keywords, the date of access, the cite label, the address and the call
-number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить
-файл» tick (Send file), off by default; pictures of notes go as before. The text of pages and the places of files
+number («Остаются дома: …», Stay at home, in the window «Что уйдёт»). A document file goes only with its «Отправить»
+tick (Send), off by default; pictures of notes go as before. The text of pages and the places of files
 never leave. The sender or an administrator takes a file back with `DELETE /api/v1/sync/objects/{digest}` (others get
 `403 not_yours`; the person's own amemo asks it with `DELETE /api/v1/crystals/{id}/files/{digest}`): the records stay,
 and the members learn it from the journal. When two members hold one work, their cards become a pair and are compared

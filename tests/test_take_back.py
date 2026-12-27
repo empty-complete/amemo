@@ -87,7 +87,7 @@ def test_a_taken_file_answers_with_a_plain_line(two):
 
 
 def test_a_file_that_never_went_is_not_told_as_taken_back(two):
-    """A document cited without «Отправить файл» stays with its author: nobody took it back, and nobody says so."""
+    """A document cited without «Отправить» stays with its author: nobody took it back, and nobody says so."""
     from amemo import view_cache
     from amemo.service import http_copies, http_v1
     from test_files_optional import cite, publish

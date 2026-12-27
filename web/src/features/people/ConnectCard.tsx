@@ -1,15 +1,14 @@
-// «Показать Pass Card» в окне подключения (net-12; «Что видит человек», «Окно подключения»): переключатель под полем
-// «Имя», выключен. Включён — сама карточка, какой её увидят; пока она не подписана, над ней поле «Чем занимаетесь».
-// Своей строки нет: «Участники могут передать карточку дальше.» и «Видно, что вы здесь.» — за значком «i». У сервера
+// «Показать Pass Card» в окне подключения (net-12; «Что видит человек», «Окно подключения»): строка с переключателем
+// под полем «Имя», выключен. Включён — сама карточка, какой её увидят; пока она не подписана, над ней поле «Чем
+// занимаетесь». «Участники могут передать карточку дальше.» и «Видно, что вы здесь.» — за значком «i». У сервера
 // без карточек переключателя нет; карточки ещё нет, а ключ заперт или его нет — тоже: без пароля подписать нечем,
 // путь — карточка в Профиле.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
-import { InfoTip } from "../../ui/InfoTip";
 import { IDENTITY } from "../settings/identity/api";
-import { Switch } from "../settings/Row";
+import { Row, Switch } from "../settings/Row";
 import { isShown, keepDraft, ownCard, ownFace, PEOPLE, showCard, signedCard } from "./api";
 import { PassCard } from "./lazy";
 import { ABOUT_MAX, isLong, LINE_MAX } from "./words";
@@ -59,17 +58,13 @@ export function ConnectCard({
   };
   return (
     <div className="people__connect">
-      <span className="people__line">
+      <Row label={t("people.card.switch")} info={`${t("people.card.line")} ${t("people.card.seen")}`}>
         <Switch
           label={t("people.card.switch")}
           checked={value.on}
           onChange={(on) => onChange({ ...value, on })}
         />
-        <span aria-hidden="true">{t("people.card.switch")}</span>
-        <InfoTip label={t("people.card.switch")}>
-          {t("people.card.line")} {t("people.card.seen")}
-        </InfoTip>
-      </span>
+      </Row>
       {value.on && !signed && (
         <label className="people__label" htmlFor={ids}>
           <span>{t("pcard.about")}</span>

@@ -117,7 +117,8 @@ def test_turning_off_the_old_copy_of_a_rebuilt_server_keeps_texts_the_new_one_la
     code = team.invite(server, member=b.uid)["code"]
     _rebuilt_server(monkeypatch, server)
     remote.add(b.conn, "https://rebuilt.example", code, agent=b.agent, rebuilt=True)
-    assert sync.plan(b.conn, "team", "disable")["only_here"] == 1
+    plan = sync.plan(b.conn, "team", "disable")
+    assert (plan["only_here"], plan["removed"]) == (1, plan["records"] - 1)
     sync.disable(b.conn, "team", confirm=True, agent=b.agent)
     assert labels(b.conn, w) == ["Написано в облаке за неделю"]           # the text is still here
 

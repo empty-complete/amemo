@@ -10829,6 +10829,15 @@ export interface components {
             twins?: number;
             /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here */
             only_here?: number;
+            /** @description disable: records of the copy that leave this computer. Those that personal records refer to stay: only the removal itself finds them */
+            removed?: number;
+            /** @description disable: how many records go back to each personal crystal (home, by crystal) */
+            homes?: {
+                /** Format: uuid */
+                crystal: string;
+                name: string;
+                count: number;
+            }[];
         };
         SyncRecordState: {
             ref: string;
@@ -10868,7 +10877,7 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
-            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents */
+            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить», off for documents */
             server_files?: boolean;
             /** @description net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле: N» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there */
             there?: {
@@ -10910,7 +10919,7 @@ export interface components {
                 url: string | null;
                 /** Format: date-time */
                 retrieved_at: string | null;
-                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить файл», off by default, when the server takes a file without bytes; an older server and pictures of notes — true */
+                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить», off by default, when the server takes a file without bytes; an older server and pictures of notes — true */
                 send?: boolean;
                 /** @description The cited versions of the file: the tick names the file by them in files of the preview and the publishing */
                 digests?: string[];
@@ -26647,7 +26656,7 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
-                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    /** @description lit-31: the ticks «Отправить», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
                     files?: {
                         [key: string]: boolean;
                     };
@@ -26830,7 +26839,7 @@ export interface operations {
                      */
                     member?: string | null;
                     /**
-                     * @description «Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
+                     * @description «Хранить целиком» (on: full, off: brief; net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
                      * @default full
                      * @enum {string}
                      */
@@ -27157,7 +27166,7 @@ export interface operations {
             content: {
                 "application/json": {
                     refs: string[];
-                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    /** @description lit-31: the ticks «Отправить», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
                     files?: {
                         [key: string]: boolean;
                     };

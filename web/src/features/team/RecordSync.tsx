@@ -34,7 +34,6 @@ export function gateText(t: (k: string) => string, why: string | null): string {
 
 export function RecordSyncBanner({
   recordRef,
-  label,
   crystal,
   remote,
   rec,
@@ -43,7 +42,6 @@ export function RecordSyncBanner({
   onCompare,
 }: {
   recordRef: string;
-  label: string;
   crystal: { id: string; name: string };
   remote: Remote | null;
   rec: ReturnType<typeof useRecordTeam>["rec"];
@@ -151,7 +149,7 @@ export function RecordSyncBanner({
       </span>
       {moving && (
         <MoveCrystalDialog
-          records={[{ ref: recordRef, label, crystal }]}
+          records={[{ crystal }]}
           count={1}
           refs={[recordRef]}
           onClose={() => {

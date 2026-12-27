@@ -163,11 +163,8 @@
 }
 
 /* «Перенести в кристалл» (P-02, P-05) */
-.crymove__text,
 .crymove__note {
   color: var(--muted) !important;
-}
-.crymove__note {
   font-size: var(--t-meta) !important;
   line-height: 18px;
 }

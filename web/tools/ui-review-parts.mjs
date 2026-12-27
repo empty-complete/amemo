@@ -170,6 +170,18 @@ const SECONDS = {
   "41-fx-dictation-voice-silent": 5,
   "41-fx-dictation-voice-quiet": 4,
   "41-fx-dictation-voice-loud": 7,
+  "far-topic": 5,
+  "far-search": 5,
+  "server-leave": 6,
+  "signin-refused": 3,
+  "join-ways": 4,
+  "about-ask-here": 5,
+  "crystals-unfinished-and-asks": 6,
+  "publish-there": 5,
+  "keys-computers": 9,
+  "keys-door-code": 5,
+  "people-claim": 6,
+  "documents-remove": 5,
 };
 const DEFAULT = 8;
 

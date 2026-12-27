@@ -1,8 +1,7 @@
-// The summary of a cloud crystal against my records (screen 3 of the spec): after the first exchange in the connect
-// dialog, later in the crystal's row in Settings. Nothing was replaced, and the person is not asked record by
-// record: «Обновить» the records I did not change, «Объединить» those that differ only in tags and other sets,
-// «Показать» opens Records with the filter «Версии». Every bulk action carries the stamp of the numbers shown and
-// has one undo.
+// The summary of a cloud crystal against my records (screen 3 of the spec), in the crystal's row in Settings: one
+// line, and «Открыть» shows the rows. Nothing was replaced, and the person is not asked record by record: «Обновить»
+// the records I did not change, «Объединить» those that differ only in tags and other sets, «Показать» opens Records
+// with the filter «Версии». Every bulk action carries the stamp of the numbers shown and has one undo.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -18,7 +17,6 @@ import {
 } from "../../api/queries/versions";
 import { Icon } from "../../ui/icons";
 import { type LangString, pickText } from "../../ui/lang";
-import { RegionState } from "../../ui/RegionState";
 import { recordPath } from "../records/RecordList";
 import { DocumentLines } from "./DocumentLines";
 import { Exposure, needsExposure } from "./Exposure";
@@ -52,9 +50,7 @@ const ROWS: Row[] = [
 
 type Place = {
   crystal: { id: string; name: string };
-  /** connect — the last step of the connect dialog; row — the crystal's row in Settings (one line, «Открыть»). */
-  place: "connect" | "row";
-  /** A link to a page: close the windows over it (Settings, the connect dialog), or the page opens unseen. */
+  /** A link to a page: close Settings over it, or the page opens unseen. */
   onLeave?: () => void;
 };
 
@@ -143,10 +139,10 @@ function NotSent({ crystal, onLeave }: { crystal: { id: string; name: string }; 
   );
 }
 
-function Summary({ crystal, place, onLeave }: Place) {
+function Summary({ crystal, onLeave }: Place) {
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [open, setOpen] = useState(place === "connect");
+  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   // «Одной записью» answers at once and never comes back in the summary; the long runs are read from `last`
@@ -161,18 +157,14 @@ function Summary({ crystal, place, onLeave }: Place) {
   });
   const d = s.data;
 
-  if (s.isPending) return place === "connect" ? <RegionState state="loading" /> : null;
-  // no comparison (an old service, none here, or it failed): the records are received all the same, so neither the
-  // connect dialog nor the row puts a failure under that good news
+  // no comparison yet, an old service, none here, or it failed: the records are received all the same, so the row puts
+  // no failure under that good news
   if (s.isError || !d) return null;
   const c = d.counts;
-  const asks = c.newer + c.mine_newer + c.sets_only + c.look + c.equal;
-  const differ = asks + c.kept;
+  const differ = c.newer + c.mine_newer + c.sets_only + c.look + c.equal + c.kept;
   // the lines «Документы» (lit-32): cards are counted apart from records and never asked about one by one
   const docs = d.documents ? d.documents.changed + d.documents.newer + d.documents.look : 0;
   if (!d.shared && !c.equal) return null;
-  // «Потом» closes it for good in the dialog; Settings keeps a line
-  if (place === "connect" && d.later) return null;
 
   // the run to show: the one the summary reports (running or last), else the pairing just made; an undone one goes
   const server = d.last && d.last.action !== "later" && d.last.action !== "stop" ? d.last : null;
@@ -186,11 +178,7 @@ function Summary({ crystal, place, onLeave }: Place) {
     setBusy(true);
     setFailure("");
     try {
-      const r = await versionsApi.apply(
-        crystal.id,
-        action,
-        action === "later" || action === "stop" ? undefined : d.stamp,
-      );
+      const r = await versionsApi.apply(crystal.id, action, action === "stop" ? undefined : d.stamp);
       setPaired(action === "pair_equal" ? r : null);
       setUndone(null);
       refreshVersions(qc);
@@ -264,7 +252,7 @@ function Summary({ crystal, place, onLeave }: Place) {
     />
   );
 
-  if (place === "row" && !open) {
+  if (!open) {
     // one line of the parts that are not zero; «Всё совпадает.» only when nothing differs
     const parts = LINE.filter((k) => c[k] > 0).map((k) => t(`versions.summary.part_${k}`, { count: c[k] }));
     return (
@@ -339,13 +327,6 @@ function Summary({ crystal, place, onLeave }: Place) {
         <p className="vsum__note" role="alert">
           {failure}
         </p>
-      )}
-      {place === "connect" && asks > 0 && (
-        <div className="vsum__acts">
-          <Button size="sm" variant="ghost" isDisabled={busy} onPress={() => void apply("later")}>
-            {t("versions.summary.later")}
-          </Button>
-        </div>
       )}
     </section>
   );

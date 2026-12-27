@@ -270,7 +270,6 @@ export function RemoteRow({
         <Suspense fallback={null}>
           <CrystalSummary
             crystal={{ id: crystal.id, name: crystal.name }}
-            place="row"
             onLeave={() => settingsWindow.close()}
           />
         </Suspense>

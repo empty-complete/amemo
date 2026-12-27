@@ -991,7 +991,6 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         </span>
         <VersionBar
           view={view}
-          label={pickText(p.label, lang) || view.ref}
           team={team}
           onEdit={() => void openEditor()}
           onVersions={openVersions}
@@ -1275,7 +1274,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         </Suspense>
         {toCrystal && (
           <MoveCrystalDialog
-            records={[{ ref: view.ref, label: pickText(p.label, lang) || view.ref, crystal: view.crystal }]}
+            records={[view]}
             count={1}
             refs={[view.ref]}
             onClose={() => setToCrystal(false)}
