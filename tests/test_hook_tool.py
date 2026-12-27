@@ -54,6 +54,18 @@ def test_first_prompt_of_a_session_carries_the_session_start_text_once(kb, env):
     assert hooks.REMINDER[0] in text(other)
 
 
+def test_a_failed_search_keeps_the_session_start_of_the_first_prompt(kb, env, monkeypatch):
+    """Метка начала сессии уже стоит: потерянный с поиском текст не пришёл бы до конца сессии."""
+    def broken(*_args):
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(hooks, "confident", broken)
+    data = {"session_id": "s-1", "cwd": "/nowhere", "prompt": "привет"}
+    assert hooks.REMINDER[0] in text(hook_tool.answer(kb, "UserPromptSubmit", data, env))
+    assert hook_tool.answer(kb, "UserPromptSubmit", data, env) == {}
+    assert hooks_log(env).count("UserPromptSubmit records: RuntimeError: no answer") == 2
+
+
 def test_session_start_after_compaction_lists_opened_records_and_reminds(kb, env):
     opened = ["atm:1", "atm:2", "atm:1"]
     after = hook_tool.answer(kb, "SessionStart", {"session_id": "s-1", "source": "compact"}, env, opened=opened)

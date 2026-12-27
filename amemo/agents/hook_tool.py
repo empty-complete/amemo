@@ -14,7 +14,8 @@
 - значения приходят подстановкой `${поле}` из входа события: неподставленное `${…}` и пустая строка — как нет
   значения; stop_hook_active приходит и строкой «true».
 
-Любой сбой — {} и строка в hooks.log: ошибка инструмента показалась бы пользователю ошибкой хука."""
+Любой сбой — {} и строка в hooks.log: ошибка инструмента показалась бы пользователю ошибкой хука. Не нашлись только
+записи к запросу — текст начала сессии, который идёт с первым запросом, остаётся: второй раз он не придёт."""
 from __future__ import annotations
 
 import os
@@ -75,7 +76,8 @@ def _text(conn, event: str, data: Mapping, env: Mapping[str, str], opened: Itera
         parts = []
         if session and hooks._mark_reminded(env, session, "start"):
             parts.append(_start(conn, data, env, bind))
-        parts.append(hooks.prompt_submit(conn, _value(data, "prompt"), session, env))
+        prompt = _value(data, "prompt")
+        parts.append(hooks._records(env, event, lambda: hooks.prompt_submit(conn, prompt, session, env)))
         return "\n\n".join(part for part in parts if part)
     if event == "Stop":
         active = _value(data, "stop_hook_active")

@@ -464,11 +464,11 @@ def session_start(conn, cwd, env: Mapping[str, str] | None = None, *, session: s
         lines += ["", binding_.rules_text(bound, remembered=remembered)]
         if session and _SESSION_ID.fullmatch(session):
             reader = _reader(env_)
-            summary = _records(env_, lambda: binding_.digest(conn, bound, reader=reader))
+            summary = _records(env_, "SessionStart", lambda: binding_.digest(conn, bound, reader=reader))
             if summary and _mark_reminded(env_, session, "news"):
                 lines += ["", FRAME, summary]
     if root is not None and root.name:
-        lines += _records(env_, lambda: _project_lines(conn, root.name)) or []
+        lines += _records(env_, "SessionStart", lambda: _project_lines(conn, root.name)) or []
     return "\n".join(lines)
 
 
@@ -484,13 +484,13 @@ def _project_lines(conn, name: str) -> list[str]:
                                             for atom_id, kind, status, label, summary in atoms)]
 
 
-def _records(env: Mapping[str, str], find: Callable):
-    """Записи начала сессии — добавка к напоминанию: правило видимости или большая база не уложились в срок запроса —
+def _records(env: Mapping[str, str], event: str, find: Callable):
+    """Записи — добавка к напоминанию начала сессии: правило видимости или большая база не уложились в срок запроса —
     добавки нет, строка в hooks.log, а напоминание остаётся."""
     try:
         return find()
     except Exception as e:                # noqa: BLE001 — без записей, но с напоминанием
-        log(env, "SessionStart", f"records: {type(e).__name__}: {e}")
+        log(env, event, f"records: {type(e).__name__}: {e}")
         return None
 
 
