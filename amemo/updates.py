@@ -658,7 +658,7 @@ class Updater:
         if _newer(version, self.current):
             reason = app.get("skipped_reason")
             reason = reason.strip()[-APP_REASON_KEPT:] if isinstance(reason, str) and reason.strip() else \
-                "the reason was not recorded (see logs\\amemo.log of the app)"
+                "the reason was not recorded (see logs\\app.log of the app)"
             return {"version": version, "reason": reason, "by": "app"}
         data = self.read() if data is None else data
         mine = data.get("rolled_back")

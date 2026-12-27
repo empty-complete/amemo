@@ -148,7 +148,7 @@ jobs:
 
   publish-gate:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [build, plugin-channel, cloud]
+    needs: [build, plugin-channel, cloud, desktop]
     runs-on: ubuntu-latest
     environment:
       name: pypi
