@@ -62,6 +62,13 @@ def test_background_run_env_strips_the_key_for_claude_code_only():
     assert accounts.CLAUDE_KEY not in codex
 
 
+def test_every_claude_run_keeps_its_prompt_cache_for_five_minutes_only():
+    env = {**AMBIENT, "Claude_Code_Prompt_Cache_TTL": "1h"}
+    for child in (chat._client_env(env, "claude-code"), runner._child_env(env, "linker", "amr_secret", "claude-code")):
+        assert {k.upper(): v for k, v in child.items()}[accounts.CACHE_TTL] == "5m"
+    assert accounts.CACHE_TTL not in chat._client_env(AMBIENT, "codex")
+
+
 def test_background_pass_spawns_claude_code_without_the_key(kb):
     from test_maintenance_runner import go
 
