@@ -99,7 +99,7 @@ export async function addTags(rows: Summary[], tags: string[], { qc, t, finish, 
       return null;
     });
     if (!view) continue;
-    const before: string[] = view.payload.tags ?? [];
+    const before = (view.payload as { tags?: string[] }).tags ?? [];
     const next = [...new Set([...before, ...tags])];
     if (next.length === before.length) continue;
     const proposal: components["schemas"]["Proposal"] = {

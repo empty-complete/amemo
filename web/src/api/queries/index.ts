@@ -21,7 +21,7 @@ export interface RecordFilter {
   /** Choices applied to the summaries after the service's filters. */
   subjects?: string[];
   crystals?: string[];
-  period?: string;
+  period?: "today" | "week" | "month" | "year";
   away?: boolean;
   words?: string;
 }
