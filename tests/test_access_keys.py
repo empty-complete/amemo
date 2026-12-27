@@ -15,8 +15,8 @@ from starlette.testclient import TestClient
 import contract
 from amemo import backup, db, ids, oauth, settings, team
 from amemo.service import access, http_cloud, mcp, session
-from test_cloud_access import (API, BOILER, CLOUD, CLOUD_MCP, INIT, LOCAL_MCP, MCP_HEADERS, PUBLIC, RESOURCE, _main,
-                               _mcp, _open_mcp, _refused, _sign_in, _token, _tool)
+from test_cloud_access import (API, BOILER, CLOUD, CLOUD_MCP, INIT, LOCAL_MCP, MCP_HEADERS, PUBLIC, RESOURCE, _approve,
+                               _authorize, _main, _mcp, _open_mcp, _refused, _register, _sign_in, _token, _tool)
 from test_service_core import tokens_file
 
 pytest_plugins = ["test_service_write", "test_cloud_access"]     # фикстуры kb и svc
@@ -260,20 +260,39 @@ def test_after_a_restore_the_person_sees_why_and_makes_the_key_anew(svc, kb):
     assert svc.delete(f"{API}/grants/{rows[0]['id']}").status_code == 404
 
 
+def test_an_app_that_signs_in_again_does_not_hide_another_one_of_this_computer(svc, kb):
+    """Desktop apps come back to one address, 127.0.0.1: Codex signed in again, Cursor is still switched off."""
+    here = "http://127.0.0.1:33418/callback"
+
+    def sign_in(name):
+        _approve(svc, _authorize(svc, _register(svc, uris=(here,), name=name), redirect_uri=here))
+
+    svc.open_()
+    sign_in("Codex")
+    sign_in("Cursor")
+    backup._quiesce(kb)
+    svc.open_()
+    sign_in("Codex")
+    listed = _grants(svc)
+    assert [g["client_name"] for g in listed["grants"]] == ["Codex"]
+    assert [g["client_name"] for g in listed["restored"]] == ["Cursor"]
+
+
 def test_the_update_shows_only_the_accesses_that_still_wait(pg, migrations_before):
     """0.1.0a19 kept an access switched off by a restore and showed it nowhere: an app that signed in since then is
     not named after the update."""
     with migrations_before("0088_access_keys.sql"):
         db.migrate(pg)
-        for host, days, off in (("claude.ai", 3, 2), ("claude.ai", 1, None), ("chatgpt.com", 3, 2)):
+        for host, name, days, off in (("claude.ai", "Claude", 3, 2), ("claude.ai", "Claude", 1, None),
+                                      ("127.0.0.1", "Cursor", 3, 2), ("127.0.0.1", "Codex", 1, None)):
             pg.execute("INSERT INTO oauth_client (id, kind, name, redirect_uris) VALUES (%s, 'dcr', %s, %s) "
-                       "ON CONFLICT DO NOTHING", (f"client-{host}", host, [f"https://{host}/cb"]))
+                       "ON CONFLICT DO NOTHING", (f"client-{name}", name, [f"https://{host}/cb"]))
             pg.execute("INSERT INTO oauth_grant (id, client, client_name, client_host, agent, scope, crystals, "
                        "resource, created_at, revoked_at, revoked_why) VALUES (%s, %s, %s, %s, 'model:cloud-x', "
                        "'amemo.read', %s, 'r', now() - make_interval(days => %s::int), "
                        "now() - make_interval(days => %s::int), %s)",
-                       (ids.uuid7(), f"client-{host}", host, host, [uuid.uuid4()], days, off,
+                       (ids.uuid7(), f"client-{name}", name, host, [uuid.uuid4()], days, off,
                         "restored" if off else None))
     db.migrate(pg)
-    assert [g["client_name"] for g in oauth.switched_off(pg)] == ["chatgpt.com"]
-    assert [(g["client_name"], g["kind"]) for g in oauth.grants(pg)] == [("claude.ai", "sign_in")]
+    assert [g["client_name"] for g in oauth.switched_off(pg)] == ["Cursor"]
+    assert {(g["client_name"], g["kind"]) for g in oauth.grants(pg)} == {("Claude", "sign_in"), ("Codex", "sign_in")}

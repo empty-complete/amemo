@@ -21,8 +21,9 @@ ALTER TABLE oauth_token DROP CONSTRAINT oauth_token_kind_check;
 ALTER TABLE oauth_token ADD CONSTRAINT oauth_token_kind_check CHECK (kind IN ('access', 'refresh', 'key'));
 
 -- Доступы, выключенные восстановлением копии, теперь видны человеку («Отключено после восстановления»). Приложение,
--- которое с тех пор вошло снова, такой строки уже не ждёт.
+-- которое с тех пор вошло снова, такой строки уже не ждёт. Имя сверяется тоже: у программ этого компьютера адрес
+-- возврата общий, 127.0.0.1.
 UPDATE oauth_grant g SET revoked_why = 'person'
 WHERE g.revoked_why = 'restored' AND EXISTS (
-    SELECT 1 FROM oauth_grant n WHERE n.client_host = g.client_host AND n.revoked_at IS NULL
-        AND n.created_at > g.revoked_at);
+    SELECT 1 FROM oauth_grant n WHERE n.client_host = g.client_host AND n.client_name = g.client_name
+        AND n.revoked_at IS NULL AND n.created_at > g.revoked_at);

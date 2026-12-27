@@ -421,5 +421,6 @@ list of a cloud chat apply without a second set of rules (`amemo/sql/0088_access
 - **Where the key can leak.** The base and the lists hold its sha256 and last 4 characters; a backup holds neither the
   key nor the hash. The access log cuts the query of `/mcp` and any `amk_…` in an address.
 - **After a restore** the grants stay with `revoked_why = 'restored'` and come in `restored` of the list until the
-  person deletes the row, makes the key again (`replaces`), or the app signs in again.
+  person deletes the row, makes the key again (`replaces`), or the app signs in again (the same name and return host:
+  apps of this computer share `127.0.0.1`).
 - **Known limit.** A key limits the app that uses it. Any program of this computer can still call `/mcp` without one.

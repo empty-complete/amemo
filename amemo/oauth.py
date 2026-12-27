@@ -770,9 +770,10 @@ def confirm(conn: psycopg.Connection, handle, typed) -> dict:
                      (grant_id, client_id, name, host, agent_for(host, grant_id), scope, crystal_ids, resource))
         conn.execute("UPDATE oauth_request SET decision = 'approved', decided_at = now(), grant_id = %s WHERE id = %s",
                      (grant_id, rid))
-        # приложение вошло снова: его доступы, выключенные восстановлением копии, больше не показываются
+        # приложение вошло снова: его доступы, выключенные восстановлением копии, больше не показываются. Одного адреса
+        # возврата мало: у программ этого компьютера он общий (127.0.0.1), и строка чужой программы должна остаться
         conn.execute("UPDATE oauth_grant SET revoked_why = 'person' WHERE revoked_why = 'restored' "
-                     "AND client_host = %s", (host,))
+                     "AND client_host = %s AND client_name = %s", (host, name))
     return {"state": "granted", "grant": str(grant_id)}
 
 
