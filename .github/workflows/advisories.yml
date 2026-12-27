@@ -45,10 +45,17 @@ jobs:
           /tmp/amemo/bin/pip install --quiet -e ".[embed]" ./web/python
           /tmp/amemo/bin/pip freeze --exclude-editable | grep -v '^amemo' > /tmp/installed.txt
           wc -l /tmp/installed.txt
+      # CVE-2026-137940: ImageMath of Pillow (it comes with fastembed) divides by -1 and the program ends. No fixed
+      # version yet. Neither amemo nor a package it installs calls ImageMath; the step fails when one begins to.
+      - name: Nobody calls ImageMath of Pillow
+        run: |
+          users=$(grep -rl --include='*.py' ImageMath amemo web/python /tmp/amemo/lib/python3.12/site-packages |
+            grep -v '/site-packages/PIL/' || true)
+          if [ -n "$users" ]; then echo "$users"; exit 1; fi
       - name: pip-audit
         run: |
           pip install --quiet pip-audit
-          pip-audit --requirement /tmp/installed.txt --no-deps --disable-pip --desc
+          pip-audit --requirement /tmp/installed.txt --no-deps --disable-pip --desc --ignore-vuln CVE-2026-137940
   npm:
     runs-on: ubuntu-latest
     timeout-minutes: 10
