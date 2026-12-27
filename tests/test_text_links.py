@@ -62,6 +62,8 @@ def test_an_unreadable_link_gets_the_same_refusal_as_a_missing_one(kb):
     rights.choose(kb, PERSON, "catalyst", seen=rights.version(kb, PERSON), crystal=main, mode="deny")
     assert not judge(kb, note(root, text)).has_violations()
     assert level1.catalyst_text(kb, text) == "XR-4"
+    renamed = f"[[{ref(part)}|Rotor]]"
+    assert level1.catalyst_text(kb, f"{renamed} and {text}", text) == f"{renamed} and XR-4"
     with identity.using(None):
         assert any(i.code == "ref_unknown" for i in judge(kb, note(root, text)).violations())
     rights.choose(kb, PERSON, "bot", seen=rights.version(kb, PERSON), crystal=main, mode="deny")

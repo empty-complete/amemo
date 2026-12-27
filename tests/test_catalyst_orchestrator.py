@@ -381,6 +381,30 @@ def test_confirmed_catalyst_claim_keeps_only_links_to_readable_records(dialogue_
     assert row[0]["body"]["en"] == expected
 
 
+def test_confirming_a_new_caption_keeps_the_link_outside_the_selected_records(dialogue_run, pg):
+    client, state, body, _, other = dialogue_run
+    text = f"See [[atm:{other.record_id}|old words]]."
+    ids = body["context"]["scope"]["atoms"]
+    ids[0] = str(atom(pg, "Inspection", text).record_id)
+    assert str(other.record_id) not in ids
+    # The person can open the target. Only the caption goes into the job.
+    preview = client.post(URL + "/context", json={"atoms": [*ids, str(other.record_id)], "language": "en"}).json()
+    source = body["context"]["sources"][0]
+    source.update(preview["sources"][0])
+    start = text.index("old words")
+    source.update(start=start, end=start + len("old words"), quote="old words")
+    job = URL + "/" + client.post(URL, json=body).json()["id"]
+    for _ in range(2):
+        assert recovery.tick(state.pool.connection, state.catalyst_registry, state.catalyst_owner, lambda: True)
+    offer = client.post(job + "/proposal", json={"mode": "edit", "finding": 0}).json()
+    assert (offer["before"], offer["after"]) == ("old words", "Original analysis")
+    decision = {"confirm": True, "id": offer["id"], "fingerprint": offer["fingerprint"]}
+    result = client.post(job + "/confirm", json=decision)
+    assert result.status_code == 200, result.text
+    row = pg.execute("SELECT payload FROM atom_revision WHERE id=%s", (result.json()["revision"],)).fetchone()
+    assert row[0]["body"]["en"] == text.replace("old words", "Original analysis")
+
+
 def test_confirmed_edit_updates_only_the_selected_range_once(dialogue_run, pg):
     client, state, body, _, _ = dialogue_run
     job = client.post(URL, json=body).json()["id"]

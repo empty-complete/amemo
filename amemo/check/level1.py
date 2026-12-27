@@ -181,11 +181,12 @@ def catalyst_text(conn, text: str, before: str = "") -> str:
     """В новом тексте Каталиста от ссылки, которую он не может открыть, остаются её слова."""
     if "[[" not in text:
         return text
-    kept = Counter((ref, words) for _, _, _, ref, words in textform.link_spans(before))
+    # Правка подписи не меняет адрес ссылки, и цель может быть за пределами выбранных записей.
+    kept = Counter(ref for _, _, _, ref, _ in textform.link_spans(before))
     added, targets = [], set()
-    for start, end, _, ref, words in textform.link_spans(text):
-        if kept[ref, words]:
-            kept[ref, words] -= 1
+    for start, end, _, ref, _ in textform.link_spans(text):
+        if kept[ref]:
+            kept[ref] -= 1
             continue
         added.append((start, end, ref))
         try:
@@ -193,6 +194,8 @@ def catalyst_text(conn, text: str, before: str = "") -> str:
         except RecordError:
             continue
         targets.add(ref)
+    if not added:
+        return text
     with _link_reader(conn):
         visible = visible_text_refs(conn, targets)
     parts, last = [], 0
