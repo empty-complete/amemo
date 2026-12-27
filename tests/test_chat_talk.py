@@ -5,10 +5,11 @@ import os
 import threading
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from amemo import records
+from amemo import limits, records
 from amemo.agents import chat, chat_followups
 from amemo.catalyst import memory_policy, recovery, scope
 from amemo.maintenance.executors import Result, Usage
@@ -312,3 +313,51 @@ def test_a_stop_after_the_answer_came_is_too_late():
     for step in (lambda: activity.save(late), lambda: activity.stage(late, "answering"), late.go_on):
         with pytest.raises(chat.ChatError, match="stopped"):
             step()
+
+
+# ---------- news for the other windows ----------
+
+def heard_by(http, login):
+    """The events of a window whose stream is open for the talk of this login."""
+    told = []
+    http.app.state.relay.tabs[login] = SimpleNamespace(id=login, crystals=[], marks=set(), talk=login,
+                                                       push=lambda event, data: told.append((event, data)))
+    return told
+
+
+def test_other_windows_hear_that_the_talk_changed_and_no_word_of_it(connected, monkeypatch):  # noqa: F811
+    told, others = heard_by(connected, _http_login(connected)), heard_by(connected, "bob")
+    replies = iter(["Два.", "<followups>\nА вентили?\n</followups>", chat.ChatError(503, "auth_required", "sign in")])
+
+    def completion(*_args, **_kw):
+        reply = next(replies)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+    monkeypatch.setattr(chat, "completion", completion)
+    body = {"profile": PROFILE, "message": "Сколько насосов?", "client_key": str(uuid.uuid4())}
+    thread = connected.post(SLOT, json=body).json()["thread"]
+    news = ("talk", {"thread": thread})
+    assert told == [news] * 2                                           # it is asked, it is answered
+    assert connected.post(SLOT, json=body).status_code == 200 and len(told) == 2           # nothing new
+    for _ in range(2):                                                  # the kept questions are no news either
+        assert connected.post(f"{THREADS}/{thread}/followups").json() == {"questions": ["А вентили?"]}
+    assert told == [news] * 3
+    failed = {**body, "client_key": str(uuid.uuid4()), "thread": thread}
+    assert connected.post(SLOT, json=failed).json()["code"] == "auth_required" and told == [news] * 5
+    connected.patch(f"{THREADS}/{thread}", json={"title": "Насосы"}).raise_for_status()
+    connected.delete(f"{THREADS}/{thread}").raise_for_status()
+    assert told == [news] * 7 and others == []
+
+
+def test_other_windows_hear_of_a_job(dialogue_run):  # noqa: F811
+    http, _, body, _, _ = dialogue_run
+    told = heard_by(http, _http_login(http))
+    thread = http.post(V1 + "/catalyst/dialogue", json=body).json()["thread"]
+    assert told == [("talk", {"thread": thread})]
+
+
+def test_a_window_may_listen_to_the_talk_alone(connected, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(limits, "LIVE_TABS", 0)                         # the stream itself never ends: stop before it
+    assert connected.get(V1 + "/live").json()["code"] == "bad_request"
+    assert connected.get(V1 + "/live", params={"talk": "true"}).json()["code"] == "live_full"

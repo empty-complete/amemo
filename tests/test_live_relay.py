@@ -186,6 +186,18 @@ def test_a_fourth_tab_reads_the_list_instead():
     assert (refused.status, refused.code) == (503, "live_full")
 
 
+def test_a_change_of_the_talk_is_told_to_the_tabs_of_its_person_that_ask():
+    relay = _relay(Conn(ROW))
+    import asyncio
+
+    async def told():
+        tabs = [relay.open_tab([], "ann"), relay.open_tab([], "bob"), relay.open_tab([CRYSTAL])]
+        relay.talk("ann", "t1")
+        await asyncio.sleep(0)
+        return [[tab.queue.get_nowait() for _ in range(tab.queue.qsize())] for tab in tabs]
+    assert asyncio.run(told()) == [[("talk", {"thread": "t1"})], [], []]
+
+
 LOCAL_BASE, WIRE_BASE = "55555555-5555-7555-8555-555555555555", "66666666-6666-7666-8666-666666666666"
 LOCAL_REF, WIRE_REF = "77777777-7777-7777-8777-777777777777", "88888888-8888-7888-8888-888888888888"
 

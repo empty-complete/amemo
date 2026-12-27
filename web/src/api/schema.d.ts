@@ -6516,7 +6516,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing. Reader */
+        /** The stream of who edits (amem.live/1, text/event-stream): hello first, then editing, look and end. On a team server: a member's own stream, person only (a model, an agent token — 403); at most 100 streams per server and 6 per person, otherwise 503 live_full or 429. On the own amemo: the stream of one tab for the crystals named, with local record ids; at most 3 tabs, the fourth reads /live/editing; with talk=true it also hears talk {thread}, a chat of the owner with Catalyst changed. Reader */
         get: operations["getLive"];
         put?: never;
         /** A message of the channel: beat, or editing {record, on} (the pencil: the id of the record, never its text). conn names the open stream of the same token; on the own amemo crystal names the crystal. A reader may send only beat. Unknown conn — 409 no_stream; over 10 a second — 429; over 3 MiB — 413 */
@@ -26021,6 +26021,8 @@ export interface operations {
             query?: {
                 /** @description The own amemo only: the crystals the tab shows. A crystal kept in brief, a disconnected one or a server without live gets hello with live false, and nothing is sent */
                 crystal?: string[];
+                /** @description The own amemo only, its owner: also tell this tab when a chat with Catalyst changes (a question, an answer, questions under it, a job, a name, a deletion), by the id of the chat and without its text. crystal may be left out then. A tab without the stream learns the same from asking of GET /chat/agents */
+                talk?: boolean;
             };
             header?: never;
             path?: never;

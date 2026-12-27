@@ -190,10 +190,13 @@ class Asking:
 class Activity:
     """The questions in work in this service and how the last ones ended. A person (login) has one question at a time
     in a slot; the state of the status line belongs to the exact profile as well. The question itself is in its chat
-    from the start (agent_chat_turn): after a restart nothing works on it, and it reads as interrupted."""
+    from the start (agent_chat_turn): after a restart nothing works on it, and it reads as interrupted.
+
+    tell(login, thread) says that a chat of this person changed: the service passes it to their other windows."""
     KEPT = 128
 
-    def __init__(self):
+    def __init__(self, tell=None):
+        self.tell = tell or (lambda login, thread: None)
         self.lock = Lock()
         self.asked = {}                 # (login, slot): Asking
         self.errors = OrderedDict()     # (login, slot, profile): the last failure, until the next answer
@@ -248,13 +251,16 @@ class Activity:
             asking.ended.set()
             if reason in (None, "stopped"):
                 self.errors.pop((login, slot, asking.profile), None)
-                return
-            for kept, key, value in ((self.errors, (login, slot, asking.profile), {"state": "error", "reason": reason}),
-                                     (self.failed, (login, slot, asking.id), reason)):
-                kept[key] = value
-                kept.move_to_end(key)
-                if len(kept) > self.KEPT:
-                    kept.popitem(last=False)
+            else:
+                self._keep(self.errors, (login, slot, asking.profile), {"state": "error", "reason": reason})
+                self._keep(self.failed, (login, slot, asking.id), reason)
+        self.tell(login, asking.thread)
+
+    def _keep(self, kept, key, value):
+        kept[key] = value
+        kept.move_to_end(key)
+        if len(kept) > self.KEPT:
+            kept.popitem(last=False)
 
 
 def _question(asking, state, *, stage=None, reason=None):
@@ -1194,6 +1200,7 @@ def _respond(conn, *, login, owner, slot, profile, key, question, env, search_pr
                 asking = Asking(str(key), str(thread), question, task, profile, created.isoformat())
                 # before the row can be read: a reader never takes a question in work for an interrupted one
                 activity.begin(login, slot, asking)
+            activity.tell(login, asking.thread)
             try:
                 turn = _work(conn, row, asking, activity, owner=owner, slot=slot, agent=agent, env=env, config=config,
                              asks=asks, search_provider=search_provider, store=store, docs=docs,

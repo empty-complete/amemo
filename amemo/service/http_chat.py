@@ -51,8 +51,13 @@ async def _scoped(request, work, *, service=False):
 def _activity(request):
     # Set on the event loop before dispatching synchronous database/client work.
     if not hasattr(request.app.state, "keeper_activity"):
-        request.app.state.keeper_activity = chat.Activity()
+        request.app.state.keeper_activity = chat.Activity(tell=request.app.state.relay.talk)
     return request.app.state.keeper_activity
+
+
+def changed(request, thread):
+    """A chat of this person changed: their other windows read it again (the event talk of GET /live)."""
+    _activity(request).tell(_login(request), str(thread))
 
 
 async def agents(request: Request) -> JSONResponse:
@@ -135,20 +140,23 @@ async def thread_item(request: Request) -> JSONResponse:
     slot, login, thread = _slot(request), _login(request), str(request.path_params["thread_id"])
     if request.method == "DELETE":
         activity = _activity(request)
-        return await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity))
-    body = await _body(request)
-    if set(body) != {"title"}:
-        raise problems.Problem(400, "bad_request", "expected title")
-    return await _operate(request, lambda c: chat.rename_thread(c, login, slot, thread, body["title"]))
+        out = await _operate(request, lambda c: chat.delete_thread(c, login, slot, thread, activity))
+    else:
+        body = await _body(request)
+        if set(body) != {"title"}:
+            raise problems.Problem(400, "bad_request", "expected title")
+        out = await _operate(request, lambda c: chat.rename_thread(c, login, slot, thread, body["title"]))
+    changed(request, thread)
+    return out
 
 
 async def thread_followups(request: Request) -> JSONResponse:
     """POST — вопросы под последним ответом чата, если он пришёл без них; уже сохранённые — без вызова модели."""
     owner = _owner(request)
-    slot, login, state = _slot(request), _login(request), request.app.state
+    slot, login, state, activity = _slot(request), _login(request), request.app.state, _activity(request)
     return await _operate(request, lambda c: chat_followups.ask(
         c, state.catalyst_registry, login=login, owner=owner, jobs_owner=state.catalyst_owner, slot=slot,
-        thread=str(request.path_params["thread_id"])))
+        thread=str(request.path_params["thread_id"]), activity=activity))
 
 
 async def starters(request: Request) -> JSONResponse:
@@ -162,9 +170,15 @@ async def apply_grouping(request: Request) -> JSONResponse:
     body = await _body(request)
     if set(body) != {"profile", "proposal_id", "confirm"} or body["confirm"] is not True:
         raise problems.Problem(400, "bad_request", "confirm the proposal shown in this conversation")
-    return await _scoped(request, lambda c: chat.apply_grouping(
-        c, login=_login(request), owner=owner, slot=request.path_params["slot"], profile=body["profile"],
-        turn_id=request.path_params["turn_id"], proposal_id=body["proposal_id"], env=os.environ), service=True)
+    login, activity = _login(request), _activity(request)
+
+    def apply(conn):
+        turn = chat.apply_grouping(conn, login=login, owner=owner, slot=request.path_params["slot"],
+                                   profile=body["profile"], turn_id=request.path_params["turn_id"],
+                                   proposal_id=body["proposal_id"], env=os.environ)
+        activity.tell(login, turn["thread"])
+        return turn
+    return await _scoped(request, apply, service=True)
 
 
 def _providers(conn, refresh=False):

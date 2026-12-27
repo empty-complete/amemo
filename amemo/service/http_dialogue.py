@@ -10,7 +10,7 @@ from ..catalyst import dialogue, orchestrator, scope
 from ..catalyst.dispatch import Refused
 from . import problems, session
 from .app import API
-from .http_chat import _login, _owner
+from .http_chat import _login, _owner, changed
 from .http_v1 import _body, _call
 
 
@@ -111,6 +111,8 @@ async def endpoint(request):
         value = await _call(request, operate)
     except (Refused, chat.ChatError) as exc:
         raise problems.Problem(exc.status, exc.code, exc.code.replace("_", " ")) from None
+    if path.endswith("/dialogue"):                          # a job started: the other windows show it at once
+        changed(request, value["thread"])
     return JSONResponse(value, headers={"Cache-Control": "no-store"})
 
 
