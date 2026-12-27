@@ -110,6 +110,10 @@ export function takeUp(key: string) {
     saveDraft(key, { ...draft, session: { ...s, state, hand: HAND, silent: undefined } });
 }
 
+/** Leaving never sends it while no letter comes: a text of 0.1.0a19, one that was refused, one that is compared. */
+export const onlyPressed = (d: Draft) =>
+  !d.session || ["refused", "apart", "shared"].includes(d.session.state);
+
 /** The key of a text put aside. */
 export const asideOf = (key: string, id: string) => `${ASIDE}${key.replace(EDIT, "")}:${id}`;
 

@@ -25,6 +25,7 @@ import {
   keyOf,
   note,
   notSaved,
+  onlyPressed,
   type Session,
   sameText,
   savedWords,
@@ -360,7 +361,7 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
 }
 
 /** A text ends that has no editor: by the button of its line (press), or because nobody types it any more (leave):
- * then one that others would see stays here and waits for a press. */
+ * then one that others would see stays here and waits for a press, and one that waited for it stays as it is. */
 export async function endText(
   qc: QueryClient,
   key: string,
@@ -370,6 +371,7 @@ export async function endText(
 ): Promise<Fate> {
   const left = loadDraft(key);
   if (!left || left.session?.state === "shared" || left.session?.state === "written") return "gone";
+  if (how === "leave" && onlyPressed(left)) return "kept";
   const me = qc.getQueryData(q.session().queryKey);
   // a text of 0.1.0a19 has no session: the press begins one
   const of = { by: me ? authorOf(me) : "", crystal: null, base: null };

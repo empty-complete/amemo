@@ -35,7 +35,7 @@ import { type Draft, type FieldIssues, issuesToFields, type Template, wikiKey } 
 import { SameNameHint } from "./SameNameHint";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
-import { asideOf, differs, type Session, type SessionOf, setAside, touch } from "./session";
+import { asideOf, differs, onlyPressed, type Session, type SessionOf, setAside, touch } from "./session";
 import { overlay, useSharedFields, withField } from "./sharedFields";
 import { sourceOf, withSource } from "./source";
 import { landsTogether } from "./submitQueue";
@@ -693,9 +693,7 @@ export function RecordEditor(p: RecordEditorProps) {
       if (there?.session?.state === "typing") void endText(qc, key, how, { start, name });
       return close();
     }
-    // nothing typed now: a text that was refused, is compared or comes from 0.1.0a19 is not sent by leaving it
-    const waits = !there?.session || ["refused", "apart", "shared"].includes(there.session.state);
-    if (!letters.current && (!there || (how === "leave" && waits))) return close();
+    if (!letters.current && (!there || (how === "leave" && onlyPressed(there)))) return close();
     let text: Draft = { ...latest.current, session: undefined };
     const { text: typedSource, made } = inSource.current;
     if (source && typedSource !== made) {

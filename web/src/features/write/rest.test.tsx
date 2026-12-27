@@ -15,11 +15,15 @@ import { openHistory } from "../../app/tabs/history";
 import { useShownTab, watchPages } from "../../app/tabs/memory";
 import { tabs } from "../../app/tabs/store";
 import views from "../../mocks/fixtures/records-b.json";
+import templates from "../../mocks/fixtures/templates.json";
 import { server } from "../../mocks/node";
 import { ID, N1, typedService, watchWords } from "../../test/typedService";
 import { RecordPage } from "../record/RecordPage";
-import { draftKey, loadDraft } from "./drafts";
+import { landOwnSaves } from "./afterOwnSaves";
+import { draftKey, draftMark, loadDraft, saveDraft } from "./drafts";
+import { fromPayload, type Template } from "./proposal";
 import Sessions from "./Sessions";
+import { type Session, touch } from "./session";
 import { flushAll, landing, resetQueue } from "./submitQueue";
 import { UndoToasts } from "./UndoToast";
 
@@ -30,6 +34,7 @@ vi.mock("../../app/shell/WindowControls", async (original) => ({
 
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const TYPED = "Крепление мачты";
+const KEY = draftKey("edit", N1);
 
 function Shell() {
   return (
@@ -51,8 +56,8 @@ const noEditor = () => waitFor(() => expect(screen.queryByRole("textbox", { name
 const show = (id: string) => act(() => tabs.show(id));
 const close = (id: string) => act(() => tabs.close(id));
 
-/** The program on the page of N1, with a new title typed in its editor. */
-async function typing() {
+/** The program on the page of N1, with its editor open. */
+async function writing() {
   window.history.replaceState(null, "", `/ui/atom/${N1}`);
   const root = createRootRoute({ component: Shell });
   const pages = [
@@ -74,9 +79,15 @@ async function typing() {
   );
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: /^Править,/ }));
-  await user.clear(await title());
-  await user.type(await title(), TYPED);
+  await title();
   return { user, mine: tabs.get().front };
+}
+/** The same, with a new title typed there. */
+async function typing() {
+  const at = await writing();
+  await at.user.clear(await title());
+  await at.user.type(await title(), TYPED);
+  return at;
 }
 
 beforeEach(() => window.localStorage.clear());
@@ -112,7 +123,7 @@ test.each([
   expect(await screen.findByText(`Сохранено: «${TYPED} М-2»`)).toBeInTheDocument();
   expect(seen.sent).toEqual([]); // with the same time to undo
   flushAll();
-  await waitFor(() => expect(loadDraft(draftKey("edit", N1))).toBeNull());
+  await waitFor(() => expect(loadDraft(KEY)).toBeNull());
   expect(seen.sent.map((x) => x.payload.label)).toEqual([{ ru: `${TYPED} М-2` }]);
   expect(lost()).toBe(0);
 });
@@ -126,4 +137,25 @@ test("the tab in front is closed over its editor: the text is saved", async () =
   expect(await screen.findByText(`Сохранено: «${TYPED}»`)).toBeInTheDocument();
   flushAll();
   await waitFor(() => expect(seen.sent).toHaveLength(1));
+});
+
+const refused = { ...touch(undefined, { by: "", crystal: null, base: null }, "refused"), why: "нет текста" };
+const another = () => act(() => landOwnSaves(N1));
+test.each<[string, Session | undefined, (mine: string) => unknown]>([
+  ["a draft of 0.1.0a19, its tab is closed", undefined, close],
+  ["a refused text, its tab is closed", refused, close],
+  ["a draft of 0.1.0a19, another deed writes its record", undefined, another],
+])("a text only looked at in its editor waits for a press as before: %s", async (_name, session, ends) => {
+  const seen = typedService();
+  const note = (templates as Template[]).find((x) => x.code === "note");
+  saveDraft(KEY, { ...fromPayload(views[N1].payload, note, "atom"), revision: 1, label: TYPED, session });
+  const was = draftMark(KEY);
+  const { mine } = await writing();
+  expect(await title()).toHaveValue(TYPED);
+  await show(tabs.open("/ui/records").id);
+  await noEditor();
+  await ends(mine);
+  expect(landing(ID)).toBe(false);
+  expect(draftMark(KEY)).toBe(was);
+  expect(seen.sent).toEqual([]);
 });
