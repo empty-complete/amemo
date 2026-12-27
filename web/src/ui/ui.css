@@ -804,6 +804,61 @@ input[type="number"]::-webkit-outer-spin-button {
   width: 100%;
 }
 
+/* The bar of a choice (ui/ChoiceBar.tsx): it stays in view while the list scrolls. A deed that does not fit stands on
+   a second line that is not drawn */
+.choicebar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  margin: 0 0 var(--s-sm);
+  padding: var(--s-xs) var(--s-sm);
+  border-radius: var(--r-panel);
+  background: var(--surface);
+  box-shadow: var(--overlay-shadow);
+}
+.choicebar__n {
+  flex: none;
+  font-size: var(--t-label);
+  font-weight: 500;
+}
+.choicebar__deeds {
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+  min-width: 0;
+  max-height: 2.25rem;
+  overflow: clip;
+  overflow-clip-margin: var(--s-2xs);
+}
+.choicebar__cut {
+  visibility: hidden;
+}
+@media (max-width: 40rem) {
+  /* above the status bar of the phone, not under it */
+  .choicebar {
+    position: fixed;
+    z-index: 3;
+    inset: auto 0 var(--status-height, 0px);
+    height: 56px;
+    margin: 0;
+    padding: 0 var(--s-md);
+    border-top: 1px solid var(--separator);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .main__in:has(.choicebar) {
+    padding-bottom: calc(56px + var(--s-md));
+  }
+  /* «Перенесено · Отменить» of the deed before stands above the bar, not over its buttons */
+  body:has(.choicebar) .undo-stack {
+    bottom: calc(var(--status-height, 32px) + 56px + var(--s-sm));
+  }
+}
+
 /* An author (ui/Author.tsx): the name and, for an agent, a small raised «AI» bubble that never wraps away from it */
 .author {
   white-space: nowrap;

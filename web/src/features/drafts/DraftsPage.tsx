@@ -7,6 +7,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../../api/errors";
+import { ChoiceBar } from "../../ui/ChoiceBar";
 import { CrystalLabel } from "../../ui/CrystalLabel";
 import { IconButton } from "../../ui/IconButton";
 import { RegionState } from "../../ui/RegionState";
@@ -93,18 +94,12 @@ export function DraftsPage() {
         {rows.length > 0 && <span className="count">{t("drafts.count", { count: rows.length })}</span>}
       </div>
       {chosen.length > 0 && (
-        <div className="selbar" role="toolbar" aria-label={t("drafts.bar")}>
-          <span className="selbar__n" aria-live="polite">
-            {t("drafts.selected", { count: chosen.length })}
-          </span>
-          <span className="spacer" />
-          <Button size="sm" variant="outline" onPress={() => setAsking(chosen)}>
-            {t("drafts.delete")}
-          </Button>
-          <Button size="sm" variant="ghost" onPress={() => setSel(new Set())}>
-            {t("select.clear")}
-          </Button>
-        </div>
+        <ChoiceBar
+          label={t("drafts.bar")}
+          count={chosen.length}
+          deeds={[{ id: "delete", label: t("drafts.delete"), run: () => setAsking(chosen) }]}
+          onClear={() => setSel(new Set())}
+        />
       )}
       <p
         className="drafts__notice"

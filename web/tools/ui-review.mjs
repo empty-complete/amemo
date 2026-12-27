@@ -3377,9 +3377,25 @@ const scenes = {
       await boxes.nth(i).evaluate((el) => el.scrollIntoView({ block: "center" }));
       await boxes.nth(i).click({ force: true });
     }
-    await page.locator(".selbar").waitFor();
-    await shot(page, "35-move-selbar", { bar: await box(page.locator(".selbar")) });
-    await page.getByRole("button", { name: t("crystals.move_menu") }).click();
+    const bar = page.locator(".choicebar");
+    await bar.waitFor();
+    await shot(page, "35-move-selbar", { bar: await box(bar) });
+    // на телефоне то, что не вошло в полосу, стоит под «Ещё»
+    const more = bar.getByRole("button", { name: t("record.more") });
+    if (await more.count()) {
+      await more.click();
+      await page.getByRole("menu").waitFor();
+      await page.waitForTimeout(300);
+      await shot(page, "35-move-selbar-more");
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "hidden" });
+    }
+    const deed = bar.getByRole("button", { name: t("select.crystal") });
+    if (await deed.isVisible()) await deed.click();
+    else {
+      await more.click();
+      await page.getByRole("menuitem", { name: t("select.crystal") }).click();
+    }
     await page.locator(".modal").waitFor();
     await page.locator(".uiradio").filter({ hasText: "Манипулятор" }).click();
     await page.waitForTimeout(300);
@@ -4661,7 +4677,7 @@ const scenes = {
     await page.locator(".drafts .rows li").first().waitFor();
     await shot(page, "39-drafts-list", { rows: await page.locator(".drafts .rows li").count() });
     await page.locator(".drafts .rows li").first().locator(".row__chk").check();
-    await page.locator(".drafts .selbar").waitFor();
+    await page.locator(".drafts .choicebar").waitFor();
     await shot(page, "39-drafts-selected");
     await page.locator(".drafts .rows li").first().locator(".row__chk").uncheck();
     await page

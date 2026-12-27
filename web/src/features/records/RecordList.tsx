@@ -8,8 +8,8 @@ import { errorText } from "../../api/errors";
 import { allRecordRefs, q, type RecordFilter } from "../../api/queries";
 import type { components } from "../../api/schema";
 import { RECORD_MIME } from "../../app/shell/Library";
+import { ChoiceBar } from "../../ui/ChoiceBar";
 import { CrystalLabel } from "../../ui/CrystalLabel";
-import { IconButton } from "../../ui/IconButton";
 import { KindChip } from "../../ui/KindChip";
 import { pickText } from "../../ui/lang";
 import { RegionState } from "../../ui/RegionState";
@@ -240,29 +240,26 @@ export function RecordList({
       )}
       {brief && !bare && head}
       {onFilter && chosen > 0 && (
-        <div className="selbar" role="toolbar" aria-label={t("select.bar")}>
-          <span className="selbar__n" aria-live="polite">
-            {all ? t("select.all_on", { count: total }) : t("select.count", { count: chosen })}
-          </span>
-          {!all && chosen < total && (
-            <button type="button" className="chipbtn" onClick={() => setAll(true)}>
-              {t("select.all", { count: total })}
-            </button>
-          )}
-          <span className="spacer" />
-          {/* icons with their words in the tooltip: the bar stays one line on a phone too */}
-          <IconButton icon="folder" label={t("select.move")} onPress={() => setMoving(true)} />
-          {canCrystal && (
-            <IconButton icon="moveTo" label={t("crystals.move_menu")} onPress={() => setToCrystal(true)} />
-          )}
-          <IconButton icon="zip" label={t("select.export")} onPress={() => void refs().then(setExporting)} />
-          <IconButton
-            icon="text"
-            label={t("refs.title")}
-            onPress={() => void refs().then((r) => references.open({ refs: r }))}
-          />
-          <IconButton icon="cross" label={t("select.clear")} onPress={clear} />
-        </div>
+        <ChoiceBar
+          label={t("select.bar")}
+          count={chosen}
+          onClear={clear}
+          deeds={[
+            { id: "folder", label: t("select.move"), run: () => setMoving(true) },
+            ...(canCrystal
+              ? [{ id: "crystal", label: t("select.crystal"), run: () => setToCrystal(true) }]
+              : []),
+            { id: "export", label: t("select.export"), run: () => void refs().then(setExporting) },
+            {
+              id: "references",
+              label: t("refs.title"),
+              run: () => void refs().then((r) => references.open({ refs: r })),
+            },
+            ...(!all && chosen < total
+              ? [{ id: "all", label: t("select.all", { count: total }), run: () => setAll(true) }]
+              : []),
+          ]}
+        />
       )}
       {bare ? null : list.isPending ? (
         <RegionState state="loading" />
