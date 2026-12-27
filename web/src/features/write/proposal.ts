@@ -207,7 +207,15 @@ export function toProposal(
   }
   if (d.sources.length) {
     payload.sources = d.sources.map(
-      ({ object_name: _name, media_type: _media, edition_label: _card, object, quote, selectors, ...pin }) => ({
+      ({
+        object_name: _name,
+        media_type: _media,
+        edition_label: _card,
+        object,
+        quote,
+        selectors,
+        ...pin
+      }) => ({
         ...pin,
         // the stored source has no empty list: with it an untouched source looks changed in a merge
         ...(selectors?.length ? { selectors } : {}),
