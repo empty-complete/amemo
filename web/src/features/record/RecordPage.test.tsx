@@ -15,7 +15,7 @@ import { ownerKey, visible } from "../chat/context";
 import { liveStream } from "../live/stream";
 import { draftKey, loadDraft, saveDraft } from "../write/drafts";
 import { type Draft, fromPayload, type Template } from "../write/proposal";
-import { flushAll, resetQueue } from "../write/submitQueue";
+import { flushAll, landing, resetQueue } from "../write/submitQueue";
 import { OPEN_MS, RecordPage } from "./RecordPage";
 
 vi.mock("../source/PdfPage", () => ({
@@ -25,6 +25,14 @@ vi.mock("../source/PdfPage", () => ({
 const A3 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000000b";
 const A16 = "atm:0193b7c2-5e1a-7d40-9f2e-000000000016";
 const N1 = "atm:0193b7c2-5e1a-7d40-9f2e-00000000001e";
+
+// an editor left with a text in it sends it: nothing of it goes into the next test
+afterEach(async () => {
+  cleanup();
+  await act(async () => {});
+  resetQueue();
+  window.localStorage.clear();
+});
 
 test("запись: путь, заголовок, свойства, тело, источники, связи; технические поля скрыты", async () => {
   await renderWithApp(<RecordPage recordRef={A3} view="human" />, `/atom/${A3}`);
@@ -410,7 +418,6 @@ async function saveBesideAnother({
   head?: string;
   theirs?: Record<string, unknown>;
 } = {}) {
-  window.localStorage.clear(); // the draft of another test
   const user = userEvent.setup();
   const note = { ...views[N1], revision_id: REV1 };
   const body = { ru: THEIRS };
@@ -509,7 +516,6 @@ test("«Записать» after another hid the record: that part is not joined
 /** The title is changed and saved, and the pencil is pressed again within the time to undo: the first save goes out,
  * and the second text is begun from it. The service keeps the revisions; previews and sent: what it was asked. */
 async function editTwice(second: string) {
-  window.localStorage.clear(); // the draft of another test
   const user = userEvent.setup();
   const ids = [REV1, REV2, REV3];
   const revisions: Record<string, unknown>[] = [views[N1].payload];
@@ -594,7 +600,6 @@ test("another's save after one's own is joined from one's own (read-20 live-0)",
 });
 
 test("the pencil after a refused save opens the refused text, and what is typed there is kept (read-21 live-1)", async () => {
-  window.localStorage.clear(); // the draft of another test
   const user = userEvent.setup();
   server.use(
     http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[N1], revision_id: REV1 })),
@@ -619,7 +624,6 @@ test("the pencil after a refused save opens the refused text, and what is typed 
 
 /** N1 in the editor with a new title, not written yet. */
 async function typeTitle(text: string, user = userEvent.setup()) {
-  window.localStorage.clear(); // the draft of another test
   await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
   await user.click(await screen.findByRole("button", { name: /^Править,/ }));
   const title = () => screen.findByRole("textbox", { name: "Заголовок" });
@@ -734,26 +738,13 @@ test("the pencil stops waiting for an answer that does not come (read-22 editor-
   await act(() => vi.advanceTimersByTimeAsync(OPEN_MS));
   expect(await screen.findByText("Правка ещё записывается.")).toBeInTheDocument();
   noEditor();
-  act(() => resetQueue());
   vi.useRealTimers();
 });
 
-test("a refused text left while «Записать» waits again is not sent (read-22 editor-5)", async () => {
-  let answer: () => void = () => {};
-  const slow = new Promise<void>((done) => {
-    answer = done;
-  });
-  let waits = false;
-  let asked = 0;
+test("a refused text left as it was is not sent again (read-22 editor-5)", async () => {
   const sent: unknown[] = [];
   server.use(
-    http.get("/api/v1/records/:ref", async () => {
-      if (waits) {
-        asked += 1;
-        await slow;
-      }
-      return HttpResponse.json({ ...views[N1], revision_id: REV1 });
-    }),
+    http.get("/api/v1/records/:ref", () => HttpResponse.json({ ...views[N1], revision_id: REV1 })),
     http.post("/api/v1/submit", async ({ request }) => {
       sent.push(await request.json());
       return problem(500, "the service is ill");
@@ -764,60 +755,15 @@ test("a refused text left while «Записать» waits again is not sent (re
   await waitFor(noEditor);
   await pencil();
   expect(await title()).toHaveValue("Крепление мачты"); // refused, and nothing is typed after it
-  waits = true;
-  await write();
-  await waitFor(() => expect(asked).toBeGreaterThan(0));
+  await user.click(await title());
   await user.keyboard("{Escape}");
-  // the refused text is in no record: leaving asks about it, also when nothing is typed after the refusal
-  await user.click(await screen.findByRole("button", { name: "Выйти без записи" }));
   await waitFor(noEditor);
-  await act(async () => answer());
-  await act(async () => new Promise((done) => setTimeout(done, 50)));
-  flushAll();
-  await act(async () => new Promise((done) => setTimeout(done, 50)));
+  expect(await screen.findByText(/^Не сохранилось/)).toBeInTheDocument();
+  expect(landing(N1.slice(4))).toBe(false);
   expect(sent).toHaveLength(1);
 });
 
-test("«Выйти без записи» while «Записать» waits for an answer: nothing is sent (read-20 live-3)", async () => {
-  window.localStorage.clear(); // the draft of another test
-  const user = userEvent.setup();
-  let answer: () => void = () => {};
-  const slow = new Promise<void>((done) => {
-    answer = done;
-  });
-  let waits = false;
-  let asked = 0;
-  const sent: unknown[] = [];
-  server.use(
-    http.get("/api/v1/records/:ref", async () => {
-      if (waits) {
-        asked += 1;
-        await slow;
-      }
-      return HttpResponse.json({ ...views[N1], revision_id: REV1 });
-    }),
-    http.post("/api/v1/submit", async ({ request }) => {
-      sent.push(await request.json());
-      return problem(500, "not expected");
-    }),
-  );
-  await renderWithApp(<RecordPage recordRef={N1} view="human" />, `/atom/${N1}`);
-  await user.click(await screen.findByRole("button", { name: /^Править,/ }));
-  await user.type(await screen.findByRole("textbox", { name: "Заголовок" }), " и отвес");
-  waits = true;
-  await user.click(screen.getByRole("button", { name: "Записать" }));
-  await waitFor(() => expect(asked).toBe(1));
-  await user.keyboard("{Escape}");
-  await user.click(await screen.findByRole("button", { name: "Выйти без записи" }));
-  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Заголовок" })).toBeNull());
-  await act(async () => answer());
-  await act(async () => new Promise((done) => setTimeout(done, 50)));
-  flushAll();
-  expect(sent).toEqual([]);
-});
-
 test("words in description are the text of the record, and a save puts them into the body", async () => {
-  window.localStorage.clear(); // the draft of another test
   const words = "Отвес не больше двух градусов.";
   const old = { kind: "note", label: { ru: "Отвес мачты" }, description: { ru: words }, basis: "author" };
   const sent: Record<string, unknown>[] = [];
@@ -919,13 +865,11 @@ test("a draft with one more letter or a link not written yet is compared as befo
   await leftBehind({ links: { answers: [A16] } });
   expect(await screen.findByRole("region", COMPARED)).toBeInTheDocument();
   expect(loadDraft(DRAFT)?.links).toEqual({ answers: [A16] });
-  window.localStorage.clear();
 });
 
 /** N1 is a record of a cloud crystal whose server offers «Вместе», and Борис edits it; copy: a text left here.
  * Returns the messages of this page to the server. */
 function cloudNote(copy: Record<string, unknown> | null) {
-  window.localStorage.clear(); // the draft of another test
   connectTeam();
   const record = N1.slice(4);
   const crystal = { id: TEAM, name: TEAM_NAME };

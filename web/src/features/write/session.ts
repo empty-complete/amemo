@@ -125,11 +125,7 @@ export function asRead(d: Draft): Draft | null {
 }
 
 /** The record with the typed text in it, as the page shows it. */
-export function typedOver(
-  d: Draft,
-  base: Record<string, unknown>,
-  formOf: FormOf,
-): Record<string, unknown> {
+export function typedOver(d: Draft, base: Record<string, unknown>, formOf: FormOf): Record<string, unknown> {
   const form = formOf(d.kind);
   // the form of the kind is not here yet: without it a field has no place in the record
   return toProposal(form ? d : { ...d, values: {} }, form, { recordId: NEW_REF, base }).proposal.payload;
@@ -139,9 +135,7 @@ export function typedOver(
 const even = (v: unknown): unknown => {
   if (typeof v === "string") return v.normalize("NFC").replace(/\r\n?/g, "\n").trimEnd();
   if (Array.isArray(v)) return v.map(even);
-  return v && typeof v === "object"
-    ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, even(x)]))
-    : v;
+  return v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, even(x)])) : v;
 };
 
 /** Does a draft say anything the record it was begun from does not: a field, or a link picked in it (linked: the record
@@ -198,7 +192,9 @@ export const notSaved = (title: string, why: string) =>
 /** What the toast of a save says. seen: the crystal others see the text in; here: its record is on the screen. */
 export function savedWords(title: string, { seen, here }: { seen?: string | null; here: boolean }): string {
   if (seen) return i18n.t("session.saved_seen", { crystal: seen });
-  return here || !title.trim() ? i18n.t("session.saved") : i18n.t("session.saved_title", { title: cut(title) });
+  return here || !title.trim()
+    ? i18n.t("session.saved")
+    : i18n.t("session.saved_title", { title: cut(title) });
 }
 
 /** What of a waiting text needs a word on the page of its record. changed: the record is another by now; old: the same,

@@ -81,6 +81,23 @@ test("правка своей записи: заголовок → новая р
   await expect(page.getByText("версия 2")).toBeVisible();
 });
 
+test("the pencil ends the edit: the typed text is there at once, and in the record after the time to undo", async ({
+  page,
+}) => {
+  await page.goto(`./atom/${N1}`);
+  const pencil = page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ });
+  await pencil.click();
+  await page.getByRole("textbox", { name: "Заголовок" }).fill("Проверить мачту после бури");
+  await pencil.click();
+  const title = page.getByRole("heading", { level: 1, name: "Проверить мачту после бури" });
+  await expect(title).toBeVisible();
+  await expect(page.getByText("Сохранено", { exact: true })).toBeVisible();
+  await page.waitForTimeout(WINDOW);
+  await expect(page.getByText("версия 2")).toBeVisible();
+  await page.reload();
+  await expect(title).toBeVisible();
+});
+
 test("правка: «Суть» — строка свойств; правая кнопка на выделении — меню оформления", async ({ page }) => {
   await page.goto(`./atom/${N1}`);
   await page.getByRole("button", { name: /^Править, (⌘|Ctrl\+)E$/ }).click();
