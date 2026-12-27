@@ -13,7 +13,8 @@ from psycopg.pq import TransactionStatus
 
 from ontology_support import activate_library
 
-from amemo import authorship, bundle, canon, check, crystals, db, folders, identity, lookup, objects, packs, records, review
+from amemo import (api, authorship, bundle, canon, check, crystals, db, folders, identity, lookup, objects, packs,
+                   records, review)
 from amemo.check import Proposal, level2
 from amemo.ocfl_store import ObjectStore, StoreError
 from amemo.ontology import registry
@@ -128,7 +129,12 @@ def test_trust_review(pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     r = bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, trust="review")
     assert lookup.get(pg2, "atom", refs["@n"])["status"] == "needs_review"
     assert lookup.get(pg2, "atom", refs["@s"])["status"] == "needs_review"
-    assert len([q for q in r.queued if q["reason"] == "imported"]) == 3 and not r.complete
+    queued = {str(q["id"]) for q in r.queued if q["reason"] == "imported"}
+    assert len(queued) == 3 and not r.complete
+    # «Открыть проверку» после импорта: все три пункта, хотя один сравнит Каталист, а двум сравнить не с чем
+    page = api.review_queue_page(pg2, owner=True, reason="imported")
+    assert {str(i["id"]) for i in page["items"]} == queued and page["counts"]["person"] == 3
+    assert api.review_queue_page(pg2, owner=True)["counts"]["person"] == 0                 # без причины — не вопросы
     with pytest.raises(bundle.BundleError, match="trust"):
         bundle.import_(pg2, store2, tmp_path / "b", agent=OTHER, trust="all")
 

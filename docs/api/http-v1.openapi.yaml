@@ -3717,7 +3717,7 @@ paths:
       summary: Operator queue with scoped totals and cursor pagination
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [open, done] } }
-        - { name: who, in: query, schema: { type: string, enum: [person, model, all] }, description: "person: open questions, and with a reason also the items that wait for nobody; model: records Catalyst compares with their sources" }
+        - { name: who, in: query, schema: { type: string, enum: [person, model, all] }, description: "person: open questions, or every item of the named reason; model: records Catalyst compares with their sources" }
         - { name: reason, in: query, schema: { $ref: "#/components/schemas/ReviewReason" } }
         - { name: object, in: query, schema: { type: string } }
         - { name: about, in: query, schema: { type: string } }

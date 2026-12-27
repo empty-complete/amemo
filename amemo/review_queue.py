@@ -1,7 +1,8 @@
 """Cursor-based operator queue. Items, totals and filter choices use the same review revisions.
 
 An open item stands in the tab of its lane (review.lane_sql): a question of the person, or a record Catalyst compares
-with its source. A quiet item waits in neither: it is found by its reason (the filter names it) and by who=all."""
+with its source. A quiet item waits in neither. A named reason (the filter, the link after an import or a search for
+duplicates) shows the person every item of it, whatever its lane; who=all shows everything."""
 from __future__ import annotations
 
 from . import lookup, review
@@ -47,7 +48,7 @@ def page(conn, *, states, reason, who, doc, about, query, limit, cursor, owner, 
                    OR strpos('atm:' || ri.record_id::text, lower(%(query)s)) > 0)
         ), placed AS (
             SELECT *, lane = 'catalyst' AS model,
-                      lane = 'person' OR (lane = 'quiet' AND %(reason)s::text IS NOT NULL) AS person
+                      lane = 'person' OR %(reason)s::text IS NOT NULL AS person
             FROM candidates
         ), scope AS (
             SELECT *, (%(doc)s::text IS NULL OR doc=%(doc)s) AS doc_match,

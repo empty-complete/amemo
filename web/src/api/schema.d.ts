@@ -21070,7 +21070,7 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "open" | "done";
-                /** @description person: open questions, and with a reason also the items that wait for nobody; model: records Catalyst compares with their sources */
+                /** @description person: open questions, or every item of the named reason; model: records Catalyst compares with their sources */
                 who?: "person" | "model" | "all";
                 reason?: components["schemas"]["ReviewReason"];
                 object?: string;
