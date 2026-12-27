@@ -48,7 +48,7 @@ export const Route = createFileRoute("/")({
     const { t } = useTranslation();
     // Existing links can open a scoped or centred map without an explicit view parameter.
     const model = useCorePlugin("map.home");
-    if (!showsMap(s)) return <CaptureHome mapEnabled={model} />;
+    if (!showsMap(s)) return <CaptureHome />;
     if (!model) return <RecordList folder={null} title={t("folders.all")} />;
     return (
       <HomeMap
