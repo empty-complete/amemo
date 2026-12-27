@@ -9629,7 +9629,7 @@ export interface components {
                 /** Format: date-time */
                 changed_at: string | null;
             };
-            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id} */
+            /** @description What this server can do beyond amem.sync/1 (an optional field: an older client ignores it, an older server has none). propose — a pushed record with propose waits for a member's decision whatever its base; withdraw — POST /review/items/{id}/withdraw; branches — revision documents carry parents and branch; agent_token — POST /team/tokens gives a token for AI; pass_on — GET and PUT /team/settings («Приглашают»); keys — GET and PUT /sync/keys, keys of the person document, key_sets and keys_mark; cards — bodies of document cards (bib, bib_en, bib_by) and checked in a push; signatures — signature of a pushed record and of a proposal in /submit, signatures of a revision document; people — GET and PUT /people/cards, DELETE /people/cards/me and the number people; reopen — answer reopen of POST /records/{ref}/versions/proposals/{id}; card_home — a card edit from a copy keeps the fields a card never sends, except those named in home_removed (POST /submit, a pushed record with base) */
             features?: string[];
             /** @description «Приглашают: все» (feature pass_on) */
             pass_on?: boolean;
@@ -9733,6 +9733,8 @@ export interface components {
                      * @constant
                      */
                     checked?: true;
+                    /** @description features: card_home — names of the fields a document card never sends that its person took out of the text of base; the server drops exactly these and keeps the others itself. Only with base, else 400 bad_request. Without it a unit that would erase such a field is refused (report code card_home): the text goes as an edit, POST /submit */
+                    home_removed?: string[];
                 }[];
                 links?: {
                     /** Format: uuid */
@@ -10218,6 +10220,8 @@ export interface components {
             restore_revision?: number;
             /** @description Правка: номер ревизии (revision из GET /records/{ref}), от которой она начата. Текущая ревизия к записи уже другая — пакет отклоняется с revision_stale; при сохранении человеком создаётся следующая ревизия даже для неизменённого текста. Повтор с тем же client_key возвращает результат первой записи. Без base_revision правка ложится поверх любой текущей */
             base_revision?: number | null;
+            /** @description Team server (FEATURES card_home): names of the fields a document card never sends (cards.home: abstract, note, keyword, a closed URL, …; bib_en.<field> for the English block) that were in the text of base_revision and that the person took out. The server drops exactly these and keeps the other such fields of that text; without the list it keeps them all. The own amemo writes it itself */
+            home_removed?: string[];
             /** @description Team server: a shared text written after room.freeze; the record and the base are the room's. One proposal alone in its batch, by a person (a model — 403 person_required). 409 room_moved, room_text; the body equal to the base — same: main */
             together?: {
                 room: string;

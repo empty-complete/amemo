@@ -11,7 +11,7 @@ from amemo.versions.errors import VersionError
 from test_cards_exchange import push as push_cards
 from test_service_write import V1
 from test_sync_server import record
-from test_team_service import auth
+from test_team_service import ORIGIN, auth
 from test_versions_accept import (BORIS, LINES, _old_server, _proposal_seen_by_b, item_state, lines_version, main_body,
                                   main_edit)
 from test_versions_review_259_server import answer, preview, versions
@@ -95,13 +95,14 @@ def desk(server_, world):
     return {"client": server_(), "id": None, "anna": auth(world, "admin"), "boris": auth(world, "member")}
 
 
-def save_card(j, who: str, base: int | None = None, **bib) -> None:
-    """The card as the page of the server saves it, whole; base — the number of the text it was begun from."""
+def save_card(j, who: str, base: int | None = None, page: bool = False, **bib) -> None:
+    """The card saved whole, base — the number of the text it was begun from; page — on the server's own page, where a
+    browser names the page it came from, else by the amemo of a member."""
     one = {"target": "atom", "payload": {"kind": "document", "label": {"ru": "x"}, "bib": {
         "type": "book", "title": "Метеостанции", "language": "ru", **bib}}}
     if base is not None:
         one |= {"record_id": str(j["id"]), "base_revision": base}
-    got = j["client"].post(f"{V1}/submit", json={"proposals": [one]}, headers=j[who])
+    got = j["client"].post(f"{V1}/submit", json={"proposals": [one]}, headers={**j[who], **(ORIGIN if page else {})})
     assert got.status_code == 200, got.text
     j["id"] = uuid.UUID(got.json()["records"][0]["record_id"])
 
@@ -123,6 +124,23 @@ def test_an_abstract_written_since_is_a_text_to_merge(desk, kb):
     say(j, node["proposal"], "accept", heads=seen["heads"], digest=seen["result"]["digest"])
     bib = main_card(kb, j["id"])[1]["bib"]
     assert (bib["title"], bib["abstract"]) == ("Метеостанции России", ABSTRACT)
+
+
+@pytest.mark.parametrize("page", [False, True])
+def test_an_edit_from_an_older_text_takes_out_only_what_its_author_saw(desk, kb, page):
+    """Boris began from the text with an abstract and a note, Anna wrote meanwhile. His amemo sends neither field: both
+    stay. On the server's page he saw the note and took it out: it goes."""
+    j, home = desk, {"abstract": ABSTRACT, "note": "Полка 3"}
+    save_card(j, "anna", page=True, **home)
+    save_card(j, "anna", 1, page=True, title="Метеостанции России", **home)
+    save_card(j, "boris", 1, page=page, publisher="Гидрометеоиздат", **({"abstract": ABSTRACT} if page else {}))
+    node = waiting(j)
+    seen = preview(j["client"], j["id"], node["proposal"], j["anna"]).json()
+    assert seen["places"] == []
+    say(j, node["proposal"], "accept", heads=seen["heads"], digest=seen["result"]["digest"])
+    bib = main_card(kb, j["id"])[1]["bib"]
+    assert (bib["title"], bib["publisher"]) == ("Метеостанции России", "Гидрометеоиздат")
+    assert {k: bib[k] for k in home if k in bib} == ({"abstract": ABSTRACT} if page else home)
 
 
 def test_an_accepted_sent_version_leaves_what_a_card_never_sends(desk, world, kb):

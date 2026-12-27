@@ -1053,6 +1053,7 @@ async def _write(request: Request, body: dict, room, shared: bool) -> dict:
         room_base=shared, client_key=body.get("client_key"), inferred_destination=body.get("crystal") is None,
         typed=_typed(request, body.get("proposals")), signer=getattr(team, "person", None),
         outside=fresh, tidy=fresh and room is None,                    # a shared text keeps the letters of its room
+        from_copy=session.from_copy(request),
         crystal=destinations.for_submit(
             conn, body.get("proposals"), body.get("crystal"), owner=state.settings.agent,
             external=not request.state.cookie_person or request.state.agent != state.settings.agent)))

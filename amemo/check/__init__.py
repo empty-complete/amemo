@@ -390,8 +390,19 @@ def _card_body(conn, plan: _Plan, agent: str, origins: dict[str, str] | None = N
     происхождением; label ставит правило cards.label; метку — citekeys.fill."""
     payload = dict(plan.item.payload)
     old = None
+    if plan.item.restore_revision is not None:
+        # an earlier revision comes back exactly as it was (records.commit): with its own origins, name and cite key
+        row = conn.execute("SELECT payload->'bib_by' FROM atom_revision WHERE atom_id = %s AND n = %s",
+                           (plan.item.record_id, plan.item.restore_revision)).fetchone()
+        payload.pop("bib_by", None)
+        plan.item.payload = {**payload, **({"bib_by": row[0]} if row and row[0] is not None else {})}
+        return
     if plan.item.record_id is not None:
-        row = conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (plan.item.record_id,)).fetchone()
+        # a stale edit is read against the text it began from: a field its author never touched keeps its origin
+        row = conn.execute("SELECT payload FROM atom_revision WHERE atom_id = %s AND n = %s",
+                           (plan.item.record_id, plan.diverged[0])).fetchone() if plan.diverged else None
+        row = row or conn.execute("SELECT payload FROM atom_current WHERE atom_id = %s",
+                                  (plan.item.record_id,)).fetchone()
         old = row[0] if row else None
     old = old if isinstance(old, dict) else {}
     old_bib = old.get("bib") if isinstance(old.get("bib"), dict) else None
@@ -755,6 +766,8 @@ def _reasons(conn, plan: _Plan, rev: records.Revision, duplicate: dict | None = 
         return out                 # карточка не получает пункта ни по одной причине (5.7)
     if plan.diverged is not None:
         out.append(("divergence", {"base_revision": plan.diverged[0], "current_revision": plan.diverged[1],
+                                   # its text holds also what a card never sends (review._whole)
+                                   **({"card_whole": True} if plan.card and plan.branch is None else {}),
                                    **(plan.branch or {})}))
     elif plan.person and not plan.kept:
         pass                       # запись человека проверена им самим; остаётся только вопрос о файле — source_changed
