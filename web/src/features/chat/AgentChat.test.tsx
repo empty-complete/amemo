@@ -178,8 +178,8 @@ test("one keeper chosen in settings serves the panel and the status bar", async 
   expect(await conversation.findByText("Where did I record the time?")).toBeInTheDocument();
 }, 15_000);
 
-function ChatFromBar() {
-  const [open, show] = useState(false);
+function ChatFromBar({ initial = false }: { initial?: boolean }) {
+  const [open, show] = useState(initial);
   return (
     <>
       {open && <AgentChat />}
@@ -196,6 +196,42 @@ function failedTalk() {
   const failed = { ...question, thread: thread.id, reason: "timeout" };
   return { failed, talk: { thread, turns: [], jobs: [], unanswered: [failed] } };
 }
+
+test("repeating a first question from the bar leaves the draft in its saved chat intact", async () => {
+  const { failed, talk } = failedTalk();
+  const user = userEvent.setup();
+  server.use(...chatHandlers({ ...talk, unanswered: [] }));
+  server.use(
+    http.get("/api/v1/chat/threads/linker", () => HttpResponse.json({ threads: [] })),
+    http.post("/api/v1/chat/conversations/linker", async ({ request }) => {
+      const first = (await request.json()) as { client_key: string };
+      failed.id = first.client_key;
+      server.use(...chatHandlers(talk));
+      return HttpResponse.json({ code: "timeout" }, { status: 504 });
+    }),
+  );
+  const { client } = await renderWithApp(<ChatFromBar initial />);
+  const panel = within(await screen.findByRole("region", { name: "Catalyst" }));
+  await user.click(await panel.findByRole("button", { name: "New chat" }));
+  await user.type(await panel.findByRole("textbox"), `${failed.question}{Enter}`);
+  await panel.findByRole("alert");
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["chat-threads"] });
+  });
+  await user.click(panel.getByRole("button", { name: "Chats" }));
+  await user.click(await panel.findByRole("button", { name: /Previous question/ }));
+  await panel.findByText(failed.question);
+  await user.type(panel.getByRole("textbox"), "Still typing");
+  const bar = within(screen.getByRole("contentinfo"));
+  await user.click(await bar.findByRole("button", { name: /Catalyst: Claude did not answer in time/ }));
+  const popup = within(await screen.findByRole("dialog"));
+  await user.click(popup.getByRole("button", { name: "Try again" }));
+  await panel.findByText("Sample reply / Ответ на примере");
+  expect(panel.getByRole("textbox")).toHaveValue("Still typing");
+  await user.click(panel.getByRole("button", { name: "New chat" }));
+  expect(panel.getByRole("textbox")).toHaveValue(failed.question);
+  await user.clear(panel.getByRole("textbox"));
+});
 
 test("a later job moves another chat first but Try again still opens the failed question", async () => {
   const { failed, talk } = failedTalk();

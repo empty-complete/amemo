@@ -175,6 +175,8 @@ function Conversation({
   const keyOf = (id: string) => ["owner-chat", ...scope, agent.slot, id];
   const qc = useQueryClient();
   const log = useRef<HTMLDivElement>(null);
+  const shown = useRef(thread);
+  shown.current = thread;
   const composer = useRef<ComposerHandle>(null);
   const [last, setLast] = useState<Ask | null>(null);
   const history = useQuery<History>({
@@ -217,12 +219,14 @@ function Conversation({
       }));
       void qc.invalidateQueries({ queryKey: threadsKey });
       setLast(null);
-      const key = draftKey(owner, ask.thread);
-      if (ask.fromField && draft(key).text === ask.text) updateDraft(key, { text: "", entries: null });
-      if (!ask.thread) {
-        bindNewThread(owner, turn.thread);
-        onThread(turn.thread);
+      // Повтор из строки может прийти, когда у чата уже есть свой черновик или панель закрыта.
+      const target = draft(draftKey(owner, turn.thread));
+      if (ask.thread || (!target.text && !target.entries?.length)) {
+        const key = draftKey(owner, ask.thread);
+        if (ask.fromField && draft(key).text === ask.text) updateDraft(key, { text: "", entries: null });
+        if (!ask.thread) bindNewThread(owner, turn.thread);
       }
+      if (!ask.thread && log.current && shown.current === null) onThread(turn.thread);
     },
   });
   // ошибка одного чата не видна в другом
