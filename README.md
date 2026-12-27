@@ -138,9 +138,10 @@ other records.
 
 **What else is in the app**
 
-- **Capture.** Type or dictate a thought on the Capture screen. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves it. The **+**
-  button adds files: a PDF or another document becomes a source and is not copied, any other file is attached. If the
-  connection to the service was lost, the thought stays in Library → **Drafts**.
+- **Capture.** Type or dictate a thought. Press <kbd>Enter</kbd> to send and <kbd>Shift</kbd>+<kbd>Enter</kbd>
+  for a new line. On a phone, use the arrow to send. **+** adds files. A PDF or another document becomes a source
+  without being copied. Other files are attached. Sent thoughts wait for the connection to return. If the service
+  rejects one, open Library → **Drafts** to edit it.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
   the map picks one crystal or **All crystals**. New records go to **Inbox**, agents' records to **From agents**.
@@ -203,7 +204,7 @@ with files: Settings → Crystals → **About this crystal** → **Technical det
 
 The recordings below show the real service on a sample crystal: weather stations with sensors, PDF manuals, notes.
 
-**Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>.
+**Start with one thought.** The field is on the first screen. Type a thought and press <kbd>Enter</kbd>.
 
 <img alt="Capture: a thought is typed on the Capture screen, Ctrl+Enter saves it, and Thought saved with the link Open note appears under the field" src="https://raw.githubusercontent.com/empty-complete/amemo/v0.1.0a19/docs/assets/readme/en/demo-write.gif" width="100%">
 
