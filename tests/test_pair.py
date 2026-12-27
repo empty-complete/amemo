@@ -322,3 +322,29 @@ def test_a_key_the_first_computer_has_not_vouched_for_is_not_tried(kb, home):
     kb.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, 'x', '\\x00')",
                (_id(3), person_keys.this_key(home), uid))
     assert _press(kb, code=None, by_key=by_key) == ["connected"] and tried == ["https://a.example"]
+
+
+def test_the_same_link_again_leaves_the_connected_alone_and_brings_the_one_that_waited(kb, home):
+    """«Повторить» in the window (a20): nothing is spent or joined twice, and the crystal without a code comes in by
+    key once the first computer has vouched for this one."""
+    uid = uuid.UUID(identity.show(kb, PERSON)["uid"])
+    keyfile.take(kb, home, uid, _id(3))
+    crystals = [{"url": "https://a.example", "crystal": str(ids.uuid7()), "name": "A", "code": "ca"},
+                {"url": "https://b.example", "crystal": str(ids.uuid7()), "name": "B"}]
+    joined, keyed = [], []
+
+    def one(url, code, member):
+        joined.append(url)
+        kb.execute("INSERT INTO crystal (id, name) VALUES (%s, 'A')", (crystals[0]["crystal"],))
+        kb.execute("INSERT INTO remote (id, name, url, token, crystal, role, state) VALUES "
+                   "(%s, 'a', %s, 't', %s, 'member', 'connected')", (ids.uuid7(), url, crystals[0]["crystal"]))
+        return {"name": "a"}
+
+    def by_key(url, crystal):
+        keyed.append(url)
+        return {"name": "b"}
+    assert _press(kb, one=one, by_key=by_key, crystals=crystals) == ["connected", "waits"] and keyed == []
+    kb.execute("INSERT INTO computer_key (id, key, person, signed, sig) VALUES (%s, %s, %s, 'x', '\\x00')",
+               (_id(3), person_keys.this_key(home), uid))
+    assert _press(kb, one=one, by_key=by_key, crystals=crystals) == ["connected", "connected"]
+    assert joined == ["https://a.example"] and keyed == ["https://b.example"]

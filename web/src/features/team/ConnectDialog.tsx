@@ -199,6 +199,11 @@ export function ConnectDialog({
   const running = step.kind === "done" && (made?.remote?.busy ?? true);
   const seen = step.kind === "seen" ? step.seen : null;
   const pairing = readPair(text);
+  // «Повторить» helps a crystal without a connection, and one that waits for the first computer: its word comes
+  // through a crystal connected already. Where neither can come, only a new link helps
+  const rows = new Set(paired?.crystals.map((c) => c.state));
+  const again = rows.has("unreachable") || (rows.has("waits") && rows.has("connected"));
+  const stuck = !!paired && !again && !rows.has("connected") && !rows.has("other_id");
   const bare = splitLink(text) || splitAbout(text) || pairing ? "" : bareAddress(text);
   // a copy whose connection was revoked or detached is not «here»: its person may ask again
   const held = page ? list.data?.crystals.find((c) => c.id === page.crystal.id) : undefined;
@@ -538,12 +543,8 @@ export function ConnectDialog({
                   ))}
                 </ul>
               )}
-              {paired?.crystals.some((c) => c.state === "other_id") && (
-                <p className="teamdlg__note">{t("team.error.identity_remote")}</p>
-              )}
-              {paired && !paired.crystals.some((c) => c.state === "connected" || c.state === "other_id") && (
-                <p className="teamdlg__note">{t("team.pair.new_link")}</p>
-              )}
+              {rows.has("other_id") && <p className="teamdlg__note">{t("team.error.identity_remote")}</p>}
+              {stuck && <p className="teamdlg__note">{t("team.pair.new_link")}</p>}
               {page && (
                 <section className="teamdlg__seen about" aria-label={t("about.title")}>
                   <h3>{page.crystal.name}</h3>
@@ -631,12 +632,18 @@ export function ConnectDialog({
                 </p>
               )}
               <div className="crymerge__actions">
-                <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
-                  {t("team.cancel")}
-                </Button>
+                {(!paired || again) && (
+                  <Button size="sm" variant="ghost" onPress={close} isDisabled={busy}>
+                    {t(paired ? "team.close" : "team.cancel")}
+                  </Button>
+                )}
                 {unfinished ? (
                   <Button size="sm" isPending={busy} onPress={() => void finish()}>
                     {t("team.error.finish")}
+                  </Button>
+                ) : again ? (
+                  <Button size="sm" type="submit" isPending={busy}>
+                    {t("team.retry")}
                   </Button>
                 ) : paired ? (
                   <Button size="sm" onPress={close}>
