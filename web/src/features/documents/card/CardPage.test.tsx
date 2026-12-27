@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import views from "../../../mocks/fixtures/records-b.json";
@@ -356,7 +356,8 @@ test("a refused save of the note stops the card: its form stays, the refused tex
   expect(screen.getByText(REASON)).toBeVisible();
 });
 
-test("a list of references leads to the year a card lacks: the form is open, the cursor in it", async () => {
+/** A card without a year, as the lists of references name it «Нет года». */
+function yearless() {
   const bib = { type: "report", title: "Отчёт" };
   server.use(
     http.get("/api/v1/records/:ref", () =>
@@ -386,6 +387,11 @@ test("a list of references leads to the year a card lacks: the form is open, the
       }),
     ),
   );
+}
+const cancel = () => screen.getByRole("button", { name: ru.docs.card.do.cancel });
+
+test("a list of references leads to the year a card lacks: the form is open, the cursor in it", async () => {
+  yearless();
   const user = userEvent.setup();
   const { router } = await renderWithApp(
     <RecordPage recordRef={B} view="human" />,
@@ -393,7 +399,22 @@ test("a list of references leads to the year a card lacks: the form is open, the
   );
   expect(await screen.findByLabelText(ru.docs.field.issued)).toHaveFocus();
   // a closed form is not asked for any more: a reload shows the card
-  await user.click(screen.getByRole("button", { name: ru.docs.card.do.cancel }));
+  await user.click(cancel());
   await waitFor(() => expect(router.state.location.search).toEqual({}));
   expect(screen.queryByLabelText(ru.docs.field.issued)).toBeNull();
+});
+
+test("«Добавить» opens the form of the card that is already on the screen, each time", async () => {
+  yearless();
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<RecordPage recordRef={B} view="human" />, `/atom/${B}`);
+  await screen.findByRole("heading", { level: 1, name: "Отчёт" });
+  // the second time after «Отмена»
+  for (let press = 0; press < 2; press++) {
+    expect(screen.queryByLabelText(ru.docs.field.issued)).toBeNull();
+    await act(() => router.history.push(`/atom/${B}?field=issued`));
+    await waitFor(() => expect(screen.getByLabelText(ru.docs.field.issued)).toHaveFocus());
+    await user.click(cancel());
+    await waitFor(() => expect(router.state.location.search).toEqual({}));
+  }
 });

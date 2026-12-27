@@ -125,9 +125,12 @@ export default function CardPage({
       ) as components["schemas"]["DocumentCard"],
   });
   const { remote } = useRemoteOf(view.crystal?.id);
-  // the list of references leads here to a field that is empty: the form is open at once
+  // the list of references leads here to a field that is empty: the form opens, also when the card is on the screen
   const { field } = useSearch({ strict: false });
   const [editing, setEditing] = useState(!!field);
+  useEffect(() => {
+    if (field) setEditing(true);
+  }, [field]);
   useEffect(() => onEditing?.(editing), [editing, onEditing]);
   const navigate = useNavigate();
   const closeForm = () => {
