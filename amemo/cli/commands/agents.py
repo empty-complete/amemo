@@ -154,7 +154,7 @@ def _install(ctx, args, *, remove: bool) -> int:
 
             if connections.turned_off(ctx.env, ctx.settings.state):   # the person pressed «Отключить»: it holds
                 report = install.Report("claude-code", platforms.layout("claude-code", ctx.env).format, None,
-                                        args.dry_run, notes=["Claude Code was disconnected in Connections: nothing changed"])
+                                        args.dry_run, notes=["Claude Code was disconnected in Settings: nothing changed"])
                 synced = False
             else:
                 report, synced = install.prefer_plugin(ctx.env, dry_run=args.dry_run)

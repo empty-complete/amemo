@@ -265,26 +265,26 @@ def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
 
 TEXT = {
     "ru": {"title": "Вход в amemo", "client": "Программа",
-           "steps": ("Откройте amemo на компьютере: «Настройки → Подключения».",
+           "steps": ("Откройте amemo на компьютере: «Настройки → Приложения».",
                      "Выберите «Читать и писать» или «Только читать».",
                      "Введите здесь код, который покажет amemo."),
            "keep": "Не закрывайте эту страницу. Она обновится сама.",
            "code_prompt": "Введите код, который показывает amemo на вашем компьютере.",
            "code": "Код из amemo", "enter": "Войти", "code_wrong": "Код не подошёл. Осталось попыток: {left}.",
-           "refused": "Вход не начат. Откройте amemo на компьютере: «Настройки → Подключения». Нажмите "
+           "refused": "Вход не начат. Откройте amemo на компьютере: «Настройки → Приложения». Нажмите "
                       "«Подключить чат» и начните вход снова.",
            "done": "Вход завершён. Эту страницу можно закрыть.",
            "expired": "Время вышло. Начните вход в чате снова.",
            "unknown": "Запрос входа не найден. Начните вход в чате снова.", "error": "Вход невозможен.",
            "repeated": "Параметр запроса повторяется."},
     "en": {"title": "Sign in to amemo", "client": "Program",
-           "steps": ("Open amemo on your computer: “Settings → Connections”.",
+           "steps": ("Open amemo on your computer: “Settings → Apps”.",
                      "Choose “Read and write” or “Read only”.",
                      "Type here the code that amemo shows."),
            "keep": "Keep this page open. It updates itself.",
            "code_prompt": "Type the code that amemo shows on your computer.",
            "code": "Code from amemo", "enter": "Sign in", "code_wrong": "The code is wrong. Tries left: {left}.",
-           "refused": "The sign-in did not start. Open amemo on your computer: “Settings → Connections”. Press "
+           "refused": "The sign-in did not start. Open amemo on your computer: “Settings → Apps”. Press "
                       "“Connect a chat” and start the sign-in again.",
            "done": "Sign-in is complete. You can close this page.",
            "expired": "Time is up. Start the sign-in in the chat again.",

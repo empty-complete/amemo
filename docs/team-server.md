@@ -457,7 +457,7 @@ docker compose -f docker-compose.team.yml --env-file .env.team up -d --wait
 
 The service applies database migrations when it starts. The image does not update itself. The new release tag is the
 newest on <https://github.com/empty-complete/amemo/releases>; the backup is made by the running old version before
-`up` starts the new one. Settings → Version and updates (Настройки → Версия и обновления) and `amemo update` on the
+`up` starts the new one. Settings → General → Version (Настройки → Общие → Версия) and `amemo update` on the
 server name these commands with the version they found. An older version refuses the updated database: to go back, check out
 the old tag, build it and follow "Restoring a backup" with the backup made before the update. Records written since
 are lost, and each member needs a new device invitation. The versions of the dependencies are fixed for each release
