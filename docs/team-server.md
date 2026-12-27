@@ -793,8 +793,9 @@ it. The own amemo keeps the shared text as a draft on this computer (`/api/v1/li
 owner) every second, with the whole document, and on the server's own page the browser keeps it; after a closed tab, a
 restart or a lost connection the record says «Есть незаписанный текст» · «Продолжить» · «Удалить», in reading and in the
 editor. The draft goes when the shared text is saved. When access ends while typing (a removed member, a reader now, a
-closed record), or the shared text cannot go on, the text stays on the screen with «Своя версия» (an own record made of
-it, only in the own amemo), «Скопировать» and «Скачать».
+closed record), or the shared text cannot go on, the text stays on the screen with «Сохранить своей версией» (an own
+record made of it, only in the own amemo); «Скопировать» and «Скачать» are under «⋯» beside it, and on the server's own
+page they are the two buttons.
 
 ## Documents in a cloud crystal
 
