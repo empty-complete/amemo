@@ -786,11 +786,13 @@ def test_a_minute_is_calm_while_an_open_page_only_reads():
     track = updates.Track(app, activity=activity)
 
     async def main():
-        for method, path in (("GET", "/api/v1/atoms"), ("POST", "/api/v1/live"), ("POST", "/api/v1/submit")):
+        for method, path in (("GET", "/api/v1/atoms"), ("POST", "/api/v1/live"),
+                             ("POST", "/api/v1/catalyst/dialogue/threads/0193b7c2-5e1a-7d40-9f2e-0000000000aa"),
+                             ("POST", "/api/v1/catalyst/dialogue"), ("POST", "/api/v1/submit")):
             await track({"type": "http", "method": method, "path": path}, None, None)
 
     anyio.run(main)
-    assert calm == [True, True, False] and not activity.calm_for(60)
+    assert calm == [True, True, True, False, False] and not activity.calm_for(60)
     clock.at += 60
     assert activity.calm_for(60)
 
