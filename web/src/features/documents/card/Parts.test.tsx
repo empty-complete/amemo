@@ -65,3 +65,25 @@ test("a file with only cards of pages still lists them", async () => {
   expect(await screen.findByRole("link", { name: "Доклад" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: ru.docs.file.do.another_document })).not.toBeInTheDocument();
 });
+
+test("«Ещё файл» of a card says how many quotes of its lost files stand in the new one", async () => {
+  const OTHER = "0190a000-0000-7000-8000-00000000f1d2";
+  server.use(
+    http.get("/api/v1/documents", () =>
+      HttpResponse.json({
+        items: [{ id: CARD, object: OTHER, kind: "file", name: "скан.pdf", label: "Скан" }],
+        cursor: null,
+        no_card: null,
+      }),
+    ),
+    http.post(`/api/v1/documents/${CARD}/files`, () =>
+      HttpResponse.json({ added: true, quotes: { found: 1, total: 2 } }),
+    ),
+  );
+  const o = { ...base, cards: [{ id: `atm:${CARD}`, label: "proc", part: null, short: "proc" }] };
+  await renderWithApp(<Parts o={o} />);
+  await userEvent.click(await screen.findByRole("button", { name: ru.docs.file.do.another_file }));
+  await userEvent.type(screen.getByRole("searchbox", { name: ru.docs.title }), "скан");
+  await userEvent.click(await screen.findByRole("button", { name: "скан.pdf" }));
+  expect(await screen.findByText("Цитаты: 1 из 2")).toBeInTheDocument();
+});

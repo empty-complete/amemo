@@ -126,34 +126,45 @@ def _sha(file: Path) -> str | None:
         return None
 
 
+def _sized(folder: Path, sizes: set[int], *, limit: int = SEARCH_MAX, cut: list | None = None):
+    """(размер, файл) — файлы папки с подпапками, чей размер есть в sizes. limit — записей одной папки; обход,
+    остановленный на нём, отмечается в cut (True)."""
+    seen = 0
+    for here, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for entry in files:
+            seen += 1
+            file = Path(here) / entry
+            try:
+                st = file.stat()
+            except OSError:
+                continue
+            # a file that is only online is not read: the search would make the cloud drive download it
+            if st.st_size in sizes and not file.is_symlink() and not places.online_only(file, st):
+                yield st.st_size, file
+        if seen > limit:
+            if cut is not None:
+                cut.append(True)
+            break
+
+
 def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: int = SEARCH_MAX,
             cut: list | None = None) -> Path | None:
-    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток. limit — записей одной
-    папки; поиск, остановленный на нём, отмечается в cut (True)."""
+    """Файл с теми же байтами: сначала то же имя и размер, потом тот же размер и отпечаток. limit и cut — _sized."""
     want = _nfc(name)
     same_size: list[Path] = []
     for folder in folders:
-        seen = 0
-        for here, dirs, files in os.walk(folder):
-            dirs[:] = [d for d in dirs if not d.startswith(".")]
-            for entry in files:
-                seen += 1
-                file = Path(here) / entry
-                try:
-                    st = file.stat()
-                except OSError:
-                    continue
-                # a file that is only online is not read: the search would make the cloud drive download it
-                if st.st_size != size or file.is_symlink() or places.online_only(file, st):
-                    continue
-                if _nfc(entry) == want and _sha(file) == digest:
-                    return file
-                same_size.append(file)
-            if seen > limit:
-                if cut is not None:
-                    cut.append(True)
-                break
+        for _, file in _sized(folder, {size}, limit=limit, cut=cut):
+            if _nfc(file.name) == want and _sha(file) == digest:
+                return file
+            same_size.append(file)
     return next((f for f in same_size if _sha(f) == digest), None)
+
+
+def pick(files: list[Path], name: str, digest: str) -> Path | None:
+    """Файл с этим отпечатком среди файлов его размера (_sized), сначала с тем же именем."""
+    want = _nfc(name)
+    return next((f for f in sorted(files, key=lambda f: _nfc(f.name) != want) if _sha(f) == digest), None)
 
 
 def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, source: str,

@@ -2,8 +2,9 @@
 // the place, another answers «Это другой файл.» with «Ещё файл», which adds it to the card as another file of the same
 // work. «Найти» takes a folder and binds every document not found whose fingerprint is there: «Найдено 214 из 230».
 // Then it offers «Другой файл той же работы»: files of the folder that name the DOI of the card of a file still not
-// found (publishers stamp every download); «Принять» adds the ticked ones to their cards. In the app both go by a
-// ticket of the native dialog, in a browser by a path the person types.
+// found (publishers stamp every download) or have every quote taken from it; «Принять» adds the ticked ones to their
+// cards and says how many quotes stand in them. In the app both go by a ticket of the native dialog, in a browser by a
+// path the person types.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -14,6 +15,7 @@ import { Check } from "../../ui/Check";
 import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
 import { AnotherFile } from "./card/AnotherFile";
+import { QuotesFound } from "./QuotesFound";
 import "./i18n/load";
 import "./documents.css";
 
@@ -38,6 +40,7 @@ export function FindFiles({ id, version, card }: { id: string; version: number; 
     void client.invalidateQueries({ queryKey: ["documents"] });
     // the quotes of the file were checked again: the records that cite it show their new verdicts
     void client.invalidateQueries({ queryKey: ["record"] });
+    void client.invalidateQueries({ queryKey: ["around"] });
   };
   const locate = useMutation({
     mutationFn: async (body: Body) =>
@@ -131,6 +134,7 @@ export function FindFiles({ id, version, card }: { id: string; version: number; 
         </fieldset>
       )}
       {accept.data && <p role="status">{t("docs.added", { count: accept.data.added })}</p>}
+      <QuotesFound quotes={accept.data?.quotes} />
       {other && (
         <div className="file-block__do">
           <p role="alert">{t("docs.file.other")}</p>

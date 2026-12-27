@@ -1,7 +1,9 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import objects from "../../mocks/fixtures/objects-b.json";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { ObjectPage, unparsed } from "./ObjectPage";
 import { parseRange } from "./SheetPreview";
@@ -84,7 +86,7 @@ test("a version whose file is not here gets no preview of its bytes", async () =
     await renderWithApp(<ObjectPage objectId={SHEET} />, `/object/${SHEET}`);
     const preview = await screen.findByRole("region", { name: "Превью" });
     expect(within(preview).queryByRole("table")).toBeNull();
-    expect(within(preview).getByText("Файла здесь нет")).toBeInTheDocument();
+    expect(await within(preview).findByText("Файла здесь нет")).toBeInTheDocument();
   } finally {
     sheet.versions.forEach((v, i) => {
       v.state = kept[i];
@@ -129,4 +131,27 @@ test("a file put back to earlier bytes is read on its page: the version at its p
       v.state = kept[i];
     });
   }
+});
+
+test("a file changed at its place is not «Не найден» on its page: the look brings version 2", async () => {
+  const view = objects[MANUAL] as unknown as { versions: { state?: string }[] };
+  const [first, second] = view.versions;
+  let looked = false;
+  server.use(
+    http.get("/api/v1/objects/:id", () => {
+      const old = { ...first, state: "not_found" };
+      const versions = looked ? [old, { ...second, state: "in_place" }] : [old];
+      return HttpResponse.json({ ...view, versions });
+    }),
+    http.head("/api/v1/objects/:id/versions/:n/content", () => {
+      looked = true;
+      return new HttpResponse(null, { status: 404 });
+    }),
+  );
+  await renderWithApp(<ObjectPage objectId={MANUAL} />, `/object/${MANUAL}`);
+  const pdf = await screen.findByText(/PDF, страница/);
+  expect(pdf.getAttribute("data-url")).toContain("/versions/2/");
+  expect(screen.queryByText("Файла здесь нет")).toBeNull();
+  // once said, «Указать» would stay: it was never said
+  expect(screen.queryByRole("button", { name: "Указать" })).toBeNull();
 });

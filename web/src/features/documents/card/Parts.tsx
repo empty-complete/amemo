@@ -15,6 +15,7 @@ import type { components } from "../../../api/schema";
 import { Icon } from "../../../ui/icons";
 import { recordPath } from "../../record/ref";
 import { useDebounced } from "../../write/Suggest";
+import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
 
 type ObjectView = components["schemas"]["ObjectView"];
@@ -108,6 +109,7 @@ export function Parts({ o }: { o: ObjectView }) {
       void client.invalidateQueries({ queryKey: ["document-card", id(whole?.id ?? "")] });
       // the card got a new revision: the next edit starts from it
       void client.invalidateQueries({ queryKey: ["record", whole?.id] });
+      void client.invalidateQueries({ queryKey: ["around"] });
     },
   });
   const found = useQuery({
@@ -207,6 +209,7 @@ export function Parts({ o }: { o: ObjectView }) {
           </ul>
         </div>
       )}
+      <QuotesFound quotes={file.data?.quotes} />
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </div>
   );

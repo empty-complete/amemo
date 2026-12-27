@@ -621,7 +621,8 @@
     },
     "check": {
       "unchecked": "Не сверено",
-      "file_not_found": "Файл не найден"
+      "file_not_found": "Файл не найден",
+      "file_changed": "Файл изменился"
     },
     "page_printed": "с. {{n}}",
     "page_file": "стр. файла {{n}}",

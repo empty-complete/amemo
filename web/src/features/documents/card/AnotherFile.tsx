@@ -11,6 +11,7 @@ import { FileButton } from "../../../ui/FileButton";
 import { Icon } from "../../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../../ui/pickFiles";
 import { addBytes } from "../addBytes";
+import { QuotesFound } from "../QuotesFound";
 import "../i18n/load";
 
 type Chosen = { ticket: string } | { paths: string[] };
@@ -35,7 +36,7 @@ export function AnotherFile({ card, known }: { card: string; known?: Chosen }) {
     onError: () => setGiven(undefined),
     // the card has a new revision, and the spare card of the file may have joined it
     onSettled: () => {
-      for (const key of ["record", "object", "document-card", "documents", "card-records"])
+      for (const key of ["record", "object", "document-card", "documents", "card-records", "around"])
         void client.invalidateQueries({ queryKey: [key] });
     },
   });
@@ -49,7 +50,13 @@ export function AnotherFile({ card, known }: { card: string; known?: Chosen }) {
       else throw e;
     }
   };
-  if (add.data) return <p role="status">{t("docs.added", { count: add.data.added ? 1 : 0 })}</p>;
+  if (add.data)
+    return (
+      <>
+        <p role="status">{t("docs.added", { count: add.data.added ? 1 : 0 })}</p>
+        <QuotesFound quotes={add.data.quotes} />
+      </>
+    );
   return (
     <>
       {given || inDesktop() ? (

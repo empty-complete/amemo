@@ -67,7 +67,7 @@ test("«Найти» offers other files of the same work: the only one of a card
     }),
     http.post("*/api/v1/documents/find/apply", async ({ request }) => {
       asked.push(await request.json());
-      return HttpResponse.json({ added: 2 });
+      return HttpResponse.json({ added: 2, quotes: { found: 7, total: 9 } });
     }),
   );
   await renderWithApp(<Page />);
@@ -83,6 +83,7 @@ test("«Найти» offers other files of the same work: the only one of a card
   await user.click(within(group).getByRole("checkbox", { name: "snow.pdf · Работа 2" }));
   await user.click(within(group).getByRole("button", { name: "Принять" }));
   expect(await screen.findByText("Добавлено: 2")).toBeTruthy();
+  expect(screen.getByText("Цитаты: 7 из 9")).toBeTruthy();
   expect(asked.at(-1)).toEqual({ ids: [offer(1, 1, "").id, offer(2, 2, "").id] });
   expect(screen.queryByRole("group", { name: "Другой файл той же работы" })).toBeNull();
 });

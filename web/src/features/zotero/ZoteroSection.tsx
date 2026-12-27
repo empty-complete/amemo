@@ -1,9 +1,9 @@
 // The Zotero section of the settings (literature design 9.1–9.3, chapter 12; plan part lit-34a). Zotero is
 // optional: the switch is off, and while it is off the page asks the service nothing about Zotero and the service
-// asks Zotero nothing. Turned on, the section shows one line about Zotero, the collections and «Прочитать», which
-// makes cards of the picked items in the background. A library read before gets «Обновить» on the same address:
-// what is new and changed, then what went; the line «Новых: 12 · Изменено: 3 · Ушло: 2» is the result, without
-// «Ушло» when Zotero's list of keys was not whole.
+// asks Zotero nothing. Turned on, the section shows one line about Zotero, the collections, the groups and
+// «Прочитать», which makes cards of the picked items in the background. A library read before gets «Обновить» on
+// the same address: what is new and changed, then what went; the line «Новых: 12 · Изменено: 3 · Ушло: 2» is the
+// result, without «Ушло» when Zotero's list of keys was not whole.
 import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -15,8 +15,8 @@ import { RegionState } from "../../ui/RegionState";
 import { Row, Switch } from "../settings/Row";
 import { Collections } from "./Collections";
 import { SendDialog } from "./SendDialog";
-import { keepLine, type View } from "./view";
-import { lineOfCode, ZoteroState } from "./ZoteroState";
+import { type Choice, keepLine, type View } from "./view";
+import { lineOfCode, lineOfFailure, ZoteroState } from "./ZoteroState";
 import "./i18n/load";
 import "./zotero.css";
 
@@ -56,8 +56,7 @@ export function ZoteroSection() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
   });
   const pick = useMutation({
-    mutationFn: async (body: { whole: boolean; picked: string[] }) =>
-      data(await api.POST("/zotero/pick", { body })),
+    mutationFn: async (body: Choice) => data(await api.POST("/zotero/pick", { body })),
     onSuccess: set,
   });
   // «Заметки и выделения» (lit-36): only remembered; Zotero is asked by the next «Прочитать»
@@ -87,9 +86,13 @@ export function ZoteroSection() {
   const job = v.job;
   const running = job?.state === "running" || read.isPending;
   const refused = read.error instanceof ApiError ? lineOfCode(read.error.code) : null;
-  const failed = job?.state === "failed" ? lineOfCode(`zotero_${job.result?.error ?? ""}`) : null;
-  const line = refused ?? failed ?? v.zotero?.state;
-  const nothing = !v.whole && v.picked.length === 0;
+  const failed = job?.state === "failed" ? lineOfFailure(job.result?.error) : null;
+  // what stands in the way now is said before the failure of an earlier reading
+  const now = v.zotero?.state === "ready" ? null : v.zotero?.state;
+  const line = refused ?? now ?? failed;
+  const groups = v.groups.filter((g) => g.enabled);
+  const nothing = !v.whole && v.picked.length === 0 && groups.length === 0;
+  const readBefore = v.read_at !== null || groups.some((g) => g.read_at !== null);
   return (
     <div className="zotero">
       {/* the section is already called «Zotero»: the row says what the switch does, the switch keeps the name */}
@@ -108,6 +111,7 @@ export function ZoteroSection() {
             <Collections
               whole={v.whole}
               picked={v.picked}
+              groups={groups.map((g) => g.library)}
               notes={v.notes}
               onPick={(choice) => pick.mutate(choice)}
               onNotes={(on) => notes.mutate(on)}
@@ -121,9 +125,9 @@ export function ZoteroSection() {
               isPending={running}
               onPress={() => read.mutate()}
             >
-              {v.read_at ? t("zotero.do.refresh") : t("zotero.do.read")}
+              {readBefore ? t("zotero.do.refresh") : t("zotero.do.read")}
             </Button>
-            {v.read_at && (
+            {readBefore && (
               <Button
                 size="sm"
                 variant="ghost"

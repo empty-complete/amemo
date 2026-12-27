@@ -4,7 +4,7 @@ import shutil
 
 import pytest
 
-from amemo import api, copies, moved, objects
+from amemo import api, copies, moved, objects, places
 from amemo.ids import uuid7
 from amemo.service import tickets
 from samples import make_pdf
@@ -215,3 +215,32 @@ def test_find_binds_every_file_even_when_the_own_check_fails(pg, store, tmp_path
     shutil.move(tmp_path / "new" / "a.pdf", tmp_path / "a.pdf")
     moved.bind(pg, store, a.object_id, a.n, tmp_path / "a.pdf", agent="person:ann")
     assert objects.file_state(pg, store, a.object_id, a.n) == "in_place"
+
+
+def test_opening_a_source_notices_a_file_changed_at_its_place(serve, pg, store, tmp_path, monkeypatch):
+    """The source of a file edited a moment ago said «Файл не найден» until «Проверить файлы»: its look reads the file
+    anew. The other bytes are not served for the quote, unless the text is the same."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())            # amemo holds the bytes of a file in a temporary folder
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    file = make_pdf(tmp_path / "away" / "отчёт.pdf", [PAGE])
+    added = client.post("/api/v1/documents/add", json={"paths": [str(file)]}).json()["added"][0]
+    url = f"/api/v1/objects/{added['id']}"
+
+    def states():
+        return [v["state"] for v in client.get(url).json()["versions"]]
+    make_pdf(file, [PAGE + "<p>Добавлены данные за февраль.</p>"])
+    with pytest.raises(api.CopyMissing):
+        api.object_content(pg, store, added["id"], 1)                  # not for the person: the file is not read
+    assert states() == ["not_found"]
+    assert client.head(f"{url}/versions/1/content").status_code == 404
+    assert states() == ["not_found", "in_place"]
+    second = file.read_bytes()
+    file.write_bytes(second + b"\n% saved again\n")
+    got = client.get(f"{url}/versions/2/content")
+    assert got.status_code == 200 and got.content == file.read_bytes()
+    assert states() == ["not_found", "not_found", "in_place"]
+    # the earlier bytes put back are no new version; the text is the same, so the first look already shows it
+    file.write_bytes(second)
+    assert client.head(f"{url}/versions/3/content").status_code == 200
+    assert states() == ["not_found", "in_place", "not_found"]

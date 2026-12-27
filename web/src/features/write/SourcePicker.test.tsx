@@ -1,6 +1,7 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
+import objects from "../../mocks/fixtures/objects-b.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { SourcePicker } from "./SourcePicker";
@@ -37,7 +38,7 @@ test("PDF: найти файл, выделить цитату на страни�
     "Руковод",
   );
   await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
-  await user.click(screen.getByRole("button", { name: "Следующая страница" }));
+  await user.click(await screen.findByRole("button", { name: "Следующая страница" }));
   await user.click(await screen.findByRole("button", { name: "выделить на странице 2" }));
   expect(screen.getByRole("textbox", { name: /Цитата/ })).toHaveValue(
     "Погрешность ±2 % в диапазоне от 10 до 90 %",
@@ -99,6 +100,36 @@ test("повторная загрузка прежней версии показ
   await user.click(preview);
   await user.click(screen.getByRole("button", { name: "Готово" }));
   expect(pick).toHaveBeenCalledWith(expect.objectContaining({ object_version: 1, digest: older.digest }));
+});
+
+test("a file changed at its place is shown and quoted in its present version", async () => {
+  const user = userEvent.setup();
+  const file = objects["0193b7c2-5e1a-7d40-9f2e-0000000000a1"];
+  const [first, second] = file.versions;
+  let looked = false;
+  server.use(
+    // the list says nothing about where a file lies
+    http.get("/api/v1/objects", () =>
+      HttpResponse.json({ items: [{ ...file, versions: [first] }], next_cursor: null }),
+    ),
+    http.get("/api/v1/objects/:id", () => {
+      const old = { ...first, state: "not_found" };
+      const now = { ...second, state: "in_place" };
+      return HttpResponse.json({ ...file, versions: looked ? [old, now] : [old] });
+    }),
+    http.head("/api/v1/objects/:id/versions/:n/content", () => {
+      looked = true;
+      return new HttpResponse(null, { status: 404 });
+    }),
+  );
+  const pick = vi.fn();
+  await renderWithApp(<SourcePicker open onClose={() => {}} onPick={pick} />);
+  await user.click(await screen.findByRole("button", { name: /Руководство_МС-1.pdf/ }));
+  const page = () => screen.getByRole("button", { name: "выделить на странице 1" });
+  await waitFor(() => expect(page().getAttribute("data-url")).toContain("/versions/2/"));
+  await user.click(page());
+  await user.click(screen.getByRole("button", { name: "Готово" }));
+  expect(pick).toHaveBeenCalledWith(expect.objectContaining({ object_version: 2, digest: second?.digest }));
 });
 
 test("род файла: «PDF» оставляет в списке только PDF", async () => {

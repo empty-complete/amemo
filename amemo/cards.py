@@ -2,7 +2,8 @@
 
 is_card — запись карточка; label — название по правилу 5.5; keys — ключи card_key в приведённом виде (4.3);
 patch — заплатка машины по полям с правилами происхождения 5.4; holder — держатель файла для цитаты (5.9);
-own_file — имя файла собственного источника. Правило 6: у полученного тела (received) ничего не дописывается.
+own_file — имя файла собственного источника; present — его версия сейчас (6.6). Правило 6: у полученного тела
+(received) ничего не дописывается.
 """
 from __future__ import annotations
 
@@ -554,6 +555,35 @@ def short(bib: dict, lang: str = "ru", printed_page: str | None = None, file_pag
 
 
 # --- собственный источник ---
+
+def present_sql(obj: str, n: str) -> str:
+    """SQL: the version that stands for the file {obj} in a card whose own source names version {n}. The source of a
+    card says «this is my file», so it goes on with a file changed at its place: the last version, or the earlier one
+    put back at the path the last one had, while that one is nowhere else (the rows of moved.put_back; whether the file
+    answers is for its state). A quote keeps the version it was taken from. The file of a cloud crystal (pulled) and
+    every file of a server keep the version the card names: its members see that one."""
+    return (
+        "(CASE WHEN EXISTS (SELECT 1 FROM meta WHERE key = 'team') "
+        f"OR EXISTS (SELECT 1 FROM sync_object ps WHERE ps.object_id = {obj} AND ps.origin = 'pulled') THEN {n} "
+        "ELSE coalesce((SELECT coalesce((SELECT max(pb.n) FROM object_place pb JOIN object_place pg "
+        "ON pg.object_id = pb.object_id AND pg.key = pb.key AND pg.kind = 'path' AND pg.gone_at IS NOT NULL "
+        "WHERE pb.object_id = pv.object_id AND pb.n < pv.n AND pg.n = pv.n AND pb.kind = 'path' AND pb.gone_at IS NULL "
+        "AND NOT EXISTS (SELECT 1 FROM object_place pl WHERE pl.object_id = pv.object_id AND pl.n = pv.n "
+        "AND pl.kind <> 'url' AND pl.gone_at IS NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM object_copy pc WHERE pc.digest = pv.digest) "
+        "AND NOT EXISTS (SELECT 1 FROM object_held ph WHERE ph.digest = pv.digest)), pv.n) "
+        f"FROM object_version pv WHERE pv.object_id = {obj} AND pv.digest IS NOT NULL "
+        f"ORDER BY pv.n DESC LIMIT 1), {n}) END)")
+
+
+def present(conn, object_id, n: int | None) -> tuple[int | None, str | None]:
+    """(версия, отпечаток) файла, который карточка называет своим версией n, сейчас (present_sql); нет такой версии —
+    (None, None)."""
+    row = conn.execute(
+        "SELECT v.n, v.digest FROM object_version v WHERE v.object_id = %(o)s::uuid AND v.n = "
+        + present_sql("%(o)s::uuid", "%(n)s::integer"), {"o": object_id, "n": n}).fetchone()
+    return row if row is not None else (None, None)
+
 
 def own_file(conn, payload: dict) -> str | None:
     """Имя файла собственного источника карточки (источник без цитаты, который называет файл). У карточки диапазона

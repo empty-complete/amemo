@@ -1935,12 +1935,14 @@ def _concept_problem(concept: dict) -> str | None:
 
 
 def _stale_sources(conn, rec: _Rec) -> dict | None:
-    """Источники созданной ревизии на не последнюю локальную версию объекта — details пункта source_changed."""
+    """Источники созданной ревизии на не последнюю локальную версию объекта — details пункта source_changed;
+    собственный источник карточки не спрашивается (review.OWN_SOURCE)."""
     rows = conn.execute(
         "SELECT s.object_id, array_agg(DISTINCT s.object_version ORDER BY s.object_version), latest.n FROM source s "
         "CROSS JOIN LATERAL (SELECT max(n) AS n FROM object_version v WHERE v.object_id = s.object_id) latest "
-        f"WHERE s.{rec.target}_revision_id = %s AND s.object_version < latest.n "
-        "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (rec.revision.revision_id,)).fetchall()
+        f"JOIN atom a ON a.id = %s WHERE s.{rec.target}_revision_id = %s AND s.object_version < latest.n "
+        f"AND NOT {review.OWN_SOURCE.format(atom='a')} "
+        "GROUP BY s.object_id, latest.n ORDER BY s.object_id", (rec.record_id, rec.revision.revision_id)).fetchall()
     return review.source_changed_details(rows) if rows else None
 
 

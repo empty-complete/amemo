@@ -649,7 +649,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found; the person accepts them by documentFindApply. */
+        /** «Указать папку»: the held files found in this folder (name, size, fingerprint) get their place and their held bytes are let go (lit-8). A ticket of the desktop dialog, or one folder path of the person in a browser. With object (the file on whose page «Найти» was pressed) also the second step: other, files of this folder that name the DOI of the card of a file still not found, or have every quote the records took from it; the person accepts them by documentFindApply. */
         post: operations["documentFind"];
         delete?: never;
         options?: never;
@@ -1549,7 +1549,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The collections of the personal Zotero library, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
+        /** The collections of the personal Zotero library and the groups of the person, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
         get: operations["getZoteroCollections"];
         put?: never;
         post?: never;
@@ -1568,7 +1568,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pick collections, or the whole library (whole: true clears the picked collections). Sends Zotero nothing. Only the person of the app; off on a team server */
+        /** Pick collections, or the whole library (whole: true clears the picked collections), and tick groups; what is not sent stays as it was. Sends Zotero nothing. Only the person of the app; off on a team server */
         post: operations["pickZotero"];
         delete?: never;
         options?: never;
@@ -6920,6 +6920,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The quotes of the records from the files of the card that are not found here, looked for word for word in the stored text of the files just added. Absent when there is nothing to say: no such quotes, or the new file has no text. No verdict of a source changes */
+        QuotesFound: {
+            found: number;
+            total: number;
+        };
         FarList: {
             items: {
                 /** Format: uuid */
@@ -8826,7 +8831,7 @@ export interface components {
         ZoteroSendChoice: {
             /** @description Карточки документов; без поля — все */
             records?: string[];
-            /** @description user или group:<id> */
+            /** @description Только user: отправка в группу не в этом выпуске */
             library?: string;
             /** @enum {string} */
             files?: "stored" | "linked" | "none";
@@ -8834,6 +8839,8 @@ export interface components {
         ZoteroSent: {
             created?: number;
             there?: number;
+            /** @description Сколько файлов ушло по «Передать файлы», «Ссылками» или «Без файлов» */
+            files?: number;
             not_sent: number;
             not_linked: number;
             /** @description Zotero запомнил разрешение: видна «Передать файлы» */
@@ -8863,6 +8870,8 @@ export interface components {
             groups: {
                 library: string;
                 enabled: boolean;
+                /** Format: date-time */
+                read_at: string | null;
             }[];
             job: null | {
                 /** Format: uuid */
@@ -13779,6 +13788,7 @@ export interface operations {
                     "application/json": {
                         /** @description false — the card already had this file */
                         added: boolean;
+                        quotes?: components["schemas"]["QuotesFound"];
                     };
                 };
             };
@@ -14031,7 +14041,7 @@ export interface operations {
                         found?: number;
                         /** @description Documents that were not found (lit-9) */
                         total?: number;
-                        /** @description The search of a held file stopped at the limit of a folder: a narrower folder is needed */
+                        /** @description The search stopped at a limit (files of the folder, time, offers): a narrower folder is needed */
                         cut?: boolean;
                         /** @description «Другой файл той же работы»: only when object was sent and something fits; an offer waits an hour */
                         other?: {
@@ -14071,6 +14081,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         added: number;
+                        quotes?: components["schemas"]["QuotesFound"];
                     };
                 };
             };
@@ -15592,6 +15603,8 @@ export interface operations {
                     enabled?: boolean;
                     picked?: string[];
                     whole?: boolean;
+                    /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
+                    groups?: string[];
                     /** @description the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
                     notes?: boolean;
                 };
@@ -15631,6 +15644,11 @@ export interface operations {
                             name: string;
                             parent: string | null;
                         }[];
+                        /** @description By name; null — Zotero did not give them, the collections still stand */
+                        groups: {
+                            library: string;
+                            name: string;
+                        }[] | null;
                     };
                 };
             };
@@ -15649,6 +15667,8 @@ export interface operations {
                 "application/json": {
                     picked?: string[];
                     whole?: boolean;
+                    /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
+                    groups?: string[];
                 };
             };
         };
@@ -19175,6 +19195,14 @@ export interface operations {
                             page: number;
                             before: string;
                             after: string;
+                        };
+                        /** @description Only when the file of the quote is not found here: another file of the same card, which is here and has the quote word for word. The verdict of the source stays about its own file */
+                        other?: {
+                            /** Format: uuid */
+                            object: string;
+                            version: number;
+                            page: number;
+                            name: string;
                         };
                     };
                 };
