@@ -1,51 +1,19 @@
-.upd {
-  display: grid;
-  gap: var(--s-xs);
-}
-.upd p {
-  margin: 0;
-}
-.upd__ver {
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-}
-.upd__checked,
-.upd__msg {
-  font-size: var(--t-label);
-}
-.upd__avail {
-  display: flex;
-  align-items: center;
-  gap: var(--s-md);
-  flex-wrap: wrap;
-}
-.upd__msg[data-state="failed"] {
-  color: var(--danger);
-}
-.upd__details {
-  margin: 0;
-  font-size: var(--t-label);
-}
-.upd__details dt {
-  color: var(--muted);
-}
-.upd__details dd {
-  margin: 0;
+/* a reason in the words of the service: its own line breaks, a long path wraps */
+.upd__raw {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-.upd > div:last-of-type {
-  margin-top: var(--s-2xs);
 }
 
 /* значок в верхней строке: тихий, только «ждёт перезапуска» и «не встало» */
 .updchip {
   align-self: center;
   padding: 2px var(--s-sm);
+  border: 0;
   border-radius: 999px;
+  font: inherit;
   font-size: var(--t-label);
   white-space: nowrap;
-  text-decoration: none;
+  cursor: pointer;
   color: var(--foreground);
   background: var(--surface-secondary);
 }
@@ -64,14 +32,4 @@
   background: var(--press);
   color: var(--press-ink);
   font-size: var(--t-label);
-}
-.upd__rolled {
-  display: grid;
-  gap: var(--s-xs);
-  justify-items: start;
-}
-.upd__rolled > p:first-child {
-  color: var(--danger);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }

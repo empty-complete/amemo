@@ -1,0 +1,28 @@
+{
+  "updates": {
+    "row": "Version",
+    "checking": "Checking…",
+    "installing": "Installing {{v}}…",
+    "available": "{{v}} is available",
+    "install": "Update",
+    "check": "Check",
+    "retry": "Retry",
+    "retry_app": "amemo restarts and tries again",
+    "app_restarting": "amemo installs the new version and restarts",
+    "app_failed": "Not updated: {{reason}}",
+    "rolled_back": "{{v}} did not install: {{reason}}",
+    "auto": "Update automatically",
+    "locked": "Auto-update is in the amemo tray menu",
+    "manual_docker": "Update the image",
+    "manual_source": "Update the way you installed it",
+    "msg": {
+      "none": "Up to date",
+      "installing_other": "Another amemo process is installing the update",
+      "installed": "{{v}} is installed; the service restarts by itself",
+      "installed_restart": "{{v}} is installed, restart the service",
+      "updated": "amemo was updated to {{v}}",
+      "check_limited": "GitHub asks to wait; amemo checks later",
+      "check_failed": "Updates not checked; amemo tries later"
+    }
+  }
+}
