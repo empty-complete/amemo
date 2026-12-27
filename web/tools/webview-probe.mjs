@@ -119,7 +119,9 @@ async function talk(port, ms, who) {
     gone = true;
     for (const answer of waiting.splice(0)) answer('{"error":"gone"}');
   });
-  createInterface({ input: socket }).on("line", (line) => waiting.shift()?.(line));
+  const lines = createInterface({ input: socket });
+  lines.on("line", (line) => waiting.shift()?.(line));
+  lines.on("error", () => {}); // the end of the other program comes here too: «close» of the socket tells it
   const ask = (...words) => {
     const answer = new Promise((resolve, reject) => {
       if (gone) throw new Error("gone");
