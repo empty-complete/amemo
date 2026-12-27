@@ -100,6 +100,26 @@ test("неподвижный кадр для снимков: до трёх пл�
   expect(chips).toEqual(["Вторая", "Третья", "Вторая"]);
 });
 
+test("остановленный обход — не сбой: строка говорит, что он успел", async () => {
+  const over = snap({
+    running: false,
+    run: null,
+    events: [],
+    last: {
+      result: "partial",
+      reasons: ["stopped"],
+      finished_at: "2026-12-15T09:05:00Z",
+      proposed: { links: 1, groups: 0, other: 0, verdicts: 0 },
+    },
+  });
+  await renderWithApp(
+    <CrystalEnv.Provider value={{ still: 0.6 }}>
+      <CatalystPass data={over} />
+    </CrystalEnv.Provider>,
+  );
+  expect(await screen.findByText("Предложено: 1 связь")).toBeInTheDocument();
+});
+
 test("ход берётся из службы; пока обхода нет и итога этого сеанса нет — ничего не видно", async () => {
   server.use(
     http.get("/api/v1/maintenance/progress", () =>

@@ -358,8 +358,8 @@ def test_list_records_inside_outer_transaction(kb):
 
 
 def test_list_records_agrees_with_folder_tree(kb):
-    """Список и дерево папок считают записи любого статуса, и запись без текущей ревизии (единственная
-    отклонена) тоже: иначе счётчики папок и список разошлись бы."""
+    """Дерево папок считает записи в обороте, и список со статусами таких записей даёт те же числа; без статусов в
+    списке есть и убранные, и запись без текущей ревизии (единственная отклонена) тоже."""
     kept, moved = commit(kb, atom("Ветер"), atom("Снег")).revisions
     folders.move(kb, ref_of(moved), "Архив", agent=HUMAN)
     declined = commit(kb, atom("Отклонённый", review_state="pending")).revisions[0]
@@ -369,9 +369,11 @@ def test_list_records_agrees_with_folder_tree(kb):
 
     tree = folders.tree(kb)
     archive = next(f for f in tree["folders"] if f["path"] == "Архив")
-    assert lookup.list_records(kb)["total"] == tree["total"] == 3
-    assert lookup.list_records(kb, folder="-")["total"] == tree["unfiled"] == 1
-    assert lookup.list_records(kb, folder="Архив")["total"] == archive["count"] == 2
+    live = ["draft", "needs_review", "auto_verified", "verified"]
+    assert lookup.list_records(kb, statuses=live)["total"] == tree["total"] == 2
+    assert lookup.list_records(kb, folder="-", statuses=live)["total"] == tree["unfiled"] == 1
+    assert lookup.list_records(kb, folder="Архив", statuses=live)["total"] == archive["count"] == 1
+    assert lookup.list_records(kb)["total"] == 3 and lookup.list_records(kb, folder="Архив")["total"] == 2
     item = next(i for i in lookup.list_records(kb)["items"] if i["ref"] == ref_of(declined))
     assert (item["label"], item["status"], item["folder"]) == ("Отклонённый", "rejected", "Архив")
 

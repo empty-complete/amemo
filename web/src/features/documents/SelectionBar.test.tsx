@@ -113,7 +113,7 @@ test("«Экспорт» и «Список» называют выбранные
   await renderWithApp(<SelectionBar rows={[own, file, old]} done={() => {}} clear={() => {}} />);
   await user.click(await screen.findByRole("button", { name: "Экспорт" }));
   const dialog = await screen.findByRole("dialog", { name: "Экспорт" });
-  await user.click(within(dialog).getByRole("button", { name: "Сохранить" }));
+  await user.click(within(dialog).getByRole("button", { name: "Сохранить файл" }));
   expect(await screen.findByText("Не вошли: old-notes.pdf, Старый отчёт")).toBeInTheDocument();
   await user.click(within(dialog).getByRole("button", { name: "Закрыть" }));
   await user.click(await screen.findByRole("button", { name: "Список" }));

@@ -1,0 +1,9 @@
+/* the notice of the update: on a phone its two buttons go under the words */
+.rights-notice {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rights-notice > span {
+  flex: 1 1 14rem;
+  min-width: 0;
+}

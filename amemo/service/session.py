@@ -14,7 +14,9 @@
 
 Кто пишет — request.state.agent и request.state.can_write:
 - локальная служба: запрос с cookie amemo_session этого запуска — человек (AMEMO_AGENT), без неё — модель
-  (AMEMO_MODEL_AGENT); писать вправе оба, записи модели идут через проверку;
+  (AMEMO_MODEL_AGENT); писать вправе оба, записи модели идут через проверку. Запрос не человека (без cookie и не со
+  своей страницы или с X-Amemo-Agent) — программа: в каждом кристалле ей можно то, что позволил человек
+  (amemo/rights.py, amemo/service/programs.py; request.state.program);
 - общая служба (AMEMO_TOKENS): Authorization: Bearer <токен>; без верного токена — 401, токен без права записи — 403
   на запись. Cookie в этом режиме не выдаётся и не читается. Без входа — /health и статика интерфейса (/, /ui,
   /ui/…; запросы интерфейса к API — по токену, как у всех). Токен только для чтения может экспортировать подборку,
@@ -75,7 +77,7 @@ from .. import oauth
 from .. import settings as settings_
 from .. import team as team_
 from ..agents import seen
-from . import access, problems
+from . import access, problems, programs
 
 COOKIE = "amemo_session"
 WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -219,6 +221,12 @@ class Guard:
             await refusal(scope, receive, send)
             return
         state = scope["state"]
+        # своя программа (amemo/service/programs.py): её права в кристаллах, а не полный доступ
+        state["program"] = None if team else programs.who(scope)
+        refusal = await programs.refusal(scope) if state["program"] is not None else None
+        if refusal is not None:
+            await refusal(scope, receive, send)
+            return
 
         async def send_with_cookie(message: Message) -> None:
             if message["type"] == "http.response.start" and state.get("grant"):
@@ -226,7 +234,8 @@ class Guard:
                 headers.append("set-cookie", f"{COOKIE}={self.secret}; HttpOnly; Path=/; SameSite=Strict")
             await send(message)
 
-        await self.app(scope, receive, send_with_cookie)
+        await self.app(scope, receive, send_with_cookie if state["program"] is None
+                       else programs.Answer(scope, receive, send_with_cookie))
 
     def _refusal(self, scope: Scope, *, team: bool = False, tokens: tuple[settings_.Token, ...] | None = None):
         """Ответ-отказ или None; при None агент запроса уже записан в scope["state"] (в режиме команды — после

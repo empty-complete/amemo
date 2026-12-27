@@ -9,7 +9,7 @@ import { Icon } from "../../ui/icons";
 import { PillMenu } from "../../ui/PillMenu";
 import { LOOK, linkState, type Remote } from "../team/state";
 import { stateText } from "../team/words";
-import { sortCrystals, useCrystal } from "./choice";
+import { type Crystal, sortCrystals, useCrystal } from "./choice";
 import "./crystals.css";
 
 const ALL = "*";
@@ -35,10 +35,27 @@ function LinkMark({ remote, tip = true }: { remote: Remote; tip?: boolean }) {
   );
 }
 
-export function CrystalSelect({ className }: { className?: string }) {
+/** The pill with the name of a crystal and the list behind it: the switcher, and the place of a new thought
+ * (CrystalTarget.tsx). */
+export function CrystalPill({
+  label,
+  all,
+  crystals,
+  crystal,
+  onSelect,
+  className,
+}: {
+  /** The accessible name of the choice. */
+  label: string;
+  /** The entry for every crystal, null in onSelect; without it one crystal is always chosen. */
+  all?: string;
+  crystals: readonly Crystal[];
+  crystal: Crystal | null;
+  onSelect: (id: string | null) => void;
+  className?: string;
+}) {
   const { t, i18n } = useTranslation();
-  const { id, crystal, crystals, set } = useCrystal();
-  const name = crystal?.name ?? t("crystals.all");
+  const name = crystal?.name ?? all ?? "";
   const state = crystal?.remote ? stateText(t, linkState(crystal.remote)) : "";
   const text = useRef<HTMLSpanElement>(null);
   const [cut, setCut] = useState(false);
@@ -49,40 +66,55 @@ export function CrystalSelect({ className }: { className?: string }) {
     setCut(!!el && el.scrollWidth > el.clientWidth + 1);
   }, [name]);
   const items = [
-    { id: ALL, name: t("crystals.all") },
+    ...(all ? [{ id: ALL, name: all }] : []),
     ...sortCrystals(crystals, i18n.language).map((c) => ({ id: c.id, name: c.name, remote: c.remote })),
   ];
   return (
-    <>
-      <PillMenu
-        label={t("crystals.switcher")}
-        className={className}
-        items={items}
-        selectedKey={id ?? ALL}
-        onSelect={(key) => set(key === ALL ? null : key)}
-        tip={state ? `${name} · ${state}` : name}
-        tipDisabled={!cut && !state}
-        renderItem={(item, selected) => (
+    <PillMenu
+      label={label}
+      className={className}
+      items={items}
+      selectedKey={crystal?.id ?? ALL}
+      onSelect={(key) => onSelect(key === ALL ? null : key)}
+      tip={state ? `${name} · ${state}` : name}
+      tipDisabled={!cut && !state}
+      renderItem={(item, selected) => (
+        <>
+          <span className="crymenu__name">{item.name}</span>
+          {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
+          {selected && <Icon name="check" />}
+        </>
+      )}
+    >
+      <Icon name="crystal" />
+      <SelectValue className="crysel__value" ref={text}>
+        {({ selectedText }) => (
           <>
-            <span className="crymenu__name">{item.name}</span>
-            {"remote" in item && item.remote && <LinkMark remote={item.remote} />}
-            {selected && <Icon name="check" />}
+            {selectedText || name}
+            {/* the trigger is named by its value: the exchange state is read with the crystal's name */}
+            {state && <span className="sr-only">{`, ${state}`}</span>}
           </>
         )}
-      >
-        <Icon name="crystal" />
-        <SelectValue className="crysel__value" ref={text}>
-          {({ selectedText }) => (
-            <>
-              {selectedText || name}
-              {/* the trigger is named by its value: the exchange state is read with the crystal's name */}
-              {state && <span className="sr-only">{`, ${state}`}</span>}
-            </>
-          )}
-        </SelectValue>
-        {crystal?.remote && <LinkMark remote={crystal.remote} tip={false} />}
-        <Icon name="down" className="crysel__chev" />
-      </PillMenu>
+      </SelectValue>
+      {crystal?.remote && <LinkMark remote={crystal.remote} tip={false} />}
+      <Icon name="down" className="crysel__chev" />
+    </PillMenu>
+  );
+}
+
+export function CrystalSelect({ className }: { className?: string }) {
+  const { t } = useTranslation();
+  const { crystal, crystals, set } = useCrystal();
+  return (
+    <>
+      <CrystalPill
+        label={t("crystals.switcher")}
+        all={t("crystals.all")}
+        className={className}
+        crystals={crystals}
+        crystal={crystal}
+        onSelect={set}
+      />
       {/* «О кристалле» (net-8): one click from the switcher of a cloud crystal */}
       {crystal?.remote && (
         <Link

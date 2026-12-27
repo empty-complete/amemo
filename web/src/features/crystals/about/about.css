@@ -47,6 +47,7 @@
 }
 .about__edit,
 .about__add,
+.about__form,
 .about__links form {
   display: grid;
   gap: 0.5rem;

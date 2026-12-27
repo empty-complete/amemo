@@ -6,7 +6,8 @@
 ни stat, ни первые байты. Повторы складываются (одна открытая строка на путь), открытых не больше 20 (триггер 0070).
 
 Наверху «Документов» строка «Claude Code просит: paper.pdf» (open_): «Добавить» (accept) добавляет файл, как
-«Добавить» человека (http_add.add), и ставит документу галочку «Для агентов»; «Нет» (decline) закрывает строку."""
+«Добавить» человека (http_add.add), и ставит документу галочку «Для агентов»; «Нет» (decline) закрывает строку.
+Обратно — reopen («Вернуть» в «Новом»)."""
 from __future__ import annotations
 
 import uuid
@@ -132,17 +133,25 @@ def _row(conn, rid: str) -> tuple[uuid.UUID, str]:
 
 def accept(conn, settings, store, rid: str, *, agent: str) -> dict:
     """«Добавить»: файл добавляется, как «Добавить» человека, и документ получает галочку «Для агентов»."""
+    return give(conn, settings, store, rid, agent=agent)[0]
+
+
+def give(conn, settings, store, rid: str, *, agent: str) -> tuple[dict, list[str]]:
+    """accept, и ещё — документы, которые получили галочку только этим ответом: их вернёт reopen."""
     from .service import http_add
 
     with conn.transaction():
         _, path = _row(conn, rid)
     # the request stays open when the file cannot be added (gone, not a document): the refusal says why
     result = http_add.add(conn, settings, store, agent, "files", [path])
+    allowed = []
     for added in result.get("added", []):
+        if not objects.agents_allowed(conn, uuid.UUID(added["id"])):
+            allowed.append(added["id"])
         objects.set_agents(conn, added["id"], True, by=agent)
     conn.execute("UPDATE file_request SET state = 'accepted', decided_at = now() WHERE id = %s AND state = 'open'",
                  (uuid.UUID(str(rid)),))
-    return {"added": result.get("added", []), "refused": result.get("refused", [])}
+    return {"added": result.get("added", []), "refused": result.get("refused", [])}, allowed
 
 
 def decline(conn, rid: str) -> dict:
@@ -150,3 +159,20 @@ def decline(conn, rid: str) -> dict:
         key, _ = _row(conn, rid)
         conn.execute("UPDATE file_request SET state = 'declined', decided_at = now() WHERE id = %s", (key,))
     return {"declined": 1}
+
+
+def reopen(conn, rid: str, allowed, *, agent: str) -> bool:
+    """«Вернуть» ответ: запрос снова открыт. Документы allowed (give) теряют галочку «Для агентов», которую дал этот
+    ответ; сами документы остаются. False — тот же файл уже просят снова или открытых запросов слишком много."""
+    with conn.transaction():
+        row = conn.execute("SELECT host, path FROM file_request WHERE id = %s AND state <> 'open' FOR UPDATE",
+                           (uuid.UUID(str(rid)),)).fetchone()
+        busy = conn.execute("SELECT count(*), count(*) FILTER (WHERE host = %s AND path = %s) FROM file_request "
+                            "WHERE state = 'open'", row).fetchone() if row is not None else None
+        if busy is None or busy[0] >= OPEN_LIMIT or busy[1]:
+            return False
+        for oid in allowed:
+            if objects.agents_allowed(conn, uuid.UUID(oid)):
+                objects.set_agents(conn, oid, False, by=agent)
+        conn.execute("UPDATE file_request SET state = 'open', decided_at = NULL WHERE id = %s", (uuid.UUID(str(rid)),))
+    return True

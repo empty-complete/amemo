@@ -22,7 +22,7 @@ from mcp import Client
 from mcp.client.stdio import StdioServerParameters
 from mcp.client.streamable_http import streamable_http_client
 
-from amemo import folders, service, settings
+from amemo import away, folders, service, settings
 from amemo.service import mcp
 from test_service_core import tokens_file
 from test_service_write import fact, queued, ref_of, written
@@ -131,6 +131,27 @@ def test_search_in_three_steps_and_query_log(env, base, tmp_path):
     lines = [json.loads(line) for line in (tmp_path / "state" / "queries.jsonl").read_text().splitlines()]
     assert [(l["recipe"], l["agent"]) for l in lines] == [("exact_fact", AGENT), ("similar", AGENT)]
     assert lines[0]["query"] == "кронштейн" and lines[0]["retrieval_id"]
+
+
+def test_the_agent_does_not_find_a_record_that_was_put_away(env, base, kb):
+    """«Убрать»: the search of an agent leaves the record out, its address still opens it, with the status that says
+    so; «Вернуть»: it is found again."""
+    ref = base["@bracket"]
+
+    async def look():
+        async with connect(env) as client:
+            err, found = await call(client, "amemo_search", query="кронштейн")
+            assert not err, found
+            err, full = await call(client, "amemo_get", refs=[ref])
+            assert not err, full
+            return ref in {i["ref"] for i in found["items"]}, full["records"][0]["status"]
+
+    before = anyio.run(look)
+    assert before[0] and before[1] != "deprecated"
+    assert away.put_away(kb, [ref], agent=PERSON)["done"] == [ref]
+    assert anyio.run(look) == (False, "deprecated")
+    assert away.bring_back(kb, [ref], agent=PERSON)["done"] == [ref]
+    assert anyio.run(look) == before
 
 
 def test_query_log_strips_private_and_turns_off(env, base, tmp_path):

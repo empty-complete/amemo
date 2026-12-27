@@ -287,6 +287,29 @@ def answer(conn: psycopg.Connection, ask_id, body, *, actor, address=None) -> di
     return {"id": str(aid), "state": "yes" if accept else "no", **({"role": role} if accept else {})}
 
 
+def reopen(conn: psycopg.Connection, ask_id, *, actor, address=None) -> bool:
+    """«Вернуть» of an answer: the request waits again. After «Отказать» — while its 30 days last; after «Впустить» —
+    while nobody joined with the invitation: it goes, so the next answer makes it anew with its own role. False — too
+    late, nothing is changed. Only for a request without a known uid: another one is answered in the settings."""
+    try:
+        aid = uuid.UUID(str(ask_id))
+    except ValueError:
+        raise _gone() from None
+    with conn.transaction():
+        team._lock(conn)
+        row = conn.execute("SELECT state, invitation FROM access_ask WHERE id = %s AND state IN ('yes', 'no') "
+                           "AND uid IS NULL AND expires_at > now() FOR UPDATE", (aid,)).fetchone()
+        if row is None:
+            return False
+        if row[0] == "yes" and conn.execute("DELETE FROM invitation WHERE id = %s AND ask = %s AND used_at IS NULL "
+                                            "RETURNING id", (row[1], aid)).fetchone() is None:
+            return False                              # the person is in already
+        conn.execute("UPDATE access_ask SET state = 'waiting', role = NULL, invitation = NULL, answered_at = NULL, "
+                     "answered_by = NULL WHERE id = %s", (aid,))
+        team._log(conn, "ask_reopen", actor=actor, address=address, detail={"ask": str(aid)})
+    return True
+
+
 def prune(conn: psycopg.Connection) -> int:
     """The hourly sweep of a team server: requests nobody answered in their 30 days, and answered or closed ones after
     30 more days, go (their look then answers 404, which the asker's amemo shows as closed)."""

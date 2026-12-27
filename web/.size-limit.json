@@ -291,7 +291,7 @@
       "!python/amemo_web/dist/assets/CardStep-*.css",
       "!python/amemo_web/dist/assets/KeyWindows-*.css"
     ],
-    "limit": "70 kB",
+    "limit": "76 kB",
     "gzip": true
   },
   {

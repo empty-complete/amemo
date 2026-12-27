@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from amemo import db
+from amemo import db, rights
 from amemo.agents import hook_tool, hooks
 from amemo.catalyst import scope
 from test_hooks import OWNER, git_folder, hooks_log, sees_what_the_tools_see
@@ -36,7 +36,7 @@ def transcript(tmp_path, *tools) -> str:
 
 def test_the_plugin_hook_sees_what_the_tools_of_the_program_see(kb, env, tmp_path):
     def ask(name, **fields):
-        with scope.operation(kb, OWNER):              # так инструмент зовёт служба (mcp._authorized_tool)
+        with scope.operation(kb, OWNER, who=rights.program_of("model:cowork")):        # так зовёт mcp._authorized_tool
             answer = hook_tool.answer(kb, name, {"session_id": "s-1", **fields}, env)
         return text(answer) if answer else ""
 

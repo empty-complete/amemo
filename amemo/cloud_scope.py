@@ -58,6 +58,11 @@ def _ids(value) -> set[str]:
     return {m.group(0).lower() for text in _strings(value) for m in _UUID.finditer(text)}
 
 
+def mentions(text: str) -> bool:
+    """Есть ли в тексте хоть один UUID: без них clean нечего искать, и база ему не нужна."""
+    return _UUID.search(text) is not None
+
+
 def _ref_ids(value) -> set[str]:
     return {m.group(1).lower() for text in _strings(value) for m in _REF_UUID.finditer(text)}
 

@@ -53,11 +53,11 @@ test.describe("a one-time permission", () => {
     await chooseRow(page, `Report ${name}`);
     await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
     const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
-    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByRole("button", { name: "Отправить 1" })).toBeVisible({ timeout: 30_000 });
     // «Файлы» is chosen before anything is written
     await dialog.getByText("Без файлов", { exact: true }).click();
     await dialog.getByText("С файлами", { exact: true }).click();
-    await dialog.getByRole("button", { name: "Создать " }).click();
+    await dialog.getByRole("button", { name: /^Отправить \d+$/ }).click();
     const result = dialog.getByRole("status");
     await expect(result.getByText(/^Создано: \d+\.$/)).toBeVisible({ timeout: 30_000 });
     await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible();
@@ -77,7 +77,7 @@ test.describe("a remembered permission", () => {
     await addDocument(page, `send-always-${Date.now()}`);
     const dialog = await sendWindow(page);
     await dialog.getByText("С файлами", { exact: true }).click();
-    await dialog.getByRole("button", { name: "Создать " }).click();
+    await dialog.getByRole("button", { name: /^Отправить \d+$/ }).click();
     const result = dialog.getByRole("status");
     await expect(result.getByText(/^Файлы не переданы: \d+\.$/)).toBeVisible({ timeout: 30_000 });
     // the window is closed and opened again: the file still waits there with its «Передать файлы»
@@ -108,9 +108,9 @@ test.describe("the chosen rows and the card", () => {
     await page.locator(".docs-select").getByRole("button", { name: "Отправить в Zotero" }).click();
     const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
     // exactly the chosen card: one to create
-    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByRole("button", { name: "Отправить 1" })).toBeVisible({ timeout: 30_000 });
     await dialog.getByText("Без файлов", { exact: true }).click();
-    await dialog.getByRole("button", { name: "Создать 1" }).click();
+    await dialog.getByRole("button", { name: "Отправить 1" }).click();
     await expect(dialog.getByRole("status").getByText("Создано: 1.")).toBeVisible({ timeout: 30_000 });
     await dialog.getByRole("button", { name: "Закрыть" }).click();
     await expect(dialog).toHaveCount(0);
@@ -129,7 +129,7 @@ test.describe("the chosen rows and the card", () => {
     await page.locator(".docs-row").filter({ hasText: name }).getByRole("link").first().click();
     await page.locator(".card-page").getByRole("button", { name: "Отправить в Zotero" }).click();
     const dialog = page.getByRole("dialog", { name: "Отправить в Zotero" });
-    await expect(dialog.getByRole("button", { name: "Создать 1" })).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByRole("button", { name: "Отправить 1" })).toBeVisible({ timeout: 30_000 });
     await dialog.getByRole("button", { name: "Отмена" }).click();
     await expect(dialog).toHaveCount(0);
   });

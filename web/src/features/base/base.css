@@ -61,18 +61,13 @@
   max-width: 100%;
   padding-block: var(--s-xs);
 }
-.vault-details__body,
-.basegrid {
+.vault-details__body {
   display: grid;
   gap: var(--s-lg);
   min-width: 0;
 }
 .vault-details__body {
   margin-top: var(--s-md);
-}
-.basegrid {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  align-items: start;
 }
 .vault-details h2 {
   margin: 0 0 var(--s-sm);
@@ -84,11 +79,11 @@
   border-collapse: collapse;
   font-size: var(--t-label);
 }
-/* the page breaks long values anywhere (ids, digests, file names); a column header wraps only between words */
+/* the page breaks long values anywhere (ids, file names); a column header wraps only between words */
 .vault-details th[scope="col"] {
   overflow-wrap: normal;
 }
-/* the name of a row keeps its words whole beside a long digest */
+/* the name of a row keeps its words whole */
 .vault-details th[scope="row"] {
   overflow-wrap: break-word;
 }
@@ -108,14 +103,15 @@
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.vault-details .n {
-  text-align: end;
-  font-variant-numeric: tabular-nums;
+.basefacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-sm);
 }
-.vault-details a {
-  display: inline-block;
-  margin-top: var(--s-md);
-  color: var(--link);
+.basefacts .basemeta {
+  flex: 1 0 100%;
+  min-width: 0;
 }
 .basemeta {
   display: grid;

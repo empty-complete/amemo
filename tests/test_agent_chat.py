@@ -259,7 +259,9 @@ def test_on_save_choice_is_persisted_even_if_legacy_timer_removal_fails(client, 
         assert report.remove
         raise schedule.ScheduleError("test scheduler unavailable")
     monkeypatch.setattr(schedule, "apply", missing_scheduler)
-    start(client)
+    assert start(client)["enabled"]                                   # the first agent turns the work on
+    with client.app.state.pool.connection() as conn:
+        runs.set_flags(conn, enabled=False)
     state = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE, "process_new": True})
     assert state.status_code == 200 and state.json()["enabled"]
     with client.app.state.pool.connection() as conn:
@@ -360,6 +362,11 @@ def test_keeper_status_reflects_real_background_runs_and_missing_client(client, 
         runs.finish(pg, run, state="failed", reason="timeout")
         runs.set_result(pg, "failed", ["timeout"])
     assert state() == {"state": "background_error", "reason": "timeout"}
+    for reason in runs.AGREED:                             # the person said so; then a pass waits for the week
+        run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
+        runs.finish(pg, run, state="skipped", reason=reason)
+        runs.set_result(pg, "skipped", ["week_full"])
+        assert state() == {"state": "idle", "reason": None}
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")
@@ -412,14 +419,15 @@ def test_chat_rechecks_policy_before_history_replay_and_statistics(client, pg):
     policy_path = V1 + "/catalyst/policy"
     version = client.get(policy_path).json()["version"]
     main = str(crystals.main_id(pg))
-    priority = {"version": version, "crystal": main, "mode": "service", "priority": "high"}
+    priority = {"version": version, "crystal": main, "priority": "high"}
     edit = client.put(policy_path, json=priority)
     assert edit.status_code == 200 and edit.json()["version"] == version + 1
     assert client.put(policy_path, json=priority).status_code == 409
     params = {"profile": PROFILE, "thread": first.json()["thread"]}
     assert client.get(SLOT, params=params).json()["turns"] == [first.json()]
     assert client.post(SLOT, json=msg).json() == first.json()
-    saved = client.put(policy_path, json={"version": edit.json()["version"], "crystal": main, "mode": "deny", "priority": "auto"})
+    saved = client.put(V1 + "/rights", json={"version": edit.json()["version"], "who": "catalyst", "crystal": main,
+                                             "mode": "deny"})
     assert saved.status_code == 200
     history = client.get(SLOT, params={"profile": PROFILE, "thread": first.json()["thread"]})
     assert history.json()["turns"] == []

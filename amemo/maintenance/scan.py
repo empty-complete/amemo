@@ -2,17 +2,19 @@
 
 The window is (interval_start, interval_end] of a run: interval_start is the checkpoint the pass started from (NULL —
 backfill, every active atom), interval_end is window_end() at the start of the pass. An atom is in the window when its
-current revision was recorded, or reviewed, inside it. A record of a connected cloud crystal is in no window
-(access.writable_sql): Catalyst does not change it; the search still finds it, and it may be the other end of a link.
+current revision was recorded, or reviewed, inside it. A record of a connected cloud crystal, or of one Catalyst only
+reads, is in no window (access.writable_sql): he does not change it; the search still finds it, and it may be the
+other end of a link.
 When such a record changes, the link or proposal pinned to its old revision is closed (link_review.reconcile), and
-the own record at the other end is in the window once more (REOPENED): a link is looked for on the new revisions.
+the own record at the other end is in the window once more (reopened_sql): a link is looked for on the new revisions.
 Revisions are stamped inside their write transaction, which may commit after a reader's snapshot; window_end()
 therefore lies before the start of every transaction open in this database and SAFETY before now, so everything at or
 before it is committed and visible.
 
 changed() returns one page in a stable keyset order and moves the run's server-side cursor. A client cursor must be
 the one the server gave last (else cursor_stale): pages cannot be skipped. The scan is complete only after the server
-has returned the last page; runs.finish requires that before a linker moves the checkpoint.
+has returned the last page; runs.finish requires that before a linker moves the checkpoint. The next page asked for
+also says that the pages before it are done (scan_done): a run the person stopped moves the checkpoint only that far.
 """
 from __future__ import annotations
 
@@ -57,13 +59,14 @@ TEXT_TIME = "greatest(h.recorded_at, coalesce(h.reviewed_at, h.recorded_at))"
 NOT_CARD = "NOT (a.kind = 'document' AND c.payload ? 'bib')"
 
 
-# The other ends of the proposals that a new revision of a cloud record e closed inside the window. The time of the
-# decision is the start of its transaction, which may be the end of a window itself (window_end): since belongs to
-# this window and until to the next one, so that no decision falls between them.
-REOPENED = ("SELECT CASE WHEN p.src_atom = e.id THEN p.dst_atom ELSE p.src_atom END "
+def reopened_sql() -> str:
+    """The other ends of the proposals that a new revision of a record e outside the windows closed inside this one.
+    The time of the decision is the start of its transaction, which may be the end of a window itself (window_end):
+    since belongs to this window and until to the next one, so that no decision falls between them."""
+    return ("SELECT CASE WHEN p.src_atom = e.id THEN p.dst_atom ELSE p.src_atom END "
             "FROM link_proposal p JOIN atom e ON e.id IN (p.src_atom, p.dst_atom) "
-            "WHERE p.state = 'stale' AND p.pending_reason = 'stale_revision' "
-            f"AND p.decided_at >= %s AND p.decided_at < %s AND e.status <> ALL(%s) AND NOT {access.writable_sql('e')}")
+            "WHERE p.state = 'stale' AND p.pending_reason = 'stale_revision' AND p.decided_at >= %s "
+            f"AND p.decided_at < %s AND e.status <> ALL(%s) AND NOT {access.writable_sql('e')}")
 
 
 def window_sql() -> str:
@@ -71,7 +74,7 @@ def window_sql() -> str:
     return (f"FROM atom_current c JOIN atom a ON a.id = c.atom_id {TEXT_JOIN} "
             f"WHERE {visibility.sql('a')} AND {access.writable_sql('a')} AND a.status <> ALL(%s) AND {NOT_CARD} "
             f"  AND {TEXT_TIME} <= %s "
-            f"  AND (%s::timestamptz IS NULL OR {TEXT_TIME} > %s OR a.id IN ({REOPENED})) ")
+            f"  AND (%s::timestamptz IS NULL OR {TEXT_TIME} > %s OR a.id IN ({reopened_sql()})) ")
 
 
 def window_args(since: datetime | None, until: datetime) -> tuple:
@@ -116,10 +119,14 @@ def changed(conn, principal, *, cursor: str | None = None, limit: int = 50) -> d
              position and position[1], limit + 1)).fetchall()
         more = len(rows) > limit
         rows = rows[:limit]
+        behind = None                                         # the pages before this one: a stopped run ends there
+        if position is not None:                              # records of one moment stay together
+            behind = position[0] if not rows or rows[0][3] > position[0] else position[0] - timedelta(microseconds=1)
         nxt = _encode(rows[-1][3], rows[-1][0]) if more else None
         conn.execute("UPDATE maintenance_run SET scan_cursor = %s, scan_seen = scan_seen + %s, "
-                     "scan_complete_at = CASE WHEN %s THEN NULL ELSE now() END WHERE id = %s",
-                     (nxt, len(rows), more, principal.run_id))
+                     "scan_complete_at = CASE WHEN %s THEN NULL ELSE now() END, "
+                     "scan_done = greatest(scan_done, %s::timestamptz) WHERE id = %s",
+                     (nxt, len(rows), more, behind, principal.run_id))
     return {"items": [{"ref": f"atm:{r[0]}", "revision": r[1], "kind": r[2], "changed_at": r[3].isoformat()}
                       for r in rows],
             "next": nxt, "complete": not more,

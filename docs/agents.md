@@ -40,6 +40,11 @@ without a clear leader comes back as `ambiguous: true` with candidates, not as t
 - **Always a model.** An MCP client writes as `model:…`, and its writes go through the checks. Over stdio the agent
   comes from `--agent model:…` or the agent's environment; over `/mcp` from the `X-Amemo-Agent` header, otherwise from
   the token's model agent, otherwise `AMEMO_MODEL_AGENT` (`model:local`). `person:` is refused.
+- **Rights per crystal.** An agent on this computer reads and writes in your own crystals and only reads cloud ones.
+  A folder bound to a cloud crystal (`.amemo.toml`) and trusted in the app opens that crystal for writing, unless you
+  chose another right for it. A write into a crystal it only reads answers `crystal_read_only`; a crystal closed to it
+  is not shown at all, and nothing says that it exists. A key and a cloud chat keep the crystals you ticked for them.
+  Your own windows and commands are never held by these rights.
 - **Shared service.** With `AMEMO_TOKENS`, `/mcp` needs `Authorization: Bearer <token>` like the API; a read-only token
   can search, and write tools answer `read_only`. A header that disagrees with the token's model agent is refused.
 - **Usefulness.** `amemo_helpful` marks records only from a search of the same session (or, for clients without
@@ -283,20 +288,27 @@ These steps were not tried in a signed-in Claude or ChatGPT account.
 ## Catalyst's background work
 
 **Catalyst's background work (`amemo maintain`).** Catalyst reads new and changed records, proposes links, kinds and
-groups, and looks for duplicates. It works with every crystal where its access is **Read and maintain**. A record
-of a connected cloud crystal it only reads: it can link your record to it, and changes nothing in it. It checks
-every proposal in a separate run. To have another model check them, turn on **Check with another model** in Settings →
-Catalyst and choose the model.
+groups, and looks for duplicates. It works with every crystal where it may **Read and write** (Settings → Catalyst →
+**Crystals**). A cloud crystal it only reads: it can link your record to a record there, and changes nothing in it. It
+checks every proposal in a separate run. To have another model check them, turn on **Check with another model** in
+Settings → Catalyst and choose the model.
 
-Passes run by themselves while the amemo app for Windows is open: after a new record and at least once a day. Without
-the app run `amemo maintain now`, for example from cron. Larger jobs from the chat (`/deep_revision`, `/research`,
-`/literature_review`) are not started by this command: they need the open app for Windows. If a pass was interrupted or did not read every changed
-record, the next one reads them again. Each run gets a short-lived credential in its environment only; it is never
-written to settings, logs or backups.
+The first agent you connect turns this work on; if you turned it off yourself, it stays off. A pass runs by itself once
+a day, in a quiet minute while the amemo app for Windows is open; days on which the computer was off are caught up by
+one pass. In `PUT /api/v1/maintenance` the field `when` changes that: `now` (also after a new record), `day`, `week` or
+`button`. `POST /api/v1/maintenance/stop` ends the running pass: what is done stays, and the next pass goes on from
+there. Without the app run `amemo maintain now`, for example from cron. Larger jobs from the chat (`/deep_revision`,
+`/research`, `/literature_review`) are not started by this command: they need the open app for Windows. If a pass was
+interrupted or did not read every changed record, the next one reads them again. Each run gets a short-lived credential
+in its environment only; it is never written to settings, logs or backups.
 
 A pass starts a model only when there is something to read, to check or to judge. Every start of Claude Code or Codex,
 also for an answer in the chat, counts toward **Claude Code or Codex runs a day** in Settings → Catalyst → Job limits.
 A pass that starts by itself leaves a part of these runs to you and goes on later; a pass you ask for is not stopped.
+Passes that start by themselves also take at most 10 % of the weekly limit of your subscription (`week_share`: 5, 10,
+20, 50, or null for no ceiling), and none starts when 90 % of the week is used. `amemo maintain status` says so, and
+the work goes on after the reset. No provider tells which program spent a percent, so amemo works out its own part from
+its journal; until there are enough readings only the runs a day and the 90 % hold.
 A job you wait for in the chat is held back only by the runs of jobs, not by answers, document cards or passes.
 amemo keeps on this computer what each run cost: tokens, the model and the percent of the limit that the provider
 names, never a text or a title. Rows are deleted after 90 days and are not in a backup.

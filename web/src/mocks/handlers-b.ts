@@ -10,7 +10,7 @@ import sheet from "./fixtures/sheet-v2.json";
 import similar from "./fixtures/similar-a3.json";
 import textManual from "./fixtures/text-manual.json";
 import { filterSummaries } from "./handlers";
-import { recordVersions } from "./versions";
+import { recordVersions, versionCount } from "./versions";
 
 export const problem = (status: number, title: string, detail?: string) =>
   HttpResponse.json(
@@ -62,6 +62,48 @@ function summaries(about: string) {
   return [...fromA, ...fromB];
 }
 
+/** Запись из списка без своей фикстуры: у службы тело есть у каждой записи списка. */
+function listed(ref: string) {
+  const row = db.records.find((r) => r.ref === ref && r.target === "atom");
+  if (!row) return undefined;
+  const { status, recorded_at, agent, folder, about } = row;
+  return {
+    ref,
+    target: row.target,
+    revision: 1,
+    payload: { kind: row.kind_or_class, label: { ru: row.label } },
+    status,
+    review_state: "none",
+    recorded_at,
+    agent,
+    folder,
+    about,
+    ancestors: [],
+    sources: [],
+    open_items: [],
+    usefulness: null,
+  };
+}
+
+/** RecordList.kinds, as the service: the records about this one by kind, without those a link ties to it. */
+function kindCounts(
+  about: string,
+  items: { ref: string; kind_or_class: string; tags?: string[] }[],
+): components["schemas"]["KindCount"][] {
+  const tied = new Set(about === history.ref ? links.map((l) => l.other.ref) : []);
+  const own = (db.views[about]?.payload as { tags?: string[] } | undefined)?.tags ?? [];
+  const rows = items.filter((r) => !tied.has(r.ref));
+  return [...new Set(rows.map((r) => r.kind_or_class))]
+    .map((kind) => {
+      const inside = rows.filter((r) => r.kind_or_class === kind);
+      const words = inside.flatMap((r) => r.tags ?? []).filter((tag) => !own.includes(tag));
+      const often = (tag: string) => words.filter((w) => w === tag).length;
+      const tags = [...new Set(words)].filter((tag) => often(tag) > 1);
+      return { kind, count: inside.length, tags: tags.sort((a, b) => often(b) - often(a)).slice(0, 3) };
+    })
+    .sort((a, b) => b.count - a.count);
+}
+
 /** Обработчики чтения (часть B): запись, история, связи, похожие, карточка, объекты, изменения. */
 export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
   http.get("/api/v1/records", async ({ request }) => {
@@ -70,20 +112,33 @@ export const handlersB = (pdf: () => Promise<ArrayBuffer>) => [
     if (!about) return; // дальше — обработчик части A
     await delay(80);
     const items = filterSummaries(summaries(about), url);
-    return HttpResponse.json({ items, total: items.length, next_cursor: null });
+    const counted = /^(atm|ent):/.test(about) && !url.searchParams.get("kind");
+    return HttpResponse.json({
+      items,
+      total: items.length,
+      next_cursor: null,
+      ...(counted ? { kinds: kindCounts(about, items) } : {}),
+    });
   }),
   http.get("/api/v1/records/:ref", async ({ params, request }) => {
     await delay(100);
-    const v = db.views[String(params.ref)];
+    const v = db.views[String(params.ref)] ?? listed(String(params.ref));
     if (!v) return problem(404, `Записи ${params.ref} нет`);
     // прежняя ревизия: её тело, остальное — записи (как у службы)
     const n = Number(new URL(request.url).searchParams.get("revision") ?? v.revision);
     const crystal = crystalOf(String(params.ref));
     const versions = recordVersions(String(params.ref));
-    if (n === v.revision) return HttpResponse.json({ ...v, crystal, ...(versions ? { versions } : {}) });
+    const count = versionCount(String(params.ref), v.revision);
+    if (n === v.revision)
+      return HttpResponse.json({
+        ...v,
+        crystal,
+        version_count: count,
+        ...(versions ? { versions: { ...versions, count } } : {}),
+      });
     const old = db.revisions[String(params.ref)]?.[n];
     return old
-      ? HttpResponse.json({ ...v, crystal, revision: n, payload: old })
+      ? HttpResponse.json({ ...v, crystal, version_count: count, revision: n, payload: old })
       : problem(404, `Ревизии ${n} нет`);
   }),
   http.get("/api/v1/records/:ref/history", ({ params }) =>

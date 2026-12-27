@@ -18,8 +18,8 @@
 командного кристалла (её меняет только сервер команды).
 
 Отмена (undo) — новым пакетом: ревизия A с телом ревизии «до», прежний статус B, merged_into и созданные связи
-выводятся, исходные связи B создаются заново. Возможна, пока объединение не отменено, текущая ревизия A — та, что
-записало объединение, у A нет ждущих ревизий новее, A действующая и B всё ещё заменена этим объединением.
+выводятся, исходные связи B создаются заново. Возможна, пока объединение не отменено, текст A — тот, что оставило
+объединение, у A нет ждущих ревизий новее, A действующая и B всё ещё заменена этим объединением.
 """
 from __future__ import annotations
 
@@ -597,12 +597,8 @@ def _why_not(conn, m: dict) -> str | None:
     status_a = conn.execute("SELECT status FROM atom WHERE id = %s", (a,)).fetchone()[0]
     if status_a not in LIVE:
         return "merged_again" if records.merged_into(conn, a) is not None else "status_changed"
-    # a tag rename is not an edit of the text, before the merge or after it: the text revision under the current
-    # one must be the text revision under survivor_after (an unchanged merge stores the rename revision itself)
-    current = authorship.text_head(conn, a)
-    after = conn.execute(f"SELECT n FROM atom_revision WHERE id = {authorship.text_revision_sql('%(a)s', '%(n)s')}",
-                         {"a": a, "n": m["survivor_after"]}).fetchone()
-    if current is None or after is None or current[1] != after[0]:
+    # the undo of a later merge into the same record puts back the text this merge left: that is not an edit
+    if not authorship.text_stands(conn, a, m["survivor_after"]):
         return "edited_later"
     newer = conn.execute("SELECT 1 FROM atom_revision WHERE atom_id = %s AND n > %s AND review_state = 'pending'",
                          (a, m["survivor_after"])).fetchone()

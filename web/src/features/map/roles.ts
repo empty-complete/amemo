@@ -35,16 +35,6 @@ export function roleOf(roles: Roles | undefined, ref: string): Role | null {
   };
 }
 
-/** Plain statistics of the scope for the owner: four numbers, no words of graph theory. */
-export function vaultStats(roles: Roles) {
-  return {
-    atoms: roles.totals.atoms,
-    pairs: roles.totals.pairs,
-    isolated: roles.totals.isolated,
-    unreviewed: roles.totals.unreviewed_pairs,
-  };
-}
-
 const KEEP: Record<AuthorScope, MapNode["author"][] | null> = {
   all: null,
   mine: ["owner"],

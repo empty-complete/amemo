@@ -10,7 +10,6 @@ export interface MapNode {
   kind: string;
   family: Family;
   status: string;
-  pending: boolean;
   object: boolean;
   degree: number;
   depth: number;
@@ -75,7 +74,6 @@ export function buildMap(g: Graph): MapModel {
       kind: n.kind_or_class,
       family: n.family,
       status: n.status,
-      pending: n.pending ?? n.status === "needs_review",
       object,
       degree,
       depth: n.depth ?? 0,
@@ -97,16 +95,12 @@ export function buildMap(g: Graph): MapModel {
 
 export interface Filter {
   families: Set<Family>;
-  pendingOnly: boolean;
 }
 
 /** Какие атомы приглушить: фильтр не убирает, а гасит (разд. 5.2). Пустой набор семей — все. */
 export function dimmed(model: MapModel, f: Filter): Set<string> {
   const out = new Set<string>();
-  for (const s of model.nodes) {
-    const famOk = f.families.size === 0 || f.families.has(s.family);
-    if (!famOk || (f.pendingOnly && !s.pending)) out.add(s.id);
-  }
+  if (f.families.size) for (const s of model.nodes) if (!f.families.has(s.family)) out.add(s.id);
   return out;
 }
 

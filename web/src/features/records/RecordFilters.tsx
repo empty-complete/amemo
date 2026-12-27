@@ -45,8 +45,8 @@ export function TagFilter({
   const [focused, setFocused] = useState(false);
   const typed = text.trim().replace(/^#/, "");
   const query = useDebounced(typed);
-  const pool = useTagPool(query, focused);
   const crystal = useCrystal().id ?? undefined;
+  const pool = useTagPool(query, focused, crystal ?? null);
   // the tags as of the last change: a lookup that answers late adds to them, not to the value of its own render
   const current = useRef(value);
   current.current = value;

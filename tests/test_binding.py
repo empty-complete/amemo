@@ -6,7 +6,7 @@ import uuid
 import pytest
 from psycopg.types.json import Jsonb
 
-from amemo import api, binding, records
+from amemo import api, binding, records, rights
 from amemo.agents import hook_tool, hooks
 from amemo.ids import uuid7
 import contract
@@ -400,8 +400,27 @@ def test_a_remembered_binding_is_refused_once_the_person_only_reads_the_crystal(
             await call(client, "amemo_hook", event="SessionStart", session_id="s-1", cwd=cwd, source="startup")
             kb.execute("UPDATE remote SET role = 'reader' WHERE crystal = %s", (target,))
             err, refused = await call(client, "amemo_submit", proposals=[{"target": "atom", "payload": note("x")}])
-            assert err and refused["code"] == "forbidden", refused
+            assert err and refused["code"] == "crystal_read_only", refused
+            assert "its server gives this person no right to write" in refused["detail"]
     sync(main_)
+
+
+def test_a_confirmed_folder_opens_a_cloud_crystal_until_the_person_says_read(kb, tmp_path):
+    target = crystal(kb)
+    kb.execute("INSERT INTO remote (id, name, url, token, crystal, role) VALUES (%s, 'team', 'https://t.example', "
+               "'amt_x', %s, 'member')", (uuid7(), target))
+    cwd = repo(tmp_path, f'crystal = "{target}"\n')
+    root = hooks.project_root(cwd)
+
+    def state():
+        with rights.using(kb, rights.of(kb, PERSON, ("claude-code",))):
+            return binding.resolve(kb, root).state
+
+    assert state() == "untrusted"                                 # the question of the folder is asked as before
+    trust(kb, cwd, target)
+    assert state() == "bound"
+    rights.choose(kb, PERSON, "claude-code", seen=rights.version(kb, PERSON), crystal=target, mode="read")
+    assert state() == "read_only" and binding.resolve(kb, root).state == "bound"        # the person writes as before
 
 
 def test_the_crystal_name_follows_the_rules(kb):

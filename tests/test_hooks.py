@@ -20,9 +20,8 @@ from threading import Thread
 
 import pytest
 
-from amemo import cli, crystals, db, embed, objects, records
+from amemo import cli, crystals, db, embed, objects, records, rights
 from amemo.agents import hooks, install, platforms
-from amemo.catalyst import policy, scope
 from amemo.records import Item
 from conftest import FakeProvider
 
@@ -102,8 +101,7 @@ HIDDEN = {"private": ("ВН-71", "скидка поставщику"), "derived"
 
 
 def allow(kb, crystal, mode):
-    scope.update(kb, OWNER, {"version": scope.settings(kb, OWNER)["version"], "crystal": str(crystal), "mode": mode,
-                             "priority": "auto"})
+    rights.choose(kb, OWNER, "*", seen=rights.version(kb, OWNER), crystal=uuid.UUID(str(crystal)), mode=mode)
 
 
 def on_subject(why, alpha, *, tail="", **scoped):
@@ -207,17 +205,17 @@ def test_a_failure_of_the_rule_closes_and_keeps_the_reminder(kb, env, tmp_path, 
         return (context(hooks.run("SessionStart", event("SessionStart", cwd=root), env), "SessionStart"),
                 hooks.run("UserPromptSubmit", event("UserPromptSubmit", prompt="ВН-45"), env))
 
-    readable = policy.readable
-    monkeypatch.setattr(policy, "readable", lambda conn, owner: frozenset())       # ни один кристалл не открыт
+    answer = rights.of
+    monkeypatch.setattr(rights, "of", lambda *_args: rights.Rights((), frozenset(), frozenset()))   # не открыт ни один
     assert answers() == (START, "") and hooks_log(env) == ""
 
     def broken(*_args):
         raise RuntimeError("no answer")
 
-    monkeypatch.setattr(policy, "readable", broken)
+    monkeypatch.setattr(rights, "of", broken)
     assert answers() == (START, "")
     assert hooks_log(env).count("which crystals the agent reads: RuntimeError: no answer") == 2
-    monkeypatch.setattr(policy, "readable", readable)
+    monkeypatch.setattr(rights, "of", answer)
     monkeypatch.setattr(hooks, "project_atoms", broken)          # сбой в самих записях напоминания тоже не отменяет
     assert answers()[0] == START and "records: RuntimeError: no answer" in hooks_log(env)
 
@@ -394,12 +392,12 @@ def test_hung_database_gives_an_empty_answer_within_the_budget(kb, env, monkeypa
 
 
 @pytest.mark.serial(reason="measures time")
-@pytest.mark.parametrize("module, stuck, ready", [(policy, "readable", "\n".join(hooks.REMINDER)),
+@pytest.mark.parametrize("module, stuck, ready", [(rights, "of", "\n".join(hooks.REMINDER)),
                                                   (hooks, "find_project", START)], ids=["rule", "records"])
 def test_a_stuck_session_start_gives_what_is_ready_within_the_budget(kb, env, tmp_path, monkeypatch, module, stuck,
                                                                      ready):
     """Правило или записи не ответили до срока: уходит напоминание, уже без них, а не пустой ответ."""
-    monkeypatch.setattr(module, stuck, lambda conn, _what: time.sleep(5))
+    monkeypatch.setattr(module, stuck, lambda *_args: time.sleep(5))
     payload = event("SessionStart", cwd=str(git_folder(tmp_path, "alpha")))
     started = time.monotonic()
     assert context(hooks.run("SessionStart", payload, env), "SessionStart") == ready

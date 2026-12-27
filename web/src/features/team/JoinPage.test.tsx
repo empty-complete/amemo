@@ -4,7 +4,8 @@ import { HttpResponse, http } from "msw";
 import { auth } from "../../api/auth";
 import ru from "../../i18n/ru.json";
 import { server } from "../../mocks/node";
-import { browserDevice, JoinPage, OWN_SERVICE, takeCode, takeJoin } from "./JoinPage";
+import { browserDevice, JoinPage, takeCode, takeJoin } from "./JoinPage";
+import { OWN_SERVICE } from "./LinkCard";
 
 const CODE = "Q2xh-ZEZy_c2VjcmV0LWNvZGUtMDEyMzQ1Njc4OWFiY2RlZg";
 const JOINED = {
@@ -101,6 +102,11 @@ test("страница сама спрашивает предпросмотр: �
   const link = `${window.location.origin}/join#${CODE}`;
   expect(open).toHaveAttribute("href", `${OWN_SERVICE}/ui/#open=${encodeURIComponent(link)}`);
   expect(open).toHaveAttribute("target", "_blank");
+  // user-event puts a clipboard into jsdom
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Скопировать ссылку" }));
+  expect(await screen.findByRole("button", { name: "Скопировано" })).toBeInTheDocument();
+  expect(await navigator.clipboard.readText()).toBe(link);
   expect(screen.getByRole("button", { name: ru.join.here })).toBeInTheDocument();
   expect(seen).toHaveLength(1);
   expect(seen[0]).toMatchObject({ code: CODE });
@@ -169,7 +175,7 @@ test.each([
   [429, TOO_MANY, "60", ru.join.too_many],
   [429, TOO_MANY, "7200", ru.join.tomorrow],
   [503, DOWN, null, ru.join.failed],
-])("отказ предпросмотра %s — одна короткая строка", async (status, body, wait, text) => {
+])("отказ предпросмотра %s — заголовок словами и одна кнопка", async (status, body, wait, text) => {
   // a refusal is problem+json, as the contract gives it (default: Problem)
   server.use(
     http.post("/api/v1/join/preview", () =>
@@ -181,8 +187,37 @@ test.each([
   );
   window.history.replaceState(null, "", `/ui/join#${CODE}`);
   render(<JoinPage />);
-  expect(await screen.findByRole("alert")).toHaveTextContent(text);
-  expect(screen.queryByRole("button", { name: ru.join.here })).toBeNull();
+  expect(await screen.findByRole("alert")).toContainElement(screen.getByRole("heading", { name: text }));
+  // a dead link leads to the amemo of this computer; where a repeat can help the page asks once more
+  const dead = status === 403;
+  expect(screen.queryAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")])).toEqual(
+    dead ? [[ru.join.open_own, `${OWN_SERVICE}/ui/`]] : [],
+  );
+  expect(screen.queryAllByRole("button").map((b) => b.textContent)).toEqual(dead ? [] : ["Повторить"]);
+});
+
+test("нет связи — «Повторить» спрашивает снова, и страница открывается", async () => {
+  let down = true;
+  server.use(
+    http.post("/api/v1/join/preview", () =>
+      down
+        ? HttpResponse.error()
+        : HttpResponse.json({
+            crystal: JOINED.crystal,
+            role: "member",
+            device: false,
+            expires_at: "2026-12-31T00:00:00Z",
+            format: "amem.sync/1",
+          }),
+    ),
+  );
+  window.history.replaceState(null, "", `/ui/join#${CODE}`);
+  render(<JoinPage />);
+  const again = await screen.findByRole("button", { name: "Повторить" });
+  down = false;
+  await userEvent.click(again);
+  expect(await screen.findByRole("button", { name: ru.join.here })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("без кода — «Ссылка неполная», запросов нет", async () => {
@@ -195,7 +230,7 @@ test("без кода — «Ссылка неполная», запросов н
   );
   window.history.replaceState(null, "", "/ui/join");
   render(<JoinPage />);
-  expect(screen.getByRole("alert")).toHaveTextContent(ru.join.no_code);
+  expect(screen.getByRole("alert")).toHaveTextContent(ru.join.no_code + ru.join.no_code_text);
   expect(asked).toBe(false);
 });
 
@@ -233,7 +268,11 @@ test("имя, которое сервер не принял, — слово об
   await userEvent.click(await screen.findByRole("button", { name: ru.join.here }));
   await userEvent.type(screen.getByLabelText(ru.join.name), "Ан\u200dна");
   await userEvent.click(screen.getByRole("button", { name: ru.join.enter }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(ru.join.bad_name);
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent(ru.join.bad_name);
+  // under the field of the name, and the cursor is in it
+  expect(screen.getByLabelText(ru.join.name)).toHaveAttribute("aria-describedby", alert.id);
+  expect(screen.getByLabelText(ru.join.name)).toHaveFocus();
 });
 
 test("скрытый знак в имени — одна короткая строка без кода знака", async () => {

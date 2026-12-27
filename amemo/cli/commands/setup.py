@@ -106,6 +106,7 @@ def prepare(ctx, *, new_store: bool = False) -> tuple[list[str], dict, Path]:
         _forget_lost_copies(conn, store)
     objects._store_made(conn)
     Path(ctx.settings.state).mkdir(parents=True, exist_ok=True)
+    ctx.limit(conn)
     return applied, api.base(conn), root
 
 
@@ -153,7 +154,7 @@ def run_init(ctx, args) -> int:
             got = [x["language"] for x in r["ocr"]["installed"]] + r["ocr"]["already"]
             lines.append(f"OCR languages: {', '.join(got)} ({r['ocr']['data']})")
         return "\n".join(lines)
-    ctx.emit(result, text)
+    ctx.emit(result, text, clean=False)                       # the id of the base stays
     return 0
 
 
@@ -267,7 +268,7 @@ def _run_agent(ctx, credential: str) -> str:
     """A maintenance run's agent comes from its verified credential, never from AMEMO_AS_MODEL or --agent."""
     from ...maintenance import runs
 
-    conn = ctx.connect()
+    conn = ctx.connect(limited=False)
     try:
         principal = runs.principal(conn, credential)
     finally:
@@ -280,7 +281,7 @@ def _run_agent(ctx, credential: str) -> str:
 
 def _base_id(ctx) -> str | None:
     """base_id базы процесса (база подготовлена — иначе CliError); соединение сразу закрывается."""
-    conn = ctx.connect()
+    conn = ctx.connect(limited=False)
     try:
         row = conn.execute("SELECT value FROM meta WHERE key = 'base_id'").fetchone()
     finally:
@@ -300,7 +301,8 @@ def run_base(ctx, args) -> int:
         info = api.base(conn)
         ctx.emit(info, lambda b: f"Database {b['base_id']}" + (f" «{b['name']}»" if b["name"] else "")
                  + f", amemo {b['amem_version']}\n"
-                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items()) + f"; open for review: {b['review_open']}")
+                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items()) + f"; open for review: {b['review_open']}",
+                 clean=False)                      # the id of the base is also the one of the main crystal
         return 0
     if args.name is None:
         info = api.base(conn)
@@ -377,6 +379,7 @@ def run_doctor(ctx, args) -> int:
             else:
                 check("migrations", "ok", "all applied")
                 ready = True
+                ctx.limit(conn)
         if ready:
             info = api.base(conn)
             if info["base_id"]:
@@ -416,7 +419,7 @@ def run_doctor(ctx, args) -> int:
     _check_agents(ctx, args, check)
     _check_service(ctx, settings, check)
     ok = all(c["status"] != "fail" for c in checks)
-    ctx.emit({"ok": ok, "checks": checks}, "\n".join(lines))
+    ctx.emit({"ok": ok, "checks": checks}, "\n".join(lines), clean=False)       # the id of the base stays
     return 0 if ok else ENV
 
 

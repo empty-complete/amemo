@@ -100,7 +100,7 @@ export function CardStep({ onDone }: { onDone: () => void }) {
     if (cannot) return leave();
     try {
       // not read yet: «Чем занимаетесь» written earlier must not be lost under an empty line
-      const from = own.data ?? (await qc.fetchQuery(ownCard));
+      const from = own.data ?? (await qc.fetchQuery<OwnCard>(ownCard));
       await keepDraft({ ...words(from), where: from.draft.where ?? [], was: from.draft.was });
       const mine = await signCard();
       setSigned(mine);

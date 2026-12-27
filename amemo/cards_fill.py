@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, check, crystals, document_list, objects, records, visibility
+from . import cards, check, crystals, document_list, objects, records, rights, visibility
 from .catalyst.dispatch import Refused
 from .check import Proposal
 from .ids import uuid7
@@ -203,8 +203,8 @@ def quoted(conn, store, paths: list[str], since: datetime, *, agent: str) -> lis
     сбой пишется в журнал: запись уже принята, «Создать» сделает карточку потом."""
     if not paths or objects.TEAM_OBJECTS.get() is not None or objects._team_server(conn):
         return []
-    allowed = visibility.current()
-    if allowed is not None and (visibility.current_atoms() is not None or crystals.main_id(conn) not in allowed):
+    if visibility.current_atoms() is not None or any(limit is not None and crystals.main_id(conn) not in limit
+                                                     for limit in (visibility.current(), rights.writable())):
         return []
     made: list[uuid.UUID] = []
     try:
@@ -505,16 +505,18 @@ def model(conn):
     from .agents import accounts, chat
     from .catalyst import spending
     from .maintenance import runs
-    env = os.environ
-    keeper = next((a for a in chat._agents(conn, env, runs.state(conn)) if a["slot"] == "linker" and a["connected"]),
-                  None)
+    env, st = os.environ, runs.state(conn)
+    keeper = next((a for a in chat._agents(conn, env, st) if a["slot"] == "linker" and a["connected"]), None)
     if keeper is None or not keeper.get("available"):
         raise Refused("agent_not_connected", 409)
     effective = accounts.effective(conn, env)
+    # a cheaper model for this simple work, agreed on in an offer (catalyst.offers): only of the same connection
+    client, _, model = (st["cards_model"] or "").partition(":")
+    model = model if client == keeper["client"] else keeper["model"]
 
     def generate(prompt):
         with spending.journal(conn, asked=True, purpose="card", items=1):
-            return chat.completion(keeper["client"], keeper["model"], prompt, effective)
+            return chat.completion(keeper["client"], model, prompt, effective)
     return generate
 
 

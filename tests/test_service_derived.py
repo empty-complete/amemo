@@ -7,8 +7,9 @@ import uuid
 import pytest
 
 import contract
-from amemo import db, link_review, records
+from amemo import away, db, derived, link_review, records
 from amemo.records import Item
+from test_service_core import tokens_file
 
 V1 = "/api/v1"
 OWNER = "person:ann"                         # the person of the test service (USER=ann)
@@ -96,7 +97,6 @@ def test_split_on_a_stale_revision_is_409(serve, kb, pg):
 
 
 def test_writes_need_the_signed_in_owner(serve, kb, pg, tmp_path):
-    from test_service_core import tokens_file
     parts = spans(pg, kb["parent"], "Проверить крепление.", "После испытания сравнить два покрытия.")
     model = serve()                                 # no session cookie: the model agent of the local service
     for path, body in ((f"{V1}/records/{kb['parent']}/split", {"parts": parts, "revision": 1}),
@@ -155,18 +155,40 @@ def test_molecule_journey_and_versions(serve, kb, pg):
     assert pg.execute("SELECT count(*) FROM link").fetchone()[0] == links_before          # no edges invented
 
 
-def test_private_records_are_hidden_from_others(serve, kb, pg):
+def test_a_group_leaves_out_a_machine_link_that_rests(serve, kb, pg):
+    """A link found by review rests while its end is put away (link_review.shown_sql): the group keeps the record."""
+    records.commit(pg, [], [{"rel": "refines", "src": kb["lone"], "dst": kb["a"]}], agent=link_review.PUBLISHER)
+    client, pair = person(serve()), [kb["a"], kb["lone"]]
+    group = client.post(f"{V1}/molecules", json={"name": "Пара", "rationale": "r", "members": pair}).json()
+
+    def links():
+        view = contract.check(client.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
+        assert len(view["members"]) == 2
+        return [x["rel"] for x in view["links"]], len(derived.molecule_edges(pg, [uuid.UUID(r[4:]) for r in pair]))
+
+    assert links() == (["refines"], 1)
+    assert away.put_away(pg, [kb["lone"]], agent=OWNER)["skipped"] == [] and links() == ([], 0)
+    assert away.bring_back(pg, [kb["lone"]], agent=OWNER)["skipped"] == [] and links() == (["refines"], 1)
+
+
+def test_private_records_are_hidden_from_others(serve, kb, pg, tmp_path):
     owner = person(serve())
     group = owner.post(f"{V1}/molecules", json={"name": "С личным", "rationale": "r",
                                                  "members": [kb["a"], kb["secret"]]}).json()
-    model = serve()
-    problem(model.get(f"{V1}/records/{kb['secret']}/derived"), 404, "not_found")
-    seen = contract.check(model.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
+    other = serve({"AMEMO_TOKENS": tokens_file(tmp_path, ("t-bob", "person:bob", True))})
+    other.headers["Authorization"] = "Bearer t-bob"
+    problem(other.get(f"{V1}/records/{kb['secret']}/derived"), 404, "not_found")
+    seen = contract.check(other.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
     hidden = next(m for m in seen["members"] if m["ref"] == kb["secret"])
     assert hidden == {"ref": kb["secret"], "hidden": True} and seen["can_edit"] is False
     assert seen["links"] == [] and seen["history"][0]["detail"] == {}
-    card = contract.check(model.get(f"{V1}/records/{kb['a']}/derived"), "/records/{ref}/derived")
+    card = contract.check(other.get(f"{V1}/records/{kb['a']}/derived"), "/records/{ref}/derived")
     assert card["labels"][kb["secret"]] == {"ref": kb["secret"], "hidden": True} and card["can_edit"] is False
+    model = serve()                                     # a program is not told that the record is there at all
+    problem(model.get(f"{V1}/records/{kb['secret']}/derived"), 404, "not_found")
+    for path in (f"molecules/{group['id']}", f"records/{kb['a']}/derived"):
+        answer = model.get(f"{V1}/{path}")
+        assert answer.status_code == 200 and kb["secret"] not in answer.text, answer.text
     mine = contract.check(owner.get(f"{V1}/molecules/{group['id']}"), "/molecules/{id}")
     assert {m.get("label") for m in mine["members"]} == {"a", "secret"}
 

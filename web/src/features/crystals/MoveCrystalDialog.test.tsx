@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
+import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
 import { RecordPage } from "../record/RecordPage";
 import { RecordList } from "../records/RecordList";
@@ -17,9 +19,20 @@ function seed() {
   );
 }
 
-test("from the record page: the record's own crystal is not offered and the move is reported", async () => {
+test("from the record page: its own crystal stands dimmed; a refused move says so and can be tried again", async () => {
   seed();
   db.placement[A3] = WORK;
+  server.use(
+    http.post(
+      "*/api/v1/crystals/:id/atoms",
+      () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Conflict", status: 409, code: "needs_connection" },
+          { status: 409, headers: { "content-type": "application/problem+json" } },
+        ),
+      { once: true },
+    ),
+  );
   const user = userEvent.setup();
   await renderWithApp(
     <>
@@ -32,20 +45,28 @@ test("from the record page: the record's own crystal is not offered and the move
   await user.click(screen.getByRole("button", { name: "Ещё" }));
   await user.click(await screen.findByRole("menuitem", { name: "Перенести в кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести в кристалл" });
-  expect(dialog).toHaveTextContent(
-    "«Погрешность влажности В-2: ±2 %» сейчас в кристалле «Работа». Связи сохранятся.",
-  );
   const options = within(dialog).getAllByRole("radio");
-  expect(options.map((o) => o.closest("label")?.textContent)).toEqual(["Основной", "Лаборатория"]);
+  expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
+    "Основной",
+    "Лаборатория",
+    "Работа сейчас здесь",
+  ]);
+  expect(options.map((o) => (o as HTMLInputElement).disabled)).toEqual([false, false, true]);
   const confirm = within(dialog).getByRole("button", { name: "Перенести" });
   expect(confirm).toBeDisabled();
   await user.click(within(dialog).getByText("Лаборатория"));
   await user.click(confirm);
+  const line = await screen.findByText("Не перенесено: нет связи");
+  const refused = line.closest("[role=alert]") as HTMLElement;
+  expect(screen.queryByText("Запись перенесена в «Лаборатория»")).toBeNull();
+  expect(db.placement[A3]).toBe(WORK);
+  await user.click(within(refused).getByRole("button", { name: "Повторить" }));
   expect(await screen.findByText("Запись перенесена в «Лаборатория»")).toBeInTheDocument();
   await waitFor(() => expect(db.placement[A3]).toBe(LAB));
+  expect(screen.queryByText("Не перенесено: нет связи")).toBeNull();
 });
 
-test("from the list: the selected rows, where they are now, every crystal offered and a note", async () => {
+test("from the list: every crystal says how many of the chosen it has, the button counts those that move", async () => {
   seed();
   const station = "atm:0193b7c2-5e1a-7d40-9f2e-000000000001";
   const sensor = "atm:0193b7c2-5e1a-7d40-9f2e-000000000002";
@@ -65,12 +86,15 @@ test("from the list: the selected rows, where they are now, every crystal offere
   const bar = screen.getByRole("toolbar", { name: "Выбранные записи" });
   await user.click(within(bar).getByRole("button", { name: "В кристалл" }));
   const dialog = await screen.findByRole("dialog", { name: "Перенести 3 записи в кристалл" });
-  expect(dialog).toHaveTextContent("Сейчас они в двух кристаллах: 2 записи в «Работа», 1 в «Основной».");
-  expect(dialog).toHaveTextContent("Записи из выбранного кристалла останутся на месте.");
-  expect(within(dialog).getAllByRole("radio")).toHaveLength(3);
+  const options = within(dialog).getAllByRole("radio");
+  expect(options.map((o) => o.closest("label")?.textContent)).toEqual([
+    "Основной сейчас здесь: 1",
+    "Лаборатория",
+    "Работа сейчас здесь: 2",
+  ]);
   await user.click(within(dialog).getByText("Работа"));
-  await user.click(within(dialog).getByRole("button", { name: "Перенести 3 записи" }));
-  expect(await screen.findByText("3 записи перенесены в «Работа»")).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Перенести 1 запись" }));
+  expect(await screen.findByText("1 запись перенесена в «Работа»")).toBeInTheDocument();
   await waitFor(() => expect(db.placement[humidity]).toBe(WORK));
   expect(screen.queryByRole("toolbar", { name: "Выбранные записи" })).not.toBeInTheDocument();
 });

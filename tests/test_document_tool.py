@@ -1,6 +1,9 @@
 """Инструмент amemo_document (литература, lit-16; раздел 11): П5.28, П11.1, П11.2, П11.3, П11.10. Тесты идут
 только в CI."""
 import json
+import uuid
+
+import pytest
 
 from amemo import card_proposals, document_tool, objects
 from amemo.check.level2 import _Level2
@@ -97,19 +100,13 @@ def test_a_fuzzy_quote_of_a_program_keeps_no_text_of_a_document_closed_to_ai(kb,
     assert anchors == [(None,)]
 
 
-def test_a_crystal_only_read_elsewhere_does_not_close_amemo_document(kb, store, docs, env, monkeypatch):
+@pytest.mark.parametrize("mode", ["read", "deny"])
+def test_a_crystal_not_open_to_a_program_does_not_close_amemo_document(kb, store, docs, env, mode):
     """programs-6: one crystal with the role reader made amemo_document refuse the person's own cards."""
-    import uuid
-
-    from amemo.catalyst import scope
+    from amemo import crystals, rights
     card, _ = _card_of_md(kb, store, docs)
-    real = scope.policy_for
-
-    def one_read(conn, owner):
-        modes, rest = real(conn, owner)
-        return {**modes, uuid.UUID("00000000-0000-7000-8000-000000000001"): "read"}, rest
-
-    monkeypatch.setattr(scope, "policy_for", one_read)
+    other = crystals.create(kb, "lab", agent=PERSON)["id"]
+    rights.choose(kb, PERSON, "claude-code", seen=rights.version(kb, PERSON), crystal=uuid.UUID(other), mode=mode)
 
     async def main():
         async with connect(env) as client:

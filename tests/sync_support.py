@@ -77,7 +77,7 @@ class Member:
 
 def publish(member: "Member", refs, *, with_links: bool = False, files: bool = False) -> dict:
     """Publish as the window does: the preview first, then the click with its digest (required, amemo.outgoing).
-    files — every tick «Отправить файл» on (lit-31; off by default, as in the window)."""
+    files — every tick «Отправить» on (lit-31; off by default, as in the window)."""
     refs = [r if str(r).startswith("atm:") else f"atm:{r}" for r in refs]
     preview = sync.publish_preview(member.conn, member.name, refs)
     choice = None

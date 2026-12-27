@@ -1,34 +1,56 @@
-/* «Черновики»: the records list's rows; the actions sit after the time, one width for every row */
-.drafts__actions {
-  display: inline-flex;
+/* «Черновики»: the rows of ui/RowGrid; beside ⋯ stands the one button of a row, in a cell of one width */
+.drafts .rowgrid[data-menu] {
+  --rg-menu: calc(168px + 44px);
+}
+.drafts .rowgrid__menu {
+  grid-template-columns: 1fr 44px;
+}
+.drafts__save {
+  justify-self: end;
+}
+.drafts .rowgrid__menu > :last-child {
+  grid-column: 2;
+}
+.drafts__failed {
+  color: var(--warning);
+  font-weight: 500;
+}
+/* where the drafts go, said once for all of them */
+.drafts__target {
+  display: flex;
   align-items: center;
-  gap: var(--s-2xs);
-}
-.drafts__row .ttl[data-private] {
-  color: var(--muted);
-}
-/* a status line of a fixed height: a message appears and goes without moving the list */
-.drafts__notice {
-  min-height: 1.4em;
-  margin: 0 0 var(--s-xs);
+  gap: var(--s-xs);
+  margin: 0 0 var(--s-sm);
   font-size: var(--t-meta);
   color: var(--muted);
+}
+/* a status line: it takes no place until it says something */
+.drafts__notice {
+  margin: 0;
+  font-size: var(--t-meta);
+  color: var(--muted);
+}
+.drafts__notice:not(:empty) {
+  margin-bottom: var(--s-xs);
 }
 .drafts__notice[data-error] {
   color: var(--danger);
 }
 @media (max-width: 40rem) {
-  /* the actions stay on the row's last line, at the right */
-  .drafts__row .row__side {
-    justify-content: space-between;
+  /* two lines: the title, then the state and the time; a long reason is read whole */
+  .drafts .rowgrid[data-menu] {
+    --rg-menu: 44px;
   }
-  /* the reason is read whole: it wraps under the crystal instead of ending in «…» */
-  .drafts__row .line2 {
-    flex-wrap: wrap;
-    row-gap: 0;
+  .drafts .rowgrid__menu {
+    grid-template-columns: 44px;
+  }
+  .drafts .rowgrid__menu > :last-child {
+    grid-column: 1;
+  }
+  .drafts__save {
+    display: none;
+  }
+  .drafts .rowgrid__place {
     white-space: normal;
-  }
-  .drafts__row .line2 > span {
-    overflow: visible;
   }
 }

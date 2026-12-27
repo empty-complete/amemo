@@ -1,12 +1,4 @@
 {
-  "crystalPolicy": {
-    "title": "Crystal access",
-    "mode": "Access",
-    "deny": "Denied",
-    "read": "Read only",
-    "service": "Read and maintain",
-    "server": "Server limit"
-  },
   "keeper": {
     "pick": "Model",
     "agent_none": "None",

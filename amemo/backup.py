@@ -96,7 +96,11 @@ COUNTED_SINCE = {"0014_link_review.sql": ("link_run", "link_proposal", "link_rev
                  # one record in several crystals (net-2): which cloud rows are one record (far_page is not copied)
                  "0063_same.sql": ("atom_family",),
                  # the signed changes of the owner (a20): without them a restored server could not lead the members on
-                 "0087_owner_step.sql": ("crystal_owner_step",)}
+                 "0087_owner_step.sql": ("crystal_owner_step",),
+                 # «Новое»: what the person put off must not ask again after a restore, and an answer can still go back
+                 "0094_needs.sql": ("need_mark", "need_answer"),
+                 # what agents may do in a crystal: a restore must not open to them what the person has closed
+                 "0096_crystal_rights.sql": ("crystal_right",)}
 # Added to the manifest after the first dumps containing these migrations had already been written.
 EXTENDED_COUNTS = {"0018_verbatim.sql": ("revision_verbatim",),
                    "0019_enrichment.sql": ("kind_pin", "kind_event", "enrich_proposal", "enrich_review"),
@@ -131,7 +135,12 @@ HEADER_LINES = 50               # SET в заголовке SQL от pg_restore 
 
 
 class BackupError(RuntimeError):
-    pass
+    """code — вид отказа для мастера (amemo/cli/first_restore.py): several — копий несколько, newer — копия более новой
+    amemo, tool — не копия, а программы PostgreSQL этого компьютера; прочее — check: копия не сошлась."""
+
+    def __init__(self, message: str, code: str = "check"):
+        super().__init__(message)
+        self.code = code
 
 
 # Клиент PostgreSQL
@@ -167,15 +176,16 @@ def _tool(name: str) -> str:
     path = shutil.which(name, path=folder) if folder else shutil.which(name)
     if not path or not os.access(path, os.X_OK):
         raise BackupError(f"no {name}: the PostgreSQL {PG_MAJOR} client is required — its folder goes to AMEMO_PG_BIN, "
-                          f"to pg_bin of amemo.toml or to PATH")
+                          f"to pg_bin of amemo.toml or to PATH", code="tool")
     try:
         out = subprocess.run([path, "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                              check=True, timeout=30).stdout
     except (OSError, subprocess.SubprocessError) as e:
-        raise BackupError(f"{name} does not start: {e}") from e
+        raise BackupError(f"{name} does not start: {e}", code="tool") from e
     match = re.search(r"\(PostgreSQL\) (\d+)", out)
     if not match or int(match.group(1)) < PG_MAJOR:
-        raise BackupError(f"{name}: version {PG_MAJOR} or newer is required, not {out.strip() or 'unknown'}")
+        raise BackupError(f"{name}: version {PG_MAJOR} or newer is required, not {out.strip() or 'unknown'}",
+                          code="tool")
     return path
 
 
@@ -199,12 +209,12 @@ def _run(argv: list[str], env: dict, password: str | None, stage: str, *, stdin=
         result = subprocess.run(argv, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 check=False, stdin=stdin)
     except OSError as e:
-        raise BackupError(f"{stage}: {argv[0]} does not start: {e}") from None
+        raise BackupError(f"{stage}: {argv[0]} does not start: {e}", code="tool") from None
     if result.returncode != 0:
         detail = (result.stderr or result.stdout).strip()[-2000:]
         if password:
             detail = detail.replace(password, "***")
-        raise BackupError(f"{stage}: {Path(argv[0]).name} exited with code {result.returncode}: {detail}")
+        raise BackupError(f"{stage}: {Path(argv[0]).name} exited with code {result.returncode}: {detail}", code="tool")
 
 
 def _close(stream) -> None:
@@ -1026,7 +1036,7 @@ def auto(source: Path) -> Path | None:
                  if places.in_backup(folder.name) and folder.is_dir() and (own := _auto_lists(folder))]
         if len(found) > 1:
             raise BackupError(f"{source}: backups of several computers or bases, name one: "
-                              + ", ".join(str(folder) for folder, _ in found))
+                              + ", ".join(str(folder) for folder, _ in found), code="several")
         if not found:
             return None
         source, lists = found[0]
@@ -1093,7 +1103,7 @@ def _known_migrations(manifest: Path, migrations: list) -> None:
 
     known = {path.name for path in db.SQL_DIR.glob("*.sql")}
     if any(not isinstance(m, dict) or m.get("name") not in known for m in migrations):
-        raise BackupError(f"{manifest}: made by a newer amemo, update first")
+        raise BackupError(f"{manifest}: made by a newer amemo, update first", code="newer")
 
 
 def _quiesce(conn: psycopg.Connection, copied_at=None) -> dict:

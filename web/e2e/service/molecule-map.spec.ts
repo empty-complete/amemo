@@ -5,15 +5,7 @@ import {
   request as pwRequest,
   test,
 } from "@playwright/test";
-
-/** The author filter of the page (the side panel has a second one): a React Aria button with a list of options. */
-async function pickAuthor(page: Page, name: string) {
-  await page
-    .locator("main")
-    .getByRole("button", { name: /Чьи записи/ })
-    .click();
-  await page.getByRole("option", { name, exact: true }).click();
-}
+import { pickAuthor } from "../select";
 
 // A named group highlighted on the ordinary map (?center=…&molecule=…) against the real service. Needs the e2e
 // handle (VITE_E2E_HANDLE build): window.__amemoMap.group() reports the highlighted members and links.

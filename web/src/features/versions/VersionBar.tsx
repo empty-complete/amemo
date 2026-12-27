@@ -45,15 +45,12 @@ export function stripShown(v: Versions | undefined): boolean {
 
 export function VersionBar({
   view,
-  label,
   team,
   onEdit,
   onVersions,
   live,
 }: {
   view: View;
-  /** The record's title, for the dialogs of the sync strip. */
-  label: string;
   team: ReturnType<typeof useRecordTeam>;
   onEdit: () => void;
   /** Open the screen «Версии», at a dot when given. */
@@ -105,7 +102,6 @@ export function VersionBar({
       {view.crystal && (
         <RecordSyncBanner
           recordRef={view.ref}
-          label={label}
           crystal={view.crystal}
           remote={team.remote}
           rec={team.rec}

@@ -28,6 +28,7 @@ import templates from "../src/mocks/fixtures/templates.json";
 import vocabClass from "../src/mocks/fixtures/vocab-entity_class.json";
 import vocabKind from "../src/mocks/fixtures/vocab-kind.json";
 import vocabProperty from "../src/mocks/fixtures/vocab-property.json";
+import vocabRel from "../src/mocks/fixtures/vocab-rel.json";
 
 const spec = parse(readFileSync(resolve(process.cwd(), "../docs/api/http-v1.openapi.yaml"), "utf8"));
 const ajv = new Ajv2020({ strict: false, allErrors: true });
@@ -47,7 +48,7 @@ test("records.json — RecordList", () => check("RecordList", records));
 test("search.json — SearchResult", () => check("SearchResult", search));
 test("search-semantic-off.json — SearchResult", () => check("SearchResult", searchOff));
 test("vocab-kind.json — VocabEntry[]", () => {
-  for (const v of [...vocabKind, ...vocabClass]) check("VocabEntry", v);
+  for (const v of [...vocabKind, ...vocabClass, ...vocabRel]) check("VocabEntry", v);
 });
 
 test("records-b.json — RecordView", () => {

@@ -51,7 +51,10 @@ def run(world):
         said = b.request("GET", f"/api/v1/objects/{oid}/versions/{version}/content", ok=(404,))
         check(said == "The file is not in the cloud crystal.", "B is told something else about a file that never went",
               said)
-    with step("B sees what A did in the news of the crystal"):
+    with step("B sees in the news of the crystal what A did after B joined, and nothing older"):
+        later = a.write(unique("Решение после входа"))
+        a.exchange()
         news = b.get(f"/api/v1/crystals/{b.team_id}/news", all="true")
-        check(any(e["ref"] == ref and e["by"]["uid"] == a.uid for e in news["events"]),
+        check(any(e["ref"] == later and e["by"]["uid"] == a.uid for e in news["events"]),
               "the news of B do not list the record A wrote", news)
+        check(not any(e["ref"] == ref for e in news["events"]), "a record older than B's joining is news to B", news)

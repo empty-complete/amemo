@@ -14,7 +14,6 @@ export type PaintContext = Pick<
   | "arc"
   | "fill"
   | "stroke"
-  | "setLineDash"
   | "fillStyle"
   | "strokeStyle"
   | "lineWidth"
@@ -73,8 +72,7 @@ export function paintNodes(
       batches.set(key, batch);
     }
     batch.dots.push(x, y, paintRadius(r, scale));
-    if (n.pending || selected || s.group?.members.has(n.id) || flashes.has(n.id))
-      rings.push({ n, x, y, r, alpha });
+    if (selected || s.group?.members.has(n.id) || flashes.has(n.id)) rings.push({ n, x, y, r, alpha });
   }
   for (const { family, alpha, shape, dots } of batches.values()) {
     ctx.globalAlpha = alpha;
@@ -95,15 +93,6 @@ export function paintNodes(
   }
   for (const { n, x, y, r, alpha } of rings) {
     ctx.globalAlpha = alpha;
-    if (n.pending) {
-      ctx.strokeStyle = s.colors.ink;
-      ctx.lineWidth = 1.2 / scale;
-      ctx.setLineDash([2 / scale, 2 / scale]);
-      ctx.beginPath();
-      ctx.arc(x, y, paintRadius(r + 3, scale), 0, TAU);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
     if (s.group?.members.has(n.id)) {
       // group member: an accent ring outside the selection ring, the fill keeps its family colour
       ctx.globalAlpha = 1;

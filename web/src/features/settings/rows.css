@@ -85,9 +85,6 @@
   min-width: var(--set-btn);
   max-width: 100%;
 }
-.settings__ctl > .button.setbtn--wide {
-  width: 100%;
-}
 .setvalue {
   min-width: 0;
   color: var(--muted);

@@ -1,8 +1,8 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
-import { db } from "../../mocks/db";
+import { db, newId } from "../../mocks/db";
 import big from "../../mocks/fixtures/graph-big.json";
 import { limitOverview } from "../../mocks/handlers-c";
 import { server } from "../../mocks/node";
@@ -36,10 +36,15 @@ vi.mock("../map/MapCanvas", async () => {
   };
 });
 
-test("итог словами, фильтры приглушают, карточка выбранного атома", async () => {
+afterEach(() => vi.restoreAllMocks());
+
+test("итог словами, карточка выбранного атома", async () => {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
-  expect(await screen.findByText("31 запись")).toBeInTheDocument();
+  const { router } = await renderWithApp(<HomeMap />, "/");
+  expect(await screen.findByText("31 запись · 35 связей")).toBeInTheDocument();
+  // over the map stand the choice of a crystal and the filters, nothing else
+  const head = within(screen.getByRole("banner"));
+  expect(head.getAllByRole("button").map((b) => b.textContent)).toEqual(["Все кристаллы", "Фильтры"]);
   expect(screen.getByText("Стрелки — по связям · Enter — открыть · Esc — снять выбор")).toBeInTheDocument();
   // the canvas is a lazy part: it may land after the summary
   await user.click(await screen.findByRole("button", { name: "Датчик влажности В-2" }));
@@ -53,30 +58,39 @@ test("итог словами, фильтры приглушают, карточ
 
 test("фильтр «Объекты» из адреса приглушает записи", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeMap families="object" pending={false} />, "/?f=object");
+  await renderWithApp(<HomeMap families="object" />, "/?f=object");
   expect(await screen.findByRole("button", { name: "Погрешность влажности В-2: ±2 %" })).toHaveAttribute(
     "data-dim",
     "true",
   );
-  expect(screen.getByText("Выделено · Объекты")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Фильтры" }));
-  expect(screen.getByRole("button", { name: "Объекты" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "Убрать фильтр «Объекты»" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Фильтры/ }));
+  const panel = within(await screen.findByRole("dialog", { name: "Фильтры" }));
+  expect(panel.getByRole("button", { name: "Объекты" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("пустой кристалл — строка и «Записать заметку»", async () => {
-  await renderWithApp(<HomeMap pending={false} project="empty" />, "/");
+  await renderWithApp(<HomeMap project="empty" />, "/");
   expect(await screen.findByText(/Кристалл пуст/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Записать заметку" })).toBeInTheDocument();
 });
 
-test("a bounded map reports only the returned atoms, objects and links", async () => {
+test("the map names the number of records the library names, also of one it does not draw", async () => {
+  const [first] = db.records;
+  if (!first) throw new Error("нет образцов");
+  db.records.push({ ...first, ref: newId("atm"), kind_or_class: "document" });
+  await renderWithApp(<HomeMap />, "/");
+  expect(await screen.findByText("32 записи · 35 связей")).toBeVisible();
+});
+
+test("a bounded map says how much it shows and names no other number", async () => {
   await i18n.changeLanguage("en");
   try {
     server.use(http.get("/api/v1/graph", () => HttpResponse.json(limitOverview(big, 300))));
-    await renderWithApp(<HomeMap pending={false} />, "/");
+    await renderWithApp(<HomeMap />, "/");
     expect(await screen.findByText("Showing 300 of 420 records.")).toBeVisible();
     expect(screen.getByRole("application")).toHaveAccessibleDescription("Showing 300 of 420 records.");
-    expect(await screen.findByText("300 records")).toBeVisible();
+    expect(screen.queryByText(/records · /)).toBeNull();
     expect(screen.getByText("Arrows follow links · Enter opens · Esc clears")).toBeInTheDocument();
   } finally {
     await act(async () => {
@@ -86,8 +100,8 @@ test("a bounded map reports only the returned atoms, objects and links", async (
 });
 
 test("a kind-filtered map identifies its scope", async () => {
-  await renderWithApp(<HomeMap pending={false} scope={{ kind: "parameter" }} />, "/?kind=parameter");
-  expect(await screen.findByText("По фильтрам · 10 записей")).toBeVisible();
+  await renderWithApp(<HomeMap scope={{ kind: "parameter" }} />, "/?kind=parameter");
+  expect(await screen.findByText("По фильтрам · 10 записей · 0 связей")).toBeVisible();
 });
 
 test("the selected card discloses only mounted, directed links and follows a neighbour on the same map", async () => {
@@ -138,10 +152,7 @@ test("the selected card discloses only mounted, directed links and follows a nei
       ]);
     }),
   );
-  const { router } = await renderWithApp(
-    <HomeMap pending={false} scope={{ folder: "sample" }} />,
-    "/?folder=sample",
-  );
+  const { router } = await renderWithApp(<HomeMap scope={{ folder: "sample" }} />, "/?folder=sample");
   await user.click(await screen.findByRole("button", { name: "Запись А" }));
   const card = within(screen.getByRole("region", { name: "Выбранная запись" }));
   const toggle = card.getByRole("button", { name: "Связи · всего 9", expanded: false });
@@ -184,13 +195,31 @@ test("the map tag filter reaches every tag: a tag written once among many is off
   const newest = db.records[0];
   if (!newest) throw new Error("нет образцов");
   newest.tags = ["Новинка"];
-  const { router } = await renderWithApp(<HomeMap pending={false} />, "/");
+  const { router } = await renderWithApp(<HomeMap />, "/");
   await user.click(await screen.findByRole("button", { name: "Фильтры" }));
-  const field = screen.getByRole("combobox", { name: "Теги" });
+  const field = await screen.findByRole("combobox", { name: "Теги" });
   await user.click(field);
   await user.click(await screen.findByRole("option", { name: /#Новинка/ }));
   expect((router.state.location.search as { tag?: string[] }).tag).toEqual(["Новинка"]);
   await user.type(field, "#ЧАСТЫЙ09");
   await user.click(await screen.findByRole("option", { name: /#частый09/ }));
   expect((router.state.location.search as { tag?: string[] }).tag).toContain("частый09");
+});
+
+test("on a phone the filters open in a sheet that «Показать» closes", async () => {
+  const real = window.matchMedia;
+  vi.spyOn(window, "matchMedia").mockImplementation((query) =>
+    Object.assign(real(query), { matches: query === "(max-width: 40rem)" }),
+  );
+  const user = userEvent.setup();
+  const { router } = await renderWithApp(<HomeMap />, "/");
+  await user.click(await screen.findByRole("button", { name: "Фильтры" }));
+  const sheet = within(await screen.findByRole("dialog", { name: "Фильтры" }));
+  const show = sheet.getByRole("button", { name: "Показать" });
+  // not the field of the tags: the keyboard of the phone would cover the sheet
+  await waitFor(() => expect(show).toHaveFocus());
+  await user.click(sheet.getByRole("button", { name: "Объекты" }));
+  expect((router.state.location.search as { f?: string }).f).toBe("object");
+  await user.click(show);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

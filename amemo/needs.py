@@ -1,0 +1,1395 @@
+"""«Новое»: the questions only the person can answer (design of 27 December, parts 3 and 6.4).
+
+A view, not a second store: every case reads its question from the tables it lives in, so nothing can go stale. Kept are
+only the marks of the person («Позже», opened) and what «Вернуть» needs (0094). Rows carry data, never a sentence: the
+words are in the web. CASES at the end is the closed list, in the order of the page; a new case is one line there.
+
+On a team server a member gets only what is addressed to them: a question about a record goes to the author of the text
+it changes, requests for access to the administrators, and the questions of an author who has left to them too. The own
+amemo keeps the rows of its servers (remote.needs, sync.refresh_needs) and sends an answer to the server the question
+came from.
+
+A key names one question: kind:id, and .stamp where the content may move under the same id (the texts compared, the
+members of a group): a press on a question that is not the one shown answers 409 changed. A group has its own key, and
+so has each of its rows. The marks are kept without the stamp, row by row."""
+from __future__ import annotations
+
+import hashlib
+import re
+import uuid
+from collections import Counter
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+from . import (asks, authorship, binding, canon, cards, crystals, file_requests, keyfile, keys, lang, legacy_entities,
+               lookup, news, oauth, person_keys, private, records, review, review_batch, sync, team_kinds, verbatim,
+               vocab)
+from .catalyst import credits
+from .catalyst.dispatch import Refused
+from .check import level3
+from .ids import uuid7
+
+GROUP = 4                                   # so many rows of one group and more are one row
+MOST = 3                                    # contradictions on the page, and questions of one cloud crystal
+WEEK, MONTH = timedelta(days=7), timedelta(days=30)
+FOR_GOOD = 3                                # «Позже» pressed so many times at a case that says so: not asked again
+KEPT = timedelta(days=90)                   # so long an answer can be taken back
+RECENT = timedelta(days=30)                 # an answer to a question and a refused edit stand so long
+APART = ("refuted", "two_values")           # contradictions are answered one by one, never as a group
+ABOUT_RECORDS = ("refuted", "two_values", "edit", "deviation", "versions", "import", "rule")
+TITLE, WORDS, QUOTE = 200, 160, 300         # characters of a name, of the first words of a text, of a quote
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+KEY = re.compile(r"[a-z_]{3,20}:[A-Za-z0-9_:-]{1,120}(\.[0-9a-f]{8})?")
+CLOUD = re.compile(rf"cloud\.({_UUID})\.(.+)")
+
+
+class NeedError(ValueError):
+    """code and status for the service; already — the question is settled (who, where the caller may know it),
+    changed — it is not the one that was shown."""
+
+    def __init__(self, message: str, *, code: str, status: int = 409, extra: dict | None = None):
+        super().__init__(message)
+        self.code, self.status, self.extra = code, status, extra or {}
+
+
+@dataclass
+class Call:
+    """Whose page it is. role — the role on a team server, None in the own amemo."""
+    conn: psycopg.Connection
+    person: uuid.UUID
+    agent: str
+    role: str | None = None
+    address: str | None = None              # server: for its log
+    state: Path | None = None               # own: the folder with the key file and the log of the programs
+    settings: Any = None
+    store: Any = None
+    owner: str | None = None                # own: whose jobs of Catalyst
+    memo: dict = field(default_factory=dict)
+
+    @property
+    def server(self) -> bool:
+        return self.role is not None
+
+    @property
+    def admin(self) -> bool:
+        return self.role == "admin"
+
+    def once(self, name: str, make: Callable[[], Any]) -> Any:
+        if name not in self.memo:
+            self.memo[name] = make()
+        return self.memo[name]
+
+
+@dataclass
+class Row:
+    kind: str
+    id: str
+    at: datetime | None
+    who: dict | None = None
+    crystal: dict | None = None
+    refs: list[dict] = field(default_factory=list)
+    values: dict = field(default_factory=dict)
+    place: dict | None = None
+    n: int = 1
+    stamp: str | None = None
+    group: str | None = None                # rows of one kind and group become one row from the 4th on
+    items: list[Row] = field(default_factory=list)
+    remote: uuid.UUID | None = None         # the connection it came by
+    held: dict = field(default_factory=dict)      # what the answer needs; never leaves the service
+
+    @property
+    def mark(self) -> str:
+        return (f"cloud.{self.remote}." if self.remote else "") + f"{self.kind}:{self.id}"
+
+    @property
+    def key(self) -> str:
+        return self.mark + (f".{self.stamp}" if self.stamp else "")
+
+    def view(self, late: bool = False) -> dict:
+        return {"key": self.key, "kind": self.kind, "at": _iso(self.at), "who": self.who, "crystal": self.crystal,
+                "refs": self.refs, "values": self.values, "place": self.place, "n": self.n, "late": late,
+                "items": [i.view() for i in self.items]}
+
+
+@dataclass(frozen=True)
+class Case:
+    """One kind of question. answer — None: it is answered by the calls of its own place, values.id is what they
+    take."""
+    rows: Callable[[Call], list[Row]]
+    where: str = "own"                      # own | server | both: whose tables hold it
+    answer: Callable[[Call, list[Row], str], list[dict]] | None = None
+    later: timedelta | None = WEEK          # «Позже»; None — it goes by itself
+    for_good: bool = False                  # the third «Позже» is the last
+    seen: bool = False                      # opening it is reading it
+
+
+# --- small helpers ---
+
+def _iso(at: datetime | None) -> str | None:
+    return at.astimezone(timezone.utc).isoformat() if at is not None else None
+
+
+def _at(text) -> datetime | None:
+    try:
+        at = datetime.fromisoformat(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+    return at if at is None or at.tzinfo else at.replace(tzinfo=timezone.utc)
+
+
+def _stamp(*parts) -> str:
+    return hashlib.sha256("\n".join(str(p) for p in parts).encode()).hexdigest()[:8]
+
+
+def _short(text: str) -> str:
+    """An id for a text that does not go into a key itself: a path, the name of a program."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def _cut(value, most: int) -> str | None:
+    """A text in the language of the call, without its <private> parts, cut on the edge of a word."""
+    text = " ".join(private.strip(lang.pick(value, lang.current()) or "").split())
+    if len(text) <= most:
+        return text or None
+    return text[:most].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+
+
+def _last(path: str) -> str:
+    return PureWindowsPath(path).name if "\\" in path else PurePosixPath(path).name
+
+
+def _ref(record: uuid.UUID, payload: dict | None) -> dict:
+    return {"ref": f"atm:{record}", "title": _cut((payload or {}).get("label"), TITLE)}
+
+
+def mark_of(key: str) -> str:
+    """The key of the marks: without the stamp."""
+    cloud = CLOUD.fullmatch(key)
+    return f"cloud.{cloud[1]}.{mark_of(cloud[2])}" if cloud else key.split(".", 1)[0]
+
+
+def _kind(key: str) -> str:
+    return mark_of(key).rsplit(".", 1)[-1].split(":", 1)[0]
+
+
+def _here(call: Call) -> dict[uuid.UUID, str]:
+    """The crystals whose questions are asked here: the crystal of the server, or the own ones without the copies of
+    cloud crystals (their questions come from their servers)."""
+    def read():
+        if call.server:
+            return dict(call.conn.execute("SELECT id, name FROM crystal WHERE id = %s",
+                                          (crystals.main_id(call.conn),)).fetchall())
+        return dict(call.conn.execute("SELECT c.id, c.name FROM crystal c WHERE c.retired_at IS NULL AND NOT EXISTS "
+                                      "(SELECT 1 FROM remote r WHERE r.crystal = c.id)").fetchall())
+    return call.once("here", read)
+
+
+def _crystal(call: Call, crystal: uuid.UUID) -> dict:
+    return {"id": str(crystal), "name": _here(call).get(crystal)}
+
+
+def _served(call: Call) -> dict:
+    """The one crystal of this server."""
+    return _crystal(call, next(iter(_here(call))))
+
+
+def _person(call: Call, uid) -> dict | None:
+    if uid is None:
+        return None
+    names = call.once("names", dict)
+    if uid not in names:
+        row = call.conn.execute("SELECT name FROM person WHERE uid = %s", (uid,)).fetchone()
+        names[uid] = row[0] if row else None
+    return {"uid": str(uid), "name": names[uid], "agent": None, "client": None}
+
+
+def _program(call: Call, agent: str | None, client: str | None = None) -> dict:
+    """A program of this computer: its agent and the name its screen carries (client)."""
+    clients = call.once("clients", dict)
+    if client is None and agent is not None:
+        if agent not in clients:
+            clients[agent] = file_requests.client_of(call.state, agent)
+        client = clients[agent]
+    return {"uid": None, "name": None, "agent": agent, "client": client}
+
+
+def _by(call: Call, agent: str | None, person) -> dict | None:
+    """Who asks: another person, also by a program of theirs, or a program of this person; None — they themselves."""
+    if (agent or "").startswith("person:") or (call.server and person != call.person):
+        return _person(call, person) if person != call.person else None
+    return _program(call, agent) if agent else None
+
+
+# --- questions about records ---
+
+def lane_sql(ri: str = "ri") -> str:  # merged with review.lane_sql
+    """The lane of an open item: person or quiet. The atom a and the revision rv of the item stand beside it. A person
+    is asked about an edit, another version, an import that waits, a refuted record, two values, a departure from what
+    a person decided, and a kind whose own pack says «always ask»."""
+    return (
+        f"CASE WHEN {ri}.reason IN ('edit', 'divergence') OR ({ri}.reason = 'imported' "
+        "AND rv.review_state = 'pending') THEN 'person' "
+        f"WHEN {ri}.reason = 'semantic_doubt' AND {ri}.details->>'outcome' = 'refuted' THEN 'person' "
+        f"WHEN {ri}.reason = 'high_risk' AND ({ri}.details->'risk' ? 'conflict' "
+        "OR (a.kind = 'deviation' AND EXISTS (SELECT 1 FROM link l JOIN atom d ON d.id = l.dst_atom "
+        "WHERE l.src_atom = a.id AND l.rel = 'supersedes' AND l.retired_at IS NULL AND d.crystal = a.crystal "
+        "AND d.status NOT IN ('rejected', 'deprecated', 'superseded') AND (d.status = 'verified' "
+        f"OR starts_with(coalesce({authorship.origin_sql('atom', 'd.id')}, ''), 'person:')))) "
+        "OR EXISTS (SELECT 1 FROM concept k WHERE k.scheme = 'kind' AND k.code = a.kind "
+        f"AND k.origin NOT IN ('schema', 'core', 'team') AND {ri}.details->'risk' ? "
+        "('template:' || k.code || ':always'))) THEN 'person' ELSE 'quiet' END")
+
+
+@dataclass
+class Text:
+    """The current text of a record."""
+    id: uuid.UUID
+    n: int
+    payload: dict
+    at: datetime
+    status: str
+    crystal: uuid.UUID
+
+
+@dataclass
+class Asked:
+    """An open item that waits for a person, the text it asks about and the text that stands now."""
+    id: uuid.UUID
+    reason: str
+    record: uuid.UUID
+    revision: uuid.UUID
+    changeset: uuid.UUID | None
+    details: dict
+    at: datetime
+    kind: str
+    crystal: uuid.UUID
+    n: int
+    pending: bool
+    payload: dict
+    written: datetime
+    agent: str | None
+    person: uuid.UUID | None
+    task: str | None                        # activity.label: the name of an imported file
+
+
+def _texts(conn, ids: Iterable[uuid.UUID]) -> dict[uuid.UUID, Text]:
+    return {r[0]: Text(*r[1:]) for r in conn.execute(
+        "SELECT c.atom_id, c.id, c.n, c.payload, c.recorded_at, a.status, a.crystal FROM atom_current c "
+        "JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = ANY(%s::uuid[])", (list(set(ids)),)).fetchall()}
+
+
+def _case_of(i: Asked) -> str | None:
+    waits = {"divergence": "versions", "edit": "edit", "imported": "import"}
+    if i.reason in waits:
+        return waits[i.reason] if i.pending else None
+    if i.pending:
+        return None                         # the edit itself is the question
+    if i.reason == "semantic_doubt":
+        return "refuted"
+    if "conflict" in (i.details.get("risk") or []):
+        return "two_values"
+    return "deviation" if i.kind == team_kinds.DEVIATION else "rule"
+
+
+def _asked(call: Call, kind: str) -> list[tuple[Asked, Text]]:
+    """The open items of one case with the text that stands now, newest first."""
+    def read():
+        lane = getattr(review, "lane_sql", lane_sql)("ri")
+        found = [Asked(*r) for r in call.conn.execute(
+            "SELECT ri.id, ri.reason, ri.record_id, ri.atom_revision_id, ri.changeset_id, ri.details, ri.created_at, "
+            "a.kind, a.crystal, rv.n, rv.review_state = 'pending', rv.payload, rv.recorded_at, cs.agent, cs.person, "
+            "act.label FROM review_item ri JOIN atom a ON a.id = ri.record_id JOIN atom_revision rv "
+            "ON rv.id = ri.atom_revision_id LEFT JOIN changeset cs ON cs.id = coalesce(ri.changeset_id, "
+            "rv.changeset_id) LEFT JOIN activity act ON act.id = cs.activity WHERE ri.state = ANY(%(open)s) "
+            "AND ri.reason IN ('edit', 'divergence', 'imported', 'semantic_doubt', 'high_risk') "
+            "AND a.crystal = ANY(%(here)s) AND a.status <> ALL(%(closed)s) "
+            f"AND {review.visible_item()} AND {lane} = 'person' ORDER BY ri.created_at DESC, ri.id DESC",
+            {"open": list(review.OPEN), "here": list(_here(call)),
+             "closed": list(review.CLOSING_STATUSES)}).fetchall()]
+        texts = _texts(call.conn, (i.record for i in found))
+        out: dict[str, list[tuple[Asked, Text]]] = {}
+        for i in found:
+            now = texts.get(i.record)
+            # an item about a text that is not the one now is over (review.close_stale does it at the next change)
+            if now is None or not (i.revision == now.id or (
+                    i.pending and (i.reason == "divergence" or i.n > now.n))):
+                continue
+            case = _case_of(i)
+            if case is not None:
+                out.setdefault(case, []).append((i, now))
+        return out
+    return call.once("asked", read).get(kind, [])
+
+
+def _writers(call: Call, revisions: Iterable[uuid.UUID]) -> dict[uuid.UUID, uuid.UUID | None]:
+    """revision → the person whose text it is: by the signature, else whose package was the first with these words (a
+    program writes for its person; an answer taken back writes them anew for another one)."""
+    ids = list(set(revisions))
+    if not ids:
+        return {}
+    signed = credits.revisions(call.conn, ids)
+    wrote = dict(call.conn.execute(
+        "SELECT DISTINCT ON (r.id) r.id, cs.person FROM atom_revision r JOIN atom_revision t ON t.id = "
+        f"{authorship.text_revision_sql('r.atom_id', 'r.n')} JOIN atom_revision f ON f.atom_id = t.atom_id "
+        "AND f.content_hash = t.content_hash JOIN changeset cs ON cs.id = f.changeset_id "
+        "WHERE r.id = ANY(%s::uuid[]) ORDER BY r.id, f.n", (ids,)).fetchall())
+    out = {}
+    for i in ids:
+        person = (signed.get(str(i)) or {}).get("person")
+        out[i] = uuid.UUID(str(person["uid"])) if person else wrote.get(i)
+    return out
+
+
+def _mine(call: Call, people: Iterable[uuid.UUID | None]) -> bool:
+    """Is a question of these authors addressed to this person: to each of them who still writes here, else to the
+    administrators. In the own amemo everything is."""
+    if not call.server:
+        return True
+    writing = call.once("writing", lambda: {r[0] for r in call.conn.execute(
+        "SELECT person FROM member WHERE removed_at IS NULL AND role <> 'reader'").fetchall()})
+    there = writing.intersection(p for p in people if p is not None)
+    return call.person in there if there else call.admin
+
+
+def _own_texts(call: Call, items: list[tuple[Asked, Text]]) -> list[tuple[Asked, Text]]:
+    """The items about a text of this person."""
+    writers = _writers(call, (now.id for _, now in items)) if call.server else {}
+    return [(i, now) for i, now in items if _mine(call, [writers.get(now.id)])]
+
+
+def _place(call: Call, sources: list[dict], position: int | None = None, quote: str | None = None) -> dict | None:
+    """Where it is written: the source at the position, else the first one with a quote, else the first one."""
+    if position is not None:
+        source = next((s for s in sources if s["position"] == position), None)
+    else:
+        source = next((s for s in sources if s.get("quote")), sources[0] if sources else None)
+    if source is None:
+        return None
+    titles = call.once("files", dict)
+    if source["object"] not in titles:
+        oid = uuid.UUID(source["object"].split(":", 1)[1])
+        card = next(iter(cards.file_cards(call.conn, oid)), None)
+        name = call.conn.execute("SELECT original_name FROM object WHERE id = %s", (oid,)).fetchone()
+        titles[source["object"]] = (_cut(card["payload"].get("label"), TITLE) if card else None) or (
+            name[0] if name else None)
+    return {"object": source["object"], "version": source["object_version"], "page": source.get("page"),
+            "quote": _cut(quote or source.get("quote"), QUOTE), "title": titles[source["object"]]}
+
+
+def _value(value: dict) -> dict:
+    return {k: value.get(k) for k in ("amount", "lower_bound", "upper_bound", "unit", "value_text")}
+
+
+def _values(payload: dict) -> list[dict]:
+    return [v for _, v in canon.values_at(payload, "content.values[]") if isinstance(v, dict)]
+
+
+def _named(call: Call, scheme: str, code: str, crystal: uuid.UUID) -> dict:
+    """{code, label} of a kind or a property in the language of the call."""
+    words = call.once(f"{scheme} {crystal}", lambda: {c: d for c, d, _ in vocab.rows(call.conn, scheme, crystal)})
+    return {"code": code, "label": _cut((words.get(code) or {}).get("label"), TITLE)}
+
+
+def _refuted(call: Call) -> list[Row]:
+    items = [i for i, _ in _own_texts(call, _asked(call, "refuted"))]
+    proofs = dict(call.conn.execute("SELECT id::text, place FROM verification WHERE id::text = ANY(%s)",
+                                    ([str(i.details.get("verification")) for i in items],)).fetchall())
+    sources = lookup.revisions_sources(call.conn, "atom", [i.revision for i in items])
+    out = []
+    for i in items:
+        proof, values = proofs.get(str(i.details.get("verification"))) or {}, _values(i.payload)
+        out.append(Row("refuted", str(i.id), i.at, crystal=_crystal(call, i.crystal), refs=[_ref(i.record, i.payload)],
+                       values={"value": _value(values[0]) if len(values) == 1 else None},
+                       place=_place(call, sources[i.revision], proof.get("source"), proof.get("quote")),
+                       held={"items": [i.id], "records": [i.record]}))
+    return out
+
+
+def _differ(a: dict, b: dict) -> bool:
+    return level3._differ(a, b) or level3._differ(b, a)
+
+
+def _sides(facts: dict[uuid.UUID, dict], asked: set[uuid.UUID]) -> tuple[str, set[uuid.UUID]] | None:
+    """The first property an asked record and another one say different things about, and the records that do."""
+    for prop in sorted({p for r in asked for p in facts[r]}):
+        only = {r: {prop: f[prop]} for r, f in facts.items() if prop in f}
+        pairs = [{a, b} for a in only if a in asked for b in only if a != b and _differ(only[a], only[b])]
+        if pairs:
+            return prop, set.union(*pairs)
+    return None
+
+
+def _two_values(call: Call) -> list[Row]:
+    """One question for all the records that say different things about the same: an item and its rivals (candidates of
+    the check); what another item names already is not asked twice."""
+    items = [i for i, _ in _asked(call, "two_values")]
+    named = {i.id: {i.record, *(uuid.UUID(c["ref"][4:]) for c in i.details.get("candidates") or []
+                                if c.get("code") == "conflict"
+                                and re.fullmatch(f"(atm|ent):{_UUID}", str(c.get("ref"))))} for i in items}
+    texts = {r: t for r, t in _texts(call.conn, {r for s in named.values() for r in s}).items()
+             if t.status in level3.LIVE}
+    sets: list[tuple[set[uuid.UUID], list[Asked]]] = []
+    for i in sorted(items, key=lambda i: -len(named[i.id])):
+        there = {r for r in named[i.id] if r in texts}
+        same = next((held for whole, held in sets if there <= whole), None)
+        if same is not None:
+            same.append(i)
+        else:
+            sets.append((there, [i]))
+    writers = _writers(call, (t.id for t in texts.values())) if call.server else {}
+    sources = lookup.revisions_sources(call.conn, "atom", [t.id for t in texts.values()])
+    out = []
+    for whole, asked in sets:
+        found = _sides({r: level3._facts(texts[r].payload) for r in whole}, {i.record for i in asked})
+        if found is None:
+            continue                        # they agree by now
+        prop = found[0]
+        sides = sorted(found[1], key=lambda r: (texts[r].at, str(r)))        # the older value stands left
+        asked = [i for i in asked if i.record in found[1]]
+        if not _mine(call, [writers.get(texts[r].id) for r in sides]):
+            continue
+        shown = [{**_ref(r, texts[r].payload), "at": _iso(texts[r].at), "place": _place(call, sources[texts[r].id]),
+                  "value": _value(next(v for v in _values(texts[r].payload) if v.get("property") == prop))}
+                 for r in sides]
+        out.append(Row("two_values", str(min(i.id for i in asked)), max(i.at for i in asked),
+                       crystal=_crystal(call, asked[0].crystal),
+                       refs=[{k: s[k] for k in ("ref", "title")} for s in shown],
+                       values={"property": _named(call, "property", prop, asked[0].crystal), "sides": shown},
+                       stamp=_stamp(*(f"{r} {texts[r].id}" for r in sides)),
+                       held={"items": {i.id: i.record for i in asked}, "records": sides, "prop": prop}))
+    return out
+
+
+# of a body, what is not a change of the text: the program writes it itself
+NOT_TEXT = ("key", "ref", "provenance", "confidence", "schema_version")
+
+
+def _changes(before: dict, after: dict) -> dict:
+    """What an edit changes: the one value that differs, before and after, and the names of the other fields."""
+    fields = sorted(k for k in {*before, *after} if k not in NOT_TEXT and before.get(k) != after.get(k))
+    was, will = _values(before), _values(after)
+    moved = [(a, b) for a, b in zip(was, will) if a != b] if len(was) == len(will) else []
+    if len(moved) != 1:
+        return {"fields": fields, "value": None}
+
+    def rest(body):
+        content = body.get("content")
+        return {k: v for k, v in content.items() if k != "values"} if isinstance(content, dict) else content
+    if rest(before) == rest(after):
+        fields.remove("content")
+    return {"fields": fields, "value": {"before": _value(moved[0][0]), "after": _value(moved[0][1])}}
+
+
+def _edit(call: Call) -> list[Row]:
+    return [Row("edit", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
+                [_ref(i.record, now.payload)], _changes(now.payload, i.payload), stamp=_stamp(now.id),
+                group=str(i.person if call.server and i.person != call.person else i.agent),
+                held={"items": [i.id], "records": [i.record]})
+            for i, now in _own_texts(call, _asked(call, "edit"))]
+
+
+def _import(call: Call) -> list[Row]:
+    """One question per import: the texts of the file that differ from what stands here."""
+    parts: dict[uuid.UUID | None, list[tuple[Asked, Text]]] = {}
+    for i, now in _own_texts(call, _asked(call, "import")):
+        parts.setdefault(i.changeset, []).append((i, now))
+    return [Row("import", str(cs), max(i.at for i, _ in items), _by(call, items[0][0].agent, items[0][0].person),
+                _crystal(call, items[0][0].crystal), [_ref(i.record, now.payload) for i, now in items[:3]],
+                {"file": items[0][0].task}, n=len(items), stamp=_stamp(*sorted(f"{i.id} {now.id}" for i, now in items)),
+                held={"items": [i.id for i, _ in items], "records": [i.record for i, _ in items]})
+            for cs, items in parts.items()]
+
+
+def _deviation(call: Call) -> list[Row]:
+    items = [i for i, _ in _asked(call, "deviation")]
+    decided: dict[uuid.UUID, list[tuple]] = {}
+    # as team_kinds.supersede: records of the same crystal, still in use, never a document
+    for deviation, target, person in call.conn.execute(
+            f"SELECT l.src_atom, d.id, {authorship.origin_person_sql('atom', 'd.id')} FROM link l "
+            "JOIN atom a ON a.id = l.src_atom JOIN atom d ON d.id = l.dst_atom AND d.crystal = a.crystal "
+            "LEFT JOIN concept c ON c.scheme = 'kind' AND c.code = d.kind WHERE l.src_atom = ANY(%s) "
+            "AND l.rel = 'supersedes' AND l.retired_at IS NULL AND d.id <> a.id AND d.status <> ALL(%s) "
+            "AND coalesce(c.data->>'family', 'work') <> 'object' ORDER BY l.created_at, d.id",
+            ([i.record for i in items], list(review.CLOSING_STATUSES))).fetchall():
+        decided.setdefault(deviation, []).append((target, person))
+    texts = _texts(call.conn, (t for targets in decided.values() for t, _ in targets))
+    out = []
+    for i in items:
+        targets = [t for t, _ in decided.get(i.record, []) if t in texts]
+        if not targets or not _mine(call, [p for _, p in decided[i.record]]):
+            continue
+        out.append(Row("deviation", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
+                       [_ref(i.record, i.payload), *(_ref(t, texts[t].payload) for t in targets)],
+                       {"text": _cut(i.payload.get("description"), WORDS) or _cut(i.payload.get("summary"), WORDS)},
+                       stamp=_stamp(*(texts[t].id for t in targets)),
+                       held={"items": [i.id], "records": [i.record, *targets], "targets": targets}))
+    return out
+
+
+def _versions(call: Call) -> list[Row]:
+    """The text that stands and another one: mine is the one this person wrote, else the one that stands."""
+    items = _asked(call, "versions")
+    writers = _writers(call, [r for i, now in items for r in (now.id, i.revision)])
+    out = []
+    for i, now in items:
+        main, other = writers.get(now.id), writers.get(i.revision)
+        if not _mine(call, [main, other]):
+            continue
+        swapped = call.server and other == call.person and main != call.person
+        shown = {"main": review._wire(call.conn, "atom", now.id),
+                 "proposal": review._wire(call.conn, "atom", i.revision)}
+        who = _person(call, main if swapped else other) if call.server else _by(call, i.agent, i.person)
+        times = (i.written, now.at) if swapped else (now.at, i.written)
+        out.append(Row("versions", str(i.id), i.at, who, _crystal(call, i.crystal), [_ref(i.record, now.payload)],
+                       {"mine": _iso(times[0]), "theirs": _iso(times[1]),
+                        "version": shown["main" if swapped else "proposal"]},
+                       stamp=_stamp(now.id), group=str(i.crystal),
+                       held={"items": [i.id], "records": [i.record], "shown": shown, "swapped": swapped}))
+    return out
+
+
+def _rule(call: Call) -> list[Row]:
+    return [Row("rule", str(i.id), i.at, _by(call, i.agent, i.person), _crystal(call, i.crystal),
+                [_ref(i.record, i.payload)], {"kind": _named(call, "kind", i.kind, i.crystal)},
+                held={"items": [i.id], "records": [i.record]}) for i, _ in _asked(call, "rule")]
+
+
+def _answered(call: Call) -> list[Row]:
+    rows = call.conn.execute(
+        "SELECT l.id, l.created_at, q.id, d.id, cs.person FROM link l JOIN atom q ON q.id = l.dst_atom "
+        "JOIN atom d ON d.id = l.src_atom JOIN changeset cs ON cs.id = l.changeset_id WHERE l.rel = 'answers' "
+        "AND l.retired_at IS NULL AND l.created_at > now() - %(recent)s AND q.crystal = ANY(%(here)s) "
+        "AND d.crystal = q.crystal AND q.kind = 'question' AND q.status <> ALL(%(closed)s) "
+        "AND d.status <> ALL(%(closed)s) AND cs.person <> %(me)s "
+        f"AND {authorship.origin_person_sql('atom', 'q.id')} = %(me)s ORDER BY l.created_at DESC, l.id DESC LIMIT 50",
+        {"recent": RECENT, "here": list(_here(call)), "closed": list(review.CLOSING_STATUSES),
+         "me": call.person}).fetchall()
+    texts = _texts(call.conn, (r for row in rows for r in row[2:4]))
+    return [Row("answered", str(link), at, _person(call, person), _served(call),
+                [_ref(q, texts[q].payload), _ref(d, texts[d].payload)],
+                {"text": _cut(texts[d].payload.get("description"), WORDS)
+                 or _cut(texts[d].payload.get("label"), WORDS)})
+            for link, at, q, d, person in rows if q in texts and d in texts]
+
+
+def _declined(call: Call) -> list[Row]:
+    rows = call.conn.execute(
+        "SELECT r.id, r.reviewed_at, r.atom_id, p.uid FROM atom_revision r JOIN atom a ON a.id = r.atom_id "
+        "JOIN changeset cs ON cs.id = (SELECT f.changeset_id FROM atom_revision f WHERE f.atom_id = r.atom_id "
+        "AND f.content_hash = r.content_hash ORDER BY f.n LIMIT 1) JOIN person p ON p.agent = r.reviewed_by "
+        "WHERE r.review_state = 'declined' AND r.reviewed_at > now() - %(recent)s AND cs.person = %(me)s "
+        "AND p.uid <> %(me)s AND a.crystal = ANY(%(here)s) AND a.status <> ALL(%(closed)s) "
+        # the answer was taken back: the same text waits again (review.reopen)
+        "AND NOT EXISTS (SELECT 1 FROM review_item i WHERE i.record_id = r.atom_id "
+        "AND i.details->>'reopened_from' = coalesce(r.origin, r.id)::text) "
+        "ORDER BY r.reviewed_at DESC, r.id DESC LIMIT 200",
+        {"recent": RECENT, "here": list(_here(call)), "closed": list(review.CLOSING_STATUSES),
+         "me": call.person}).fetchall()
+    texts = _texts(call.conn, (r[2] for r in rows))
+    return [Row("declined", str(revision), at, _person(call, person), _served(call),
+                [_ref(record, texts[record].payload)], group="mine")
+            for revision, at, record, person in rows if record in texts]
+
+
+# --- people, computers, programs ---
+
+def _ask(call: Call) -> list[Row]:
+    """A request for access. One that names an id known here is answered in the settings, where the whole id stands."""
+    if not call.admin:
+        return []
+    return [Row("ask", a["id"], _at(a["created_at"]),
+                {"uid": a.get("uid"), "name": a["name"], "agent": None, "client": None}, _served(call),
+                values={"note": a["note"], **{k: a.get(k) for k in ("known", "known_name", "records", "proven")}},
+                group=None if a.get("uid") else "asks", held={"known": a.get("uid") is not None})
+            for a in asks.listing(call.conn)["asks"]]
+
+
+def _new_id(call: Call) -> list[Row]:
+    if not call.admin:
+        return []
+    main = crystals.main_id(call.conn)
+    return [Row("new_id", f"{w['uid']}:{w['id']}", _at(w["since"]),
+                {"uid": w["uid"], "name": w["name"], "agent": None, "client": None}, _served(call),
+                values={"id": w["id"], "computer": w["computer"], "stolen": w["stolen"]},
+                held={"uid": uuid.UUID(w["uid"]), "id": w["id"]})
+            for w in person_keys.waiting(call.conn, main)["waiting"] if not w["first"]]
+
+
+def _signin(call: Call) -> list[Row]:
+    """A program at the address of the service asks to be let in; only a fresh request can be (oauth.TooOld)."""
+    out = []
+    for w in oauth.waiting(call.conn):
+        since = datetime.fromisoformat(w["created_at"])
+        fresh = since + oauth.APPROVE_WITHIN
+        if w["approved"] or fresh > datetime.now(timezone.utc):
+            out.append(Row("signin", w["id"], since, _program(call, None, w["client_name"]), values={
+                "id": w["id"], "host": w["client_host"] or w["redirect_host"], "approved": w["approved"],
+                "until": w["expires_at"] if w["approved"] else _iso(fresh), "unverified": w["name_unverified"]}))
+    return out
+
+
+def _login(call: Call) -> list[Row]:
+    """Catalyst stands still: the program that runs him wants a sign-in."""
+    row = call.conn.execute("SELECT enabled, last_reasons, last_run_at FROM maintenance_state WHERE id = 1").fetchone()
+    if row is None or not row[0] or not any(str(r).split(":", 1)[0] == "auth_required" for r in row[1] or []):
+        return []
+    run = call.conn.execute("SELECT client FROM maintenance_run WHERE starts_with(coalesce(reason, ''), "
+                            "'auth_required') ORDER BY started_at DESC LIMIT 1").fetchone()
+    client = run[0] if run else None
+    return [Row("login", _short(client or ""), row[2],
+                _program(call, None, file_requests.CLIENTS.get(client, client) if client else None),
+                values={"id": client})]
+
+
+def _paid(call: Call) -> list[Row]:
+    """A job whose subscription ran out may go on with a paid key (catalyst.jobs): answered at the job."""
+    out = []
+    for job, version, proposal, message, at in call.conn.execute(
+            "SELECT id, version, proposal, context->>'message', created_at FROM catalyst_job WHERE owner = %s "
+            "AND state = 'waiting_user' AND proposal->>'switch' IS NOT NULL AND deadline > now() ORDER BY created_at",
+            (call.owner,)).fetchall():
+        if proposal.get("clients"):
+            out.append(Row("paid", proposal["id"], at, values={
+                "id": str(job), "version": version, "proposal": proposal["id"], "reason": proposal["switch"],
+                "text": None if (message or "/").startswith("/") else _cut(message, WORDS),
+                "clients": proposal["clients"], "cost": proposal.get("cost")}))
+    return out
+
+
+def _accepted(call: Call) -> list[Row]:
+    return [Row("accepted", a["id"], _at(a["checked_at"] or a["created_at"]),
+                crystal={"id": a["crystal"], "name": a["name"]}, values={"id": a["id"], "role": a["role"]})
+            for a in asks.mine(call.conn, check=False) if a["state"] == "yes"]
+
+
+def _identity(call: Call) -> dict:
+    def read():
+        if call.state is None:
+            return {}
+        try:
+            return keyfile.view(call.conn, call.state, call.person)
+        except (keyfile.KeyfileError, OSError):
+            return {}                       # the profile says what is wrong with the key file
+    return call.once("identity", read)
+
+
+def _own_computer(call: Call) -> list[Row]:
+    """A computer that signed in under the id of this person and is not signed by it yet."""
+    return [Row("mine", c["key"], _at(c["since"]), values={"id": c["key"], "computer": c["label"]})
+            for c in _identity(call).get("computers", []) if c["state"] == "ask"]
+
+
+def _made_on(call: Call) -> list[Row]:
+    out: dict[str, Row] = {}
+    for a in _identity(call).get("asks", []):
+        if a["kind"] == "made_on":
+            id_ = a["id"] or _short(str(a["crystal"]))
+            out.setdefault(id_, Row("made_on", id_, None, values={"id": a["id"], "computer": a["name"]}))
+    return list(out.values())
+
+
+def _key(call: Call) -> list[Row]:
+    """The personal key was never saved. Asked from the day after it was made, and only of one who has a cloud
+    crystal: there the name rests on it."""
+    found = _identity(call)
+    key = found.get("key") or {}
+    made = _at(key.get("made"))
+    if key.get("state") != "open" or key.get("saved") or not keys.valid_id(found.get("id")) or not _connected(call) \
+            or (made is not None and made.astimezone().date() >= datetime.now().astimezone().date()):
+        return []
+    return [Row("key", found["id"], made)]
+
+
+def _folder(call: Call) -> list[Row]:
+    return [Row("folder", f"{crystal}:{_short(root)}", at, crystal={"id": str(crystal), "name": name},
+                values={"folder": _last(root), "path": root}, held={"root": root, "crystal": crystal})
+            for root, crystal, name, at in call.conn.execute(
+                "SELECT p.root, p.crystal, coalesce(c.name, p.crystal_name), p.requested_at FROM project_trust p "
+                "LEFT JOIN crystal c ON c.id = p.crystal WHERE p.state = 'pending' "
+                "ORDER BY p.requested_at DESC, p.root").fetchall()]
+
+
+def _file(call: Call) -> list[Row]:
+    return [Row("file", str(rid), at, _program(call, agent), values={"file": _last(path), "path": path},
+                group=agent or "") for rid, path, agent, at in call.conn.execute(
+                    "SELECT id, path, agent, asked_at FROM file_request WHERE state = 'open' "
+                    "ORDER BY asked_at DESC, id DESC").fetchall()]
+
+
+# --- the servers of the own amemo ---
+
+@dataclass
+class Connected:
+    id: uuid.UUID
+    name: str
+    crystal: uuid.UUID
+    title: str
+    read: bool                              # the first exchange went through
+    state: str | None
+    news: dict
+    needs: dict
+
+
+def _connected(call: Call) -> list[Connected]:
+    if call.server:
+        return []
+    return call.once("connected", lambda: [Connected(*r) for r in call.conn.execute(
+        "SELECT r.id, r.name, c.id, c.name, r.synced_at IS NOT NULL, r.sync_state, coalesce(r.news, '{}'), "
+        "coalesce(r.needs, '{}') FROM remote r JOIN crystal c ON c.id = r.crystal WHERE r.sync "
+        "AND coalesce(r.sync_state, '') NOT IN ('revoked', 'detached') ORDER BY lower(c.name), c.id").fetchall()])
+
+
+def _refused(call: Call) -> list[Row]:
+    out = []
+    for r in _connected(call):
+        at = call.conn.execute("SELECT max(coalesce(answered_at, created_at)) FROM sync_outbox WHERE remote = %s "
+                               "AND state = 'rejected'", (r.id,)).fetchone()[0]
+        bad = [s for s in sync.record_states(call.conn, r.crystal) if s["state"] == "rejected"] if at else []
+        if bad:
+            texts = _texts(call.conn, (uuid.UUID(s["ref"][4:]) for s in bad[:3]))
+            out.append(Row("refused", str(r.crystal), at, crystal={"id": str(r.crystal), "name": r.title},
+                           refs=[_ref(k, t.payload) for k, t in texts.items()], n=len(bad),
+                           values={"reason": _cut(next((s["reason"] for s in bad if s["reason"]), None), QUOTE)}))
+    return out
+
+
+def _from_server(call: Call, r: Connected, item) -> Row | None:
+    """A row as the server sent it, checked: a kind this version does not know, or a broken row, is left out."""
+    if not isinstance(item, dict) or not isinstance(item.get("key"), str) or not KEY.fullmatch(item["key"]):
+        return None
+    kind, rest = item["key"].split(":", 1)
+    if kind not in CASES or CASES[kind].where == "own" or item.get("kind") != kind:
+        return None
+    id_, _, stamp = rest.partition(".")
+
+    def parts(name: str) -> list:
+        return item[name] if isinstance(item.get(name), list) else []
+
+    def part(name: str) -> dict | None:
+        return item[name] if isinstance(item.get(name), dict) else None
+    who = part("who")
+    if who is not None and isinstance(who.get("agent"), str):
+        who = _program(call, who["agent"])  # a program of this person: this computer knows its name
+    return Row(kind, id_, _at(item.get("at")), who, {"id": str(r.crystal), "name": r.title},
+               [{"ref": f["ref"], "title": f.get("title")} for f in parts("refs")
+                if isinstance(f, dict) and isinstance(f.get("ref"), str)], part("values") or {}, part("place"),
+               n=item["n"] if type(item.get("n")) is int and item["n"] > 0 else 1, stamp=stamp or None, remote=r.id,
+               items=[i for i in (_from_server(call, r, one) for one in parts("items")) if i is not None])
+
+
+def _from_servers(call: Call) -> list[Row]:
+    rows = [row for r in _connected(call) if isinstance(r.needs.get("items"), list)
+            for row in (_from_server(call, r, item) for item in r.needs["items"]) if row is not None]
+    # the names of the records that are here: in the language of this screen
+    refs = [f for row in rows for one in (row, *row.items) for f in one.refs]
+    names = dict(call.conn.execute(
+        "SELECT 'atm:' || atom_id, payload->'label' FROM atom_current WHERE atom_id = ANY(%s::uuid[])",
+        ([f["ref"][4:] for f in refs if re.fullmatch(f"atm:{_UUID}", f["ref"])],)).fetchall())
+    for f in refs:
+        f["title"] = _cut(names.get(f["ref"]), TITLE) or f["title"]
+    return rows
+
+
+# --- the page ---
+
+def _hidden(call: Call) -> set[str]:
+    return {r[0] for r in call.conn.execute("SELECT key FROM need_mark WHERE person = %s AND (seen_at IS NOT NULL "
+                                            "OR later_until > now())", (call.person,)).fetchall()}
+
+
+def _asks_here(call: Call, case: Case) -> bool:
+    # a reader changes nothing on the server: nothing is asked of them
+    return case.where in ("both", "server" if call.server else "own") and call.role != "reader"
+
+
+def _rows(call: Call, kind: str) -> list[Row]:
+    return call.once(f"rows {kind}", lambda: CASES[kind].rows(call)) if _asks_here(call, CASES[kind]) else []
+
+
+def _grouped(rows: list[Row]) -> list[Row]:
+    out = [r for r in rows if r.group is None]
+    groups: dict[tuple, list[Row]] = {}
+    for row in rows:
+        if row.group is not None:
+            groups.setdefault((row.kind, row.group), []).append(row)
+    for (kind, group), members in groups.items():
+        first = members[0]
+        if len(members) < GROUP:
+            out += members
+            continue
+        out.append(Row(kind, f"g:{_short(group)}", max((m.at for m in members if m.at), default=None),
+                       first.who if all(m.who == first.who for m in members) else None,
+                       first.crystal if all(m.crystal == first.crystal for m in members) else None,
+                       [f for m in members[:3] for f in m.refs[:1]], n=len(members),
+                       stamp=_stamp(*sorted(m.key for m in members)), items=members))
+    return out
+
+
+def _shown(call: Call) -> list[Row]:
+    """The rows of the page without what is put off or read: this amemo's and its servers'."""
+    hidden = _hidden(call)
+    rows = _grouped([r for kind in CASES for r in _rows(call, kind) if r.mark not in hidden])
+    for row in _from_servers(call):
+        left = [i for i in row.items if i.mark not in hidden]
+        # the key of a server's group stands for all its rows: with one of them put off the others are answered singly
+        rows += [row] if len(left) == len(row.items) and row.mark not in hidden else left
+    order = {kind: n for n, kind in enumerate(CASES)}
+    rows.sort(key=lambda r: (order[r.kind], -(r.at.timestamp() if r.at else 0)))
+    return rows
+
+
+def _late(call: Call, rows: list[Row]) -> list[bool]:
+    """Not all at once: three contradictions, and three questions about records of one cloud crystal; the rest waits
+    behind «Ещё» and is not in the number of the menu."""
+    apart, out = 0, []
+    clouds: Counter = Counter()
+    for row in rows:
+        cloud = (row.crystal or {}).get("id") if (call.server or row.remote) and row.kind in ABOUT_RECORDS else None
+        late = (row.kind in APART and apart >= MOST) or (cloud is not None and clouds[cloud] >= MOST)
+        if not late:
+            apart += row.kind in APART
+            clouds[cloud] += 1
+        out.append(late)
+    return out
+
+
+def page(call: Call) -> dict:
+    """GET /needs: the number of the menu and the page in one answer, so they cannot disagree."""
+    from .catalyst import done
+    rows = _shown(call)
+    late = _late(call, rows)
+    if call.server:
+        main = _served(call)
+        listed = [{**main, "unread": news.count(call.conn, uuid.UUID(main["id"]), person=call.person),
+                   "offline": False}]
+    else:
+        listed = [{"id": str(r.crystal), "name": r.title, "offline": r.state == "offline",
+                   "unread": r.news["unread"] if type(r.news.get("unread")) is int else 0}
+                  for r in _connected(call) if r.read]
+    return {"count": late.count(False), "items": [r.view(v) for r, v in zip(rows, late)], "crystals": listed,
+            # nothing of it is here yet, and its first exchange did not go through
+            "failed": [{"id": str(r.crystal), "name": r.title} for r in _connected(call)
+                       if not r.read and r.state not in (None, "partial", "in_sync")],
+            "done": None if call.server else done.summary(call.conn, call.person)}
+
+
+# --- the question of a key ---
+
+def _case(call: Call, key: str) -> Case:
+    """The case of a key of this amemo; anything else is no question of this page."""
+    kind = key.split(":", 1)[0]
+    if not KEY.fullmatch(key) or kind not in CASES or not _asks_here(call, CASES[kind]):
+        raise NeedError("no such question", code="not_found", status=404)
+    return CASES[kind]
+
+
+def _of_group(kind: str, mark: str, rows: list[Row]) -> list[Row]:
+    return [r for r in rows if r.group is not None and f"{kind}:g:{_short(r.group)}" == mark]
+
+
+def _find(call: Call, key: str) -> Row:
+    """The question as it stands now: 409 already — it is settled, changed — it asks about something else by now."""
+    _case(call, key)
+    kind, mark = _kind(key), mark_of(key)
+    rows = _rows(call, kind)
+    if mark.startswith(f"{kind}:g:"):
+        hidden = _hidden(call)
+        members = _of_group(kind, mark, rows)
+        found = next((r for r in _grouped([m for m in members if m.mark not in hidden]) if r.mark == mark), None)
+        if found is None and members:
+            raise NeedError("the list changed since it was shown", code="changed")
+    else:
+        found = next((r for r in rows if r.mark == mark), None)
+    if found is None:
+        raise _already(call, mark)
+    if found.key != key:
+        raise NeedError("the question changed since it was shown", code="changed")
+    return found
+
+
+def _already(call: Call, mark: str) -> NeedError:
+    """Settled elsewhere, and by whom, where the caller may know it."""
+    kind, id_ = mark.split(":", 1)
+    row = None
+    if kind in ABOUT_RECORDS and re.fullmatch(_UUID, id_):
+        row = call.conn.execute(
+            # closed by a verdict, or together with a change of the status (_choose, the page of the record)
+            "SELECT p.uid FROM review_item ri LEFT JOIN verification v ON v.review_item_id = ri.id "
+            "LEFT JOIN status_log s ON s.record_id = ri.record_id AND s.changed_at = ri.closed_at "
+            "JOIN person p ON p.agent = coalesce(v.agent, s.agent) WHERE ri.id = %(id)s OR (ri.reason = 'imported' "
+            "AND ri.changeset_id = %(id)s) ORDER BY ri.closed_at DESC LIMIT 1", {"id": uuid.UUID(id_)}).fetchone()
+    elif kind == "ask" and call.admin and re.fullmatch(_UUID, id_):
+        row = call.conn.execute("SELECT answered_by FROM access_ask WHERE id = %s", (uuid.UUID(id_),)).fetchone()
+    return NeedError("the question is settled already", code="already",
+                     extra={"who": _person(call, row[0]) if row else None})
+
+
+def _connection(call: Call, remote: str) -> Connected:
+    found = next((r for r in _connected(call) if str(r.id) == remote), None)
+    if found is None:
+        raise NeedError("no such question", code="not_found", status=404)
+    return found
+
+
+# --- answers ---
+
+def answer(call: Call, key: str, choice) -> dict:
+    """The answer of the person → {undo}: what «Вернуть» names, null where there is no way back."""
+    if not isinstance(choice, str) or not re.fullmatch(f"left|right|editor|both|atm:{_UUID}", choice):
+        raise _wrong("this")
+    cloud = CLOUD.fullmatch(key)
+    if cloud and not call.server:
+        return _answer_there(call, _connection(call, cloud[1]), key, cloud[2], choice)
+    case = _case(call, key)
+    if case.answer is None:
+        raise NeedError("this question is answered in its own place", code="bad_request", status=400)
+    row = _find(call, key)
+    return {"undo": _keep(call, row, choice, case.answer(call, row.items or [row], choice))}
+
+
+def _keep(call: Call, row: Row, choice: str, entries: list[dict]) -> str | None:
+    if not entries:
+        return None
+    made = uuid7()
+    call.conn.execute("DELETE FROM need_answer WHERE at < now() - %s", (KEPT,))
+    call.conn.execute("INSERT INTO need_answer (id, person, key, kind, answer, undo) VALUES (%s, %s, %s, %s, %s, %s)",
+                      (made, call.person, row.key, row.kind, choice, Jsonb({"rows": entries})))
+    return str(made)
+
+
+def _wrong(choice: str) -> NeedError:
+    return NeedError(f"answer: {choice} is not an answer to this question", code="bad_request", status=400)
+
+
+def _two(choice: str) -> bool:
+    """The pair of a row: True — right, the answer that changes things."""
+    if choice not in ("left", "right"):
+        raise _wrong(choice)
+    return choice == "right"
+
+
+def _standing(conn, ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple]:
+    """record → (status, since when, current revision, its open items): what an answer may change. An item about a text
+    that is not the one now is over (_asked)."""
+    return {r[0]: r[1:] for r in conn.execute(
+        "SELECT a.id, a.status, a.status_changed_at, c.id, ARRAY(SELECT i.id FROM review_item i JOIN atom_revision t "
+        "ON t.id = i.atom_revision_id WHERE i.record_id = a.id AND i.state = ANY(%s) AND (t.id = c.id "
+        "OR (t.review_state = 'pending' AND (i.reason = 'divergence' OR t.n > c.n))) ORDER BY i.created_at, i.id) "
+        f"FROM atom a JOIN {records.present_sql('a.id')} c ON true WHERE a.id = ANY(%s)",
+        (list(review.OPEN), ids)).fetchall()}
+
+
+def _decide(call: Call, rows: list[Row], act: Callable[[Row, datetime], None]) -> list[dict]:
+    """act on the records of each row under their locks, oldest first; what it changed is what «Вернуть» puts back. In
+    a group a row that was settled meanwhile is left out. The records of an import have nothing to do with each other:
+    each of them is an entry of its own."""
+    conn = call.conn
+    out = []
+    with conn.transaction():
+        records._ensure_agent(conn, call.agent)
+        last = records._lock_many(conn, [("atom", r) for r in sorted({r for w in rows for r in w.held["records"]})])
+        at = max(datetime.now(timezone.utc), last) if last else datetime.now(timezone.utc)
+        for row in sorted(rows, key=lambda r: r.at or at):
+            before = _standing(conn, row.held["records"])
+            try:
+                with conn.transaction():
+                    act(row, at)
+            except (review.ReviewError, records.RecordError) as e:
+                if len(rows) > 1:
+                    continue
+                if isinstance(e, review.ReviewError) and e.code in ("closed", "stale", "not_found"):
+                    raise _already(call, row.mark) from None
+                raise
+            steps = []
+            for record, (status, since, text, open_) in _standing(conn, row.held["records"]).items():
+                was, _, old, asked = before[record]
+                closed = [str(i) for i in asked if i not in open_]
+                if (was, old) != (status, text) or closed:
+                    steps.append({"record": str(record), "status": [was, status], "since": _iso(since),
+                                  "text": [str(old), str(text)], "closed": closed})
+            out += [{"key": row.key, "records": part}
+                    for part in ([[s] for s in steps] if row.kind == "import" else [steps])]
+        if not out:
+            raise _already(call, rows[0].mark)
+    return out
+
+
+def _resolve(*, left: str, right: str):
+    """An answer that settles the items of a row with a verdict of the person."""
+    def settle(call: Call, rows: list[Row], choice: str) -> list[dict]:
+        verdict = right if _two(choice) else left
+
+        def act(row: Row, _when) -> None:
+            for item in row.held["items"]:
+                review.resolve(call.conn, item, verdict, agent=call.agent)
+        return _decide(call, rows, act)
+    return settle
+
+
+def _depart(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """A deviation: «Согласиться» replaces the decision. team_kinds.supersede leaves out a decision it has replaced
+    once before (after «Вернуть»), and here the person says it again: such a one is replaced here."""
+    agree = _two(choice)
+
+    def act(row: Row, at: datetime) -> None:
+        review.resolve(call.conn, row.held["items"][0], "confirmed" if agree else "refuted", agent=call.agent)
+        for target in row.held["targets"] if agree else []:
+            if call.conn.execute("SELECT status FROM atom WHERE id = %s", (target,)).fetchone()[0] \
+                    not in review.CLOSING_STATUSES:
+                records.set_status_locked(call.conn, "atom", target, "superseded", agent=call.agent,
+                                          reason=f"{team_kinds.REASON}{row.held['records'][0]}", at=at)
+    return _decide(call, rows, act)
+
+
+def _compare(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """Two versions: «Оставить мою» (left) or «Заменить мою этой» (right). The other text is taken whole and only
+    with the texts that were shown: a newer one meanwhile answers 409."""
+    replace = _two(choice)
+
+    def act(row: Row, _when) -> None:
+        if replace != row.held["swapped"]:
+            review.resolve(call.conn, row.held["items"][0], "confirmed", agent=call.agent, whole=True,
+                           shown=row.held["shown"])
+        else:
+            review.resolve(call.conn, row.held["items"][0], "refuted", agent=call.agent)
+    return _decide(call, rows, act)
+
+
+def _choose(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """Which value is right. The chosen record is confirmed, a record with another value leaves the search
+    (deprecated: it comes back whole); one with the same value stays. «Верны оба» closes the question only."""
+    sides, prop = rows[0].held["records"], rows[0].held["prop"]
+    chosen = None
+    if choice.startswith("atm:") and uuid.UUID(choice[4:]) in sides:
+        chosen = uuid.UUID(choice[4:])
+    elif choice in ("left", "right") and len(sides) == 2:
+        chosen = sides[_two(choice)]
+    elif choice != "both":
+        raise _wrong(choice)
+
+    def act(row: Row, at: datetime) -> None:
+        texts = _texts(call.conn, sides)
+        facts = {r: {prop: level3._facts(texts[r].payload)[prop]} for r in sides}
+        wrong = {r for r in sides if chosen is not None and r != chosen and _differ(facts[chosen], facts[r])}
+        for item, record in row.held["items"].items():
+            if record not in wrong:
+                review.resolve(call.conn, item, "confirmed", agent=call.agent)
+        for record in sides:
+            # a copy of a cloud crystal is left as it is: its own server decides about it
+            if (record in wrong or record == chosen) and texts[record].crystal in _here(call):
+                records.set_status_locked(call.conn, "atom", record, "deprecated" if record in wrong else "verified",
+                                          agent=call.agent, reason="review:high_risk", at=at)
+                review.close_stale(call.conn, "atom", record, at=at)
+    return _decide(call, rows, act)
+
+
+def _let_in(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    accept = choice == "editor" or _two(choice)
+    if any(r.held["known"] for r in rows):
+        raise _wrong(choice)                # the whole id has to be compared first, in the settings
+    body = {"accept": accept, "role": "member" if choice == "editor" else "reader"}
+    out = []
+    for row in rows:
+        try:
+            asks.answer(call.conn, row.id, body, actor=call.person, address=call.address)
+        except asks.AskError as e:
+            if e.code != "not_found":
+                raise
+            continue                        # another administrator was faster
+        out.append({"key": row.key, "ask": row.id})
+    if not out:
+        raise _already(call, rows[0].mark)
+    return out
+
+
+def _take_id(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    """A new id of a member. Declined, its accesses are closed; accepted, the former id is gone: no way back."""
+    held = rows[0].held
+    person_keys.decide(call.conn, crystals.main_id(call.conn), held["uid"], held["id"], _two(choice),
+                       actor=call.person)
+    return []
+
+
+def _trust(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    held = rows[0].held
+    binding.decide(call.conn, held["root"], held["crystal"], "trust" if _two(choice) else "decline", agent=call.agent)
+    return [{"key": rows[0].key, "folder": _short(held["root"]), "crystal": str(held["crystal"])}]
+
+
+def _give(call: Call, rows: list[Row], choice: str) -> list[dict]:
+    allow, out = _two(choice), []
+    refused = None
+    for row in rows:
+        allowed: list[str] = []
+        try:
+            if allow:
+                allowed = file_requests.give(call.conn, call.settings, call.store, row.id, agent=call.agent)[1]
+            else:
+                file_requests.decline(call.conn, row.id)
+        except Refused as e:
+            refused = e                     # the file is gone or not a document: its question stays
+            continue
+        out.append({"key": row.key, "file": row.id, "allowed": allowed})
+    if refused is not None and not out:
+        raise _already(call, rows[0].mark) if refused.code == "not_found" else refused
+    return out
+
+
+def _answer_there(call: Call, r: Connected, key: str, there: str, choice: str) -> dict:
+    """The question of a server is answered there: it alone says that it is settled or changed."""
+    if not KEY.fullmatch(there) or _kind(key) not in CASES or CASES[_kind(key)].where == "own":
+        raise NeedError("no such question", code="not_found", status=404)
+    remote = sync.get(call.conn, r.name)
+    try:
+        made = sync.forward(call.conn, remote, "POST", f"/api/v1/needs/{there}", {"answer": choice}, agent=call.agent)
+    except sync.SyncError as e:
+        if e.code in ("already", "changed", "not_found"):
+            _again(call, remote, key)
+        raise
+    # it leaves the list even when the server cannot be asked for the next questions now
+    left = [{**i, "items": [m for m in i.get("items") or [] if m.get("key") != there]}
+            for i in r.needs.get("items") or [] if i.get("key") != there]
+    call.conn.execute("UPDATE remote SET needs = %s WHERE id = %s", (Jsonb({"items": left}), r.id))
+    _again(call, remote, key)
+    back = made.get("undo")
+    row = Row(_kind(key), mark_of(there).split(":", 1)[1], None, remote=r.id)
+    return {"undo": _keep(call, row, choice, [{"key": key, "cloud": str(r.id), "undo": back}]
+                          if isinstance(back, str) else [])}
+
+
+def _again(call: Call, remote: sync.Remote, key: str) -> None:
+    """After an answer on a server: its new texts and its questions."""
+    from . import api
+    if _kind(key) in ABOUT_RECORDS:
+        api._catch_up(call.conn, remote, call.store)
+    sync.refresh_needs(call.conn, remote)
+
+
+# --- «Вернуть» ---
+
+def undo(call: Call, answer_id: uuid.UUID) -> dict:
+    """Take an answer back → {undone, skipped: [{key, ref, code: changed_since}]}: the question is asked again. What
+    was changed since the answer stays as it is now and is named (ref)."""
+    gone = NeedError("the answer is taken back already", code="already_undone")
+    kept = call.conn.execute("SELECT undo, undone_at FROM need_answer WHERE id = %s AND person = %s",
+                             (answer_id, call.person)).fetchone()
+    if kept is None:
+        raise NeedError("no such answer", code="not_found", status=404)
+    if kept[1] is not None:
+        raise gone
+    rows = kept[0]["rows"]
+    if "cloud" in rows[0]:
+        return _undo_there(call, answer_id, rows[0])
+    skipped: list[dict] = []
+    done = 0
+    with call.conn.transaction():
+        # a second press waits here and finds it done
+        if call.conn.execute("SELECT 1 FROM need_answer WHERE id = %s AND undone_at IS NULL FOR UPDATE",
+                             (answer_id,)).fetchone() is None:
+            raise gone
+        for entries in _together(rows):
+            with call.conn.transaction():
+                back, moved = _back(call, entries)
+            if back:
+                done += len(entries)
+            else:
+                skipped += [{"key": e["key"], "ref": moved, "code": "changed_since"} for e in entries]
+        if done:
+            call.conn.execute("UPDATE need_answer SET undone_at = now() WHERE id = %s", (answer_id,))
+    return {"undone": done, "skipped": skipped}
+
+
+def _together(rows: list[dict]) -> list[list[dict]]:
+    """The entries that go back as one: a group may hold several edits of one record, and each was taken over the one
+    before it."""
+    out: dict[Any, list[dict]] = {}
+    for n, entry in enumerate(rows):
+        out.setdefault(tuple(s["record"] for s in entry.get("records") or []) or n, []).append(entry)
+    return list(out.values())
+
+
+def _undo_there(call: Call, answer_id: uuid.UUID, entry: dict) -> dict:
+    r = _connection(call, entry["cloud"])
+    remote = sync.get(call.conn, r.name)
+    made = sync.forward(call.conn, remote, "POST", f"/api/v1/needs/answers/{entry['undo']}/undo", None,
+                        agent=call.agent)
+    if made["undone"]:
+        call.conn.execute("UPDATE need_answer SET undone_at = now() WHERE id = %s", (answer_id,))
+    _again(call, remote, entry["key"])
+    return {"undone": made["undone"], "skipped": [{**s, "key": f"cloud.{r.id}.{s['key']}"} for s in made["skipped"]]}
+
+
+def _back(call: Call, entries: list[dict]) -> tuple[bool, str | None]:
+    """(is it taken back, the record that has changed since)."""
+    conn, entry = call.conn, entries[0]
+    if "ask" in entry:
+        return asks.reopen(conn, entry["ask"], actor=call.person, address=call.address), None
+    if "file" in entry:
+        return file_requests.reopen(conn, entry["file"], entry["allowed"], agent=call.agent), None
+    if "folder" in entry:
+        root = next((r[0] for r in conn.execute(
+            "SELECT root FROM project_trust WHERE crystal = %s AND state <> 'pending'",
+            (entry["crystal"],)).fetchall() if _short(r[0]) == entry["folder"]), None)
+        return conn.execute("UPDATE project_trust SET state = 'pending', decided_at = NULL, decided_by = NULL "
+                            "WHERE root = %s AND crystal = %s", (root, entry["crystal"])).rowcount == 1, None
+    moved = _records_back(call, _whole(entries))
+    return moved is None, moved
+
+
+def _whole(entries: list[dict]) -> list[dict]:
+    """One step for each record: from before the first answer about it to after the last one."""
+    out: dict[str, dict] = {}
+    for step in (s for e in entries for s in e["records"]):
+        first = out.get(step["record"], step)
+        out[step["record"]] = {**step, **{k: [first[k][0], step[k][1]] for k in ("status", "text")},
+                               "closed": step["closed"] if first is step else first["closed"] + step["closed"]}
+    return list(out.values())
+
+
+def _records_back(call: Call, steps: list[dict]) -> str | None:
+    """The records of one answer as they stood before it: all of them, or none and the one that has changed since."""
+    conn = call.conn
+    records._ensure_agent(conn, call.agent)
+    last = records._lock_many(conn, [("atom", r) for r in sorted(uuid.UUID(s["record"]) for s in steps)])
+    for s in steps:
+        if review_batch.changed_since(conn, uuid.UUID(s["record"]), s["status"][1], uuid.UUID(s["text"][1]),
+                                      _at(s["since"])):
+            return f"atm:{s['record']}"
+    at = max(datetime.now(timezone.utc), last) if last else datetime.now(timezone.utc)
+    for step in reversed(steps):
+        _record_back(call, uuid.UUID(step["record"]), step, at)
+    return None
+
+
+def _record_back(call: Call, record: uuid.UUID, step: dict, at: datetime) -> None:
+    """The status and the text from before the answer, and its questions asked again. The former text comes back as a
+    new revision, and an edit that waits under it is over (review.close_stale): each of them waits anew above it, no
+    matter whether the answer closed its question or this does."""
+    conn, reason = call.conn, "an answer is taken back"
+    old, new = (uuid.UUID(t) for t in step["text"])
+    open_ = _standing(conn, [record])[record][3]
+    if old != new:
+        payload = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (old,)).fetchone()[0]
+        body = legacy_entities.as_atom_payload(verbatim.overlay(conn, "atom", old, payload))
+        made = records.commit(conn, [records.Item("atom", body, record, checkpoint=True)], agent=call.agent,
+                              reason=reason)
+        if made.revisions[0].created:
+            credits.copy(conn, made.revisions[0].revision_id, old, restored=True)
+    records.set_status_locked(conn, "atom", record, step["status"][0], agent=call.agent, reason="review:undo", at=at)
+    review.close_stale(conn, "atom", record, at=at)      # what was asked about the text that is not there any more
+    now, n = conn.execute("SELECT id, n FROM atom_current WHERE atom_id = %s", (record,)).fetchone()
+    changeset, anew = None, {}
+    for about, number, why, details, asked, state, verdict in conn.execute(
+            "SELECT r.id, r.n, i.reason, i.details, i.changeset_id, r.review_state, (SELECT v.id FROM verification v "
+            "WHERE v.review_item_id = i.id LIMIT 1) FROM review_item i JOIN atom_revision r "
+            "ON r.id = i.atom_revision_id WHERE i.id = ANY(%(closed)s::uuid[]) OR (i.id = ANY(%(open)s::uuid[]) "
+            "AND i.state = 'obsolete' AND r.review_state = 'pending') "
+            # an edit first, then the other questions about it
+            "ORDER BY r.n, i.reason NOT IN ('edit', 'imported', 'divergence'), i.created_at, i.id",
+            {"closed": step["closed"], "open": open_}).fetchall():
+        over = state == "pending" and why != "divergence" and number < n
+        if why in ("edit", "imported", "divergence") and (over or state in ("accepted", "declined")):
+            changeset = changeset or records.new_changeset(conn, agent=call.agent, reason=reason, at=at)
+            anew[about] = review.reopen(conn, "atom", record, review._wire(conn, "atom", about), agent=call.agent,
+                                        at=at, changeset_id=changeset, question=why)
+        else:
+            text = anew.get(about) or (about if state == "pending" else now)
+            review.insert_item(conn, "atom", record, text, why, changeset_id=asked,
+                               details={**(details or {}), **({"undo_of": str(verdict)} if verdict else {})},
+                               agent=call.agent, at=at)
+    records._refresh(conn, "atom", record)
+
+
+# --- «Позже» and «opened» ---
+
+def _members(call: Call, key: str) -> list[str]:
+    """The marks of the rows a key stands for, those that are put off already too."""
+    cloud, mark = CLOUD.fullmatch(key), mark_of(key)
+    if cloud and not call.server:
+        _connection(call, cloud[1])
+        for row in _from_servers(call):
+            if row.mark == mark:
+                return [i.mark for i in row.items] or [mark]
+            if any(i.mark == mark for i in row.items):
+                return [mark]
+        raise NeedError("the question is settled already", code="already", extra={"who": None})
+    _case(call, key)
+    kind, rows = _kind(key), _rows(call, _kind(key))
+    found = _of_group(kind, mark, rows) if mark.startswith(f"{kind}:g:") else [r for r in rows if r.mark == mark]
+    if not found:
+        raise _already(call, mark)
+    return [r.mark for r in found]
+
+
+def later(call: Call, key: str) -> dict:
+    """«Позже»: the question comes back after its time → {until}; null — it is not asked again."""
+    marks = _members(call, key)
+    case, hidden = CASES[_kind(key)], _hidden(call)
+    if case.later is None:
+        raise NeedError("this question cannot be put off", code="bad_request", status=400)
+    with call.conn.transaction():
+        for mark in marks:
+            if mark not in hidden:
+                call.conn.execute(
+                    "INSERT INTO need_mark (person, key, later_until, times) "
+                    "VALUES (%(me)s, %(key)s, now() + %(time)s, 1) ON CONFLICT (person, key) DO UPDATE SET "
+                    "times = need_mark.times + 1, later_until = CASE WHEN %(last)s AND need_mark.times + 1 >= %(most)s "
+                    "THEN 'infinity' ELSE EXCLUDED.later_until END",
+                    {"me": call.person, "key": mark, "time": case.later, "last": case.for_good, "most": FOR_GOOD})
+        # a second press, from another window, answers the time of the first
+        until = call.conn.execute(
+            "SELECT CASE WHEN isfinite(max(later_until)) THEN max(later_until) END FROM need_mark WHERE person = %s "
+            "AND key = ANY(%s)", (call.person, marks)).fetchone()[0]
+    return {"until": _iso(until)}
+
+
+def not_later(call: Call, key: str) -> None:
+    """«Отменить» after «Позже»: what that press put off, not what was put off before it."""
+    call.conn.execute(
+        "UPDATE need_mark SET later_until = NULL, times = greatest(times - 1, 0) WHERE person = %(me)s "
+        "AND key = ANY(%(keys)s) AND later_until = (SELECT max(later_until) FROM need_mark WHERE person = %(me)s "
+        "AND key = ANY(%(keys)s))", {"me": call.person, "keys": _members(call, key)})
+
+
+def seen(call: Call, key: str) -> None:
+    """Opened: news about one's own question or edit is read by that."""
+    marks = _members(call, key)
+    if not CASES[_kind(key)].seen:
+        raise NeedError("this question is answered, not read", code="bad_request", status=400)
+    with call.conn.transaction():
+        for mark in marks:
+            call.conn.execute("INSERT INTO need_mark (person, key, seen_at) VALUES (%s, %s, now()) "
+                              "ON CONFLICT (person, key) DO UPDATE SET seen_at = now()", (call.person, mark))
+
+
+# --- the closed list: what runs out in minutes, what stops Catalyst, people and access, records, answers to the person
+
+CASES: dict[str, Case] = {
+    "signin": Case(_signin, later=None),
+    "login": Case(_login),
+    "paid": Case(_paid),
+    "ask": Case(_ask, "server", _let_in),
+    "accepted": Case(_accepted),
+    "new_id": Case(_new_id, "server", _take_id),
+    "mine": Case(_own_computer),
+    "made_on": Case(_made_on),
+    "folder": Case(_folder, answer=_trust),
+    "file": Case(_file, answer=_give),
+    "key": Case(_key, later=MONTH, for_good=True),
+    "refuted": Case(_refuted, "both", _resolve(left="confirmed", right="refuted")),
+    "two_values": Case(_two_values, "both", _choose),
+    "edit": Case(_edit, "both", _resolve(left="refuted", right="confirmed")),
+    "deviation": Case(_deviation, "both", _depart),
+    "versions": Case(_versions, "both", _compare),
+    "import": Case(_import, "both", _resolve(left="refuted", right="confirmed")),
+    "rule": Case(_rule, answer=_resolve(left="refuted", right="confirmed")),
+    "refused": Case(_refused),
+    "answered": Case(_answered, "server", seen=True),
+    "declined": Case(_declined, "server", seen=True),
+}

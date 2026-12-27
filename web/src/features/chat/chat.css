@@ -290,14 +290,6 @@ a.chat-ref:focus-visible {
   color: var(--muted);
   font-size: var(--t-meta);
 }
-.chat-sources {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-2xs);
-  margin: var(--s-xs) 0 0;
-  padding: 0;
-  list-style: none;
-}
 .chat-chips {
   display: flex;
   flex-wrap: wrap;

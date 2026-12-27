@@ -23,6 +23,12 @@ export type VersionPerson = S["VersionPerson"];
 export type VersionExposure = S["VersionExposure"];
 export type CrystalVersions = S["CrystalVersions"];
 export type CrystalVersionsRun = S["CrystalVersionsRun"];
+/** What takes a deed back: the changeset or the answer of one about my versions, the changeset of an accepted
+ * suggestion, or the suggestion that was not accepted. */
+export type VersionUndo =
+  | { changeset?: string; answer?: string; pairing?: string }
+  | { accepted: string }
+  | { declined: { ref: string; item: string } };
 export type VersionsRow = "newer" | "mine_newer" | "sets_only" | "look" | "kept" | "equal";
 
 const rec = (ref: string) => ({ params: { path: { ref } } });
@@ -194,7 +200,7 @@ export const versionsApi = {
   answer: async (
     ref: string,
     item: string,
-    answer: "accept" | "take" | "branch" | "withdraw",
+    answer: "accept" | "take" | "branch" | "withdraw" | "reopen",
     heads?: S["VersionHeads"],
     choices?: VersionChoice[],
     digest?: string,
@@ -224,8 +230,19 @@ export const versionsApi = {
         body: { base_revision: base, payload, choices, digest },
       }),
     ),
-  undo: async (by: { changeset?: string; answer?: string; pairing?: string }) =>
-    data(await api.POST("/versions/undo", { body: by })),
+  undo: async (by: VersionUndo): Promise<{ undone: number; skipped: number }> => {
+    if ("accepted" in by) {
+      const r = data(
+        await api.POST("/changesets/{id}/revert", { params: { path: { id: by.accepted } }, body: {} }),
+      );
+      return { undone: r.restored.length, skipped: r.skipped.length };
+    }
+    if ("declined" in by) {
+      await versionsApi.answer(by.declined.ref, by.declined.item, "reopen");
+      return { undone: 1, skipped: 0 };
+    }
+    return data(await api.POST("/versions/undo", { body: by }));
+  },
   apply: async (crystal: string, action: CrystalVersionsRun["action"], stamp?: string) =>
     data(
       await api.POST("/crystals/{id}/versions", {

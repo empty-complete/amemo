@@ -5,9 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { createdAt, dup } from "../../api/queries/duplicates";
+import { dup } from "../../api/queries/duplicates";
 import { FirstLine } from "../../ui/FirstLine";
-import { formatDate } from "../../ui/format";
 import { Icon } from "../../ui/icons";
 import { useKindVocab } from "../crystals/kindVocab";
 import { recordPath } from "../records/RecordList";
@@ -33,7 +32,7 @@ export function SameNameHint({
   /** The crystal the record is written into: «Уже есть» looks there. */
   crystal?: string | null;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const vocab = useKindVocab(crystal);
   const entry = (vocab.data as { code: string; naming?: string; family?: string }[] | undefined)?.find(
     (e) => e.code === kind,
@@ -52,16 +51,17 @@ export function SameNameHint({
   if (!items.length) return null;
   return (
     <div className="samename" role="status">
-      <Icon name="merge" />
-      <span>{t("dup.already")}:</span>
+      <span className="muted">{t("dup.already")}</span>
       <ul>
         {items.map((c) => (
           <li key={c.ref}>
-            <Link {...recordPath(c.ref)}>{c.label ?? c.ref}</Link>
-            {createdAt(c.ref) && (
-              <span className="muted"> · {formatDate(createdAt(c.ref) as string, i18n.language)}</span>
-            )}
-            <FirstLine recordRef={c.ref} />
+            <Link {...recordPath(c.ref)}>
+              <span className="samename__words">
+                <span>{c.label ?? c.ref}</span>
+                <FirstLine recordRef={c.ref} />
+              </span>
+              <Icon name="chev" size={13} />
+            </Link>
           </li>
         ))}
       </ul>

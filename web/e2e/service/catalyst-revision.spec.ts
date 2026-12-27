@@ -45,10 +45,10 @@ test("reopening and comparing revision reports projects both sides after a cryst
   await panel.getByRole("button", { name: /Сравнить с проверкой$/ }).click();
   await page.locator(`[role="option"]:has([data-value="${reports[0]}"])`).click();
   await expect(report).toContainText(labels[1]);
-  const policy = await (await page.request.get("/api/v1/catalyst/policy")).json();
-  const change = await page.request.put("/api/v1/catalyst/policy", {
+  const rights = await (await page.request.get("/api/v1/rights?who=catalyst")).json();
+  const change = await page.request.put("/api/v1/rights", {
     headers: { Origin: new URL(page.url()).origin },
-    data: { version: policy.version, crystal: crystals[1], mode: "deny", priority: "auto" },
+    data: { version: rights.version, who: "catalyst", crystal: crystals[1], mode: "deny" },
   });
   expect(change.ok()).toBeTruthy();
   await expect(report).not.toContainText(labels[1], { timeout: 15000 });

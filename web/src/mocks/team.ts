@@ -366,6 +366,11 @@ export const handlersTeam = [
       unsent_links: 0,
       move_required: action === "disable" && unsent.length > 0,
       home: team.home,
+      removed: action === "disable" ? 12 - team.home - unsent.length : 0,
+      homes:
+        action === "disable" && team.home
+          ? [{ crystal: db.crystals[0]?.id, name: db.crystals[0]?.name, count: team.home }]
+          : [],
       copy_kept: action === "disconnect",
       blocked: null,
       ...(team.plan ?? {}),

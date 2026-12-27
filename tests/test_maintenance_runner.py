@@ -545,6 +545,91 @@ def test_reviewer_without_model_evidence_stays_pending(kb, strict):
     assert out["result"] == "done" and "model_unattested" in out["reasons"]
 
 
+class Pausing(Spawner):
+    """The person presses «Пауза» while the linker is at the second of its pages, one record on each."""
+
+    def __call__(self, argv, **kw):
+        self.scan_window = False
+        super().__call__(argv, **kw)
+        principal = self.seen[-1]["principal"]
+        first = scan.changed(self.kb, principal, limit=1)
+        scan.changed(self.kb, principal, cursor=first["next"], limit=1)
+        runs.ask_stop(self.kb)
+        return SimpleNamespace(state="failed", reason="cancelled", stdout="", detail=None)
+
+
+@pytest.mark.parametrize("again", (False, True))
+def test_a_stopped_pass_keeps_what_is_done_and_the_next_one_goes_on_from_there(kb, monkeypatch, again):
+    """again — everything was read once, and a changed access of Catalyst makes him read it from the beginning."""
+    from test_link_review import note
+
+    _, second, third = (note(kb, key, f"The {key} thing.") for key in ("first", "second", "third"))
+    monkeypatch.setattr(scan, "window_end", lambda conn, *, lag=None: conn.execute(
+        "SELECT clock_timestamp()").fetchone()[0])     # other tests' open transactions hold the real one back
+    if again:
+        go(kb, SAME_CLI, window=contextlib.nullcontext)
+        kb.execute("UPDATE catalyst_policy_epoch SET epoch = epoch + 1")
+    out, spawn, _ = go(kb, SAME_CLI, spawn=Pausing(kb), window=contextlib.nullcontext)
+    assert (out["result"], out["reasons"]) == ("partial", ["stopped"])
+    assert [c["role"] for c in spawn.seen] == ["linker"] and out["linker"]["state"] == "done"
+    assert runs.state(kb)["last_result"] == "partial"
+    out, spawn, _ = go(kb, SAME_CLI, window=contextlib.nullcontext)
+    assert out["result"] == "done" and spawn.read == [second, third]
+
+
+def test_a_pass_stopped_before_its_first_model_has_proposed_nothing(kb, monkeypatch):
+    from test_link_review import note
+
+    other, own = note(kb, "other", "Ten pages a day is enough."), note(kb, "own", "We read ten pages a day.")
+    go(kb, SAME_CLI, store=enrichment.STORE, spawn=Working(kb, own, other))
+    assert progress.progress(kb)["last"]["proposed"]["links"] == 1
+    monkeypatch.setattr(runner, "_duplicates", lambda conn: runs.ask_stop(conn) or {})     # «Пауза» at the start
+    out, spawn, _ = go(kb, SAME_CLI, store=enrichment.STORE)
+    assert out["result"] == "partial" and spawn.seen == []
+    assert progress.progress(kb)["last"]["proposed"]["links"] == 0
+
+
+def test_a_client_gets_time_for_the_record_it_is_at(kb, monkeypatch):
+    now = [100.0]
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic=lambda: now[0]))
+
+    def later(wish, seconds):
+        now[0] += seconds
+        return wish.is_set()
+
+    with runs.lease(kb, holder="me"):
+        run = runs.start(kb, role="linker", client="claude-code", requested="claude-opus-5-5", interval_end=None)
+        wish = runner.Wish(kb)
+        assert not later(wish, 5)
+        runs.ask_stop(kb)
+        assert not later(wish, 2) and not later(wish, runner.GRACE - 5)
+        kb.execute("UPDATE maintenance_run SET scan_seen = 1 WHERE id = %s", (run,))
+        assert later(wish, 2)                                       # done with it
+        slow = runner.Wish(kb)
+        assert not later(slow, 2) and later(slow, runner.GRACE)     # not longer than this
+        closing = runner.Wish(kb, SimpleNamespace(is_set=lambda: True))
+        assert closing.is_set()                                     # the end of the app waits for nothing
+
+
+def test_links_once_a_week_hold_only_the_passes_nobody_asked_for(kb, monkeypatch):
+    from amemo.catalyst import recovery
+
+    monkeypatch.setattr(recovery, "live", lambda: True)
+    monkeypatch.setattr(recovery, "credential_live", lambda *_: True)
+    kb.execute("UPDATE maintenance_state SET links_weekly = true")
+    out, spawn, _ = go(kb, SAME_CLI, scheduled=True)
+    assert out["result"] == "done" and [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+    checkpoint = runs.state(kb)["checkpoint"]
+    out, spawn, _ = go(kb, SAME_CLI, scheduled=True)
+    assert out["result"] == "done" and spawn.seen == [] and out["linker"]["reason"] == "links_weekly"
+    assert runs.state(kb)["checkpoint"] == checkpoint               # what was not read waits for its week
+    _, spawn, _ = go(kb, SAME_CLI)
+    assert [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+    kb.execute("UPDATE maintenance_run SET finished_at = finished_at - interval '7 days'")
+    _, spawn, _ = go(kb, SAME_CLI, scheduled=True)
+    assert [c["role"] for c in spawn.seen] == ["linker", "reviewer"]
+
+
 def test_second_pass_reads_from_checkpoint(kb):
     go(kb, SAME_CLI)
     cp = runs.state(kb)["checkpoint"]

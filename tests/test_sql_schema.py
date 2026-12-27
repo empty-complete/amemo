@@ -30,7 +30,9 @@ ENUM_COLUMNS = [
 NOT_ENUM = {
     # how two cloud rows became one record (0063, net-2): read by amemo/versions/family.py
     ("atom_family", "found"),
-    ("catalyst_policy", "mode"), ("catalyst_policy", "priority"),
+    ("catalyst_policy", "priority"),
+    # what an agent may do in a crystal of this computer, and the notice of the update (0096): amemo/rights.py
+    ("crystal_right", "mode"), ("crystal_right", "sort"), ("catalyst_policy_epoch", "right_notice"),
     ("catalyst_report", "mode"), ("catalyst_revision_unit", "outcome"),
     ("catalyst_research_offer", "status"), ("document_attachment", "receipt_action"),
     ("catalyst_job", "state"), ("catalyst_job", "switch"), ("catalyst_step", "status"),
@@ -84,6 +86,8 @@ NOT_ENUM = {
     ("maintenance_run", "model_source"),
     ("maintenance_run", "state"),
     ("maintenance_state", "last_result"),
+    # Когда Каталист работает сам и сколько процентов недели (0092).
+    ("maintenance_state", "run_when"), ("maintenance_state", "week_share"),
     ("run_credential", "role"),
     ("record_merge", "rule"),  # признак объединения дубликатов (amemo/merges.py: RULES)
     # Доступ из облачных чатов (0044): вид клиента OAuth, объём и причина отзыва доступа, решение, вид токена; вход

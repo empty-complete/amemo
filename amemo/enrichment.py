@@ -87,10 +87,10 @@ def _translate(e: Exception) -> EnrichError:
 
 
 def writable_sql(alias: str = "p") -> str:
-    """A batch Catalyst can write: a new revision or a part goes only into its own records (access.writable_sql); a
-    group changes no record, and one of a cloud crystal may be its member."""
-    return (f"({alias}.op = 'group' OR NOT EXISTS (SELECT 1 FROM unnest({alias}.atoms) one(id) "
-            f"WHERE NOT {access.writable_record_sql('one.id')}))")
+    """A batch Catalyst can write: a new revision, a part and a member of a group are only records he may change
+    (access.writable_sql)."""
+    return (f"NOT EXISTS (SELECT 1 FROM unnest({alias}.atoms) one(id) "
+            f"WHERE NOT {access.writable_record_sql('one.id')})")
 
 
 class _Closed(Exception):
@@ -595,9 +595,9 @@ def propose(conn: psycopg.Connection, *, principal, op, body) -> dict:
         pins = [{"atom": a, "revision": n} for a, n in inputs]
         atoms = [a[4:] for a, _ in inputs]
         own = access.writable(conn, atoms)
-        cloud = [] if op == "group" else [a for a in atoms if uuid.UUID(a) not in own]
-        if cloud:
-            raise Conflict("cloud_record", f"atm:{cloud[0]} is a record of a cloud crystal: it is changed there")
+        closed = [a for a in atoms if uuid.UUID(a) not in own]
+        if closed:
+            raise Conflict("cloud_record", f"atm:{closed[0]} is a record Catalyst only reads: it is left as it is")
         digest = _digest({"op": op, "body": normal})
         conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 19))", (digest,))
         seen = conn.execute("SELECT id FROM enrich_proposal WHERE digest = %s", (digest,)).fetchone()

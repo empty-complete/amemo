@@ -102,7 +102,7 @@ export function Outgoing({ items }: { items: Out[] }) {
               <div className="teamout__list">
                 <span className="teamdlg__note">{t("team.publish.out.files")}</span>
                 <ul>
-                  {/* a file whose bytes stay home is not «уйдёт»: its tick «Отправить файл» stands below */}
+                  {/* a file whose bytes stay home is not «уйдёт»: its tick «Отправить» stands below */}
                   {o.files
                     .filter((f) => f.send !== false)
                     .map((f) => (

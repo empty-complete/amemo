@@ -96,7 +96,7 @@ function progressLine(p: MaintenanceProgress, t: TFunction) {
 function resultLine(p: MaintenanceProgress, t: TFunction) {
   const links = p.last?.proposed?.links ?? 0;
   const groups = p.last?.proposed?.groups ?? 0;
-  if (p.last?.result && p.last.result !== "done") return t("crystal.pass.result_failed");
+  if (p.last?.result && !["done", "partial"].includes(p.last.result)) return t("crystal.pass.result_failed");
   if (!links && !groups) return t("crystal.pass.result_none");
   const parts = [
     links ? t("crystal.pass.links", { count: links }) : null,

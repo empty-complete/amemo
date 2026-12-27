@@ -7,7 +7,7 @@ import uuid
 
 import pytest
 
-from amemo import api, authorship, db, records
+from amemo import api, authorship, db, records, rights
 from amemo.catalyst import memory_policy, scope
 from amemo.agents import chat, memory
 from amemo.maintenance import runner, runs
@@ -211,7 +211,7 @@ def test_old_answer_and_new_context_drop_after_revoking_one_of_two_sources(kb, c
         memory.write(kb, store, None, "Cycling on dry Sundays", owner=OWNER, sources=bases)
         turn = ask(kb, connected, "Which days?", lambda *_: "Cycling on dry Sundays", store)
         assert chat.history(kb, "test", "linker", connected, os.environ, turn["thread"], owner=OWNER)["turns"] == [turn]
-    scope.update(kb, OWNER, {"version": scope.settings(kb, OWNER)["version"], "crystal": str(roles["agent_inbox"]), "mode": "deny", "priority": "auto"})
+    rights.choose(kb, OWNER, "catalyst", seen=rights.version(kb, OWNER), crystal=roles["agent_inbox"], mode="deny")
     prompts = []
     def answer(_client, _model, prompt, _env):
         prompts.append(prompt)

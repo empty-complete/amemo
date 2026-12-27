@@ -21,6 +21,13 @@ export default ({ t, open, openPlace, shot, find }) => ({
     await panel.getByRole("button", { name: t("docs.file.do.keep") }).waitFor({ timeout: 10_000 });
     await panel.scrollIntoViewIfNeeded();
     await shot(page, "lit10-only-in-file");
+    await page.route(
+      (url) => /\/api\/v1\/objects\/[^/]+\/versions\/\d+\/copy$/.test(url.pathname),
+      (route) => route.fulfill({ json: {} }),
+    );
+    await panel.getByRole("button", { name: t("docs.file.do.keep") }).click();
+    await panel.getByText(t("docs.file.kept")).waitFor();
+    await shot(page, "lit10-copy-kept");
   },
   async "lit10-copies-settings"(page) {
     await page.route(

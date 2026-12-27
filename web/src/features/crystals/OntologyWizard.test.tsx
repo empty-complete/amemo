@@ -1,10 +1,12 @@
-import { screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { chooseValue } from "../../test/select";
 import { OntologyWizard } from "./OntologyWizard";
+
+const more = async (user: UserEvent) =>
+  user.click(await screen.findByRole("button", { name: "Дополнительно" }));
 
 test("cancelling a folder preview never activates the branch or moves its records", async () => {
   const close = vi.fn();
@@ -36,10 +38,12 @@ test("cancelling a folder preview never activates the branch or moves its record
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={close} />);
   // the folder is a rare field: it waits under «Дополнительно»
-  await user.click(await screen.findByRole("button", { name: "Дополнительно" }));
+  await more(user);
   await user.type(screen.getByLabelText(/Перенести записи/), "Lab");
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
-  await screen.findByRole("button", { name: "Подтвердить и применить" });
+  // moved records are not «Старые записи не изменятся»
+  expect(await screen.findByText("Изменятся 2 записи")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Применить" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Отмена" }));
   expect(close).toHaveBeenCalledOnce();
   expect(apply).not.toHaveBeenCalled();
@@ -79,6 +83,63 @@ const answer = (source: Record<string, unknown>) =>
     },
   });
 
+test("three answers; what will come is said by name, and only the button adds it", async () => {
+  const sent: unknown[] = [];
+  const close = vi.fn();
+  let added = ["concept.kind.trial", "concept.rel.tests", "template.atom.trial"];
+  server.use(
+    http.get("*/api/v1/crystals/:id/ontology", state),
+    http.post("*/api/v1/crystals/:id/ontology/preview", async ({ request }) => {
+      sent.push(await request.json());
+      const body = (await answer({}).json()) as Record<string, unknown>;
+      const diff = { added, removed: [], changed: [] };
+      return HttpResponse.json({ ...body, preview: "01a292a2-77b1-7888-8989-000000000001", diff });
+    }),
+    http.post("*/api/v1/crystals/:id/ontology/apply", state),
+  );
+  const user = userEvent.setup();
+  const { unmount } = await renderWithApp(<OntologyWizard id="one" close={close} />);
+  const answers = within(screen.getByRole("radiogroup", { name: "Что вы ведёте?" })).getAllByRole("radio");
+  expect(answers.map((x) => x.closest("label")?.textContent)).toEqual([
+    "Исследования",
+    "Проекты",
+    "Свой набор",
+  ]);
+  await user.click(screen.getByRole("radio", { name: "Свой набор" }));
+  await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
+  // the rule of a new kind comes with it and is not named again
+  expect(await screen.findByText("Появятся: вид «Опыт», связь «tests»")).toBeInTheDocument();
+  expect(screen.getByText("Старые записи не изменятся")).toBeInTheDocument();
+  expect(sent).toEqual([{ library: true, renames: {} }]);
+  await user.click(screen.getByRole("button", { name: "Добавить в кристалл" }));
+  await waitFor(() => expect(close).toHaveBeenCalledOnce());
+  unmount();
+  // the crystal has all of it already: nothing to press but «Закрыть»
+  added = [];
+  await renderWithApp(<OntologyWizard id="one" close={close} />);
+  await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
+  expect(await screen.findByText("Ничего не изменится")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Добавить|Применить/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Закрыть" }));
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
+test("records in the way are named, and nothing can be applied", async () => {
+  server.use(
+    http.get("*/api/v1/crystals/:id/ontology", state),
+    http.post("*/api/v1/crystals/:id/ontology/preview", async () => {
+      const body = (await answer({}).json()) as Record<string, unknown>;
+      return HttpResponse.json({ ...body, conflicts: ["kind.trial"] });
+    }),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
+  await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не подходит: вид «Опыт»");
+  expect(screen.queryByText("Старые записи не изменятся")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Добавить|Применить/ })).toBeNull();
+});
+
 test("one archive is uploaded and read by the service; definitions are rows, not JSON", async () => {
   const sent: unknown[] = [];
   server.use(
@@ -93,17 +154,21 @@ test("one archive is uploaded and read by the service; definitions are rows, not
   );
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
-  await chooseValue(user, "Источник онтологии", "import");
+  await more(user);
+  await user.click(screen.getByRole("radio", { name: "Из файла" }));
+  // the button is not dead without a file: it says what it needs
+  await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Выберите архив");
   const file = new File(["zip"], "ontology.zip", { type: "application/zip" });
   // the app's file button: our words on the button, the browser's input behind it
   expect(screen.getByRole("button", { name: /Архив \.zip/ })).toBeInTheDocument();
   await user.upload(document.querySelector('input[type="file"]') as HTMLInputElement, file);
   expect(await screen.findByText("ontology.zip")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: /Локальный файл схемы/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Файл с видами/ })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
   // a change is named by the definitions, not by its code
-  expect(await screen.findByText("Добавлены · Вид: Опыт")).toBeInTheDocument();
-  await user.click(await screen.findByText(/Виды, поля и правила связей · 4/));
+  expect(await screen.findByText("Появятся: вид «Опыт»")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Подробно" }));
   expect(screen.getByText(/· Опыт · Из работы/)).toBeVisible();
   expect(screen.getByText(/нужно: tests → claim · желательно: cites · нужно поле: body/)).toBeVisible();
   expect(screen.getByText(/· без связей/)).toBeVisible();
@@ -122,7 +187,8 @@ test("a Git branch is sent as a ref and the preview names the pinned commit", as
   );
   const user = userEvent.setup();
   await renderWithApp(<OntologyWizard id="one" close={() => {}} />);
-  await chooseValue(user, "Источник онтологии", "git");
+  await more(user);
+  await user.click(screen.getByRole("radio", { name: "Из GitHub" }));
   await user.type(
     screen.getByRole("textbox", { name: "Репозиторий GitHub" }),
     "https://github.com/owner/schema",
@@ -130,9 +196,8 @@ test("a Git branch is sent as a ref and the preview names the pinned commit", as
   await user.clear(screen.getByLabelText("Ветка, тег или коммит"));
   await user.type(screen.getByLabelText("Ветка, тег или коммит"), "v1.2");
   await user.click(screen.getByRole("button", { name: "Посмотреть изменения" }));
-  // the commit, under «Отпечаток» of the preview, is shortened to 8 characters; the copy icon takes the whole value
-  await screen.findByText(/Проверено записей/);
-  await user.click(screen.getByRole("button", { name: "Отпечаток" }));
+  // the commit, under «Подробно» of the preview, is shortened to 8 characters; the copy icon takes the whole value
+  await user.click(await screen.findByRole("button", { name: "Подробно" }));
   expect(await screen.findByText("c".repeat(8))).toBeVisible();
   expect(screen.queryByText("c".repeat(40))).toBeNull();
   expect(sent).toEqual({

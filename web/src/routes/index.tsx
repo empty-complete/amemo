@@ -26,7 +26,6 @@ export const Route = createFileRoute("/")({
             .filter((x) => (FAMILIES as readonly string[]).includes(x))
             .join(",") || undefined,
       ),
-    pending: z.coerce.boolean().optional().catch(undefined),
     center: z.string().optional().catch(undefined),
     project: z.string().optional().catch(undefined),
     tag: list.optional(),
@@ -48,13 +47,12 @@ export const Route = createFileRoute("/")({
     const { t } = useTranslation();
     // Existing links can open a scoped or centred map without an explicit view parameter.
     const model = useCorePlugin("map.home");
-    if (!showsMap(s)) return <CaptureHome mapEnabled={model} />;
+    if (!showsMap(s)) return <CaptureHome />;
     if (!model) return <RecordList folder={null} title={t("folders.all")} />;
     return (
       <HomeMap
         key={step}
         families={s.f}
-        pending={!!s.pending}
         center={s.center}
         project={s.project}
         scope={{ tag: s.tag, kind: s.kind, folder: s.folder }}

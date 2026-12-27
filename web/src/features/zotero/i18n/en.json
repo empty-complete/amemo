@@ -34,7 +34,7 @@
       "there": "Already there: {{count}}",
       "files": "Files",
       "do": {
-        "create": "Create {{count}}",
+        "send": "Send {{count}}",
         "stored": "With files",
         "linked": "As links",
         "none": "No files",

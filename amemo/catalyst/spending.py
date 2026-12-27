@@ -25,7 +25,7 @@ from . import prices
 log = logging.getLogger("amemo.catalyst")
 
 KEEP = timedelta(days=90)                # runs and readings
-KEEP_NOTICE = timedelta(days=365)        # answered notices
+KEEP_NOTICE = timedelta(days=365)        # answered notices; a «Да» stays, it is the only way back («Вернуть»)
 PROVIDERS = {"claude-code": "claude", "claude-api": "claude", "codex": "openai", "codex-api": "openai"}
 SIGNIN = ("claude-code", "codex")
 NEVER_RAN = ("executor_missing", "spawn_failed")
@@ -161,8 +161,8 @@ def sweep(conn) -> None:
         return
     conn.execute("DELETE FROM model_run WHERE started_at < now() - %s", (KEEP,))
     conn.execute("DELETE FROM limit_reading WHERE read_at < now() - %s", (KEEP,))
-    conn.execute("DELETE FROM catalyst_notice WHERE answered_at < now() - %s AND (quiet_until IS NULL OR "
-                 "quiet_until < now())", (KEEP_NOTICE,))
+    conn.execute("DELETE FROM catalyst_notice WHERE answered_at < now() - %s AND answer <> 'yes' AND (quiet_until IS "
+                 "NULL OR quiet_until < now())", (KEEP_NOTICE,))
 
 
 def erase(conn) -> None:

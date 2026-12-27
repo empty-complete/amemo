@@ -17,7 +17,7 @@ from typing import Any
 import psycopg
 
 from .. import lang as lang_
-from .. import search, visibility
+from .. import legacy_entities, search, visibility
 from . import content, store
 from . import family as fam
 from .state import Kind
@@ -290,8 +290,8 @@ def _credits(conn, revisions) -> dict[str, dict]:
 
 def _author(conn, revision) -> tuple[str | None, Any, dict | None]:
     """(changeset agent, changeset person, credit) of a revision (local id)."""
-    row = conn.execute("SELECT cs.agent, cs.person FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
-                       "WHERE r.id = %s", (revision,)).fetchone() if revision is not None else None
+    row = conn.execute(f"SELECT cs.agent, cs.person FROM atom_revision r {store.WRITTEN_IN} WHERE r.id = %s",
+                       (revision,)).fetchone() if revision is not None else None
     if row is None:
         return None, None, None
     return row[0], row[1], _credits(conn, [revision]).get(str(revision))
@@ -312,8 +312,8 @@ def exposure(conn, own_crystal: uuid.UUID, cloud_crystal: uuid.UUID, *, agent: s
     try:
         from ..catalyst import scope
         policy, _ = scope.policy_for(conn, agent or "")
-        catalyst = policy.get(own_crystal, "service") != "deny" and policy.get(cloud_crystal, "service") == "deny"
-    except Exception:                         # noqa: BLE001 — without a policy the Catalyst reads by default
+        catalyst = policy.get(own_crystal, "deny") != "deny" and policy.get(cloud_crystal, "deny") == "deny"
+    except Exception:                         # noqa: BLE001 — a note beside the choice, never a reason to refuse it
         catalyst = False
     return {"chats": chats, "catalyst": catalyst}
 
@@ -361,17 +361,20 @@ def _pairs(conn, record_id: uuid.UUID) -> tuple[list[PairFacts], set[uuid.UUID]]
     return items, seen
 
 
-def record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: str | None = None) -> dict | None:
+def record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: str | None = None,
+                    pairs=None) -> dict | None:
     """RecordView.versions for this call, or None when the record has no version the call may read. held — the cloud
-    crystals that already hold a version of it (net-2): «Опубликовать» offers only the others."""
-    out = _record_versions(conn, record_id, agent=agent)
+    crystals that already hold a version of it (net-2): «Опубликовать» offers only the others. pairs — _pairs of the
+    record, when the caller has read them."""
+    out = _record_versions(conn, record_id, agent=agent, pairs=pairs)
     if out is not None:
         out["held"] = [str(c) for c in fam.holding(conn, record_id)]
     return out
 
 
-def _record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: str | None = None) -> dict | None:
-    items, seen = _pairs(conn, record_id)
+def _record_versions(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: str | None = None,
+                     pairs=None) -> dict | None:
+    items, seen = pairs or _pairs(conn, record_id)
     row = conn.execute(f"SELECT a.crystal, a.status, {store.CLOUD_CRYSTAL} FROM atom a JOIN crystal cr "
                        "ON cr.id = a.crystal WHERE a.id = %s", (record_id,)).fetchone()
     if row is None:
@@ -785,7 +788,9 @@ def _text(value) -> str | None:
 def changes(conn: psycopg.Connection, a: Mapping[str, Any], b: Mapping[str, Any]) -> list[dict]:
     """VersionChange list from a to b. References compare by their shared id and files by digest (the version key
     rules), so the same target under another local id is no difference; values come as readable labels. The words of
-    `description` that one side wrote into the body are no difference either: both are read with one text then."""
+    `description` that one side wrote into the body are no difference either: both are read with one text then. Nor
+    is the form of a body written before 0029 (legacy_entities)."""
+    a, b = legacy_entities.as_atom_payload(a), legacy_entities.as_atom_payload(b)
     if bool(lang_.texts(a.get("description"))) != bool(lang_.texts(b.get("description"))):
         a, b = search.one_text(a), search.one_text(b)
     keys = store.Keys(conn)
@@ -859,15 +864,134 @@ def _values(conn, items: list, back: Mapping[str, str]) -> list[dict]:
 
 # --- the screen «Версии»: lines and dots ---
 
+def _of_program_sql() -> str:
+    """SQL over cs (changeset) and ac (its activity): the program itself wrote the revision, so it may be technical
+    (_technical). A join of two records by the Catalyst is an edit like any other, whatever its text."""
+    from .. import identity, merges
+    return (f"((starts_with(cs.agent, '{identity.SERVICE_PREFIX}') AND cs.agent <> '{merges.CATALYST}') "
+            "OR coalesce(ac.kind = 'migration', FALSE))")
+
+
+_REVISIONS = ("FROM atom_revision r JOIN changeset cs ON cs.id = r.changeset_id "
+              "LEFT JOIN activity ac ON ac.id = cs.activity WHERE r.atom_id = ANY(%s::uuid[]) AND ")
+
+
 def _rows(conn, atoms: Sequence[uuid.UUID]) -> list[dict]:
-    return [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload",
-                      "person", "together"), r))
+    """The revisions of these records that the call may read; a body written before 0029 in the form of today, with the
+    mark old_form."""
+    rows = [dict(zip(("id", "atom", "wire", "n", "parents", "recorded_at", "agent", "review_state", "payload",
+                      "person", "together", "changeset", "of_program"), r))
             for r in conn.execute(
                 "SELECT r.id, r.atom_id, coalesce(r.origin, r.id), r.n, r.parents, r.recorded_at, cs.agent, "
-                "r.review_state, r.payload, cs.person, r.together FROM atom_revision r "
-                "JOIN changeset cs ON cs.id = r.changeset_id "
-                f"WHERE r.atom_id = ANY(%s::uuid[]) AND {visibility.revision_sql('r')} ORDER BY r.atom_id, r.n",
-                (list(atoms),))]
+                f"r.review_state, r.payload, cs.person, r.together, cs.id, {_of_program_sql()} {_REVISIONS}"
+                f"{visibility.revision_sql('r')} ORDER BY r.atom_id, r.n", (list(atoms),))]
+    for r in rows:
+        stored = r["payload"]
+        r["payload"] = legacy_entities.as_atom_payload(stored)
+        r["old_form"] = r["payload"] != stored
+    return rows
+
+
+def _parents(rows: Sequence[Mapping]) -> dict[uuid.UUID, list[uuid.UUID]]:
+    """What each revision was made from, by local ids: the parents it names, else the main one before it in its row."""
+    local = {r["wire"]: r["id"] for r in rows}
+    out: dict[uuid.UUID, list[uuid.UUID]] = {}
+    before: dict[uuid.UUID, uuid.UUID] = {}
+    for r in rows:
+        out[r["id"]] = [local.get(p, p) for p in r["parents"] or []] or \
+            ([before[r["atom"]]] if r["atom"] in before else [])
+        if r["review_state"] in ("none", "accepted"):
+            before[r["atom"]] = r["id"]
+    return out
+
+
+def _technical(rows: Sequence[Mapping], parents: Mapping, keys: store.Keys) -> set[uuid.UUID]:
+    """The revisions that are no version for a reader: the program wrote them and the text is that of their only
+    parent (the upgrade to 0029). Both halves are needed: a change by the program is a version, and so is an equal
+    text a person saved. The bodies must be prepared in keys."""
+    by_id = {r["id"]: r for r in rows}
+    out = set()
+    for r in rows:
+        if r["of_program"] and len(parents[r["id"]]) == 1:
+            under = by_id.get(parents[r["id"]][0])
+            if under is not None and keys.key(under["payload"]) == keys.key(r["payload"]):
+                out.add(r["id"])
+    return out
+
+
+CODE = 7            # signs of the short name of a change; the last ones: the first of a uuid7 are its time
+
+
+def codes(wires: Iterable[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """The short name of each change: the last signs of its shared id, one longer while two of them are equal."""
+    out: dict[uuid.UUID, str] = {}
+    left, size = set(wires), CODE
+    while left:
+        by_tail: dict[str, list[uuid.UUID]] = {}
+        for wire in left:
+            by_tail.setdefault(wire.hex[-size:], []).append(wire)
+        out |= {same[0]: tail for tail, same in by_tail.items() if len(same) == 1}
+        left = {wire for same in by_tail.values() if len(same) > 1 for wire in same}
+        size += 1
+    return out
+
+
+def _refused(conn, revisions: Sequence[uuid.UUID]) -> set[uuid.UUID]:
+    """Of these declined revisions, those a person decided against. A version its author took back is declined too,
+    but its question is closed without a decision (obsolete)."""
+    if not revisions:
+        return set()
+    return {r[0] for r in conn.execute(
+        "SELECT atom_revision_id FROM review_item WHERE atom_revision_id = ANY(%s::uuid[]) AND state = 'done' "
+        "AND reason IN ('divergence', 'edit', 'imported')", (list(revisions),))}
+
+
+def _events(conn, rows: Sequence[Mapping], keys: store.Keys, signed: Mapping, asked: Mapping,
+            technical: set[uuid.UUID]) -> dict[uuid.UUID, dict]:
+    """VersionNode.event: how a version came about, by what is kept with the revision (its parents, its credit, the
+    decision about it), never by the words of a reason. A version somebody just wrote has none. asked — the
+    divergence questions about these revisions (_proposal_items)."""
+    from .. import merges
+    by_wire: dict[uuid.UUID, list[Mapping]] = {}
+    for r in rows:
+        by_wire.setdefault(r["wire"], []).append(r)
+        if r["id"] != r["wire"]:
+            by_wire.setdefault(r["id"], []).append(r)
+    refused = _refused(conn, [r["id"] for r in rows if r["review_state"] == "declined"])
+    again = {x["reopened_from"] for x in asked.values() if x["reopened_from"]}     # a decision that was taken back
+    joined = merges.of_batches(conn, {r["changeset"] for r in rows})
+
+    def by(r: Mapping) -> dict:
+        return {"who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"])))}
+
+    out: dict[uuid.UUID, dict] = {}
+    for r in rows:
+        if r["id"] in technical:
+            continue
+        if r["review_state"] == "declined":
+            if r["id"] in refused and str(r["wire"]) not in again:
+                out[r["id"]] = {"kind": "declined"}
+            continue
+        source = (signed.get(str(r["id"])) or {}).get("restored_from")
+        if source is not None:
+            back = next((x for x in by_wire.get(uuid.UUID(source), []) if x["atom"] == r["atom"]), None)
+            out[r["id"]] = {"kind": "restored", **({"from": {"id": str(back["id"]),
+                                                             "at": back["recorded_at"].isoformat()}} if back else {})}
+            continue
+        others = by_wire.get(r["parents"][1], []) if len(r["parents"] or []) == 2 else []
+        proposal = next((x for x in others if x["atom"] == r["atom"] and x["review_state"] == "accepted"
+                         and (x["id"] in asked or len(x["parents"] or []) == 1)), None)
+        taken = next((x for x in others if x["atom"] != r["atom"]
+                      and keys.key(x["payload"]) == keys.key(r["payload"])), None)
+        if proposal is not None:
+            out[r["id"]] = {"kind": "accepted", **by(proposal)}
+        elif taken is not None:
+            out[r["id"]] = {"kind": "taken", **by(taken)}
+        elif len(r["parents"] or []) == 2 or r["changeset"] in joined:
+            out[r["id"]] = {"kind": "merge"}
+        elif r["n"] == 1:
+            out[r["id"]] = {"kind": "created"}
+    return out
 
 
 def _together(value) -> dict | None:
@@ -930,7 +1054,7 @@ def point(conn, revision: uuid.UUID | None) -> dict | None:
     if revision is None:
         return None
     row = conn.execute("SELECT r.id, r.atom_id, r.n, r.recorded_at, cs.agent, a.crystal, cs.person FROM atom_revision r "
-                       "JOIN atom a ON a.id = r.atom_id JOIN changeset cs ON cs.id = r.changeset_id "
+                       f"JOIN atom a ON a.id = r.atom_id {store.WRITTEN_IN} "
                        "WHERE r.id = %(r)s OR r.origin = %(r)s ORDER BY (r.id = %(r)s) DESC LIMIT 1",
                        {"r": revision}).fetchone()
     if row is None:
@@ -942,20 +1066,23 @@ def point(conn, revision: uuid.UUID | None) -> dict | None:
 
 
 def _proposal_items(conn, revisions: Sequence[uuid.UUID]) -> dict[uuid.UUID, dict]:
-    """The open texts among revisions (local ids): revision → {item, open, person, device, proposal}. Every review
-    item divergence counts: a proposal (details.proposal; its details name the author and the device it was sent
-    from) and an ordinary divergence (an edit saved from an older revision), which opens the same way (decision 4
-    of the review of PR 259); only a proposal can be withdrawn."""
+    """The open texts among revisions (local ids): revision → {item, open, person, device, proposal, reopened_from
+    (the shared id of the version this one brought back, when a decision was taken back), author (agent and person of
+    the changeset that sent it), details}. Every review item divergence counts: a proposal (details.proposal; its
+    details name the author and the device it was sent from) and an ordinary divergence (an edit saved from an older
+    revision), which opens the same way (decision 4 of the review of PR 259); only a proposal can be withdrawn."""
     out: dict[uuid.UUID, dict] = {}
     if not revisions:
         return out
-    for rid, item, state, details in conn.execute(
-            "SELECT atom_revision_id, id, state, details FROM review_item WHERE atom_revision_id = ANY(%s::uuid[]) "
-            "AND reason = 'divergence' ORDER BY created_at, id",
+    for rid, item, state, details, *author in conn.execute(
+            "SELECT ri.atom_revision_id, ri.id, ri.state, ri.details, cs.agent, cs.person FROM review_item ri "
+            "LEFT JOIN changeset cs ON cs.id = ri.changeset_id WHERE ri.atom_revision_id = ANY(%s::uuid[]) "
+            "AND ri.reason = 'divergence' ORDER BY ri.created_at, ri.id",
             (list(revisions),)):
         d = details or {}
         out[rid] = {"item": item, "open": state in ("queued", "claimed"), "person": d.get("person"),
-                    "device": d.get("device"), "proposal": d.get("proposal") is True}
+                    "device": d.get("device"), "proposal": d.get("proposal") is True,
+                    "reopened_from": d.get("reopened_from"), "author": author, "details": d}
     return out
 
 
@@ -974,13 +1101,61 @@ def _deciding(*, team: bool, principal, remote: Mapping | None) -> tuple[str | N
         remote["connection"] == "online"
 
 
+def _answers(conn, r: Mapping, found: Mapping, main: Mapping | None, *, take: bool) -> list[str]:
+    """What a person who decides may do with another's version that waits. accept — only while the crystal has nothing
+    the version does not come from, so it can lose no text (review.nothing_since, the rule proposal_answer keeps too);
+    after somebody wrote there, merge in its place. take — its text into my own version, when there is one."""
+    from .. import review
+    free = main is None or review.nothing_since(conn, r["atom"], found["details"], main["payload"], r["payload"])
+    return ["accept" if free else "merge", "branch", *(["take"] if take else [])]
+
+
+def _own_and_pairs(conn, record_id: uuid.UUID, items: list[PairFacts], seen: set[uuid.UUID], *,
+                   team: bool = False) -> tuple[uuid.UUID | None, list[PairFacts]]:
+    """What stands in «Версии» of a record: (my own row, or None — then the opened cloud row is the first line; the
+    pairs whose cloud rows are the other lines)."""
+    if team or store.is_cloud(conn, _atom_crystal(conn, record_id)):
+        # a cloud record (or the record on the server): its own version, if this computer keeps one
+        own_rows = [f for f in items if _shown_pair(f, seen) and f.cloud is not None and f.cloud.atom == record_id]
+        own_atom = own_rows[0].own.atom if own_rows and not team else None
+        return own_atom, [f for f in own_rows if f.own.atom == own_atom] if own_atom else []
+    merged = _merged(conn, record_id)
+    items, seen = _with_merged(conn, merged, items, seen)
+    family = {record_id, *merged}
+    return record_id, [f for f in items if _shown_pair(f, seen) and f.own.atom in family]
+
+
+def _count(conn, atoms: Sequence[uuid.UUID]) -> int:
+    """How many rows «Версии» has for these lines: every revision the call may read but the technical ones. Bodies
+    are read only where the program wrote a revision, for a few records of an old base."""
+    total, of_program = conn.execute(
+        f"SELECT count(*), count(*) FILTER (WHERE {_of_program_sql()}) {_REVISIONS}{visibility.revision_sql('r')}",
+        (list(atoms),)).fetchone()
+    if not of_program:
+        return total
+    rows = _rows(conn, atoms)
+    keys = store.Keys(conn)
+    keys.prepare([r["payload"] for r in rows])
+    return len(rows) - len(_technical(rows, _parents(rows), keys))
+
+
+def of_record(conn: psycopg.Connection, record_id: uuid.UUID, *, agent: str | None = None) -> tuple[dict | None, int]:
+    """(RecordView.versions, RecordView.version_count) for this call: the pairs of the record are read once. The
+    number is of the rows «Версии» will show, so a version the call may not read is not in it."""
+    items, seen = _pairs(conn, record_id)
+    own_atom, own_rows = _own_and_pairs(conn, record_id, items, seen)
+    atoms = [own_atom or record_id, *(f.cloud.atom for f in own_rows if f.cloud is not None)]
+    found, count = record_versions(conn, record_id, agent=agent, pairs=(items, seen)), _count(conn, atoms)
+    return found and {**found, "count": count}, count
+
+
 def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agent=None, team=False,
           principal=None, revision=None) -> dict:
     """VersionGraph (GET /records/{ref}/versions). The lines: mine first when there is an own version; the main
     version of each cloud crystal (on the server, and for a cloud record without an own version, it is the first
     line); one line per person and device for the proposals and branches on the server. A crystal whose copy is
     gone keeps its line with the date of the last exchange. Every dot is returned (the browser folds long runs);
-    revision names a dot that must be in the answer: a revision id, or a number on the line of the opened record."""
+    revision or at names a dot that must be in the answer (_wanted), and wanted says whether it is there."""
     from .. import records
     _, record_id = records.resolve(conn, ref)
     items, seen = _pairs(conn, record_id)
@@ -988,18 +1163,7 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         raise records.RecordNotFound(f"no record {ref}")
     person = str(agent or "").startswith("person:")
     record_crystal = _atom_crystal(conn, record_id)
-    cloud_record = team or store.is_cloud(conn, record_crystal)
-    if cloud_record:
-        # a cloud record (or the record on the server): its own version, if this computer keeps one
-        own_rows = [f for f in items if _shown_pair(f, seen) and f.cloud is not None and f.cloud.atom == record_id]
-        own_atom = own_rows[0].own.atom if own_rows and not team else None
-        own_rows = [f for f in own_rows if f.own.atom == own_atom] if own_atom else []
-    else:
-        merged = _merged(conn, record_id)
-        items, seen = _with_merged(conn, merged, items, seen)
-        family = {record_id, *merged}
-        own_rows = [f for f in items if _shown_pair(f, seen) and f.own.atom in family]
-        own_atom = record_id
+    own_atom, own_rows = _own_and_pairs(conn, record_id, items, seen, team=team)
     has_own = own_atom is not None
     lines: list[dict] = []
     line_of: dict[uuid.UUID, str] = {}
@@ -1057,7 +1221,6 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
             line["head"] = str(heads[atom])
     if lines[0]["head"] is None:
         lines[0]["head"] = str(heads.get(atoms[0]) or (rows[-1]["id"] if rows else uuid.UUID(int=0)))
-    wire_to_local = {r["wire"]: r["id"] for r in rows}
     bases = {f.base_revision for f in own_rows if f.base_revision}
     answers = [a for f in own_rows for a in f.answers if a.undone_at is None]
     kept = {a.seen_revision for a in answers if a.answer == "keep"}
@@ -1065,9 +1228,17 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
     sent_own = {a.mine_after for a in answers if a.answer == "send"}
     own_keys = store.Keys(conn)
     own_keys.prepare([r["payload"] for r in rows])
+    parents_of = _parents(rows)
+    technical = _technical(rows, parents_of, own_keys)
+    names = codes(r["wire"] for r in rows)
     cloud_keys = {own_keys.key(r["payload"]) for r in rows if r["atom"] != own_atom}
-    proposals = _proposal_items(conn, [r["id"] for r in rows if r["atom"] != own_atom
-                                       and r["review_state"] in ("pending", "declined")])
+    asked = _proposal_items(conn, [r["id"] for r in rows if r["review_state"] != "none"])
+    for r in rows:                         # a version that waits again is its author's, not of who took the answer back
+        if r["id"] in asked and asked[r["id"]]["reopened_from"] and asked[r["id"]]["author"][0]:
+            r["agent"], r["person"] = asked[r["id"]]["author"]
+    events = _events(conn, rows, own_keys, signed, asked, technical)
+    proposals = {r["id"]: asked[r["id"]] for r in rows if r["id"] in asked and r["atom"] != own_atom
+                 and r["review_state"] in ("pending", "declined")}
     send_ok = False
     if has_own and person and not team and own_atom == record_id:
         strip = record_versions(conn, own_atom, agent=agent)
@@ -1076,10 +1247,10 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         strip = record_versions(conn, own_atom, agent=agent)
         send_ok = bool(strip and strip["can"]["send"] and strip["other"]
                        and strip["other"]["ref"] == f"atm:{record_id}")
+    by_id = {r["id"]: r for r in rows}
     live_atoms = {r[0] for r in conn.execute("SELECT id FROM atom WHERE id = ANY(%s::uuid[]) AND status = ANY(%s)",
                                              (atoms, list(store.LIVE)))}
     nodes = []
-    previous: dict[uuid.UUID, uuid.UUID] = {}
     branch_lines: dict[tuple, str] = {}
     for r in rows:
         line = line_of.get(r["atom"], "mine")
@@ -1108,21 +1279,21 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                               "can": ["compare"], "retired": False})
             line = branch_lines[author]
             next(x for x in lines if x["id"] == line)["head"] = str(r["id"])
-        parents = [wire_to_local.get(p, p) for p in (r["parents"] or [])] or \
-            ([previous[r["atom"]]] if r["atom"] in previous else [])
-        if r["review_state"] in ("none", "accepted"):
-            previous[r["atom"]] = r["id"]
         current = heads.get(r["atom"]) == r["id"]
         waiting = found is not None and found["open"] and r["review_state"] == "pending"
+        # «Вернуть» writes an exact copy, and a text in the form before 0029 cannot be written any more: not offered
+        older = not current and r["review_state"] in ("none", "accepted") and r["atom"] in live_atoms \
+            and not r["old_form"]
         if not person:
             can = []
         elif waiting:
-            can = ["withdraw"] if author_mine else ["accept", "branch"] if decides else []
+            can = ["withdraw"] if author_mine else [] if not decides else \
+                _answers(conn, r, found, by_id.get(heads.get(r["atom"])),
+                         take=has_own and not team and r["atom"] not in merged_lines)
         elif team:
             # on the server's own page: proposals are answered above, and a person who decides there (a member or an
             # administrator, not a reader) may return the record to an older accepted revision (svc2-3, decision 16)
-            can = ["restore"] if decides and not current and r["review_state"] in ("none", "accepted") \
-                and r["atom"] in live_atoms else []
+            can = ["restore"] if decides and older else []
         elif is_own:
             # my current dot offers sending whenever the strip's can.send would (also after «Оставить мою»)
             can = (["send"] if send_ok else []) if current else ["take"]
@@ -1131,11 +1302,13 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
         else:
             can = ["take", "merge"] if has_own else ["own"]
             # an older accepted revision of a cloud record is written again through /submit with restore_revision
-            if not current and r["review_state"] in ("none", "accepted") and r["id"] not in lost \
-                    and _may_write(remote) and r["atom"] in live_atoms:
+            if older and r["id"] not in lost and _may_write(remote):
                 can.append("restore")
-        nodes.append({"id": str(r["id"]), "line": line, "n": r["n"], "parents": [str(p) for p in parents],
-                      "at": r["recorded_at"].isoformat(), "who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"]))), "current": current,
+        nodes.append({"id": str(r["id"]), "wire": str(r["wire"]), "code": names[r["wire"]], "line": line, "n": r["n"],
+                      "parents": [str(p) for p in parents_of[r["id"]]], "at": r["recorded_at"].isoformat(),
+                      "who": _who(conn, r["agent"], r["person"], signed.get(str(r["id"]))), "current": current,
+                      **({"technical": True} if r["id"] in technical else {}),
+                      **({"event": events[r["id"]]} if r["id"] in events else {}),
                       **_sign(conn, r["id"], r["recorded_at"]),
                       # a revision of a shared text: «Борис, вместе: Анна» (0065); an old client reads it as Boris's
                       **({"together": shown} if (shown := _together(r.get("together"))) else {}),
@@ -1147,22 +1320,19 @@ def graph(conn: psycopg.Connection, ref, *, at=None, cursor=None, limit=50, agen
                       "kept": r["wire"] in kept, "has_text": True,
                       "proposal": str(found["item"]) if waiting else None, "can": can})
     nodes.sort(key=lambda n: (n["at"], n["id"]), reverse=True)
-    wanted = None
-    if revision is not None:
-        found_id = _wanted(nodes, str(revision), line_of.get(record_id))
-        wanted = {"revision": str(revision), "id": found_id, "found": found_id is not None}
-        if found_id is not None:
-            at = found_id
+    wanted, named = None, at if revision is None else revision
+    at = None
+    if named is not None:
+        at = _wanted(nodes, str(named), line_of.get(record_id))
+        wanted = {"revision": str(named), "id": at, "found": at is not None}
     start = int(cursor) if isinstance(cursor, str) and cursor.isdigit() else 0
     first = start
     if at is not None and first == 0:
-        index = next((i for i, n in enumerate(nodes) if n["id"] == str(at)), None)
-        if index is not None:
-            # from the newest dot through the page that holds the named one: the page does not start in the middle,
-            # where the newer dots, the current ones among them, could never be loaded (r2-web-11)
-            start = (index // limit) * limit
+        # from the newest dot through the page that holds the named one: the page does not start in the middle, where
+        # the newer dots, the current ones among them, could never be loaded (r2-web-11)
+        start = (next(i for i, n in enumerate(nodes) if n["id"] == at) // limit) * limit
     page = nodes[first:start + limit]
-    shown = str(at) if at is not None else lines[0]["head"]
+    shown = at if at is not None else lines[0]["head"]
     server = "old" if any(server_ok(conn, f.pair.crystal) is False for f in own_rows) else "ok"
     # every line but mine: who would read its text after it is taken into my version's crystal, or into the main
     # personal crystal when there is no own version («Вести свою»)
@@ -1191,17 +1361,28 @@ def _may_write(remote: Mapping | None) -> bool:
     return remote is not None and remote.get("role") not in (None, "reader") and remote.get("connection") == "online"
 
 
+_TAIL = re.compile(rf"[0-9a-f]{{{CODE},32}}")
+
+
 def _wanted(nodes: list[dict], revision: str, line: str | None) -> str | None:
-    """The dot a revision parameter names: a revision id among the nodes, or a number on the line of the opened
-    record (a chat link ?revision=n names a revision of that record, never of another version)."""
+    """The dot an address names: a number on the line of the opened record (a chat link ?revision=n names a revision
+    of that record, never of another version), a revision id of this computer, or the shared id, whole or its last
+    signs (CODE of them or more). A tail that fits two changes names none: nothing is guessed. The same change may
+    stand on two lines (a published text); then it is the one of the opened record."""
     if revision.isdigit():
         n = int(revision)
-        return next((x["id"] for x in nodes if x["line"] == line and x["n"] == n), None)
-    try:
-        wanted = str(uuid.UUID(revision))
-    except ValueError:
+        found = next((x["id"] for x in nodes if x["line"] == line and x["n"] == n), None)
+        if found is not None:
+            return found
+    signs = revision.replace("-", "").lower()
+    if not _TAIL.fullmatch(signs):
         return None
-    return wanted if any(x["id"] == wanted for x in nodes) else None
+    if len(signs) == 32 and any(x["id"] == str(uuid.UUID(signs)) for x in nodes):
+        return str(uuid.UUID(signs))
+    fit = [x for x in nodes if x["wire"].replace("-", "").endswith(signs)]
+    if len({x["wire"] for x in fit}) != 1:
+        return None
+    return next((x for x in fit if x["line"] == line), fit[0])["id"]
 
 
 def compare(conn: psycopg.Connection, ref, a, b, *, agent=None, team=False, principal=None) -> dict:

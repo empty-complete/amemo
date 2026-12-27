@@ -3,7 +3,9 @@
 Fields: enabled, paused, state (off | paused | idle | running), checkpoint, last_success, last_run
 ({started_at, finished_at, result, label, reasons, reason_labels} or null), publication ({enabled, reason, label}),
 executors ({linker, reviewer}: {client, model, source, available, reason}), pending ({pending_reason: count}),
-schedule ({installed, name, platform}), runs (last ten, newest first, no secrets), independent_review.
+schedule ({installed, name, platform}), runs (last ten, newest first, no secrets), independent_review,
+when (runs.WHEN), week_share (percent of the weekly limit or null: no ceiling), offers, held ({reason, until} while the
+work of the background waits for the reset of the week, or null).
 synthetic(kind) returns the same shape without a database, for UI tests.
 """
 from __future__ import annotations
@@ -11,6 +13,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timezone
 
+from ..catalyst import ceiling
 from . import runner, runs, schedule, verify
 
 RUN_LABELS = {
@@ -49,7 +52,8 @@ def _pending(conn) -> dict:
         return {}
     from .. import link_review
     rows = conn.execute("SELECT coalesce(pending_reason, 'none'), count(*) FROM link_proposal p "
-                        f"WHERE state='pending' AND {link_review.visible_proposal()} GROUP BY 1").fetchall()
+                        f"WHERE state='pending' AND {link_review.in_use_sql('p')} "
+                        f"AND {link_review.visible_proposal()} GROUP BY 1").fetchall()
     return {reason: n for reason, n in rows}
 
 
@@ -80,6 +84,14 @@ def _state(st: dict) -> str:
     return "idle" if st["enabled"] else "off"
 
 
+def _held(conn, st: dict, linker) -> dict | None:
+    """Why the passes nobody asks for wait now, and until when."""
+    if not st["enabled"] or st["run_when"] == "button" or linker.problem is not None:
+        return None
+    held = ceiling.held(conn, linker.client, linker.model)
+    return held and {**held, "until": _iso(held["until"])}
+
+
 def status(conn, env, *, executors=None, windows: bool | None = None, config: str | None = None,
            present=None) -> dict:
     windows = os.name == "nt" if windows is None else windows
@@ -94,6 +106,8 @@ def status(conn, env, *, executors=None, windows: bool | None = None, config: st
         "auto_merge": st.get("auto_merge", False),
         "catalyst_verifies": st.get("catalyst_verifies", False),
         "verification": verify.progress(conn),
+        "when": st["run_when"], "week_share": st["week_share"], "offers": st["offers"],
+        "held": _held(conn, st, roles["linker"]),
         "independent_review": st["independent_review"], "state": _state(st),
         "checkpoint": _iso(st["checkpoint"]), "last_success": _iso(st["last_success"]),
         "last_run": _last_run(st),
@@ -128,6 +142,7 @@ def synthetic(kind: str) -> dict:
                               "available": True, "reason": None}}
     pub = {"enabled": True, "reason": None}
     out = {"allow_clarity": False, "keeper_writes": True, "auto_merge": False, "catalyst_verifies": False,
+           "when": "day", "week_share": 10, "offers": True, "held": None,
            "verification": {"enabled": False, "budget": 100, "open_semantic": 586 if kind != "off" else 0,
                             "open_other": 310 if kind != "off" else 0, "last_handled": 0, "last_runs": 0}, "independent_review": kind == "waiting", "enabled": kind != "off",
            "paused": kind == "paused", "state": kind if kind in ("off", "running", "paused") else "idle",

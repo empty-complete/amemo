@@ -21,7 +21,7 @@ from typing import Any
 
 import psycopg
 
-from .. import canon, merges, records
+from .. import canon, legacy_entities, merges, records
 from ..check import Proposal
 from ..check import level1
 from ..check.report import Report
@@ -135,8 +135,9 @@ def _dot(conn, revision: uuid.UUID) -> dict:
                        {"r": revision}).fetchone()
     if row is None:
         raise VersionError(f"no revision {revision}", code="not_found", status=404)
-    return {"id": row[0], "atom": row[1], "wire": row[2], "payload": row[3], "review_state": row[4],
-            "status": row[5], "crystal": row[6]}
+    # a text written before 0029 goes on in the form of today: in its own form it has no kind, and no check passes it
+    return {"id": row[0], "atom": row[1], "wire": row[2], "payload": legacy_entities.as_atom_payload(row[3]),
+            "review_state": row[4], "status": row[5], "crystal": row[6]}
 
 
 def _check_head(t: Target, head) -> None:
@@ -1181,6 +1182,7 @@ def _sent(conn, out: Outgoing, proposal: uuid.UUID, *, agent: str) -> uuid.UUID:
 # --- answers to a proposal waiting on the server (a review item «divergence» with details.proposal) ---
 
 PROPOSAL_ANSWERS = {"accept": "confirmed", "take": "confirmed", "branch": "refuted"}
+OTHER_ANSWERS = ("withdraw", "reopen")
 
 
 def _remote_of_item(conn, item_id: uuid.UUID):
@@ -1205,6 +1207,14 @@ def _review_error(message: str, code: str | None, extra: Mapping | None = None, 
     original = extra.pop("review", None) or code
     mapped, mapped_status = REVIEW_CODES.get(original, (code or "refused", status or 409))
     return VersionError(message, code=mapped, status=mapped_status, **extra)
+
+
+def _refused_here(e) -> VersionError:
+    """A review.ReviewError as the versions screens name it; of a closed item — who decided and when."""
+    extra = dict(e.extra)
+    if e.code == "closed":
+        extra |= {"by": e.by, "at": e.at.isoformat() if hasattr(e.at, "isoformat") else e.at}
+    return _review_error(str(e), e.code, extra)
 
 
 def _proposal_item(conn, ref, item_id) -> dict:
@@ -1258,7 +1268,7 @@ def proposal_preview(conn: psycopg.Connection, ref, item, body=None, *, agent: s
     current = conn.execute("SELECT c.id, c.payload, a.status, a.crystal FROM atom_current c JOIN atom a "
                            "ON a.id = c.atom_id WHERE c.atom_id = %s", (record_id,)).fetchone()
     own = verbatim.overlay(conn, "atom", current[0], current[1])
-    base = review._base_body(conn, "atom", record_id, details)
+    base, exact = review.merge_sides(conn, "atom", record_id, details, own, exact)
     base_point = _divergence_base(conn, record_id, details)
     renamed = store.renames_after(conn, record_id, details.get("base_revision_id"))
     try:
@@ -1296,21 +1306,27 @@ def _divergence_base(conn, record_id: uuid.UUID, details: Mapping) -> uuid.UUID 
 
 def proposal_answer(conn: psycopg.Connection, ref, item, body, *, agent: str, principal=None,
                     objects=None) -> dict:
-    """accept — merge it with the main version of now (choices for every place); take — «Взять целиком»;
-    branch — «Оставить веткой» (declined, the text stays); withdraw — the author or an administrator takes it
-    back. On a member's amemo the server answers; the copy catches up at once."""
+    """accept — with the digest of a preview, that merge with the main version of now (choices for every place);
+    without one, only while nobody wrote another text there since the proposal began (_accept_alone); take — «Взять
+    целиком»; branch — «Оставить веткой» (declined, the text stays); reopen — a branch answer taken back; withdraw —
+    the author or an administrator takes the proposal back. On a member's amemo the server answers; the copy catches
+    up at once. changeset_id — of accept and take: api.revert_changeset takes them back."""
     from .. import api, review, sync
     _person(agent)
     body = body or {}
     answer = body.get("answer")
-    if answer not in (*PROPOSAL_ANSWERS, "withdraw"):
-        raise VersionError("answer: accept, take, branch or withdraw", code="bad_request", status=400)
+    if answer not in (*PROPOSAL_ANSWERS, *OTHER_ANSWERS):
+        raise VersionError("answer: accept, take, branch, withdraw or reopen", code="bad_request", status=400)
     it = _proposal_item(conn, ref, item)
+    if answer == "reopen":
+        return _answered(conn, it, _reopen(conn, it, agent=agent, objects=objects))
     heads = body.get("heads") or {}
     # what was shown: the two texts and, with choices, the digest of the places (review.resolve checks them; on a
     # member's amemo api.review_resolve forwards to the server, which must have the feature merge or withdraw)
     shown = {k: v for k, v in (("main", heads.get("mine")), ("proposal", heads.get("other")),
                                 ("digest", body.get("digest"))) if v is not None} or None
+    if answer == "accept" and body.get("digest") is None:
+        shown = {**_accept_alone(conn, it), **(shown or {})} or None
     try:
         if answer == "withdraw":
             person = getattr(principal, "person", None)
@@ -1328,18 +1344,67 @@ def proposal_answer(conn: psycopg.Connection, ref, item, body, *, agent: str, pr
                                choices=choices if answer == "accept" else None, whole=answer == "take",
                                shown=shown if answer != "branch" else None, store=objects)
     except review.ReviewError as e:
-        extra = dict(getattr(e, "extra", {}) or {})
-        if e.code == "closed":
-            extra.update({"by": getattr(e, "by", None), "at": getattr(e, "at", None)})
-            extra["at"] = extra["at"].isoformat() if hasattr(extra["at"], "isoformat") else extra["at"]
-        raise _review_error(str(e), e.code, extra) from None
+        raise _refused_here(e) from None
     except sync.SyncError as e:
         raise _review_error(str(e), e.code, getattr(e, "extra", None), e.status) from None
-    now = conn.execute("SELECT c.id, c.n, c.changeset_id, a.status FROM atom_current c JOIN atom a "
-                       "ON a.id = c.atom_id WHERE c.atom_id = %s", (it["record_id"],)).fetchone()
+    return _answered(conn, it, it["id"], taken=answer in ("accept", "take"))
+
+
+def _answered(conn, it: Mapping, item, *, taken: bool = False) -> dict:
+    """VersionActionResult of an answer to a proposal. taken — it was accepted: the changeset of its merge is named
+    only when that merge is the current text (somebody may have written after it), so an undo never takes back
+    another's edit."""
+    from .. import review
+    now = conn.execute("SELECT c.id, c.n, c.changeset_id, a.status, r.parents FROM atom_current c "
+                       "JOIN atom_revision r ON r.id = c.id JOIN atom a ON a.id = c.atom_id WHERE c.atom_id = %s",
+                       (it["record_id"],)).fetchone()
+    merged = taken and now is not None and len(now[4] or []) == 2 and \
+        str(now[4][1]) == review._wire(conn, "atom", it["revision_id"])
     return {"ref": f"atm:{it['record_id']}", "revision": now[1] if now else None,
-            "revision_id": str(now[0]) if now else None, "changeset_id": None, "answer": None,
-            "status": now[3] if now else None, "proposal": str(it["id"])}
+            "revision_id": str(now[0]) if now else None, "changeset_id": str(now[2]) if merged else None,
+            "answer": None, "status": now[3] if now else None, "proposal": str(item)}
+
+
+def _accept_alone(conn, it: Mapping) -> dict:
+    """«Принять» without a preview: {main, proposal}, the shared ids of the two texts it joins, for a proposal that
+    still waits. It is allowed only while the crystal has no text the proposal does not come from (the rule of
+    VersionNode.can); the ids go with the answer, so a text written in the meantime stops it on the server too."""
+    from .. import review
+    from . import view
+    if it["state"] not in review.OPEN:
+        return {}                                   # the review says who decided and when
+    record_id = it["record_id"]
+    lost, main = view.server_head(conn, record_id)
+    if not lost:
+        main = conn.execute("SELECT coalesce(r.origin, r.id), r.payload FROM atom_current c JOIN atom_revision r "
+                            "ON r.id = c.id WHERE c.atom_id = %s", (record_id,)).fetchone()
+    if main is None:
+        return {}
+    proposal = conn.execute("SELECT payload FROM atom_revision WHERE id = %s", (it["revision_id"],)).fetchone()[0]
+    if not review.nothing_since(conn, record_id, it["details"] or {}, main[1], proposal):
+        raise VersionError("another text was written in this crystal after the proposal began: merge the two — "
+                           "nothing is written", code="version_moved")
+    return {"main": str(main[0]), "proposal": review._wire(conn, "atom", it["revision_id"])}
+
+
+def _reopen(conn, it: Mapping, *, agent: str, objects=None) -> uuid.UUID:
+    """The review item that waits after «Не принимать» was taken back (review.take_back): a new one, so the answer
+    and its undo can follow each other any number of times. The server does it for a connected crystal."""
+    from .. import review, sync, sync_docs
+    from ..sync_ids import Ids
+    remote = _remote_of_item(conn, it["id"])
+    try:
+        if remote is None:
+            return review.take_back(conn, it["id"], agent=agent)
+        sync_docs.require_feature(sync.features(conn, remote, agent=agent), "reopen")
+    except review.ReviewError as e:
+        raise _refused_here(e) from None
+    except (sync.SyncError, sync_docs.ServerTooOld) as e:
+        raise VersionError(str(e), code=e.code or "refused", status=getattr(e, "status", None) or 409) from None
+    path = f"/api/v1/records/atm:{it['record_id']}/versions/proposals/{it['id']}"
+    done = _forward(conn, remote, path, {"answer": "reopen"}, agent=agent, objects=objects)
+    # the item came with the exchange after the answer: its id here
+    return Ids(conn, remote.id, remote.crystal).review(done["proposal"]) or uuid.UUID(done["proposal"])
 
 
 # --- undo ---

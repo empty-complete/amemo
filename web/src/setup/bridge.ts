@@ -58,17 +58,37 @@ export interface FolderCheck {
   notEmpty: boolean;
   /** запасной путь для PostgreSQL, когда ansiSafe = false */
   fallback: string | null;
+  /** папка данных amemo, которая уже стоит здесь, когда эта — другая: второй установки у человека нет */
+  installed: string | null;
 }
+
+/** Копия, с которой начнётся кристалл: последняя целая в выбранной папке. */
+export interface FoundBackup {
+  /** когда она сделана, ISO */
+  at: string;
+  /** сколько места займёт восстановленное, байт */
+  size: number;
+}
+
+/** Почему копию не берут: none — в папке нет бэкапа, several — в ней папки нескольких компьютеров, check — копия
+ * не целая, newer — её сделала более новая amemo, away — папки нет, full_here — нет места, taken — в папке
+ * данных уже есть кристалл: записи, папки или Pass Card. Те же слова — в desktop/src-tauri/src/backup.rs и
+ * amemo/cli/first_restore.py. */
+export const REFUSALS = ["none", "several", "check", "newer", "away", "full_here", "taken"] as const;
+export type Refusal = (typeof REFUSALS)[number];
 
 export interface Choices {
   lang: Lang;
   dataDir: string;
   docsDir: string | null;
+  /** папка бэкапа, с последней копии которой начинается кристалл; null — новый кристалл */
+  restore: string | null;
   agents: AgentId[];
 }
 
-/** Шаги экрана установки, по порядку. Шага ocr здесь нет: распознавание сканов включают в настройках. */
-export const STAGES = ["download", "database", "store", "search", "agents"] as const;
+/** Шаги экрана установки, по порядку. restore — только когда выбран бэкап. Шага ocr здесь нет: распознавание
+ * сканов включают в настройках. */
+export const STAGES = ["download", "database", "restore", "store", "search", "agents"] as const;
 export type Stage = (typeof STAGES)[number];
 
 export type StageState = "waiting" | "running" | "done" | "skipped" | "failed";
@@ -133,9 +153,12 @@ export interface Bridge {
   readonly inApp: boolean;
   defaults(): Promise<Defaults>;
   checkFolder(path: string): Promise<FolderCheck>;
+  /** есть ли в папке бэкап; отказ промиса — слово из REFUSALS. Папка только читается */
+  checkBackup(path: string): Promise<FoundBackup>;
   /** системный выбор папки; null — человек передумал */
   pickFolder(initial: string | null): Promise<string | null>;
-  /** установка по выбору; onProgress — каждое изменение шага; ошибка шага — отказ промиса */
+  /** установка по выбору; onProgress — каждое изменение шага; ошибка шага — отказ промиса (копию не взяли — слово
+   * из REFUSALS, ничего не изменилось) */
   install(choices: Choices, onProgress: (p: Progress) => void): Promise<void>;
   installOrca(approval: string | null): Promise<OrcaInstall>;
   /** автозапуск и переход в окно amemo */
@@ -163,14 +186,15 @@ function tauri(): TauriGlobal | undefined {
 }
 
 /** Команды приложения (desktop/src-tauri/src/setup.rs и main.rs): setup_defaults, setup_check_folder,
- * setup_pick_folder, setup_install (события setup://progress), setup_orca, setup_finish, app_start, app_resume,
- * app_status, app_update, drafts_list, drafts_save. */
+ * setup_check_backup (backup.rs), setup_pick_folder, setup_install (события setup://progress), setup_orca,
+ * setup_finish, app_start, app_resume, app_status, app_update, drafts_list, drafts_save. */
 function tauriBridge(t: TauriGlobal): Bridge {
   const win = t.window.getCurrentWindow();
   return {
     inApp: true,
     defaults: () => t.core.invoke<Defaults>("setup_defaults"),
     checkFolder: (path) => t.core.invoke<FolderCheck>("setup_check_folder", { path }),
+    checkBackup: (path) => t.core.invoke<FoundBackup>("setup_check_backup", { path }),
     pickFolder: (initial) => t.core.invoke<string | null>("setup_pick_folder", { initial }),
     async install(choices, onProgress) {
       const stop = await t.event.listen<Progress>("setup://progress", (e) => onProgress(e.payload));

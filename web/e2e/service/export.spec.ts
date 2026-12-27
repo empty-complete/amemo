@@ -1,13 +1,13 @@
 // lit-26: «Экспорт» of chosen rows of «Документы» against the real service (literature 8.1). The window opens on
-// «LaTeX · .bib»; «Сохранить» gives the file; «С путями» puts the path in; a file remembered in a folder is written
-// only by «Обновить», and one edited elsewhere asks «Заменить» or «Сохранить рядом».
+// «LaTeX · .bib»; «Сохранить файл» gives the file; «Указать, где лежат файлы» puts the path in; a file remembered in
+// a folder is written only by «Обновить», and one edited elsewhere asks «Заменить» or «Сохранить рядом».
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { tick } from "../check";
+import { chooseValue, selectButton } from "../select";
 import { addByPath, chooseRow, filesFolder } from "./documents";
 
 const PDF =
@@ -26,31 +26,31 @@ test("«Экспорт»: a file at once, with paths, and a remembered file that
   await chooseRow(page, `export-${tag}`);
   await page.locator(".docs-select").getByRole("button", { name: "Экспорт" }).click();
   const dialog = page.getByRole("dialog", { name: "Экспорт" });
-  await expect(dialog.getByRole("radio", { name: "LaTeX · .bib" })).toBeChecked();
+  const format = selectButton(dialog, "Формат");
+  await expect(format).toContainText("LaTeX · .bib");
   const audit = await new AxeBuilder({ page }).include('[role="dialog"]').analyze();
   expect(audit.violations.map((v) => v.id)).toEqual([]);
 
-  // «Сохранить»: no path without «С путями»
+  // no path until the person switches it on
   let saved = page.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await dialog.getByRole("button", { name: "Сохранить файл" }).click();
   let got = await saved;
   expect(got.suggestedFilename()).toBe("references.bib");
   expect(readFileSync((await got.path()) as string, "utf8")).not.toContain(file);
-  await dialog
-    .getByRole("radio", { name: "EndNote, Mendeley · .ris" })
-    .locator("xpath=ancestor::label[1]")
-    .click();
-  await expect(dialog.getByRole("radio", { name: "EndNote, Mendeley · .ris" })).toBeChecked();
-  await tick(dialog.getByRole("checkbox", { name: "С путями" }));
+  await chooseValue(page, format, "ris");
+  await expect(format).toContainText("EndNote, Mendeley · .ris");
+  const paths = dialog.getByRole("switch", { name: "Указать, где лежат файлы" });
+  await paths.check();
   saved = page.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Сохранить", exact: true }).click();
+  await dialog.getByRole("button", { name: "Сохранить файл" }).click();
   got = await saved;
   expect(got.suggestedFilename()).toBe("references.ris");
   expect(readFileSync((await got.path()) as string, "utf8")).toContain(`L1  - ${file}`);
-  await tick(dialog.getByRole("checkbox", { name: "С путями" }), false);
+  await paths.uncheck();
 
   // a remembered file in a folder: amemo names it; «Обновить» writes it, a hand edit is kept
   const folder = mkdtempSync(join(tmpdir(), "amemo-export-to-"));
+  await dialog.getByRole("button", { name: "Обновлять файл в папке…" }).click();
   await dialog.getByLabel("Путь").fill(folder);
   await dialog.getByRole("button", { name: "В папку" }).click();
   const remembered = join(folder, "references.ris");

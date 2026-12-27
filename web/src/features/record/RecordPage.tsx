@@ -991,7 +991,6 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         </span>
         <VersionBar
           view={view}
-          label={pickText(p.label, lang) || view.ref}
           team={team}
           onEdit={() => void openEditor()}
           onVersions={openVersions}
@@ -1191,7 +1190,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                 ) : (
                   !summary && !wholeText(p, lang) && <p className="muted">{t("record.no_body")}</p>
                 )}
-                <PropertyView recordRef={view.ref} />
+                <PropertyView recordRef={view.ref} crystal={view.crystal?.id} />
                 {/* a document with a text of its own: the note, and its bibliography under the text */}
                 {kind === "document" && ownService(session.data) && (
                   <Suspense fallback={null}>
@@ -1275,7 +1274,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
         </Suspense>
         {toCrystal && (
           <MoveCrystalDialog
-            records={[{ ref: view.ref, label: pickText(p.label, lang) || view.ref, crystal: view.crystal }]}
+            records={[view]}
             count={1}
             refs={[view.ref]}
             onClose={() => setToCrystal(false)}

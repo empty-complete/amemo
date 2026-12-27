@@ -15,9 +15,6 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.teamdlg__inset {
-  padding: 0 var(--s-xs) var(--s-2xs) calc(var(--s-xs) + 2px);
-}
 .teamdlg__record {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -41,25 +38,28 @@
   width: 100%;
   font-size: var(--t-label);
 }
-.teamdlg__seen {
+/* what a link leads to: the name, and under it the server, the role and the line of this person there */
+.teamdlg__found {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--s-2xs) var(--s-md);
-  margin: 0;
-  padding: var(--s-xs) var(--s-sm);
-  border-radius: var(--radius);
-  background: var(--surface-secondary);
-  font-size: var(--t-label);
+  gap: var(--s-3xs);
+  color: var(--ink-2);
+  font-size: var(--t-meta);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.teamdlg__found > strong {
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 600;
   line-height: 20px;
 }
-.teamdlg__seen dt {
-  color: var(--muted);
+/* rows of a window: its own gap stands over them */
+.modal__in .setgroup {
+  margin-top: 0;
 }
-.teamdlg__seen dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--foreground);
+.teamdlg__page {
+  display: grid;
+  gap: var(--s-sm);
 }
 .teamdlg__progress {
   display: flex;
@@ -67,32 +67,14 @@
   gap: var(--s-xs);
   color: var(--foreground) !important;
 }
-.teamdlg__unsent {
-  display: grid;
-  gap: var(--s-2xs);
-}
-.teamdlg__unsent ul {
-  display: grid;
-  gap: 2px;
-  max-height: min(180px, 30dvh);
-  margin: 0;
-  padding: var(--s-xs) var(--s-sm);
-  overflow-y: auto;
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-  list-style: none;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  line-height: 20px;
-}
-.teamdlg__unsent li {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .teamdlg__confirm {
   display: grid;
-  gap: var(--s-xs);
+  gap: var(--s-sm);
+}
+/* why the button beside it does not work */
+.teamdlg__why {
+  flex: 1 1 12rem;
+  min-width: 0;
 }
 
 /* publish: the chain with a check per record when chosen by hand */
@@ -128,87 +110,6 @@
   cursor: default;
   opacity: 0.6;
 }
-.teampub__person {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-/* divergence: two texts side by side; one column on a phone */
-.diverge {
-  display: grid;
-  gap: var(--s-sm);
-  min-width: 0;
-}
-.diverge__intro,
-.diverge__labels {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--t-label);
-  line-height: 20px;
-}
-.diverge__sides {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s-sm);
-}
-@media (max-width: 40rem) {
-  .diverge__sides {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.diverge__side {
-  display: grid;
-  align-content: start;
-  gap: var(--s-2xs);
-  min-width: 0;
-  padding: var(--s-sm);
-  border: 1px solid var(--separator);
-  border-radius: var(--radius);
-}
-.diverge__head {
-  margin: 0;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  font-weight: 600;
-}
-.diverge__by {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--t-meta);
-}
-.diverge__text {
-  max-height: min(360px, 45dvh);
-  overflow-y: auto;
-  color: var(--foreground);
-  font-size: var(--t-label);
-  line-height: 22px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.diverge__mark[data-op="del"] {
-  border-radius: 3px;
-  background: color-mix(in oklab, var(--danger) 18%, transparent);
-  color: inherit;
-}
-.diverge__mark[data-op="add"] {
-  border-radius: 3px;
-  background: color-mix(in oklab, var(--success) 20%, transparent);
-  color: inherit;
-}
-.diverge__merged {
-  width: 100%;
-  min-height: 160px;
-  padding: var(--s-xs);
-  font: inherit;
-  font-size: var(--t-label);
-  line-height: 22px;
-}
-.diverge__acts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
-
 /* «Команда»: compact rows like Orca settings; devices indented under their member */
 .teamsec {
   display: grid;
@@ -395,10 +296,6 @@
   .teamrow__meta {
     white-space: normal;
   }
-  /* the role stands under the crystal: a narrow second column broke the word */
-  .teamdlg__seen {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* the «i» beside a refusal: the longer reason in its title («Сервер уже знает ваш id.») */
@@ -423,10 +320,8 @@
 .teamout {
   display: grid;
   gap: var(--s-sm);
-  max-height: 40vh;
   margin: 0;
   padding: 0;
-  overflow: auto;
   list-style: none;
 }
 .teamout__item {
@@ -437,6 +332,7 @@
   background: var(--surface-secondary);
 }
 .teamout__name {
+  font-size: var(--t-label);
   font-weight: 600;
   overflow-wrap: anywhere;
 }

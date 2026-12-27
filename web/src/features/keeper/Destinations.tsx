@@ -1,13 +1,16 @@
+import { Button } from "@heroui/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { api, data } from "../../api/client";
 import { errorText } from "../../api/errors";
 import { q } from "../../api/queries";
 import { Select } from "../../ui/Select";
+import { CATALYST, useRights } from "../rights/rights";
 import { Row } from "../settings/Row";
+import "../rights/i18n/load";
 
 /** Куда идут новые записи владельца, записи подключённых агентов и память Каталиста (план 01). */
-export function Destinations({ scope }: { scope: unknown[] }) {
+export function Destinations({ scope, go }: { scope: unknown[]; go?: (page: string) => void }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const key = ["catalyst-destinations", ...scope];
@@ -24,6 +27,9 @@ export function Destinations({ scope }: { scope: unknown[] }) {
       void client.invalidateQueries({ queryKey: ["crystals"] });
     },
   });
+  // the crystal of his memory may be closed to him as any other: nothing is remembered then
+  const { rights } = useRights(CATALYST);
+  const shut = rights?.crystals.some((c) => c.memory && c.effective !== "service") ?? false;
   const local = (crystals.data?.crystals ?? []).filter((c) => !c.remote);
   // a crystal serves one destination; Catalyst's memory stays in its own crystal (shown, not chosen)
   type Crystal = (typeof local)[number];
@@ -41,9 +47,16 @@ export function Destinations({ scope }: { scope: unknown[] }) {
           key={d.purpose}
           label={t(`keeper.destination_${d.purpose}`)}
           info={t(`keeper.destination_${d.purpose}_hint`)}
+          hint={d.purpose === "catalyst" && shut ? t("rights.nowhere") : undefined}
         >
           {d.purpose === "catalyst" ? (
-            <span>{d.name ?? d.crystal}</span>
+            shut && go ? (
+              <Button variant="outline" size="sm" onPress={() => go("crystals")}>
+                {t("rights.choose")}
+              </Button>
+            ) : (
+              <span>{d.name ?? d.crystal}</span>
+            )
           ) : (
             <Select
               label={t(`keeper.destination_${d.purpose}`)}

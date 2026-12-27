@@ -19,6 +19,7 @@ export const R = {
   shared: rev(1),
   mine2: rev(2),
   mine3: rev(3),
+  service: rev(5),
   lab2: rev(12),
   lab3: rev(13),
   branch: rev(21),
@@ -47,6 +48,15 @@ const PETR: S["VersionPerson"] = {
   effort: null,
 };
 
+/** The program itself: nobody known wrote this revision. */
+const PROGRAM: S["VersionPerson"] = {
+  name: null,
+  others: true,
+  agent: null,
+  observed_model: null,
+  effort: null,
+};
+
 /** What the mock answers; tests change it, resetVersions() puts it back. */
 export const versionsMock = {
   /** null (the default in tests): the record has no other version (RecordView.versions absent); the browser
@@ -61,6 +71,14 @@ export const versionsMock = {
   fail: null as string | null,
   /** one revision only: «Других версий нет» */
   single: false,
+  /** an update of amemo wrote my newest text anew in a new form: the true head, no version for a reader */
+  technical: false,
+  /** somebody wrote in the crystal after the suggestion began: it is merged, not accepted at once */
+  since: false,
+  /** the suggestion was not accepted («Оставить веткой»); the answer reopen makes it wait again */
+  declined: false,
+  /** the review item of the suggestion: a new one each time it waits again */
+  item: ITEM,
   /** the cloud record (CLOUD_REF) has no own version yet: «Вести свою версию» */
   ownMissing: false,
   places: 2,
@@ -143,7 +161,7 @@ export function recordVersions(ref: string): S["RecordVersions"] | undefined {
       connection: m.connection,
       head: R.lab3,
       mine: ref === CLOUD_REF,
-      proposal: m.state.startsWith("suggested") ? ITEM : null,
+      proposal: m.state.startsWith("suggested") ? m.item : null,
       suggested: m.state.startsWith("suggested") ? R.proposal : null,
       ...(m.state === "retired" && ref === VERSIONED ? m.retired : {}),
     },
@@ -191,6 +209,8 @@ export function inVersionsRow(ref: string, row: string | null): boolean {
 function node(id: string, line: string, n: number, over: Partial<S["VersionNode"]> = {}): S["VersionNode"] {
   return {
     id,
+    wire: id,
+    code: id.slice(-7),
     line,
     n,
     parents: [],
@@ -213,7 +233,8 @@ function sendable(): boolean {
   return recordVersions(VERSIONED)?.can.send ?? false;
 }
 
-/** ?revision=: a dot id, or a number on the line of the opened record; the answer says whether it is there. */
+/** ?revision= or ?at=: a dot id, its last 7 signs or more, or a number on the line of the opened record; the
+ * answer says whether it is there. */
 function wanted(
   nodes: S["VersionNode"][],
   ref: string,
@@ -221,9 +242,13 @@ function wanted(
 ): S["VersionGraph"]["wanted"] {
   if (revision === null) return null;
   const line = ref === CLOUD_REF ? "lab" : "mine";
-  const found = /^\d+$/.test(revision)
+  const numbered = /^\d+$/.test(revision)
     ? nodes.find((n) => n.line === line && n.n === Number(revision))
-    : nodes.find((n) => n.id === revision);
+    : undefined;
+  const signs = revision.replaceAll("-", "");
+  const tail = /^[0-9a-f]{7,32}$/.test(signs);
+  const fit = nodes.filter((n) => tail && n.id.replaceAll("-", "").endsWith(signs));
+  const found = numbered ?? (fit.length === 1 ? fit[0] : undefined);
   return { revision, id: found?.id ?? null, found: found !== undefined };
 }
 
@@ -246,15 +271,16 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
     retired: false,
   };
   if (m.single || m.state === null) {
-    const nodes = [node(R.shared, "mine", 1, { current: true })];
+    const nodes = [node(R.shared, "mine", 1, { current: true, event: { kind: "created" } })];
+    const named = wanted(nodes, ref, revision);
     return {
-      shown: R.mine3,
+      shown: named?.id ?? R.shared,
       versions: [{ ...own, head: R.shared }],
       nodes,
       next: null,
       shortened: false,
       server: m.server,
-      wanted: wanted(nodes, ref, revision),
+      wanted: named,
     };
   }
   const cloud: S["VersionLine"] = {
@@ -307,8 +333,30 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       only_yours: true,
       can: ["take"],
     }),
-    node(R.shared, "mine", 1, { shared: true, at: "2026-12-10T09:00:00Z", can: ["take"] }),
+    node(R.shared, "mine", 1, {
+      shared: true,
+      at: "2026-12-10T09:00:00Z",
+      can: ["take"],
+      event: { kind: "created" },
+    }),
   ];
+  const newest = nodes[0];
+  if (m.technical && newest) {
+    own.head = R.service;
+    nodes.splice(
+      0,
+      1,
+      node(R.service, "mine", 4, {
+        current: true,
+        technical: true,
+        parents: [R.mine3],
+        who: PROGRAM,
+        at: "2026-12-23T08:30:00Z",
+        can: newest.can,
+      }),
+      { ...newest, current: false, can: ["take"] },
+    );
+  }
   if (m.state === "suggested_other" || m.state === "suggested_mine") {
     versions.push({
       id: "branch",
@@ -328,6 +376,10 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
       exposes: m.lineExposes,
     });
     const mineProposal = m.state === "suggested_mine";
+    // the rule of the service: accepted without a look only while nobody wrote there after it began
+    const answers: S["VersionNode"]["can"] =
+      m.role === "reader" ? [] : mineProposal ? ["withdraw"] : [m.since ? "merge" : "accept", "branch"];
+    if (answers.length > 1 && ref !== CLOUD_REF) answers.push("take");
     nodes.splice(
       2,
       0,
@@ -335,20 +387,27 @@ function graph(ref: string, revision: string | null = null): S["VersionGraph"] {
         parents: [R.lab2],
         who: mineProposal ? ME_PERSON : PETR,
         sent: mineProposal,
-        proposal: ITEM,
-        can: m.role === "reader" ? [] : mineProposal ? ["withdraw"] : ["accept", "branch"],
+        ...(m.declined
+          ? { event: { kind: "declined" as const }, can: take }
+          : { proposal: m.item, can: answers }),
       }),
     );
   }
+  const named = wanted(nodes, ref, revision);
   return {
-    shown: R.mine3,
+    shown: named?.id ?? own.head,
     versions,
     nodes,
     next: null,
     shortened: false,
     server: m.server,
-    wanted: wanted(nodes, ref, revision),
+    wanted: named,
   };
+}
+
+/** RecordView.version_count: the rows of «Версии» without the technical ones; revision — a record alone. */
+export function versionCount(ref: string, revision: number): number {
+  return recordVersions(ref) ? graph(ref).nodes.filter((n) => !n.technical).length : revision;
 }
 
 const point = (id: string): S["VersionPoint"] => {
@@ -440,6 +499,9 @@ const done = (ref: string, over: Partial<S["VersionActionResult"]> = {}): S["Ver
   ...over,
 });
 
+/** The id of the item under which a suggestion waits again. */
+const nextItem = (id: string) => `${id.slice(0, -2)}${String(Number(id.slice(-2)) + 1).padStart(2, "0")}`;
+
 /** Common refusals of an action: a stored failure, a reader, no connection, an old server. */
 function refused(kind: "local" | "server" | "send"): Response | undefined {
   const m = versionsMock;
@@ -489,9 +551,10 @@ const runOf = (
 
 const BASE = "/api/v1/records/:ref/versions";
 export const handlersVersions = [
-  http.get(BASE, ({ params, request }) =>
-    HttpResponse.json(graph(String(params.ref), new URL(request.url).searchParams.get("revision"))),
-  ),
+  http.get(BASE, ({ params, request }) => {
+    const asked = new URL(request.url).searchParams;
+    return HttpResponse.json(graph(String(params.ref), asked.get("revision") ?? asked.get("at")));
+  }),
   http.get(`${BASE}/compare`, ({ request }) => {
     const url = new URL(request.url);
     const from = url.searchParams.get("from") ?? R.mine3;
@@ -626,17 +689,28 @@ export const handlersVersions = [
     const body = await record("proposals", request);
     const fail = refused("server");
     if (fail) return fail;
+    const m = versionsMock;
     if (body?.answer === "accept") {
       const choices = chosenOf(body);
-      if (body.digest !== resultDigest(choices)) return problem(409, "version_moved");
-      if (
-        (versionsMock.state === "apart_same" || versionsMock.state === "unknown") &&
-        choices < versionsMock.places
-      )
+      // without the digest of a preview: only while nobody wrote there after the suggestion began
+      if (body.digest === undefined ? m.since : body.digest !== resultDigest(choices))
+        return problem(409, "version_moved");
+      if ((m.state === "apart_same" || m.state === "unknown") && choices < m.places)
         return problem(400, "choice_missing");
     }
+    if (body?.answer === "branch") m.declined = true;
+    if (body?.answer === "reopen" && m.declined) {
+      m.declined = false;
+      m.item = nextItem(m.item);
+    }
+    // the merge of an accepted suggestion is a changeset that can be reverted
+    const taken = body?.answer === "accept" || body?.answer === "take";
     return HttpResponse.json(
-      done(String(params.ref), { proposal: String(params.id), changeset_id: null, answer: null }),
+      done(String(params.ref), {
+        proposal: body?.answer === "reopen" ? m.item : String(params.id),
+        ...(taken ? {} : { changeset_id: null }),
+        answer: null,
+      }),
     );
   }),
   http.post("/api/v1/versions/undo", async ({ request }) => {

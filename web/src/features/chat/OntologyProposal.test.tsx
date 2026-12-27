@@ -29,7 +29,7 @@ test("an answer that is not a schema is one short line and a way back to its wor
   expect(edit).toHaveBeenCalledWith(CRYSTAL);
 });
 
-test("the proposal is the wizard's preview; only «Применить» applies it", async () => {
+test("the proposal is the wizard's preview; only its button applies it", async () => {
   const user = userEvent.setup();
   const applied: unknown[] = [];
   server.use(
@@ -39,10 +39,11 @@ test("the proposal is the wizard's preview; only «Применить» applies 
     }),
   );
   await renderWithApp(<OntologyProposal answer={{ crystal: CRYSTAL, preview: preview as never }} />);
-  expect(await screen.findByText(/concept\.kind\.sample/)).toBeInTheDocument();
+  expect(await screen.findByText("Появятся: вид «sample»")).toBeInTheDocument();
+  expect(screen.getByText("Старые записи не изменятся")).toBeInTheDocument();
   expect(applied).toEqual([]);
-  await user.click(screen.getByRole("button", { name: "Применить" }));
+  await user.click(screen.getByRole("button", { name: "Добавить в кристалл" }));
   expect(await screen.findByText("Схема применена.")).toBeInTheDocument();
   expect(applied).toEqual([{ preview: TOKEN }]);
-  expect(screen.queryByRole("button", { name: "Применить" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Добавить в кристалл" })).toBeNull();
 });

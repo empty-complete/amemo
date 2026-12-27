@@ -37,9 +37,10 @@ def problem(response, status: int, code: str, path: str, method: str = "get") ->
 
 @pytest.fixture
 def serve(serve, docs):
-    """Служба с папкой документов фикстуры docs: личная база файл не копирует, служба читает его там (lit-1)."""
-    def start(env=None, **kw):
-        return serve({"AMEMO_DOCS": str(docs), **(env or {})}, **kw)
+    """Служба с папкой документов фикстуры docs: личная база файл не копирует, служба читает его там (lit-1). Клиент —
+    своя страница: программе не видны документы, которых никто не цитирует, и пути (tests/test_rights_roads.py)."""
+    def start(env=None, *, page=True, **kw):
+        return serve({"AMEMO_DOCS": str(docs), **(env or {})}, page=page, **kw)
     return start
 
 
@@ -133,7 +134,7 @@ def test_contract_check_is_strict_but_problem_is_open():
 # --- сессия ---
 
 def test_session(serve, pg):
-    client = serve()
+    client = serve(page=False)
     body = contract.check(client.get(f"{V1}/session"), "/session")
     assert (body["agent"], body["base_name"], body["semantic"]) == ("model:local", None, "unavailable")
     db.set_base_name(pg, "Метеоплощадка")
@@ -355,7 +356,9 @@ def test_records_list_filters_and_about(serve, wind):
     assert [i["ref"] for i in listed(tag="ветер")["items"]] == [wind.w0]
     assert [i["ref"] for i in listed(tag=["ветер", "ветер"])["items"]] == [wind.w0]
     assert listed(tag=["ветер", "снег"])["total"] == 0         # несколько тегов — нужны все
-    assert {i["ref"] for i in listed(about=wind.sensor)["items"]} == {wind.w0, wind.gusts}
+    named = listed(about=wind.sensor)
+    assert {i["ref"] for i in named["items"]} == {wind.w0, wind.gusts}
+    assert named["kinds"] == [{"kind": kind, "count": 1, "tags": []} for kind in ("fact", "lesson")]
     assert {i["ref"] for i in listed(about="ent:sensor")["items"]} == {wind.w0, wind.gusts}
     assert [i["ref"] for i in listed(about=f"obj:{oid(wind.pdf)}")["items"]] == [wind.w0]   # цитирует объект
     assert [i["ref"] for i in listed(about=oid(wind.pdf))["items"]] == [wind.w0]
@@ -395,7 +398,8 @@ def test_deprecated_entity_target_lists_object_kinds(serve, wind):
     tile = next(t for t in templates if t["code"] == "artifact")
     first = listed(target="atom", limit=200)
     second = listed(target="atom", limit=200, cursor=first["next_cursor"])
-    assert tile["records"] == first["total"] == second["total"] == 205
+    assert first["total"] == second["total"] == 205
+    assert tile["records"] == 204                           # the number leaves out a record that is out of use
     assert len(first["items"]) == 200 and len(second["items"]) == 5 and second["next_cursor"] is None
     assert {item["ref"] for item in first["items"] + second["items"]} == {*result.refs.values(), wind.station,
                                                                           wind.sensor}
@@ -509,7 +513,8 @@ def test_record_links(serve, wind):
     client = serve()
     [link] = contract.check(client.get(f"{V1}/records/{wind.w0}/links"), "/records/{ref}/links")
     assert (link["rel"], link["direction"], link["note"], link["confidence"]) == ("depends_on", "in", "по замерам", 0.8)
-    assert link["other"] == {"ref": wind.gusts, "label": "Порывы сильнее среднего", "kind": "lesson"}
+    assert link["other"] == {"ref": wind.gusts, "label": "Порывы сильнее среднего", "kind": "lesson",
+                             "status": "draft", "tags": []}
     [up] = contract.check(client.get(f"{V1}/records/{wind.sensor}/links"), "/records/{ref}/links")
     assert (up["rel"], up["direction"], up["other"]["ref"]) == ("part_of", "out", wind.station)
     assert up["note"] is None and up["confidence"] is None

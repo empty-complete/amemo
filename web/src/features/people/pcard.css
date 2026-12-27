@@ -275,20 +275,13 @@
   outline-offset: 1px;
   border-radius: 3px;
 }
-/* a name takes up to three lines, and what a person does up to two */
-.pcard__said .pcard__name,
-.pcard__said .pcard__about {
+/* a name takes up to three lines */
+.pcard__said .pcard__name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  -webkit-line-clamp: 3;
   white-space: normal;
   overflow-wrap: anywhere;
-}
-.pcard__said .pcard__name {
-  -webkit-line-clamp: 3;
-}
-.pcard__said[data-size="3"] .pcard__about {
-  -webkit-line-clamp: 1;
 }
 .pcard__said > :first-child {
   margin-bottom: 2px;

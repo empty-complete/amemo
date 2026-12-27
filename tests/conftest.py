@@ -449,19 +449,24 @@ def dsn(pg) -> str:
 def serve(dsn, tmp_path):
     """Запустить службу (lifespan: пул и db.prepare) на своей схеме; клиенты закрываются после теста.
 
-    Хранилище объектов — tmp_path/objects (как у фикстуры store), каталог бэкапов — tmp_path/backups."""
+    Хранилище объектов — tmp_path/objects (как у фикстуры store), каталог бэкапов — tmp_path/backups. Клиент —
+    программа без имени: ей видно и можно то, что открыл человек (amemo/service/programs.py). page=True — своя
+    страница до входа (GET /session даёт ей cookie): агент ещё модель, а пределов программы у неё нет."""
     from starlette.testclient import TestClient
 
     from amemo import service, settings
 
     clients = []
 
-    def start(env=None, *, provider=None, routes=(), raise_server_exceptions=True, **explicit) -> TestClient:
+    def start(env=None, *, provider=None, routes=(), raise_server_exceptions=True, page=False,
+              **explicit) -> TestClient:
         environ = {"AMEMO_DSN": dsn, "HOME": str(tmp_path / "home"), "USER": "ann",
                    "AMEMO_DATA": str(tmp_path / "objects"), "AMEMO_BACKUPS": str(tmp_path / "backups"), **(env or {})}
         app = service.create_app(settings.load(environ, **explicit), provider=provider)
         app.router.routes.extend(routes)
         client = TestClient(app, base_url=SERVICE_URL, raise_server_exceptions=raise_server_exceptions)
+        if page:
+            client.headers["Sec-Fetch-Site"] = "same-origin"
         client.__enter__()
         clients.append(client)
         return client

@@ -23,7 +23,7 @@
   justify-content: space-between;
   gap: var(--s-xs);
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   padding: var(--s-2xs) var(--s-xs);
   border: 1px solid transparent;
   border-radius: var(--field-radius);

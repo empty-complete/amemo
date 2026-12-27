@@ -75,7 +75,8 @@ def rows(conn, scheme, crystal=None):
 def entries(conn: psycopg.Connection, scheme: str, *, crystal=None) -> list[dict]:
     """Понятия схемы по коду: code, label (ru, en), definition (или None), pack — откуда понятие (имя пакета,
     schema — служебный перечень схемы, agent — добавил агент), broader (или None); у вида атома ещё family и naming,
-    у величины (scheme property) — unit: единица UCUM по умолчанию из словаря или None.
+    у величины (scheme property) — unit: единица UCUM по умолчанию из словаря или None, у связи (scheme rel) —
+    inverse_label: подпись с другого конца или None.
     Схема без понятий — пустой список. Устаревшая схема entity_class (до 0.3.0) — виды семьи object в прежней форме."""
     values = rows(conn, "kind" if scheme == "entity_class" else scheme, crystal)
     if scheme == "entity_class":
@@ -96,5 +97,7 @@ def entries(conn: psycopg.Connection, scheme: str, *, crystal=None) -> list[dict
             entry["aliases"] = aliases.get(code, [])
         elif scheme == "property":
             entry["unit"] = data.get("unit")
+        elif scheme == "rel":
+            entry["inverse_label"] = data.get("inverse_label")
         out.append(entry)
     return out
