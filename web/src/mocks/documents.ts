@@ -1,12 +1,12 @@
 // Документы и их карточки (литература, lit-15): строки страницы «Документы», карточка, типы, предложения, «Верно»,
-// «Создать», «Убрать». Документ любого рода (книга, стандарт, отчёт, каталог, письмо) — строка и карточка, также
-// когда о нём известно мало; файл старой базы без карточки — строка по имени. GET /documents с offset — прежний
-// список файлов боковой панели (до lit-17b).
+// «Создать», «Убрать», «Вернуть». Документ любого рода (книга, стандарт, отчёт, каталог, письмо) — строка и
+// карточка, также когда о нём известно мало; файл старой базы без карточки — строка по имени. GET /documents
+// с offset — прежний список файлов боковой панели (до lit-17b). Забота о документах — care.ts, эти же строки.
 import { HttpResponse, http } from "msw";
 import type { components } from "../api/schema";
 
 type S = components["schemas"];
-type Row = S["DocumentRow"];
+export type Row = S["DocumentRow"];
 type Proposal = S["CardProposal"];
 
 const id = (n: number) => `0190f0a0-0000-7000-8000-${String(n).padStart(12, "0")}`;
@@ -94,6 +94,7 @@ const START: Row[] = [
 ];
 
 let rows: Row[] = START.map((r) => ({ ...r }));
+let removed: Row[] = [];
 let proposals: Proposal[] = [];
 const resetProposals = () => {
   proposals = [
@@ -111,10 +112,36 @@ resetProposals();
 /** Моки к исходному виду (тесты). */
 export function resetDocuments() {
   rows = START.map((r) => ({ ...r }));
+  removed = [];
   resetProposals();
 }
 
-const FILTERS: Record<string, (r: Row) => boolean> = {
+/** The rows as the care of documents counts and changes them. */
+export const documentRows = {
+  get listed() {
+    return rows;
+  },
+  get removed() {
+    return removed;
+  },
+  set(next: Row[]) {
+    rows = next;
+  },
+};
+
+/** «Создать»: a card for every file without one; how many. */
+export function makeCards() {
+  let created = 0;
+  rows = rows.map((r) => {
+    if (r.card !== null) return r;
+    created++;
+    const n = 100 + created;
+    return { ...r, id: id(n), card: id(n), type: "document", status: "draft" };
+  });
+  return created;
+}
+
+export const FILTERS: Record<string, (r: Row) => boolean> = {
   all: () => true,
   drafts: (r) => r.card !== null && r.status !== "checked" && !r.cloud,
   not_found: (r) => r.state === "not_found",
@@ -124,11 +151,13 @@ const FILTERS: Record<string, (r: Row) => boolean> = {
 };
 
 function list(url: URL): S["DocumentRows"] {
-  const filter = FILTERS[url.searchParams.get("filter") ?? "all"] ?? (() => true);
+  const name = url.searchParams.get("filter") ?? "all";
+  const filter = FILTERS[name] ?? (() => true);
   const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();
   const limit = Number(url.searchParams.get("limit") ?? 50);
   const cursor = url.searchParams.get("cursor");
-  const found = rows
+  const from: Row[] = name === "removed" ? removed.map((r) => ({ ...r, state: null, status: null })) : rows;
+  const found = from
     .filter(filter)
     .filter((r) => !q || [r.label, r.name, r.author].some((v) => v?.toLowerCase().includes(q)));
   const start = cursor ? found.findIndex((r) => r.id === cursor) + 1 : 0;
@@ -166,13 +195,15 @@ function card(r: Row): S["DocumentCard"] {
               pages: r.pages,
               digest: null,
               state: r.state,
+              ...(r.state === "no_place" ? {} : { path: `D:\\Документы\\${r.name ?? r.label}` }),
+              ...(r.name === "scan_0042.pdf" ? { scan: true } : {}),
             },
           ]
         : [],
   };
 }
 
-const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+export const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
   HttpResponse.json(
     { type: "about:blank", title: code, status, code, ...extra },
     { status, headers: { "content-type": "application/problem+json" } },
@@ -305,22 +336,13 @@ export const handlersDocuments = [
       }
     return HttpResponse.json({ checked });
   }),
-  http.post("*/api/v1/documents/cards", () => {
-    let created = 0;
-    rows = rows.map((r) => {
-      if (r.card !== null) return r;
-      created++;
-      const n = 100 + created;
-      return { ...r, id: id(n), card: id(n), type: "document", status: "draft" };
-    });
-    return HttpResponse.json({ created, left: 0 });
-  }),
+  http.post("*/api/v1/documents/cards", () => HttpResponse.json({ created: makeCards(), left: 0 })),
   // «Удалить» of held bytes (lit-8): the row «Без места» goes
   http.delete("*/api/v1/documents/held/:digest", ({ params }) => {
     const before = rows.length;
     rows = rows.filter((r) => r.digest !== params.digest);
     if (rows.length === before) return problem(404, "not_found", {});
-    return HttpResponse.json({ deleted: 1 });
+    return HttpResponse.json({ deleted: 1, left: rows.filter((r) => r.state === "no_place").length });
   }),
   http.post("*/api/v1/documents/remove", async ({ request }) => {
     const { ids } = (await request.json()) as { ids: string[] };
@@ -328,7 +350,18 @@ export const handlersDocuments = [
     const records = chosen.reduce((sum, r) => sum + r.records, 0);
     if (records > 0) return problem(409, "document_cited", { records });
     rows = rows.filter((r) => !ids.includes(r.id));
-    return HttpResponse.json({ removed: chosen.length });
+    removed = [...removed, ...chosen];
+    const count = (state: Row["state"]) => chosen.filter((r) => r.state === state).length;
+    const kept = { files: count("in_place"), copies: count("copy"), waiting: count("no_place") };
+    return HttpResponse.json({ removed: chosen.length, kept });
+  }),
+  http.post("*/api/v1/documents/restore", async ({ request }) => {
+    const { ids } = (await request.json()) as { ids: string[] };
+    const back = removed.filter((r) => ids.includes(r.id));
+    if (back.length < ids.length) return problem(404, "not_found");
+    removed = removed.filter((r) => !ids.includes(r.id));
+    rows = [...rows, ...back];
+    return HttpResponse.json({ restored: back.length });
   }),
   http.get("*/api/v1/documents/:id", ({ params }) => {
     // only a card id: other paths of /documents (jobs and later ones) go to their own mocks

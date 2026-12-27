@@ -42,7 +42,7 @@ test("П6.8: «Удалить» нет без строк «Без места»; 
   server.use(
     http.delete("*/api/v1/documents/held/:digest", ({ params }) => {
       asked.push(String(params.digest));
-      return HttpResponse.json({ deleted: 1 });
+      return HttpResponse.json({ deleted: 1, left: 0 });
     }),
   );
   const done = vi.fn();
