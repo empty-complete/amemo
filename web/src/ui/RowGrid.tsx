@@ -199,6 +199,7 @@ function Row<R extends GridRow>({
   });
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const held = useRef(false);
+  const origin = useRef({ x: 0, y: 0 });
   const cancel = () => {
     clearTimeout(timer.current);
     timer.current = undefined;
@@ -212,7 +213,8 @@ function Row<R extends GridRow>({
     }
     announce();
   };
-  const away = row.merged || ["rejected", "deprecated", "superseded"].includes(row.state ?? "");
+  const merged = row.merged || row.state === "superseded";
+  const away = merged || ["rejected", "deprecated", "superseded"].includes(row.state ?? "");
   return (
     <li
       {...(drag ? dragProps : {})}
@@ -285,13 +287,16 @@ function Row<R extends GridRow>({
           held.current = false;
           if (e.pointerType !== "touch" || !(onPick || menu)) return;
           cancel();
+          origin.current = { x: e.clientX, y: e.clientY };
           timer.current = setTimeout(() => {
             held.current = true;
             if (onPick) onPick(false);
             else trigger()?.click();
           }, 500);
         },
-        onPointerMove: cancel,
+        onPointerMove: (e) => {
+          if (Math.hypot(e.clientX - origin.current.x, e.clientY - origin.current.y) > 8) cancel();
+        },
         onPointerUp: cancel,
         onPointerCancel: cancel,
         onContextMenu: (e) => {
@@ -306,7 +311,7 @@ function Row<R extends GridRow>({
                 {row.heading ?? row.title}
               </span>
               {away ? (
-                <span className="rowgrid__away">{t(row.merged ? "grid.merged" : "grid.away")}</span>
+                <span className="rowgrid__away">{t(merged ? "grid.merged" : "grid.away")}</span>
               ) : (
                 row.need && <span className="rowgrid__need">{row.need}</span>
               )}

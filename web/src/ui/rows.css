@@ -47,7 +47,8 @@
   cursor: pointer;
   transition: background-color var(--dur-micro) var(--ease);
 }
-.rowgrid__row:has(> .rowgrid__menu:is(:hover, :focus-within, :has([aria-expanded="true"]))) > .rowgrid__open,
+.rowgrid__row:has(> .rowgrid__menu:is(:hover, :focus-within)) > .rowgrid__open,
+.rowgrid__row:has(> .rowgrid__menu [aria-expanded="true"]) > .rowgrid__open,
 .rowgrid__row:has(> .rowgrid__tick:hover) > .rowgrid__open,
 .rowgrid__open:is(:hover, :focus) {
   background: var(--quiet);
@@ -211,6 +212,9 @@
     grid-template-areas: "head kind";
     min-height: 2.75rem;
     column-gap: var(--s-xs);
+  }
+  .rowgrid[data-links] .rowgrid__time {
+    display: none;
   }
   .rowgrid[data-links] .rowgrid__title {
     display: block;

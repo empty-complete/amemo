@@ -44,7 +44,9 @@ test("обычные статусы скрыты, неактуальные за�
   await renderWithApp(<SearchResults params={p("погрешность")} />);
   const rows = await screen.findAllByRole("link");
   for (const row of rows.slice(0, 4)) expect(row).not.toHaveTextContent(/Черновик|Ждёт проверки|Проверено/);
-  for (const row of rows.slice(4)) expect(row).toHaveTextContent("Убрана");
+  expect(rows[4]).toHaveTextContent("Убрана");
+  expect(rows[5]).toHaveTextContent("Объединена");
+  expect(rows[6]).toHaveTextContent("Убрана");
   expect(document.querySelectorAll(".rowgrid__open[tabindex='0']")).toHaveLength(1);
 });
 

@@ -30,7 +30,7 @@ function List({ given = rows, seen }: { given?: GridRow[]; seen: (ids: string[])
   );
 }
 
-test("one Tab stop, arrows move, Space chooses, Shift extends and a modified click keeps the choice", async () => {
+test("one Tab stop, Space chooses, Shift extends and Ctrl leaves the choice", async () => {
   const seen = vi.fn();
   const user = userEvent.setup();
   const { router } = await renderWithApp(<List seen={seen} />);
@@ -53,7 +53,7 @@ test("one Tab stop, arrows move, Space chooses, Shift extends and a modified cli
   await waitFor(() => expect(decodeURIComponent(router.state.location.pathname)).toBe("/atom/atm:1"));
 });
 
-test("title first, a need instead of a status, one value instead of kind and no Tab stop for the menu", async () => {
+test("title first, need and value, a menu outside the Tab order", async () => {
   const menu = vi.fn();
   const full: GridRow = {
     id: "atm:9",
