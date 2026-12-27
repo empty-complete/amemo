@@ -9,6 +9,7 @@ import { inRoom, same } from "../live/fields";
 import { type Draft, type FormField, fromPayload, type Template, toProposal } from "./proposal";
 
 const PUT = 800; // ms: the others see a typed value after this pause
+const LAST = 3000; // ms: «Выйти» waits for the values on their way no longer
 const IDLE = 60_000; // ms: a field without a change for so long is let go: one who went away locks nothing
 
 type Payload = Record<string, unknown>;
@@ -97,6 +98,10 @@ export interface SharedFields {
   changed: () => void;
   /** The fields as a save sends them. */
   own: (d: Draft) => Payload;
+  /** Something changed here is not in the shared text. */
+  rest: () => boolean;
+  /** Sends it before this person leaves; false: something of it stays here only. */
+  flush: () => Promise<boolean>;
 }
 
 /** latest — the draft on the screen; show — puts another one there, with the fields a press in «Не вошло» decided. */
@@ -220,10 +225,18 @@ export function useSharedFields(
     };
   }, [shared, push, stay]);
 
+  const rest = () => !!shared?.missing(own(latest.current)).length;
+  const flush = async () => {
+    await Promise.race([push(), new Promise((done) => setTimeout(done, LAST))]);
+    return shared?.state === "open" && !rest();
+  };
+
   return {
     holder: (key) => shared?.holder(key) ?? null,
     shut: !!shared?.opened && !open,
     changed,
     own,
+    rest,
+    flush,
   };
 }

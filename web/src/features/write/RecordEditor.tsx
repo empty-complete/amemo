@@ -19,7 +19,7 @@ import { Icon } from "../../ui/icons";
 import { langString, pickText } from "../../ui/lang";
 import { MOD } from "../../ui/platform";
 import { RegionState } from "../../ui/RegionState";
-import { documentToRecord, recordToDocument } from "../record/doc";
+import { documentToRecord, KNOWN, recordToDocument } from "../record/doc";
 import { crossRef, PublishOffer } from "../team/PublishOffer";
 import { useAllowedKinds, useKindsOf } from "../team-work/allowed";
 import type { BodyEditorApi, Hit, Suggest } from "./BodyEditor";
@@ -40,6 +40,7 @@ import { SameNameHint } from "./SameNameHint";
 import { overlay, useSharedFields, withField } from "./sharedFields";
 import { SourcePicker } from "./SourcePicker";
 import { SourcesEditor } from "./SourcesEditor";
+import { landsTogether } from "./submitQueue";
 import { poolSpelling, typedFirst } from "./tagPool";
 import { bodyTags } from "./tokens";
 import { useSubmit, WRITTEN } from "./useSubmit";
@@ -47,7 +48,7 @@ import "./write.css";
 import { useCrystal } from "../crystals/choice";
 import { useKindVocab } from "../crystals/kindVocab";
 import type { SharedText } from "../live/collab";
-import type { OwnText } from "../live/fields";
+import type { OwnTextNow } from "../live/fields";
 import { HeldBy } from "../live/HeldBy";
 import { type OwnAction, QuestionBar, type Together, TogetherBar } from "../live/Together";
 
@@ -95,8 +96,9 @@ export interface RecordEditorProps {
   folder?: string;
   /** «Вместе» (live/Together.tsx): the question, the shared text and its saving; none — the plain editor. */
   together?: Together;
-  /** «Своя версия» from a shared text that is over here: makes an own record of the text on the screen. */
-  own?: Omit<OwnAction, "make"> & { make: (text: OwnText) => void };
+  /** «Своя версия» from a shared text that is over here: makes an own record of the text on the screen. text gives it
+   * as it stands when it is sent: the person may type on while the question about a chat waits. */
+  own?: Omit<OwnAction, "make"> & { make: (text: OwnTextNow) => void };
   /** Another may have written the stored record since the text here began: the text joined with theirs and the revision
    * it is joined with, {} to send it as it is, null when the person has to choose (nothing is sent then). */
   catchUp?: (payload: Record<string, unknown>, draft: Draft) => Promise<CaughtUp | null>;
@@ -108,6 +110,12 @@ export interface RecordEditorProps {
 const cardTitled = (base: Record<string, unknown> | undefined) => {
   const bib = base?.bib as { title?: unknown } | undefined;
   return base?.kind === "document" && !!bib && typeof bib === "object" && !!bib.title;
+};
+
+/** The own properties the source view can show: one text each, under a name that is no key of the source itself. */
+const inSource = (extra: Draft["extra"]) => {
+  const alone = (name: string) => extra.filter((x) => x.property === name).length === 1;
+  return extra.filter((x) => x.value.trim() && !KNOWN.has(x.property) && alone(x.property));
 };
 
 type Cmd = { key: string; label: string; keys?: string; run: (e: BodyEditorApi) => void };
@@ -277,6 +285,13 @@ export function RecordEditor(p: RecordEditorProps) {
           .map((x) => x.toLowerCase()),
       ),
   );
+  const countTags = useCallback(
+    (body: string, field: unknown) => {
+      const there = new Set(Array.isArray(field) ? field.map((x) => String(x).toLowerCase()) : []);
+      for (const x of bodyTags(body)) if (there.has(x.toLowerCase())) openedTags.add(x.toLowerCase());
+    },
+    [openedTags],
+  );
   const [labels, setLabels] = useState<Record<string, string>>(p.labels ?? {});
   const [source, setSource] = useState(false);
   const [sourceText, setSourceText] = useState("");
@@ -334,7 +349,30 @@ export function RecordEditor(p: RecordEditorProps) {
     settleDraft(sharedText, dirty.current || sharedText.wrote);
   });
   /** A field waits while another person is in it, and without a connection. */
-  const waits = (key: string) => fields.shut || !!fields.holder(key);
+  const fieldWaits = (key: string) => fields.shut || !!fields.holder(key);
+  // the editor stays open over many saves of a shared text: a #tag of the text that once stood in the field is
+  // counted too, or one that somebody takes out would come back with the next «Записать»
+  const stamp = sharedText?.stamp ?? 0;
+  useEffect(() => {
+    if (sharedText && stamp) countTags(latest.current.body, sharedText.fields.tags);
+  }, [sharedText, stamp, countTags]);
+  // another wrote the text with everything changed here: the ordinary draft says nothing new, and would only ask to
+  // be compared at the next opening
+  const sentLinks = useRef<Draft["links"]>(undefined);
+  /** Links picked in the form go with this person's own save alone: a shared text does not hold them. */
+  const linksWait = () => {
+    const { links } = latest.current;
+    return links !== sentLinks.current && Object.values(links ?? {}).some((refs) => refs.length > 0);
+  };
+  const writtenAt = sharedText?.saved?.at ?? 0;
+  const settled = useRef(() => {});
+  settled.current = () => {
+    if (!sharedText || saving.current || sharedText.wrote || fields.rest() || linksWait()) return;
+    settleDraft(sharedText, false);
+  };
+  useEffect(() => {
+    if (writtenAt) settled.current();
+  }, [writtenAt]);
 
   const fieldChanged = fields.changed;
   const change = useCallback(
@@ -367,6 +405,7 @@ export function RecordEditor(p: RecordEditorProps) {
       persist.current(prev, next);
       return next;
     });
+    if (via === "@") fieldChanged(); // «О чём» goes to the others of a shared text too
   };
   const suggest: Suggest = useMemo(() => {
     // @ предлагает атомы вида, выбранного в настройках (по умолчанию человек), как в быстрой записи: из записей
@@ -418,7 +457,7 @@ export function RecordEditor(p: RecordEditorProps) {
           body: langString(d.body, lang),
           tags: (d.values.tags as string[]) ?? [],
           basis: d.basis,
-          qualifiers: d.extra.map((x) => ({
+          qualifiers: inSource(d.extra).map((x) => ({
             property: x.property,
             label: langString(x.label, lang),
             value_text: x.value,
@@ -435,11 +474,14 @@ export function RecordEditor(p: RecordEditorProps) {
   const fromSource = (): Draft | null => {
     try {
       const r = documentToRecord(sourceText);
-      const extra = Object.entries(r.qualifiers).map(([property, value]) => ({
-        property,
-        label: d.extra.find((x) => x.property === property)?.label ?? property,
-        value,
-      }));
+      // a property the source does not show stays as it is: its absence there says nothing
+      const shown = inSource(d.extra);
+      const gone = shown.filter((x) => !(x.property in r.qualifiers));
+      const extra = d.extra
+        .filter((x) => !gone.includes(x))
+        .map((x) => (shown.includes(x) ? { ...x, value: r.qualifiers[x.property] ?? "" } : x));
+      for (const [property, value] of Object.entries(r.qualifiers))
+        if (!shown.some((x) => x.property === property)) extra.push({ property, label: property, value });
       const next: Draft = {
         ...d,
         kind: r.kind,
@@ -447,13 +489,7 @@ export function RecordEditor(p: RecordEditorProps) {
         summary: r.summary_plain,
         body: r.body,
         extra,
-        // a property without a text (an amount) is not in the source at all, so its absence says nothing
-        removed: [
-          ...(d.removed ?? []),
-          ...d.extra
-            .filter((x) => x.value.trim() && !(x.property in r.qualifiers))
-            .map((x) => x.property),
-        ],
+        removed: [...(d.removed ?? []), ...gone.map((x) => x.property)],
         values: { ...d.values, tags: r.tags },
         sources:
           r.quote && d.sources[0] ? [{ ...d.sources[0], quote: r.quote }, ...d.sources.slice(1)] : d.sources,
@@ -533,15 +569,11 @@ export function RecordEditor(p: RecordEditorProps) {
     return [...field, ...added];
   };
   const own = p.own;
-  const makeOwn = async () => {
-    if (saving.current) return;
-    saving.current = true;
+  const ownText: OwnTextNow = async () => {
     const now = latest.current;
     const typedTags = tagsOf(now);
     const tags = await poolSpelling(qc, typedTags).catch(() => typedTags);
-    saving.current = false;
-    const text = together?.ownText(fields.own({ ...now, values: { ...now.values, tags } }));
-    if (text) own?.make(text);
+    return together?.ownText(fields.own({ ...now, values: { ...now.values, tags } })) ?? null;
   };
   const save = async () => {
     // Ctrl+Enter in a shared text: the person goes on typing where they were
@@ -608,14 +640,21 @@ export function RecordEditor(p: RecordEditorProps) {
       saving.current = true;
       setBusy(true);
       const text = p.together.shared;
-      const done = await p.together.save(fields.own(draft), sent);
+      const going = p.together.save(fields.own(draft), sent).then((done) => {
+        // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
+        if (done === "saved" || done === "same")
+          for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
+        return done;
+      });
+      // left meanwhile, the pencil opens the editor only on what this save wrote
+      if (p.recordId) landsTogether(p.recordId.replace(/^(atm|ent):/, ""), going);
+      const done = await going;
       saving.current = false;
       setBusy(false);
       if (done === "saved" || done === "same") {
-        // the shared text goes past the queue of useSubmit: the page reads the record again here (live-moved-4)
-        for (const k of WRITTEN) void qc.invalidateQueries({ queryKey: [k] });
         // everyone stays in the text (spec «Сейчас», «Общий редактор»); «Выйти» closes it
         dirty.current = text.mine;
+        sentLinks.current = draft.links;
         settleDraft(text, false, mark);
         setSharedNote(null);
         if (inText) requestAnimationFrame(() => editor.current?.focus());
@@ -656,14 +695,27 @@ export function RecordEditor(p: RecordEditorProps) {
     if (onScreen.current) p.onQueued();
   };
 
+  const leaving = useRef(false);
+  const leave = () => {
+    // «Записать» still waits: nothing is sent of a plain text, and a shared one is written by its room
+    if (saving.current) dropped.current = true;
+    p.onCancel();
+  };
   const cancel = () => {
+    if (leaving.current) return;
     // the text goes on with the others who stay in it: only the last one is asked
     const others =
       sharedText?.state === "open" && sharedText.people.some((person) => person.n !== sharedText.you);
     if (!others && (dirty.current || sharedText?.wrote)) return setAsking(true);
-    // «Записать» still waits: nothing is sent of a plain text, and a shared one is written by its room
-    if (saving.current) dropped.current = true;
-    p.onCancel();
+    if (!others || !(fields.rest() || linksWait())) return leave();
+    // a field typed just now goes to the others first; what cannot go there is asked about
+    leaving.current = true;
+    void fields.flush().then((sent) => {
+      leaving.current = false;
+      if (!onScreen.current) return;
+      if (sent && !linksWait()) leave();
+      else setAsking(true);
+    });
   };
 
   // while its text is unsaved, a lost sign-in does not cover this editor (SignIn)
@@ -704,14 +756,17 @@ export function RecordEditor(p: RecordEditorProps) {
       })()}
       {/* while a shared text is saved nothing can be typed that the frozen version does not hold: the save drops
           the draft (read-9 live-screens-3); «Выйти» stays */}
-      <div className="editor__fields" inert={(busy && !!p.together?.shared) || joining || undefined}>
+      <div
+        className="editor__fields"
+        inert={(busy && !!p.together?.shared) || joining || own?.busy || undefined}
+      >
         {/* заголовок переносится, как при чтении; Enter — к тексту, а не новая строка */}
         <textarea
           className="title title--edit"
           data-field={cardTitled(p.base) ? undefined : "label"}
           rows={1}
           // the title of a card follows its bibliography: it is changed in the card form below (cards-zotero-5)
-          readOnly={cardTitled(p.base) || waits("label")}
+          readOnly={cardTitled(p.base) || fieldWaits("label")}
           aria-label={t("edit.title")}
           placeholder={t("edit.title_ph")}
           title={CLAIM_KINDS.has(d.kind) ? t("record.hint.label") : undefined}
@@ -801,7 +856,7 @@ export function RecordEditor(p: RecordEditorProps) {
                     <TogetherBar
                       together={p.together}
                       names={labels}
-                      own={own && { ...own, make: () => void makeOwn() }}
+                      own={own && { ...own, make: () => own.make(ownText) }}
                     />
                   )}
                   {sharedNote && <p className="muted">{sharedNote}</p>}
@@ -856,7 +911,7 @@ export function RecordEditor(p: RecordEditorProps) {
               </div>
             )}
             <HeldBy person={fields.holder("sources")} />
-            <div data-field="sources" inert={waits("sources") || undefined}>
+            <div data-field="sources" inert={fieldWaits("sources") || undefined}>
               <SourcesEditor
                 sources={d.sources}
                 issues={issues?.sources ?? {}}

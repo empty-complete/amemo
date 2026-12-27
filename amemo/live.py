@@ -483,6 +483,7 @@ class Hub:
                           revision=current.get("n"), by=current.get("by"), name=current.get("name"))
             room.base = current
             room.version = 0
+            room.changed.clear()                           # counted in the steps of before
             room.renew(None if base.get("shared") else start["n"], client)
         return room
 
@@ -526,7 +527,7 @@ class Hub:
 
     def set_(self, stream: Stream, body) -> None:
         room = self._room(stream, body)
-        room.set(stream.id, body.get("key"), body.get("value"))
+        room.set(stream.id, body.get("key"), body.get("value"), body.get("seen"))
         self._to_room(room, "room.set", {"room": room.id, "key": body.get("key"), "value": body.get("value"),
                                          "version": room.version, "from": room.who(stream.id).n})
 
@@ -578,8 +579,10 @@ class Hub:
     def saved(self, room: live_room.Room, revision: dict, snap: live_room.Snapshot | None = None) -> None:
         room.saved(revision, snap)
         who = next((p.name for p in room.people.values() if snap is not None and p.uid == snap.by), None)
+        # written — the step of the text that was written: what came later is not in this revision
         self._to_room(room, "room.saved", {"room": room.id, "revision": revision["n"], "by": who,
-                                           "base_id": live_room.id_of(revision), "version": room.version})
+                                           "base_id": live_room.id_of(revision), "version": room.version,
+                                           "written": snap.version if snap is not None else None})
 
     def bases(self) -> dict[str, str]:
         """record → the id of the base revision of its room: the check compares them with the database. A room whose

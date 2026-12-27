@@ -40,6 +40,8 @@ export interface Pending {
 let items: Pending[] = [];
 /** Batches whose answer has not come yet. */
 const underWay = new Map<Pending, Promise<Submitted | null>>();
+/** Saves of a shared text: they go past the queue, and the pencil waits for them as for the others. */
+const together = new Map<Promise<unknown>, string>();
 const subs = new Set<() => void>();
 const emit = () => {
   items = [...items];
@@ -201,8 +203,16 @@ if (typeof window !== "undefined") {
 const saves = (p: Pending, recordId: string) =>
   !p.apply && !p.run && p.body.proposals.some((x) => x.record_id === recordId);
 
+/** A shared text of this record is on its way to the service. */
+export function landsTogether(recordId: string, going: Promise<unknown>) {
+  const end = going.catch(() => undefined);
+  together.set(end, recordId);
+  void end.then(() => together.delete(end));
+}
+
 /** A save of this record waits for its time to undo or for an answer. */
-export const landing = (recordId: string) => [...underWay.keys(), ...items].some((p) => saves(p, recordId));
+export const landing = (recordId: string) =>
+  [...underWay.keys(), ...items].some((p) => saves(p, recordId)) || [...together.values()].includes(recordId);
 
 /** Send what waits for this record now; resolves when each of its saves has an answer. true: the service kept one
  * beside the record, it waits for a decision and the text of the record stays as it was. */
@@ -211,6 +221,7 @@ export async function landSaves(recordId: string): Promise<boolean> {
     if (p.timer) clearTimeout(p.timer);
     void send(p);
   }
+  await Promise.all([...together].filter(([, id]) => id === recordId).map(([going]) => going));
   const answers = await Promise.all(
     [...underWay].filter(([p]) => saves(p, recordId)).map(([, going]) => going),
   );
@@ -248,6 +259,7 @@ export function resetQueue() {
   for (const p of items) if (p.timer) clearTimeout(p.timer);
   items = [];
   underWay.clear();
+  together.clear();
   failures = [];
   emit();
   emitFailures();

@@ -274,6 +274,7 @@ class Room:
         self.people: dict[str, Person] = {}
         self.held: dict[str, str] = {}            # field → conn
         self.left: dict[str, dict] = {}           # field → {"revision": n, "by": uid | None, "name", "value"}
+        self.changed: dict[str, tuple[int, str | None]] = {}   # field → the step of its last change, whose conn
         self.variants = 0                         # text places of the last merge where both variants stand
         self.snapshots: dict[int, Snapshot] = {}
         self.empty_since: float | None = now
@@ -479,12 +480,17 @@ class Room:
         for key in keys:
             self.held[key] = conn
 
-    def set(self, conn: str, key, value) -> None:
+    def set(self, conn: str, key, value, seen=None) -> None:
+        """seen — the last step of the room this editor knows: a value another set after it is not on that screen yet,
+        so it is not written over (409 field_moved). None — an older editor, which does not say it."""
         person = self.who(conn)
         if not isinstance(key, str) or key in NOT_SET:
             raise Refused(400, "bad_message", f"{key!r} is not set in a shared text")
         if self.held.get(key) != conn:
             raise Refused(409, "held", f"{key}: hold the field first (room.at)")
+        step, by = self.changed.get(key, (0, None))
+        if isinstance(seen, int) and step > seen and by != conn:
+            raise Refused(409, "field_moved", f"{key}: another value came meanwhile")
         if key == "body":
             if not isinstance(value, dict) or self.slot in value:
                 raise Refused(400, "bad_message", "body: the other languages only; the live text is the room's")
@@ -503,6 +509,7 @@ class Room:
         self._field(key, person.n)
         self.left.pop(key, None)
         self.version += 1
+        self.changed[key] = (self.version, conn)
 
     # --- the body, freezing and saving ---
 
@@ -589,6 +596,7 @@ class Room:
         for key in {*before, *self.fields}:              # a field the incoming text changed is of its person
             if before.get(key) != self.fields.get(key):
                 self._field(key, mark)
+                self.changed[key] = (self.version + 1, None)
         for key in left:
             self.left[key] = {"revision": revision, "by": by, "name": name}
             if not private.marked_fields(theirs.get(key)):

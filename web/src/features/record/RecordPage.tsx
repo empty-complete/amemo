@@ -24,7 +24,7 @@ import {
 } from "../chat/context";
 import { useCrystal } from "../crystals/choice";
 import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
-import type { OwnText } from "../live/fields";
+import type { OwnTextNow } from "../live/fields";
 import { ChangedLine, LiveElsewhere, LiveStrip } from "../live/LiveStrip";
 import { useEditingMark } from "../live/stream";
 import { SHOWN, UnsavedBar, useTogether } from "../live/Together";
@@ -364,15 +364,18 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
     !!session.data?.agent.startsWith("person:") &&
     (view.versions ? view.versions.can.own : !!team.remote && live && !!session.data?.can_write);
   // the cloud text goes into the main personal crystal: a chat or the Catalyst that reads it is named first
-  const [askOwn, setAskOwn] = useState<false | "own" | "publish" | OwnText>(false);
-  // the same from a shared text that is over here (OwnText): its question and its refusal stand beside its button
+  const [askOwn, setAskOwn] = useState<false | "own" | "publish" | { text: OwnTextNow }>(false);
+  // the same from a shared text that is over here (text): its question and its refusal stand beside its button. The
+  // text is taken when it is sent: more may be typed while the question waits
   const [owning, setOwning] = useState(false);
   const [ownFailed, setOwnFailed] = useState("");
-  const ownVersion = async (then?: "publish" | OwnText) => {
-    const text = typeof then === "object" ? then : null;
+  const ownVersion = async (then?: "publish" | { text: OwnTextNow }) => {
     setOwnFailed("");
     setOwning(true);
+    const shared = typeof then === "object";
     try {
+      const text = shared ? await then.text() : null;
+      if (shared && !text) return;
       const made = data(
         await api.POST("/records/{ref}/versions/own", {
           params: { path: { ref: view.ref } },
@@ -409,7 +412,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
       navigate({ to: "/atom/$ref", params: { ref: made.ref } });
     } catch (e) {
       const why = errorText(e, t("region.offline"));
-      if (text) setOwnFailed(why);
+      if (shared) setOwnFailed(why);
       else setNote(why);
     } finally {
       setOwning(false);
@@ -942,7 +945,14 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   const current = merged
                     ? // the records picked for [[Name]] stay picked after the merge
                       {
-                        ...fromPayload(merged as never, tpl, view.target, undefined, typedSlots(conflict)),
+                        ...fromPayload(
+                          merged as never,
+                          tpl,
+                          view.target,
+                          undefined,
+                          typedSlots(conflict),
+                          saved.payload as never,
+                        ),
                         wiki: conflict.wiki,
                         revision: saved.revision,
                       }
@@ -988,7 +998,9 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   writer && !serverPage
                     ? {
                         make: (text) =>
-                          needsExposure(view.versions?.exposes) ? setAskOwn(text) : void ownVersion(text),
+                          needsExposure(view.versions?.exposes)
+                            ? setAskOwn({ text })
+                            : void ownVersion({ text }),
                         busy: owning,
                         note:
                           typeof askOwn === "object"
@@ -1216,11 +1228,7 @@ export function RecordPage({
   if (view === "human" && (cardOnly(record) || cardEditing === record.ref) && ownService(session.data))
     return (
       <Suspense fallback={<RegionState state="loading" />}>
-        <CardPage
-          key={record.ref}
-          view={record}
-          onEditing={(on) => setCardEditing(on ? record.ref : null)}
-        />
+        <CardPage key={record.ref} view={record} onEditing={(on) => setCardEditing(on ? record.ref : null)} />
       </Suspense>
     );
   return <Note key={record.ref} view={record} mode={view} />;

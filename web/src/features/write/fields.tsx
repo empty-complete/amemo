@@ -646,7 +646,7 @@ export function PropertyEditor({
         );
       })}
       {draft.extra.map((x, i) => (
-        <div key={x.property} className="prop" data-field="qualifiers">
+        <div key={JSON.stringify(x.was ?? x.property)} className="prop" data-field="qualifiers">
           <span className="k">
             <Icon name="dash" size={14} />
             <span>{x.label}</span>

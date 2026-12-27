@@ -23,7 +23,7 @@ import { loadDraft, saveDraft } from "./drafts";
 import { setMentionKind } from "./mentionKind";
 import { emptyDraft } from "./proposal";
 import { RecordEditor, type RecordEditorProps } from "./RecordEditor";
-import { resetQueue, UNDO_MS } from "./submitQueue";
+import { landing, resetQueue, UNDO_MS } from "./submitQueue";
 
 vi.mock("../map/MapCanvas", () => ({ default: () => null }));
 vi.mock("../source/PdfPage", () => ({ default: () => null }));
@@ -995,7 +995,9 @@ test("the answer to a shared save closes no other editor and drops no newer draf
   await waitFor(() => expect(together.save).toHaveBeenCalled());
   unmount(); // the same record is opened again and typed in meanwhile
   saveDraft("shared-later", { ...emptyDraft(), body: "новый" });
+  expect(landing(N1.slice(4))).toBe(true); // the pencil waits for this save as for a plain one
   await act(async () => save.finish("saved"));
+  await waitFor(() => expect(landing(N1.slice(4))).toBe(false));
   expect(loadDraft("shared-later")).toMatchObject({ body: "новый" });
   expect(onQueued).not.toHaveBeenCalled();
 });
@@ -1124,6 +1126,66 @@ test("both changed the title: both values are shown, the own one is kept over «
   shared.leave();
 });
 
+test("a #tag taken out of the field after it stood there does not come back from the text", async () => {
+  const { shared, together, room } = await besideBoris();
+  room("room.set", { key: "tags", value: ["отвес"], version: 2, from: 2 });
+  room("room.set", { key: "tags", value: [], version: 3, from: 2 });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Записать" }));
+  await waitFor(() => expect(together.save).toHaveBeenCalledTimes(1));
+  const payload = vi.mocked(together.save).mock.calls[0]?.[0];
+  expect(payload?.tags ?? []).toEqual([]);
+  shared.leave();
+});
+
+test("a title typed just before «Выйти» goes to the others; one that cannot go is asked about", async () => {
+  const user = userEvent.setup();
+  const onCancel = vi.fn();
+  const { shared, title, room, sets } = await besideBoris({}, { onCancel });
+  await user.type(title, " М-2{Escape}");
+  await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+  expect(sets()).toEqual([["label", { ru: "Мачта М-2" }]]);
+  await user.type(title, " и М-3");
+  room("room.people", { held: { label: 2 } });
+  await user.keyboard("{Escape}");
+  expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  shared.leave();
+});
+
+test("another wrote the text with what was changed here: the ordinary draft goes", async () => {
+  const { shared, title, room, sets } = await besideBoris();
+  await userEvent.setup().type(title, " М-2");
+  await waitFor(() => expect(sets()).toHaveLength(1));
+  expect(loadDraft("beside-boris")).toMatchObject({ label: "Мачта М-2" });
+  room("room.set", { key: "label", value: { ru: "Мачта М-2" }, version: 2, from: 1 });
+  room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2 });
+  await waitFor(() => expect(loadDraft("beside-boris")).toBeFalsy());
+  shared.leave();
+});
+
+test("a property the source does not show stays after it", async () => {
+  const user = userEvent.setup();
+  const extra = [
+    { property: "source", label: "Source", value: "Справочник" },
+    { property: "height", label: "Высота", value: "", was: { property: "height" } },
+    { property: "maturity", label: "Зрелость", value: "росток" },
+  ];
+  await renderWithApp(
+    <RecordEditor
+      initial={{ ...emptyDraft(), label: "Мачта", extra }}
+      draftKey="source-own"
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await user.click(await screen.findByRole("button", { name: "Исходник" }));
+  const src = await screen.findByLabelText("Исходник записи");
+  await waitFor(() => expect(src).toHaveTextContent("maturity: росток"));
+  expect(src).not.toHaveTextContent("Справочник");
+  await user.click(screen.getByRole("button", { name: "Исходник" }));
+  await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra, removed: [] }));
+});
+
 test("«Своя версия» of a shared text that is over here takes the text on the screen (spec-28 live-6)", async () => {
   const make = vi.fn();
   const ownText = vi.fn((payload: Record<string, unknown>) => ({ payload, base: "rev5" }));
@@ -1134,7 +1196,8 @@ test("«Своя версия» of a shared text that is over here takes the tex
   expect(title).toHaveAttribute("readonly"); // nobody would get what is typed there
   await userEvent.setup().click(screen.getByRole("button", { name: "Своя версия" }));
   await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
-  expect(make.mock.calls[0]?.[0]).toMatchObject({
+  expect(ownText).not.toHaveBeenCalled(); // the text is taken when it is sent, not at the first press
+  expect(await make.mock.calls[0]?.[0]()).toMatchObject({
     payload: { kind: "note", label: { ru: "Мачта" }, tags: ["отвес"] },
     base: "rev5",
   });

@@ -210,6 +210,20 @@ describe("useSharedFields (spec-28 live-4)", () => {
     expect(holds().at(-1)).toEqual([]);
   });
 
+  it("what was typed just now goes before this person leaves; another's field stays here", async () => {
+    const { result, latest, room, type, sets } = form();
+    const flush = () => act(() => result.current.flush());
+    type({ label: "Мачта М-2" });
+    expect(result.current.rest()).toBe(true);
+    expect(await flush()).toBe(true);
+    expect(sets()).toEqual([["label", { ru: "Мачта М-2" }]]);
+    expect(result.current.rest()).toBe(false);
+    room("room.people", { held: { tags: 2 } });
+    type({ values: { ...latest.current.values, tags: ["иней"] } });
+    expect(await flush()).toBe(false);
+    expect(sets()).toHaveLength(1);
+  });
+
   it("the field another is in, and every field without a connection", () => {
     const { result, text, room, rerender } = form();
     room("room.people", { held: { label: 2 } });

@@ -215,6 +215,29 @@ def test_fields_are_held_by_one_person_and_some_are_never_set():
     room.hold("c2", ["tags"])
 
 
+def test_a_value_the_editor_has_not_seen_is_not_written_over():
+    """The answer to a hold comes over HTTP, the value another set before it comes as an event: between the two the
+    editor would write over a value that is not on its screen yet."""
+    room = _room("т")
+    _in(room, "anna", "c1", 1)
+    _in(room, "boris", "c2", 2)
+    room.hold("c2", ["label"])
+    room.set("c2", "label", {"ru": "Борино"}, 0)
+    room.hold("c2", [])
+    room.hold("c1", ["label", "tags"])
+    with pytest.raises(live_room.Refused) as e:
+        room.set("c1", "label", {"ru": "Аннино"}, room.version - 1)
+    assert (e.value.status, e.value.code) == (409, "field_moved")
+    room.set("c1", "tags", ["x"], room.version - 1)           # another field is not concerned
+    room.set("c1", "label", {"ru": "Аннино"}, room.version)   # seen: her value stands
+    room.set("c1", "label", {"ru": "Аннино 2"}, 0)            # her own one before it is no surprise
+    outside = {"kind": "note", "label": {"ru": "Верино"}, "body": {"ru": "т"}}
+    room.merge_in(outside, room.payload(), live_room.BASE, revision=4, by="v", name="Вера")
+    with pytest.raises(live_room.Refused):
+        room.set("c1", "label", {"ru": "Аннино 3"}, room.version - 1)
+    room.set("c1", "label", {"ru": "Аннино 3"})               # an older app says nothing of what it has seen
+
+
 # --- the Hub: question, entry, closing ---
 
 class Principal:
@@ -545,9 +568,13 @@ def test_the_base_of_the_room_goes_out_with_its_id():
     assert room.state(a.id)["base_id"] == BASE["id"]
     _events(a)
     saved = {"id": "55555555-5555-7555-8555-555555555555", "n": 6, "payload": room.payload()}
-    hub.saved(room, saved, room.freeze(a.id, clock()))
+    frozen = room.freeze(a.id, clock())
+    room.hold(a.id, ["tags"])
+    room.set(a.id, "tags", ["позже"])
+    hub.saved(room, saved, frozen)
     event = next(d for e, d in _events(a) if e == "room.saved")
     assert (event["revision"], event["base_id"], event["by"]) == (6, saved["id"], "Anna")   # «Записано: Anna, …»
+    assert (event["written"], event["version"]) == (frozen.version, frozen.version + 1)     # the tags are not in it
     outside = {"id": "33333333-3333-7333-8333-333333333333", "n": 7,
                "payload": {**BASE["payload"], "body": {"ru": "строка\nещё\n"}}}
     hub.revision(RECORD, outside, by="vera")

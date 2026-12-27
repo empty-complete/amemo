@@ -30,6 +30,11 @@ export interface Quantity {
   value_state?: "unknown" | null;
 }
 export type FieldValue = string[] | string | Quantity | { from?: string; to?: string } | null | undefined;
+interface Qualifier {
+  property: string;
+  label?: LangString;
+  value_text?: string;
+}
 export interface DraftSource {
   prefix?: string;
   suffix?: string;
@@ -53,7 +58,8 @@ export interface Draft {
   summary: string;
   body: string;
   values: Record<string, FieldValue>;
-  extra: { property: string; label: string; value: string }[];
+  /** was: the stored value of the row where its text does not tell it: an amount, or one of several values. */
+  extra: { property: string; label: string; value: string; was?: Qualifier }[];
   /** Own properties taken away with ×: without this the stored ones would stay. */
   removed?: string[];
   sources: DraftSource[];
@@ -125,6 +131,7 @@ const WIKI = /\[\[([^\]\n]+)\]\]/g;
 /** The key of a [[label]] in Draft.wiki. */
 export const wikiKey = (label: string) => label.trim().toLowerCase();
 const propIn = (path: string) => path.match(/\[property=([^\]]+)\]/)?.[1] ?? null;
+const propOf = (f: FormField) => propIn(f.path) ?? f.key;
 
 /** Значение формы — в тело записи по пути FormField.path. */
 function put(payload: Record<string, unknown>, f: FormField, v: FieldValue) {
@@ -144,7 +151,7 @@ function put(payload: Record<string, unknown>, f: FormField, v: FieldValue) {
     return;
   }
   if (f.path.startsWith("qualifiers")) {
-    const property = propIn(f.path) ?? f.key;
+    const property = propOf(f);
     const qs = ((payload.qualifiers ?? []) as { property: string; value_text?: string }[]).filter(
       (q) => q.property !== property,
     );
@@ -192,14 +199,22 @@ export function toProposal(
   // без шаблона (ещё не загрузился) простые ключи — это и есть пути в теле: about, tags, valid_from
   const form = t?.form ?? Object.keys(d.values).map((k) => ({ key: k, path: k, type: "text" }) as FormField);
   for (const f of form) if (f.key in d.values) put(payload, f, d.values[f.key]);
-  if (d.extra.length || d.removed?.length) {
-    const own = new Set([...d.extra.map((x) => x.property), ...(d.removed ?? [])]);
-    const all = (payload.qualifiers ?? []) as { property: string; label?: LangString; value_text?: string }[];
-    const before = new Map(all.map((q) => [q.property, q]));
+  // a field of the form that names the same property and is filled has written its value above: a row of that name
+  // (left from the kind of before) or its × takes nothing away from it
+  const filled = new Set(form.filter((f) => f.path.startsWith("qualifiers") && d.values[f.key]).map(propOf));
+  const rows = d.extra.filter((x) => !filled.has(x.property));
+  const removed = (d.removed ?? []).filter((x) => !filled.has(x));
+  if (rows.length || removed.length) {
+    const own = new Set([...rows.map((x) => x.property), ...removed]);
+    const all = (payload.qualifiers ?? []) as Qualifier[];
+    const carried = rows.map((x) => JSON.stringify(x.was));
+    const before = new Map(
+      all.filter((q) => !carried.includes(JSON.stringify(q))).map((q) => [q.property, q]),
+    );
     const next = [
       ...all.filter((q) => !own.has(q.property)),
-      ...d.extra.flatMap((x) => {
-        const was = before.get(x.property);
+      ...rows.flatMap((x) => {
+        const was = x.was ?? before.get(x.property);
         // not touched: as it is stored; the form shows only the text of a property, never its amount
         if (was && x.value.trim() === (was.value_text ?? "").trim()) return [was];
         if (!x.value.trim()) return [];
@@ -301,13 +316,16 @@ export function issuesToFields(issues: CheckIssue[], t: Template | undefined): F
 
 /** Тело записи → документ правки по форме шаблона (обратный путь для правки своей записи); текст — на языке
  * lang с заменой (по умолчанию — интерфейса), тот же слот toProposal потом и правит. slots — языки, на которых уже
- * набран черновик: его поля остаются на них, на каком бы языке ни был экран (read-16 live-browser-3). */
+ * набран черновик: его поля остаются на них, на каком бы языке ни был экран (read-16 live-browser-3). stored — the
+ * text of the record this one goes over, when it is another (a merge): what only that one has is taken away, or the
+ * stored value would come back (toProposal keeps what a draft does not name). */
 export function fromPayload(
   p: Record<string, unknown>,
   t: Template | undefined,
   target: "atom" | "entity",
   lang: string = i18n.language,
   slots: Draft["slots"] = {},
+  stored?: Record<string, unknown>,
 ): Draft {
   const s = (x: unknown) => pickText(x as LangString | null | undefined, lang);
   const typed = (x: unknown, slot?: Lang) =>
@@ -334,20 +352,29 @@ export function fromPayload(
       if (v) d.values[f.key] = v;
     } else if (f.path.startsWith("qualifiers")) {
       const q = ((p.qualifiers ?? []) as { property: string; value_text?: string }[]).find(
-        (x) => x.property === (propIn(f.path) ?? f.key),
+        (x) => x.property === propOf(f),
       );
       if (q) d.values[f.key] = q.value_text ?? "";
     } else if (f.type === "period") {
       d.values[f.key] = { from: p.valid_from as string | undefined, to: p.valid_to as string | undefined };
     } else if (p[f.path] != null) d.values[f.key] = p[f.path] as FieldValue;
   }
-  const known = new Set(
-    (t?.form ?? []).filter((f) => f.path.startsWith("qualifiers")).map((f) => propIn(f.path) ?? f.key),
-  );
-  d.extra = ((p.qualifiers ?? []) as { property: string; label?: LangString; value_text?: string }[])
-    .filter((q) => !known.has(q.property))
-    .map((q) => ({ property: q.property, label: s(q.label) || q.property, value: q.value_text ?? "" }));
+  const known = new Set((t?.form ?? []).filter((f) => f.path.startsWith("qualifiers")).map(propOf));
+  const own = ((p.qualifiers ?? []) as Qualifier[]).filter((q) => !known.has(q.property));
+  const alone = (q: Qualifier) => own.filter((x) => x.property === q.property).length === 1;
+  d.extra = own.map((q) => ({
+    property: q.property,
+    label: s(q.label) || q.property,
+    value: q.value_text ?? "",
+    ...(q.value_text && alone(q) ? {} : { was: q }),
+  }));
   d.sources = ((p.sources ?? []) as DraftSource[]).map((x) => ({ ...x, selectors: x.selectors ?? [] }));
   d.basis = p.basis as Draft["basis"];
+  if (stored) {
+    const was = fromPayload(stored, t, target, lang, slots);
+    for (const key of Object.keys(was.values)) if (!(key in d.values)) d.values[key] = null;
+    const there = new Set(own.map((q) => q.property));
+    d.removed = was.extra.map((x) => x.property).filter((x) => !there.has(x));
+  }
   return d;
 }

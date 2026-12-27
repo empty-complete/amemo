@@ -82,6 +82,48 @@ test("an own property taken away goes, and one with an amount stays as it is sto
   expect(save(again).qualifiers).toEqual([amount, { ...text, value_text: "дерево" }]);
 });
 
+test("each of several values of one property stays as it is stored", () => {
+  const height = (over: object) => ({ property: "height", label: { ru: "Высота" }, ...over });
+  const all = [
+    height({ amount: 12, unit: "m" }),
+    height({ amount: 15, unit: "m" }),
+    height({ value_text: "II" }),
+  ];
+  const base = { kind: "note", label: { ru: "Мачта" }, qualifiers: all };
+  const d = fromPayload(base, T("note"), "atom");
+  const save = (x: typeof d) => toProposal(x, T("note"), { recordId: "atm:1", base }).proposal.payload;
+  expect(save({ ...d, label: "Мачта 2" }).qualifiers).toEqual(all);
+  expect(save({ ...d, extra: d.extra.slice(1), removed: ["height"] }).qualifiers).toEqual(all.slice(1));
+  const added = { property: "height", label: "Высота", value: "" };
+  expect(save({ ...d, extra: [...d.extra, added] }).qualifiers).toEqual(all);
+});
+
+test("× on a row takes nothing from the field of the kind that names the same property", () => {
+  const form = [{ key: "maturity", path: "qualifiers[property=maturity]", type: "text" }];
+  const t = { ...T("note"), form } as unknown as Template;
+  const d = { ...emptyDraft(), label: "Мачта", values: { maturity: "дерево" } };
+  const want = [{ property: "maturity", value_text: "дерево" }];
+  const row = { property: "maturity", label: "Зрелость", value: "росток" };
+  expect(toProposal({ ...d, removed: ["maturity"] }, t).proposal.payload.qualifiers).toEqual(want);
+  expect(toProposal({ ...d, extra: [row] }, t).proposal.payload.qualifiers).toEqual(want);
+});
+
+test("a merged text over the stored one: what it does not have is taken away", () => {
+  const text = (property: string, value_text: string) => ({ property, label: { ru: property }, value_text });
+  const kept = text("height", "12 м");
+  const stored = {
+    kind: "note",
+    label: { ru: "Мачта" },
+    tags: ["снег"],
+    qualifiers: [text("maturity", "росток"), kept],
+  };
+  const merged = { kind: "note", label: { ru: "Мачта 2" }, qualifiers: [kept] };
+  const d = fromPayload(merged, T("note"), "atom", "ru", {}, stored);
+  const { payload } = toProposal(d, T("note"), { recordId: "atm:1", base: stored }).proposal;
+  expect(payload).toMatchObject({ label: { ru: "Мачта 2" }, qualifiers: [kept] });
+  expect(payload.tags).toBeUndefined();
+});
+
 test("обычная правка сохраняет закреплённые версии источника и вложения", () => {
   const pin = {
     object: "obj:0193b7c2-5e1a-7d40-9f2e-0000000000a1",

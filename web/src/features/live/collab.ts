@@ -46,9 +46,11 @@ const AWARE = 100; // ms between two cursor messages
 const PAUSE = 500; // ms after «too many messages»
 const OPENS = 10_000; // ms: an entry was taken, and its room.open must come
 const AGAIN = [1000, 2000, 5000]; // ms before the next try to come back
+const ON_ITS_WAY = 1000; // ms: the event of a value another set, already named by a refusal
 const LARGE = 200 << 10; // bytes of one change (the server takes 256 KB); a larger one goes with the whole document
 const LONG = 512 << 10; // bytes of a shared text (amemo/limits.py LIVE_TEXT)
 
+type Fields = Record<string, unknown>;
 export type SharedState = "joining" | "open" | "offline" | "closed";
 export type Ended = "closed" | "read_only" | "record_closed" | "other_tab" | "not_together";
 
@@ -185,8 +187,13 @@ export class SharedText {
   private holding: string | null = "";
   /** The messages about fields go one after another: each hold takes the place of the one before. */
   private steps: Promise<unknown> = Promise.resolve();
-  /** Own sets whose event has not come back yet, by field. */
+  /** Own sets whose event has not come back yet, by field; the step of the last one that did. */
   private echo = new Map<string, number>();
+  private wroteAt = 0;
+  /** The last own value of the form each field of the room took, numbered; how many there were at each counted(). */
+  private placed = new Map<string, { value: unknown; n: number }>();
+  private sets = 0;
+  private counts = new WeakMap<Fields, number>();
   /** Changes of the text typed here, and how many there were at the last freeze. */
   private strokes = 0;
   private frozen = 0;
@@ -572,6 +579,7 @@ export class SharedText {
       this.opened = true;
       this.stamp += 1;
       this.echo.clear();
+      this.wroteAt = this.version;
       if (other) this.news = "rebuilt";
       // the hold of before went with the old connection, or stays there with nobody in the field
       this.holding = null;
@@ -614,8 +622,10 @@ export class SharedText {
       this.stamp += 1;
       const due = data.from === this.you ? (this.echo.get(key) ?? 0) : 0;
       // the own value coming back: a later one may stand here already
-      if (due) this.echo.set(key, due - 1);
-      else this.keep(key, data.value);
+      if (due) {
+        this.echo.set(key, due - 1);
+        this.wroteAt = this.version;
+      } else this.keep(key, data.value);
     } else if (event === "room.aware") {
       // the editor draws the cursors itself; a cursor that cannot be read is not drawn, and stops nothing
       try {
@@ -623,10 +633,16 @@ export class SharedText {
       } catch {}
       return;
     } else if (event === "room.people") {
+      const was = this.free();
       this.people = (data.people as RoomPerson[] | undefined) ?? this.people;
       this.held = (data.held as Record<string, number | null> | undefined) ?? this.held;
       this.stamp += 1;
+      // the field this person is in was another's, and is free now
+      if (!was && this.free()) void this.step(() => this.hold());
     } else if (event === "room.saved") {
+      // everything set here stands in the text another wrote, unless it came after that one was frozen
+      const back = [...this.echo.values()].every((n) => !n);
+      if (back && typeof data.written === "number" && this.wroteAt <= data.written) this.wrote = false;
       this.saved = {
         revision: Number(data.revision),
         at: Date.now(),
@@ -746,10 +762,16 @@ export class SharedText {
     void this.step(() => this.hold());
   }
 
+  /** The field this person is in, unless another holds it: asked for with the rest, that one would refuse them all. */
+  private free(): string | null {
+    return this.at && !this.holder(this.at) ? this.at : null;
+  }
+
   /** Holds the field this person is in and `more`; every other one is let go. false: another holds one of them. */
   private async hold(more: string[] = []): Promise<boolean> {
     if (this.gone || !this.is("open")) return false;
-    const keys = [...new Set([...(this.at ? [this.at] : []), ...more])];
+    const at = this.free();
+    const keys = [...new Set([...(at ? [at] : []), ...more])];
     const wanted = keys.join(" ");
     if (wanted === this.holding) return true;
     const a = await this.tell({ type: "room.at", hold: keys });
@@ -759,20 +781,56 @@ export class SharedText {
     return a.ok;
   }
 
-  /** One value for everyone in the room; the field is held already. */
-  private async set(key: string, value: unknown): Promise<boolean> {
+  /** One value for everyone in the room; the field is held already. moved: another's value stands there that has not
+   * come to this screen yet (the answer to the hold is faster than the event). */
+  private async set(key: string, value: unknown): Promise<"set" | "moved" | "no"> {
     this.echo.set(key, (this.echo.get(key) ?? 0) + 1);
-    const a = await this.tell({ type: "room.set", key, value });
+    const a = await this.tell({ type: "room.set", key, value, seen: this.version });
     if (!a.ok) {
       this.echo.set(key, Math.max(0, (this.echo.get(key) ?? 0) - 1));
       if (a.code === "private_mark" || a.code === "too_large") this.o.onRefused?.(a.code);
-      return false;
+      return a.code === "field_moved" ? "moved" : "no";
     }
     if (!same(value, this.fields[key])) this.wrote = true;
     this.keep(key, value);
     this.left = this.left.filter((p) => p.field !== key);
     this.stamp += 1;
-    return true;
+    return "set";
+  }
+
+  /** The fields the form stands on now, for a payload that is sent later. */
+  counted(): Fields {
+    const start = { ...this.start };
+    this.counts.set(start, this.sets);
+    return start;
+  }
+
+  /** The same with the own values that went in meanwhile: they are no change of another. */
+  private since(start: Fields): Fields {
+    const n = this.counts.get(start) ?? this.sets;
+    const later = [...this.placed].filter(([, own]) => own.n > n).map(([key, own]) => [key, own.value]);
+    return { ...start, ...Object.fromEntries(later) };
+  }
+
+  /** One field of the form into the room. The plan is made again right before each set, over what the room has then:
+   * another may have set the field after the first look at it. A value both changed is left to the caller. */
+  private async put(key: string, own: Fields, start: Fields): Promise<boolean> {
+    for (let tries = 0; tries < 5; tries++) {
+      const plan = fieldPlan(own, this.since(start), this.fields);
+      if (!(key in plan.set)) return true;
+      const seen = this.version;
+      const done = await this.set(key, plan.set[key]);
+      if (done === "no") return false;
+      if (done === "set") {
+        // taken: a later change of the same field here is counted from this value, not from the opening one
+        this.start[key] = structuredClone(own[key]);
+        this.sets += 1;
+        this.placed.set(key, { value: this.start[key], n: this.sets });
+        return true;
+      }
+      await this.reaches(seen + 1, ON_ITS_WAY);
+    }
+    return false;
   }
 
   /** The room keeps its value, and the own one waits in «Не вошло». */
@@ -789,12 +847,16 @@ export class SharedText {
   }
 
   /** A press in «Не вошло»: that value stands for everyone, and the field leaves the list of each. The value the room
-   * has («Сейчас») is set too when the others have the field in their list. false: it could not be set now. */
+   * has («Сейчас») is set too when the others have the field in their list. false: it could not be set now, or «Сейчас»
+   * is not what stood there at the press: the person looks again. */
   choose(key: string, value: unknown): Promise<boolean> {
+    const seen = structuredClone(this.fields[key] ?? null);
+    const stands = () => same(seen, this.fields[key] ?? null);
     return this.step(async () => {
-      if (this.left.some((p) => p.field === key) || !same(value ?? null, this.fields[key] ?? null)) {
+      if (!stands()) return false;
+      if (this.left.some((p) => p.field === key) || !same(value ?? null, seen)) {
         if (!canSet(key) || !(await this.hold([key]))) return false;
-        const ok = await this.set(key, value ?? null);
+        const ok = stands() && (await this.set(key, value ?? null)) === "set";
         await this.hold();
         if (!ok) return false;
       }
@@ -808,42 +870,41 @@ export class SharedText {
 
   /** The fields changed here that the room does not have yet; one another person is in waits. */
   unsent(own: Record<string, unknown>): string[] {
+    return this.missing(own).filter((key) => !this.holder(key));
+  }
+
+  /** The same with the fields others are in; a value that waits in «Не вошло» is shown already. */
+  missing(own: Record<string, unknown>): string[] {
     const plan = fieldPlan(own, this.start, this.fields);
-    return [...Object.keys(plan.set), ...plan.clash].filter(
-      (key) => !this.holder(key) && !this.waits(key, own[key]),
-    );
+    return [...Object.keys(plan.set), ...plan.clash].filter((key) => !this.waits(key, own[key]));
   }
 
   /** Sends the fields this person changed into the room (held for the while). together: the save goes on together;
    * plain: a field the room never takes, or a refused set, so the save goes as a plain edit (alonePayload); moved: a
    * value changed here and by another meanwhile: the room keeps the other's, the own one waits in «Не вошло», nothing
    * is written and the person is told; lost: the room went meanwhile, the same again once it is open.
-   * start: what the payload was counted from, when that is not now. live: from the open form, not a save: a field this
-   * person is in, or another holds, is left for later. */
+   * start: what the payload was counted from (counted), when that is not now. live: from the open form, not a save: a
+   * field this person is in, or another holds, is left for later. */
   putFields(
     payload: Record<string, unknown>,
-    { start = { ...this.start }, live = false }: { start?: Record<string, unknown>; live?: boolean } = {},
+    { start = this.counted(), live = false }: { start?: Record<string, unknown>; live?: boolean } = {},
   ): Promise<"together" | "plain" | "moved" | "lost"> {
     const own = withoutSlot(payload, this.slot);
     return this.step(async () => {
-      const plan = fieldPlan(own, start, this.fields);
-      const clash = plan.clash.filter((key) => !(live && key === this.at) && !this.waits(key, own[key]));
-      const keys = Object.keys(plan.set).filter(
+      const { set } = fieldPlan(own, this.since(start), this.fields);
+      const keys = Object.keys(set).filter(
         (key) => !(live && this.holder(key)) && !this.waits(key, own[key]),
       );
       let ok = true;
       if (keys.length) {
         if (!this.is("open")) return "lost";
         ok = await this.hold(keys);
-        for (const key of keys) {
-          if (!ok) break;
-          ok = await this.set(key, plan.set[key]);
-          // taken: a later change of the same field here is counted from this value, not from the opening one
-          if (ok) this.start[key] = structuredClone(own[key]);
-        }
+        for (const key of keys) if (ok) ok = await this.put(key, own, start);
         if (!this.is("open")) return "lost";
         await this.hold();
       }
+      const plan = fieldPlan(own, this.since(start), this.fields);
+      const clash = plan.clash.filter((key) => !(live && key === this.at) && !this.waits(key, own[key]));
       for (const key of clash) this.giveWay(key, own[key]);
       if (clash.length) {
         this.o.onChange?.();
@@ -870,7 +931,7 @@ export class SharedText {
    * changed meanwhile stays, and the own one waits in «Не вошло». */
   alonePayload(payload: Record<string, unknown>, start = this.start): Record<string, unknown> {
     const own = withoutSlot(payload, this.slot);
-    const plan = fieldPlan(own, start, this.fields);
+    const plan = fieldPlan(own, this.since(start), this.fields);
     const fields = { ...this.fields };
     for (const [key, value] of Object.entries(plan.set)) if (!this.waits(key, own[key])) fields[key] = value;
     for (const key of plan.plain) if (!this.waits(key, own[key])) fields[key] = own[key];

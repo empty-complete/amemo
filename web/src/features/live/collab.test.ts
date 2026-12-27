@@ -674,12 +674,12 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
   const own = { ...start, label: { ru: "Аннино" } };
   const turn = () => new Promise((r) => setTimeout(r, 0));
   /** A text open in the room R with Борис. answer: otherwise than ok. */
-  const withBoris = (over: Body = {}, answer?: (body: Body) => RoomAnswer | undefined) => {
+  const withBoris = (over: Body = {}, answer?: (body: Body, e: SharedText) => RoomAnswer | undefined) => {
     const sent: Body[] = [];
-    const e = shared({
+    const e: SharedText = shared({
       post: async (body) => {
         sent.push(body);
-        return answer?.(body) ?? ok({});
+        return answer?.(body, e) ?? ok({});
       },
     });
     const open = { room: "R", origin: "O", update: docOf(""), version: 1, base: 5, base_id: "rev5" };
@@ -768,6 +768,91 @@ describe("a field and its one person (spec-28 live-2, live-4)", () => {
     expect(sets()).toEqual([{ ru: "Аннино" }]);
     expect(e.fields.label).toEqual({ ru: "Аннино" });
     expect(e.aside).toEqual({});
+  });
+
+  it("a value another set just before the hold is not written over: its event is on its way", async () => {
+    let first = true;
+    const { e, sets } = withBoris({}, (body, e) => {
+      if (body.type !== "room.set" || !first) return undefined;
+      first = false;
+      setTimeout(() => boris(e), 20);
+      return no(409, "field_moved");
+    });
+    expect(await e.putFields(own)).toBe("moved");
+    expect(e.fields.label).toEqual({ ru: "Борино" });
+    expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+    expect(sets()).toHaveLength(1);
+  });
+
+  it("a list another changed just before the hold gets the own items on top of theirs", async () => {
+    let first = true;
+    const { e, sets } = withBoris({}, (body, e) => {
+      if (body.type !== "room.set" || !first) return undefined;
+      first = false;
+      e.receive("room.set", { room: "R", key: "about", value: ["atm:1", "atm:2"], version: 2, from: 2 });
+      return no(409, "field_moved");
+    });
+    expect(await e.putFields({ ...start, about: ["atm:1", "atm:9"] })).toBe("together");
+    expect(sets().at(-1)).toEqual(["atm:1", "atm:2", "atm:9"]);
+  });
+
+  it("a save made while an own value was on its way takes it for no change of another", async () => {
+    const { e, sets } = withBoris();
+    const first = e.putFields(own, { live: true });
+    const later = e.putFields({ ...own, label: { ru: "Аннино новое" } }, { start: e.counted() });
+    expect([await first, await later]).toEqual(["together", "together"]);
+    expect(sets()).toEqual([{ ru: "Аннино" }, { ru: "Аннино новое" }]);
+    expect(e.aside).toEqual({});
+  });
+
+  it("a press is for the values on the screen: another «Сейчас» meanwhile, and it sets nothing", async () => {
+    const { e, sets } = withBoris();
+    boris(e);
+    await e.putFields(own);
+    const press = e.choose("label", { ru: "Аннино" });
+    boris(e, { ru: "Борино новое" });
+    expect(await press).toBe(false);
+    expect(sets()).toEqual([]);
+    expect(e.aside).toEqual({ label: { ru: "Аннино" } });
+  });
+
+  it("the kind both changed: «Сейчас» closes the line, though no press can set a kind", async () => {
+    const { e, sets } = withBoris();
+    const fields = { ...start, kind: "fact" };
+    e.receive("room.revision", { room: "R", version: 2, revision: 6, base_id: "rev6", places: [], fields });
+    expect(await e.putFields({ ...start, kind: "lesson" })).toBe("moved");
+    expect(e.aside).toEqual({ kind: "lesson" });
+    expect(await e.choose("kind", "lesson")).toBe(false);
+    expect(await e.choose("kind", "fact")).toBe(true);
+    expect([e.aside, sets()]).toEqual([{}, []]);
+  });
+
+  it("a field another is in stops no other one, and is asked for again when they leave it", async () => {
+    const { e, holds, sets } = withBoris({ held: { label: 2 } });
+    e.into("label");
+    expect(await e.putFields({ ...start, about: ["atm:2"] })).toBe("together");
+    expect(sets()).toEqual([["atm:2"]]);
+    expect(holds()).toEqual([[], ["about"], []]);
+    e.receive("room.people", { room: "R", people, held: {} });
+    await turn();
+    expect(holds().at(-1)).toEqual(["label"]);
+    e.receive("room.people", { room: "R", people, held: { label: 1 } });
+    await turn();
+    expect(holds()).toHaveLength(4);
+  });
+
+  it("another's save holds what was set here before it was frozen, never what came later", async () => {
+    const { e } = withBoris();
+    const saved = (written: number) =>
+      e.receive("room.saved", { room: "R", revision: 6, base_id: "rev6", version: 9, written });
+    await e.putFields(own);
+    saved(5);
+    expect(e.wrote).toBe(true); // the step of the own value is not known yet
+    e.receive("room.set", { room: "R", key: "label", value: own.label, version: 6, from: 1 });
+    saved(5);
+    expect(e.wrote).toBe(true);
+    saved(6);
+    expect(e.wrote).toBe(false);
   });
 
   it("«Сейчас» in place of the own value: nothing has to be sent", async () => {

@@ -37,8 +37,9 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
   const fields = [...new Set(left.map((p) => p.field))];
   if (!fields.length) return null;
   const text = (v: unknown) => readable(v).replace(REF, (ref) => names[ref] ?? ref);
-  const press = (field: string, value: unknown) =>
-    canSet(field) && shared.state === "open" ? () => void shared.choose(field, value) : undefined;
+  // «Сейчас» in place of an own value alone sets nothing, so it can be pressed for a field no press can set too
+  const press = (field: string, value: unknown, sets = true) =>
+    (canSet(field) || !sets) && shared.state === "open" ? () => void shared.choose(field, value) : undefined;
   return (
     <span className="together-left">
       <span className="muted">{t("live.left_out", { count: fields.length })}</span>
@@ -62,7 +63,7 @@ export function Left({ shared, names = {} }: { shared: SharedText; names?: Recor
                   <Value
                     whose={t("live.now")}
                     text={text(shared.fields[field])}
-                    onPress={press(field, shared.fields[field])}
+                    onPress={press(field, shared.fields[field], !places.every((p) => p.mine))}
                   />
                 )}
                 {values.map((p) => (

@@ -632,7 +632,7 @@ export function useTogether(i: TogetherInput): Together {
     const inst = current.current;
     if (!inst) return "failed" as const;
     // what the payload is counted from: the form takes the values of others in while the save goes on
-    const start = { ...inst.start };
+    const start = inst.counted();
     const own = withBody(inst, payload);
     // the client throws on every refusal (ApiError): caught here, so the editor never stays busy
     const submit = (proposal: Record<string, unknown>) =>
@@ -673,6 +673,9 @@ export function useTogether(i: TogetherInput): Together {
       if (liveStream.get(crystal ?? "")?.features?.includes("together_alone")) {
         version = await frozen();
         if (version === null) return "failed" as const;
+        // its payload is made here, over the fields of that very version: also those another has just set
+        await inst.reaches(version, CATCHES_UP);
+        if (inst.version < version) return "failed" as const;
       } else inst.mark();
       return done(
         await submit({

@@ -338,7 +338,8 @@ it("a title changed by both: the other's stays, the own one waits for a press (r
   await act(async () => {
     await result.current.shared?.choose("label", { ru: "Аннино" });
   });
-  expect(sent).toContainEqual({ type: "room.set", room: "R", key: "label", value: { ru: "Аннино" } });
+  const set = { type: "room.set", key: "label", value: { ru: "Аннино" } };
+  expect(sent).toContainEqual(expect.objectContaining(set));
   expect(result.current.shared?.aside).toEqual({});
   await act(async () => {
     await expect(result.current.save(own)).resolves.toBe("saved");

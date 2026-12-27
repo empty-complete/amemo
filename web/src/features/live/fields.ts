@@ -26,6 +26,8 @@ export interface OwnText {
   payload: Record<string, unknown>;
   base: string | null;
 }
+/** The same as it stands when it is asked for. */
+export type OwnTextNow = () => Promise<OwnText | null>;
 
 /** A value as it means, not as it is spelled: keys in order, empty values (null, "", []) as absent. The editor
  * builds a source with its keys in another order and with selectors: [] (proposal.ts); the room keeps the jsonb. */
