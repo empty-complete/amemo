@@ -84,6 +84,9 @@ _CODE = re.compile(r"```.*?(?:```|\Z)|~~~.*?(?:~~~|\Z)|`[^`\n]*`", re.S)
 _ADDRESS = re.compile(r"(?:https?://|www\.)\S+")
 _QUOTE_MARK = re.compile(r"^[ \t]*(?:> ?)+", re.M)     # знак цитаты Markdown — не «больше»
 _YEAR = re.compile(r"(?<!\d)(?:1[89]|20)\d\d(?: ?[-–—] ?\d{2,4})? ?гг?(?!\w)\.?")      # 2019 г. — не граммы
+# номер места в документе: «п. 5 ч. 2 ст. 10», «№ 7», «Art. 5 sec. 2» — не 5 часов; «в т.ч. 5 кг» — не место
+_PLACE = re.compile(r"(?<![\w.])(?<!т\. )(?:(?:пп?|ст)\.?|(?:подп|абз|гл|разд|стр|табл|рис|прил|[чтл])\.|[№§]+|"
+                    r"(?:art|cl|ch|sec|figs?|tab|pp?|no|vol)\.) ?\d[\d.]*(?:[-−–—]\d[\d.]*)?", re.I)
 _TEX = tuple((re.compile(pattern), plain) for pattern, plain in (
     (r"\\(?:text|mathrm|mathbf|operatorname)\{([^{}]*)\}", r"\1"),
     (r"\\(?:geqslant|geq|ge)(?![A-Za-z])", "≥"),
@@ -102,12 +105,12 @@ _TEX = tuple((re.compile(pattern), plain) for pattern, plain in (
 
 
 def _plain(text: str) -> str:
-    """Текст без кода, адресов, знаков цитат и годов; простая запись LaTeX — обычными знаками."""
+    """Текст без кода, адресов, знаков цитат, годов и номеров мест; простая запись LaTeX — обычными знаками."""
     text = unicodedata.normalize("NFC", text).translate(_SPACES)
     text = _QUOTE_MARK.sub("", _ADDRESS.sub(" ", _CODE.sub(" ", text)))
     for pattern, plain in _TEX:
         text = pattern.sub(plain, text)
-    return _YEAR.sub(" ", text)
+    return _PLACE.sub(" ", _YEAR.sub(" ", text))
 
 
 def measured(text: str) -> dict[tuple[Decimal, ...], str]:

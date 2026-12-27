@@ -54,6 +54,9 @@ def judged(payload: dict, before: dict | None = None, fields=()) -> dict[str, st
     ("Снова 42 м и ещё раз 42 м", {(42,)}),
     # даты, нормы, марки, счёт, код и адреса — не величины
     ("По СП 20.13330.2016, п. 5.3, с 2019 г. болт M10 ставят 3 раза; `42 мм`; https://a.example/42", set()),
+    # номера мест: «5 ч» здесь — не часы, а «8 ч 30 мин» и «в т.ч. 5 кг» — величины
+    ("По п. 5 ч. 2 ст. 10, п. 3 ч. 1 ст. 12, пп. 5.3–5.12 т. 4 л. 14; Art. 5 sec. 2, Table 3", set()),
+    ("По п. 5 ч. 2 ст. 10 ждать 8 ч 30 мин и взять 12 кг, в т.ч. 5 кг песка", {(8,), (30,), (12,), (5,)}),
 ])
 def test_what_counts_as_a_value(text, values):
     assert set(writing.measured(text)) == values
@@ -125,6 +128,11 @@ def test_a_hash_in_a_quote_does_not_stop_the_check():
     far = quoted("Release notes of the Friday build 9b1c3e7654321d0f")
     assert judged(claim(body={"en": "Planks of larch lie across the steel beams."}, sources=[far])) == {
         "quote_beside": "info"}
+
+
+def test_places_of_a_law_are_not_its_numbers():
+    law = {"ru": "Проём держат свободным по п. 5 ч. 2 ст. 10, п. 3 ч. 1 ст. 12 и п. 7 ч. 4 ст. 15."}
+    assert judged(claim(body=law, sources=[quoted("Проход не загораживают")])) == {}
 
 
 def test_a_thing_without_a_word_about_it_is_noticed():
