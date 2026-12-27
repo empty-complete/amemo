@@ -62,6 +62,8 @@ const LINES = 3;
 /** The two entries of the list that are not options. */
 const MORE = "//more/";
 const RETRY = "//retry";
+/** With Shift they select the text; React Aria would choose the options they pass. */
+const TEXT_KEYS = ["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End"];
 
 const bare = (text: string) => text.replace(/^#/, "").toLowerCase();
 /** React Aria's own search is off: ChipField searches the groups itself. */
@@ -411,7 +413,9 @@ function Typing({
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (!state || e.nativeEvent.isComposing) return;
     const empty = e.currentTarget.value === "";
-    if (e.key === "Enter" && state.isOpen && typed && state.selectionManager.focusedKey == null) {
+    const whole = (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a";
+    if (whole || (e.shiftKey && TEXT_KEYS.includes(e.key))) e.stopPropagation();
+    else if (e.key === "Enter" && state.isOpen && typed && state.selectionManager.focusedKey == null) {
       e.preventDefault();
       e.stopPropagation();
       onEnter();

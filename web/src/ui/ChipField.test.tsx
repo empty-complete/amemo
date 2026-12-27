@@ -38,7 +38,7 @@ function Field({ start = [], seen, ...rest }: Given) {
     />
   );
 }
-const field = () => screen.getByRole("combobox", { name: "Фильтры" });
+const field = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Фильтры" });
 const options = () => screen.getAllByRole("option").map((o) => o.textContent);
 /** The open list hides the rest of the page from a screen reader, so the chips are read by their class. */
 const chips = () => [...document.querySelectorAll(".chipfield__text")].map((c) => c.textContent);
@@ -102,6 +102,18 @@ test("Esc clears the text and closes only the list; Tab does not take the marked
   expect(screen.queryByRole("listbox")).toBeNull();
   expect(screen.getByRole("button", { name: "дальше" })).toHaveFocus();
   expect(seen).not.toHaveBeenCalled();
+});
+
+test("Ctrl+A and Shift with the arrows select the text and choose nothing", async () => {
+  const seen = vi.fn();
+  const user = userEvent.setup();
+  render(<Field seen={seen} />);
+  await user.type(field(), "зим");
+  await user.keyboard("{Control>}a{/Control}");
+  expect([field().selectionStart, field().selectionEnd]).toEqual([0, 3]);
+  await user.keyboard("{Shift>}{ArrowDown}{ArrowUp}{/Shift}");
+  expect(seen).not.toHaveBeenCalled();
+  expect(field()).toHaveValue("зим");
 });
 
 test("chips go by the cross, by Delete and by Backspace in the empty text; the arrows move between them", async () => {
