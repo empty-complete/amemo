@@ -21,6 +21,12 @@ const CHATS: Record<string, string> = {
 };
 export const chatName = (host: string): string => CHATS[host] ?? host;
 
+/** Страница Claude, где имя и адрес нового коннектора уже заполнены; добавляет его сам человек. */
+const CLAUDE_PAGE = "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=amemo";
+export const claudeLink = (url: string): string => `${CLAUDE_PAGE}&connectorUrl=${encodeURIComponent(url)}`;
+/** У ChatGPT такой ссылки нет: открывается его страница, адрес человек вставляет сам. */
+export const CHATGPT_PAGE = "https://chatgpt.com/plugins";
+
 export const POLL = 3000; // мс: вход из чата, пропавший адрес и новый доступ видны сами, пока экран открыт
 
 /** Решает и меняет только человек своей службы; прочим показано то же, но кнопки недоступны. */

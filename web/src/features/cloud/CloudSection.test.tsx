@@ -88,6 +88,63 @@ test("готово: адрес для чата с копированием и «
   expect(screen.getByText("Адрес готов. Чаты могут подключаться.")).toBeInTheDocument();
 });
 
+/** Доступ открыт, адрес готов; нажатия, открывающие окно входа, посчитаны. */
+function ready() {
+  const on = {
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  const seen = { waits: 0 };
+  status(on);
+  server.use(
+    http.post("/api/v1/cloud-access/window", () => {
+      seen.waits += 1;
+      const until = new Date(Date.now() + 600_000).toISOString();
+      return HttpResponse.json({ ...off, ...on, window_until: until });
+    }),
+  );
+  return seen;
+}
+
+test("«Добавить в Claude»: в ссылке только имя и адрес, и то же нажатие открывает окно входа", async () => {
+  const seen = ready();
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  await renderWithApp(<CloudSection />);
+  const add = await screen.findByRole("button", { name: "Добавить в Claude" });
+  await waitFor(() => expect(add).toBeEnabled());
+  expect(opened).not.toHaveBeenCalled();
+  await user.click(add);
+  expect(opened).toHaveBeenCalledWith(
+    "https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=amemo" +
+      "&connectorUrl=https%3A%2F%2Famemo.tail0.ts.net%2Fmcp",
+    "_blank",
+    "noopener,noreferrer",
+  );
+  expect(await screen.findByText(/Теперь начните вход в чате/)).toBeInTheDocument();
+  expect(seen.waits).toBe(1);
+  opened.mockRestore();
+});
+
+test("«Открыть ChatGPT»: адрес скопирован, страница открыта, сказано, куда его вставить", async () => {
+  const seen = ready();
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  const user = userEvent.setup();
+  const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+  await renderWithApp(<CloudSection />);
+  const go = await screen.findByRole("button", { name: "Открыть ChatGPT" });
+  await waitFor(() => expect(go).toBeEnabled());
+  await user.click(go);
+  expect(await screen.findByText(/имя amemo, адрес — в «Server URL»/)).toBeInTheDocument();
+  expect(write).toHaveBeenCalledWith("https://amemo.tail0.ts.net/mcp");
+  expect(opened).toHaveBeenCalledWith("https://chatgpt.com/plugins", "_blank", "noopener,noreferrer");
+  await waitFor(() => expect(seen.waits).toBe(1));
+  opened.mockRestore();
+  write.mockRestore();
+});
+
 test("готово, но с этого компьютера адрес не проверить: спокойная заметка, не тревога", async () => {
   status({
     enabled: true,

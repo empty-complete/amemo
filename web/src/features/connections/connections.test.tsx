@@ -8,6 +8,7 @@ import { resetConnections } from "../../mocks/connections";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
+import { claudeLink } from "../cloud/api";
 import { settingsWindow, useSettingsWindow } from "../settings/store";
 import { ConnectionsSection } from "./ConnectionsSection";
 import { ConnectionWizard } from "./ConnectionWizard";
@@ -627,6 +628,46 @@ test("мастер, адрес готов: «Подключить чат» об�
   settingsWindow.close();
 });
 
+test("мастер, последний шаг: «Добавить в Claude» — страница, окно входа и «Облачные чаты»", async () => {
+  const ready = {
+    ...cloudOff,
+    enabled: true,
+    state: "on",
+    address: "https://amemo.tail0.ts.net",
+    connector_url: "https://amemo.tail0.ts.net/mcp",
+  };
+  let waits = 0;
+  server.use(
+    http.get("/api/v1/cloud-access", () => HttpResponse.json(ready)),
+    http.post("/api/v1/cloud-access/window", () => {
+      waits += 1;
+      return HttpResponse.json({ ...ready, window_until: new Date(Date.now() + 600_000).toISOString() });
+    }),
+  );
+  const opened = vi.spyOn(window, "open").mockImplementation(() => null);
+  let closed = false;
+  const user = userEvent.setup();
+  await renderWithApp(
+    <>
+      <ConnectionWizard onClose={() => (closed = true)} />
+      <SettingsTarget />
+    </>,
+  );
+  await skipPrograms(user);
+  await user.click(await screen.findByRole("button", { name: "Дальше" }));
+  await user.click(await screen.findByRole("button", { name: "Добавить в Claude" }));
+  expect(opened).toHaveBeenCalledWith(
+    claudeLink("https://amemo.tail0.ts.net/mcp"),
+    "_blank",
+    "noopener,noreferrer",
+  );
+  await waitFor(() => expect(closed).toBe(true));
+  expect(waits).toBe(1);
+  expect(screen.getByTestId("settings")).toHaveTextContent("connections/cloud");
+  settingsWindow.close();
+  opened.mockRestore();
+});
+
 test("мастер: «Пропустить» во время входа, начатого «Принять» в этом мастере, закрывает доступ", async () => {
   let state: Record<string, unknown> = cloudOff;
   let stopped = false;
@@ -812,7 +853,7 @@ test("строки облачных чатов: что чат может; без
   expect(row("ChatGPT")).toContainElement(go);
   await waitFor(() => expect(document.querySelector("[data-chat]")).toBeEnabled());
   await userEvent.setup().click(go);
-  expect(document.activeElement).toHaveAttribute("data-chat");
+  expect(document.activeElement).toHaveAttribute("data-chat", "chatgpt");
 });
 
 test("строки, прочитанные до открытия доступа, перечитываются: адрес ещё не готов", async () => {

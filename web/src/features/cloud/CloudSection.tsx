@@ -12,8 +12,10 @@ import { Icon } from "../../ui/icons";
 import { useRowsFollowCloud } from "../connections/connections";
 import { Switch } from "../settings/Row";
 import {
+  CHATGPT_PAGE,
   type CloudAccess,
   checkCloud,
+  claudeLink,
   cloudAccess,
   cloudGrants,
   cloudSignIns,
@@ -125,8 +127,8 @@ export function CloudSection() {
       )}
       {s.enabled && s.state === "on" && (
         <>
-          {s.connector_url && <Connector url={s.connector_url} />}
           <ConnectWindow s={s} person={person} onDone={put} />
+          {s.connector_url && <Connector url={s.connector_url} />}
         </>
       )}
       <OwnAddress s={s} person={person} onDone={put} />
@@ -292,7 +294,8 @@ function Connector({ url }: { url: string }) {
   );
 }
 
-/** «Подключить чат»: окно на 10 минут, в которое вход из чата попадает в список; первое «Пустить» его закрывает. */
+/** Подключить чат: окно на 10 минут, в которое вход из чата попадает в список; первое разрешение его закрывает.
+ * «Добавить в Claude» и «Открыть ChatGPT» тем же нажатием открывают страницу чата, прочим чатам хватает адреса. */
 function ConnectWindow({
   s,
   person,
@@ -304,19 +307,66 @@ function ConnectWindow({
 }) {
   const { t, i18n } = useTranslation();
   const open = useMutation({ mutationFn: openCloudWindow, onSuccess: onDone });
+  const link = useOpenLink();
+  // what to paste on the page of ChatGPT; the words stay: the person comes back to them
+  const [paste, setPaste] = useState("");
   const until = s.window_until ? new Date(s.window_until) : null;
+  const url = s.connector_url;
+  const can = { isDisabled: !person, isPending: open.isPending };
+  const claude = (address: string) => {
+    setPaste("");
+    link.open(claudeLink(address)); // first: a browser opens a page only inside the press itself
+    open.mutate();
+  };
+  const chatgpt = async (address: string) => {
+    open.mutate();
+    // the address is copied before the new page takes the focus: a page without it may not write the clipboard
+    try {
+      await navigator.clipboard.writeText(address);
+      setPaste(t("cloud.chatgpt_paste"));
+    } catch {
+      setPaste(t("connections.copy_failed"));
+    }
+    link.open(CHATGPT_PAGE);
+  };
   return (
     <div className="cloud-set__connect">
-      <Button
-        size="sm"
-        data-chat="other"
-        isDisabled={!person || open.isPending}
-        isPending={open.isPending}
-        onPress={() => open.mutate()}
-      >
-        <Icon name="plus" />
-        {t("cloud.connect")}
-      </Button>
+      <div className="conn__top">
+        {url && (
+          <>
+            <Button size="sm" data-chat="claude-web" {...can} onPress={() => claude(url)}>
+              <Icon name="external" />
+              {t("cloud.add_claude")}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              data-chat="chatgpt"
+              {...can}
+              onPress={() => void chatgpt(url)}
+            >
+              <Icon name="external" />
+              {t("cloud.open_chatgpt")}
+            </Button>
+          </>
+        )}
+        <Button
+          size="sm"
+          variant="outline"
+          data-chat="other"
+          {...can}
+          onPress={() => {
+            setPaste("");
+            open.mutate();
+          }}
+        >
+          <Icon name="plus" />
+          {t("cloud.connect")}
+        </Button>
+      </div>
+      <small className="muted cloud-set__live" role="status">
+        {paste}
+      </small>
       {/* before the press the button says it; after it — until when the window is open */}
       {until && (
         <small className="muted">
@@ -325,6 +375,8 @@ function ConnectWindow({
           })}
         </small>
       )}
+      {open.error && <p role="alert">{errorText(open.error, t("cloud.offline"))}</p>}
+      <LinkFallback url={link.opened} />
     </div>
   );
 }
