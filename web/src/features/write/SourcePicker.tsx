@@ -1,5 +1,5 @@
 import { Button } from "@heroui/react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useRef, useState } from "react";
 import { Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { useTranslation } from "react-i18next";
@@ -10,6 +10,8 @@ import { AuthedImg } from "../../ui/FileLink";
 import { Fold } from "../../ui/Fold";
 import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
+import { fileVersion } from "../documents/fileVersion";
+import { useLook } from "../documents/useLook";
 import { MarkdownView, SelectQuote, SlidesView } from "../source/FileViews";
 import { fileKind, useSheetNames } from "../source/kind";
 import { SheetPreview } from "../source/SheetPreview";
@@ -83,7 +85,7 @@ export function SourcePicker({
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const [text, setText] = useState("");
-  const [obj, setObj] = useState<Obj | null>(null);
+  const [chosen, setChosen] = useState<Obj | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [identifier, setIdentifier] = useState("");
@@ -92,17 +94,30 @@ export function SourcePicker({
   const [quote, setQuote] = useState("");
   const [place, setPlace] = useState<{ type: string; value: string }[]>([]);
   const [type, setType] = useState<ObjectType | undefined>(undefined);
-  const list = useInfiniteQuery({ ...q.objectPages(text, type), enabled: open && !obj });
+  const list = useInfiniteQuery({ ...q.objectPages(text, type), enabled: open && !chosen });
   const found = list.data?.pages.flatMap((p) => p.items) ?? [];
   const [slide, setSlide] = useState(1);
   const fileInput = useRef<HTMLInputElement>(null);
+  const session = useQuery(q.session());
+  const own = !!session.data?.owner && !session.data?.role;
+  // the list does not say where a file lies: the view of the chosen one does, and a file changed at its place gets its
+  // present version there after the look (6.5). An upload is the version whose bytes were just read
+  const asked = own && !!chosen && chosen.uploaded_version === undefined;
+  const view = useQuery({ ...q.object(chosen?.id ?? ""), enabled: asked });
+  const obj = (asked && view.data) || chosen;
   const latest = obj?.versions.at(-1);
-  const version =
-    obj?.uploaded_version === undefined ? latest : obj.versions.find((v) => v.n === obj.uploaded_version);
+  const present =
+    obj?.uploaded_version === undefined
+      ? obj && fileVersion(obj)
+      : obj.versions.find((v) => v.n === obj.uploaded_version);
+  const look = useLook(chosen?.id ?? "", present?.n ?? 1, asked && present?.state === "not_found");
+  const looking = asked && (view.isLoading || look.isLoading);
+  // until then there is no version: nothing is drawn or quoted from bytes that may be gone
+  const version = looking ? undefined : present;
   // Cached page counts and sheet names in ObjectView describe the latest version.
   const pageCount = version === latest ? obj?.pages : undefined;
   const reset = () => {
-    setObj(null);
+    setChosen(null);
     setIdentifier("");
     setPrefix("");
     setSuffix("");
@@ -215,7 +230,7 @@ export function SourcePicker({
                       const o = await uploadObject(f);
                       qc.invalidateQueries({ queryKey: ["objects"] });
                       qc.invalidateQueries({ queryKey: ["documents"] }); // a document has its card at once
-                      setObj(o);
+                      setChosen(o);
                     } catch (x) {
                       setErr(x instanceof ApiError ? problemText(x) : (x as Error).message);
                     }
@@ -244,7 +259,7 @@ export function SourcePicker({
                 <ul className="pick__list">
                   {found.map((o) => (
                     <li key={o.id}>
-                      <button type="button" className="cite" onClick={() => setObj(o)}>
+                      <button type="button" className="cite" onClick={() => setChosen(o)}>
                         <span className="ft" aria-hidden="true">
                           {fileType(o, i18n.language)}
                         </span>
@@ -271,6 +286,7 @@ export function SourcePicker({
             </>
           ) : (
             <div className="pick__place">
+              {looking && <RegionState state="loading" />}
               {kind === "pdf" && version && (
                 <>
                   <div className="pick__row">
@@ -438,7 +454,7 @@ export function SourcePicker({
           )}
           <div className="editor__foot">
             {obj && (
-              <Button className="pillbtn" onPress={done}>
+              <Button className="pillbtn" onPress={done} isDisabled={!version}>
                 {t("pick.done")}
               </Button>
             )}
