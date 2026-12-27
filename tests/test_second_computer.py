@@ -403,6 +403,25 @@ def test_a_new_key_in_place_of_the_asked_id_is_a_decision(home):
     assert home.on_the_server()[0] == {home.id: "bound", new: "waiting"} and home.view(laptop)["asks"] == []
 
 
+def test_a_key_nobody_knows_goes_where_every_id_is_declined(home):
+    """Nothing is left to say «Да» to: the question goes away, and the key of this computer waits for the administrator.
+    While another crystal still asks about that id, the key waits here."""
+    made, laptop = home.second_with_a_card()
+    home.exchange(laptop)
+    assert [a["id"] for a in home.view(laptop)["asks"]] == [home.id]
+    home.server.execute("UPDATE person_key SET state = 'barred' WHERE id = %s AND crystal IS NOT NULL", (home.id,))
+    other = f"keys_ask:{uuid.uuid4()}"
+    laptop.conn.execute("INSERT INTO meta (key, value) VALUES (%s, %s)", (other, Jsonb(
+        {"ids": [home.id], "id": home.id, "computers": ["Рабочий"]})))
+    home.exchange(laptop)
+    assert home.on_the_server()[0] == {home.id: "barred"}
+    laptop.conn.execute("DELETE FROM meta WHERE key = %s", (other,))
+    home.exchange(laptop)
+    shown = home.view(laptop)
+    assert (shown["id"], shown["asks"], len(shown["waiting"])) == (made, [], 1)
+    assert home.on_the_server()[0] == {home.id: "barred", made: "waiting"}
+
+
 @pytest.mark.parametrize("card", [False, True])
 def test_after_every_earlier_computer_was_closed_the_new_one_makes_its_key_itself(home, card):
     """«Потеряно всё»: the administrator closed the earlier computers with the device invitation (live 0), so nobody
