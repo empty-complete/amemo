@@ -46,8 +46,7 @@ import { personPage, usePersonPage } from "./store";
 import "./i18n/load";
 import "./people.css";
 
-const day = (iso: string | null | undefined, lang: string) =>
-  iso ? dayText(`${iso}T00:00:00`, lang) : "";
+const day = (iso: string | null | undefined, lang: string) => (iso ? dayText(`${iso}T00:00:00`, lang) : "");
 
 function Label({ page }: { page: Page }) {
   const { t } = useTranslation();

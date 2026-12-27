@@ -78,11 +78,7 @@ export function UpdatesSection() {
             )}
           </p>
           {app && !stuck && s.state === "available" && write && (
-            <Button
-              className="pillbtn"
-              isPending={appUpdate.isPending}
-              onPress={() => appUpdate.mutate()}
-            >
+            <Button className="pillbtn" isPending={appUpdate.isPending} onPress={() => appUpdate.mutate()}>
               {t("updates.install")}
             </Button>
           )}
