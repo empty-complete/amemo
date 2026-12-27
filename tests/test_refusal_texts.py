@@ -6,13 +6,15 @@ in the dictionary of the feature that shows them (READ_BY)."""
 import ast
 import json
 import re
+import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from amemo import about, api, exchange, far, names, review_batch
+from amemo import about, api, binding, exchange, far, names, review_batch, team
 from amemo.agents import accounts, chat
-from amemo.service import problems
+from amemo.service import access, problems
 
 ROOT = Path(__file__).resolve().parents[1]
 TEAM = {"not_initialised", "invitation_invalid", "identity_taken", "identity_mismatch", "last_admin", "forbidden",
@@ -20,7 +22,6 @@ TEAM = {"not_initialised", "invitation_invalid", "identity_taken", "identity_mis
 
 
 def _codes() -> dict[str, str]:
-    from amemo import team
     assert TEAM == {c for c, s in team.TeamError.STATUS.items() if s in (403, 409)}
     found: dict[str, str] = {}
     for path in sorted((ROOT / "amemo").rglob("*.py")):
@@ -189,3 +190,37 @@ def test_a_hidden_character_is_named_without_its_number():
         names.plain("Анна\u200b")
     problem = problems.to_problem(e.value)
     assert (problem.status, problem.code) == (400, "hidden_character") and "200B" not in problem.detail
+
+
+class _Rows:
+    """A connection whose queries answer with these rows, one after another; then with none."""
+
+    def __init__(self, *rows):
+        self.rows = list(rows)
+
+    def execute(self, *_args):
+        return self
+
+    def fetchone(self):
+        return self.rows.pop(0) if self.rows else None
+
+
+MEMBER = team.Principal(token_id=uuid.uuid4(), person=uuid.uuid4(), agent="person:boris", name="Boris", role="member")
+
+
+def test_a_refusal_by_role_is_told_from_one_to_a_model():
+    """Both have the code forbidden, the one 0.1.0a19 knows; reason tells the screen that a person was refused."""
+    rule = access.HTTP[("POST", "/api/v1/folders")]
+    assert access.decide(rule, MEMBER, model=False, what="x").extra == {"reason": "role"}
+    to_model = access.decide(rule, replace(MEMBER, role="admin"), model=True, what="x")
+    assert (to_model.code, to_model.extra) == ("forbidden", {})
+    for own in (access.own_changeset, access.own_proposal, access.own_merge, access.own_merge_record):
+        assert own(_Rows(), MEMBER, uuid.uuid4()).extra == {"reason": "role"}
+    assert team.TeamError("x", code="forbidden").extra == {"reason": "role"}
+
+
+@pytest.mark.parametrize("role, state, reason", [("reader", "ok", "role"), ("member", "revoked", "access")])
+def test_a_cloud_crystal_that_takes_no_records_says_why(role, state, reason):
+    refused = binding.refusal(_Rows(("remote",), (role, state)), uuid.uuid4())
+    problem = problems.to_problem(refused)
+    assert (problem.status, problem.code, problem.extra) == (403, "forbidden", {"reason": reason})

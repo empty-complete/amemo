@@ -1,4 +1,5 @@
-import { changeLocale } from "../app/i18n";
+import { changeLocale, i18n } from "../app/i18n";
+import { versionError } from "../features/versions/words";
 import { ApiError, problemFromResponse, problemText } from "./errors";
 import "../features/chat/dialogue-i18n/CatalystTexts";
 
@@ -140,4 +141,15 @@ test("отказ проверки называет первое замечани
   const issues = [{ code: "schema", severity: "violation", message: "label: required", ref: "@n0" }];
   const err = await problem({ status: 422, code: "check_rejected", detail: "1 issue", issues }, 422);
   expect(problemText(err)).toBe("Проверка отклонила запись: Не по схеме: required");
+});
+
+test.each([
+  ["роль или чужое дело", { reason: "role" }, "Ваша роль не даёт это сделать."],
+  ["отказ сервера прежней версии через своё amemo", { server: "team" }, "Ваша роль не даёт это сделать."],
+  ["связь с кристаллом закрыта", { reason: "access" }, "Доступ к серверу закрыт."],
+  ["это делает только человек", {}, "Только для человека."],
+])("forbidden говорит, почему нельзя: %s", async (_, extra, words) => {
+  const err = await problem({ status: 403, code: "forbidden", detail: "in English", ...extra }, 403);
+  expect(problemText(err)).toBe(words);
+  expect(versionError(err, i18n.t)).toBe(words);
 });

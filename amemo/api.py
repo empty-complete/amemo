@@ -96,7 +96,12 @@ class Conflict(Exception):
 
 class Forbidden(Exception):
     """Действие не по праву агента: структуру папок (создать, удалить, переименовать) меняет только человек.
-    У службы — 403 forbidden."""
+    У службы — 403 forbidden; reason — почему нельзя и человеку: role (в облачном кристалле он только читает) или
+    access (связь с кристаллом закрыта)."""
+
+    def __init__(self, message: str = "", *, reason: str | None = None):
+        super().__init__(message)
+        self.reason = reason
 
 
 class CheckRejected(ValueError):
@@ -3946,7 +3951,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         from . import binding
         why = binding.refusal(conn, crystal)
         if why is not None:
-            raise Forbidden(why)
+            raise why
     route = None if routed else _sync_route(conn, crystal, proposals, links)
     if route is not None:
         from . import sync

@@ -148,7 +148,7 @@ def to_problem(exc: BaseException) -> Problem:
     if isinstance(exc, api.ReceiptConflict):
         return Problem(409, "client_key_reused", message)
     if isinstance(exc, api.Forbidden):
-        return Problem(403, "forbidden", message)
+        return Problem(403, "forbidden", message, **({"reason": exc.reason} if exc.reason else {}))
     if isinstance(exc, api.RunCredentialRequired):
         return Problem(401, "run_credential_required", message)
     if isinstance(exc, api.Conflict):

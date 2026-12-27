@@ -81,7 +81,9 @@ class TeamError(ValueError):
         super().__init__(message)
         self.code = code
         self.status = self.STATUS.get(code, 400)
-        self.extra = extra or {}              # поля тела отказа сверх code и detail (identity_taken: reason)
+        # поля тела отказа сверх code и detail (identity_taken: reason); forbidden здесь — всегда о роли, и метка
+        # та же, что у таблицы ролей (service/access.py)
+        self.extra = {**({"reason": "role"} if code == "forbidden" else {}), **(extra or {})}
         self.person: uuid.UUID | None = None  # identity_taken: the known uid, never in the answer (net-14)
 
 

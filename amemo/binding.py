@@ -128,19 +128,23 @@ def _has(conn, table: str) -> bool:
     return conn.execute("SELECT to_regclass(%s)", (table,)).fetchone()[0] is not None
 
 
-def refusal(conn: psycopg.Connection, crystal: uuid.UUID) -> str | None:
-    """Почему человек этой базы не пишет в кристалл crystal (None — пишет): подключённый командный кристалл с ролью
-    reader или с отозванной связью. Сам кристалл (есть ли, не влит ли) проверяет запись."""
+def refusal(conn: psycopg.Connection, crystal: uuid.UUID) -> Exception | None:
+    """Отказ (api.Forbidden), если человек этой базы не пишет в кристалл crystal (None — пишет): подключённый
+    командный кристалл с ролью reader или с отозванной связью. Сам кристалл (есть ли, не влит ли) проверяет запись."""
     if not _has(conn, "remote"):
         return None
     row = conn.execute("SELECT role, sync_state FROM remote WHERE crystal = %s", (crystal,)).fetchone()
     if row is None:
         return None
+    from . import api
+
     role, state = row
     if state in ("revoked", "detached"):
-        return f"the connection to this team crystal is {state}: records cannot be written into it"
+        return api.Forbidden(f"the connection to this team crystal is {state}: records cannot be written into it",
+                             reason="access")
     if role not in ("member", "admin"):
-        return f"your role in this team crystal is {role or 'unknown'}: you can only read it"
+        return api.Forbidden(f"your role in this team crystal is {role or 'unknown'}: you can only read it",
+                             reason="role")
     return None
 
 
@@ -297,7 +301,7 @@ def bind(conn: psycopg.Connection, folder, crystal, *, agent: str, force: bool =
         raise crystals.CrystalError("Catalyst's memory crystal takes no project records", code="service")
     why = refusal(conn, crystal_id)
     if why is not None:
-        raise api.Forbidden(why)
+        raise why
     unreadable = None
     try:
         current = read(root)
