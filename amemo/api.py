@@ -322,7 +322,7 @@ def _object_id(value) -> uuid.UUID:
 
 # --- подписи ---
 
-def _labels(conn: psycopg.Connection, refs, *, end: bool = False) -> dict[str, dict]:
+def _labels(conn: psycopg.Connection, refs, *, end: bool = False, merged: bool = False) -> dict[str, dict]:
     """RefLabel для ссылок (atm:/ent:) одним запросом: ref (ent: — как atm:), label, kind. Ключ ответа — ссылка
     как пришла. end — LinkedRecord: и статус, теги, первая величина, merged у объединённой; у записи, которой вызов не
     видит, — только ссылка."""
@@ -338,8 +338,8 @@ def _labels(conn: psycopg.Connection, refs, *, end: bool = False) -> dict[str, d
             label["kind"] = code
         if end and info:
             label |= {key: info[key] for key in ("status", "tags", "value") if key in info}
-            if info.get("merged_into"):
-                label["merged"] = True
+        if (end or merged) and info and info.get("merged_into"):
+            label["merged"] = True
         out[ref] = label
     return out
 
@@ -544,7 +544,7 @@ def similar(conn: psycopg.Connection, *, agent: str, ref=None, q=None, limit=Non
 
 def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = None) -> dict:
     items = result["items"]
-    labels = _labels(conn, [item["ref"] for item in items])
+    labels = _labels(conn, [item["ref"] for item in items], merged=True)
     places = crystals.of_records(conn, [item["ref"] for item in items])
     about, revision_ids = _search_revisions(conn, items)
     signatures = credits.revisions(conn, revision_ids.values())
@@ -556,6 +556,8 @@ def _search_result(conn: psycopg.Connection, result: dict, owner: str | None = N
                "snippet": item["snippet"], "status": item["status"], "review_state": item["review_state"]}
         if "kind" in label:
             hit["kind"] = label["kind"]
+        if label.get("merged"):
+            hit["merged"] = True
         hit["about"] = [about_labels[ref] for ref in about.get(item["ref"], [])]
         hit["credit"] = signatures[revision_ids[item["ref"]]]
         hit["author"] = authorship.classify_credit(hit["credit"], owner)

@@ -11686,6 +11686,7 @@ export interface components {
             label: string | null;
             snippet: string;
             status: components["schemas"]["Status"];
+            merged?: boolean;
             review_state: components["schemas"]["ReviewState"];
             kind?: string;
             entity_class?: string;
@@ -11770,6 +11771,7 @@ export interface components {
             label: string;
             kind_or_class: string;
             status: components["schemas"]["Status"];
+            merged?: boolean;
             folder?: string | null;
             about?: components["schemas"]["RefLabel"][];
             tags?: string[];

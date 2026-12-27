@@ -25,7 +25,7 @@ export function asRow(r: Summary, kind: string, lang: string, hideAbout = false)
     about: hideAbout ? undefined : r.about?.[0]?.label,
     at: r.recorded_at,
     state: r.status,
-    merged: "merged" in r && r.merged === true,
+    merged: r.merged,
   };
 }
 

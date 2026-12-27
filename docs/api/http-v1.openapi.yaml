@@ -11468,6 +11468,7 @@ components:
         label: { type: [string, "null"] }
         snippet: { type: string }
         status: { $ref: "#/components/schemas/Status" }
+        merged: { type: boolean }
         review_state: { $ref: "#/components/schemas/ReviewState" }
         kind: { type: string }
         entity_class: { type: string }
@@ -11558,6 +11559,7 @@ components:
         label: { type: string }
         kind_or_class: { type: string }
         status: { $ref: "#/components/schemas/Status" }
+        merged: { type: boolean }
         folder: { type: [string, "null"] }
         about: { type: array, items: { $ref: "#/components/schemas/RefLabel" } }
         tags: { type: array, items: { type: string } }

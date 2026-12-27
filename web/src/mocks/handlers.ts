@@ -335,6 +335,7 @@ export const handlers = [
           label: r.label,
           snippet: "",
           status: r.status,
+          merged: r.merged,
           review_state: "none",
           kind: r.kind_or_class,
           score: 1 - i / 100,
@@ -349,7 +350,8 @@ export const handlers = [
       byScope(
         (q ? result.items : []).map((i) => {
           const other = otherVersion(i.ref);
-          return { ...i, author: author(i.ref), ...(other ? { other_version: other } : {}) };
+          const merged = db.records.find((r) => r.ref === i.ref)?.merged;
+          return { ...i, author: author(i.ref), merged, ...(other ? { other_version: other } : {}) };
         }),
         url,
       ),

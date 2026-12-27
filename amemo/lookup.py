@@ -341,7 +341,9 @@ def _list_page(t: Target, where: list[str], after, lang: str | None = None) -> s
     label = lang_.sql("r.payload->'label'", lang)
     return (f"(SELECT '{t}' AS target, r.{t}_id AS id, rec.{kind} AS kind_or_class, rec.status, rec.folder, "
             f"{label} AS label, {lists}, {_VALUE} AS value, r.recorded_at, cs.agent, {_PERSON} AS person, "
-            f"{_CRYSTAL} AS crystal "
+            f"{_CRYSTAL} AS crystal, rec.status = 'superseded' AND EXISTS (SELECT 1 FROM link m "
+            f"WHERE m.src_atom = rec.id AND m.rel = 'merged_into' AND m.retired_at IS NULL "
+            f"AND {visibility.record_sql('m.dst_atom')}) AS merged "
             f"FROM {t}_revision r JOIN {t} rec ON rec.id = r.{t}_id JOIN changeset cs ON cs.id = r.changeset_id "
             f"WHERE {' AND '.join([_shown(t), *where])} "
             f"ORDER BY r.recorded_at DESC, r.{t}_id DESC LIMIT %(take)s)")
@@ -549,7 +551,7 @@ def _summary(r: dict) -> dict:
     return {"ref": f"{PREFIX[r['target']]}:{r['id']}", "target": r["target"], "label": r["label"],
             "kind_or_class": r["kind_or_class"], "status": r["status"], "folder": r["folder"], "about": r["about"],
             "tags": r["tags"], **_value(r["value"]), "recorded_at": r["recorded_at"].isoformat(), "agent": r["agent"],
-            "person": r["person"], "crystal": r["crystal"]}
+            "person": r["person"], "crystal": r["crystal"], **({"merged": True} if r["merged"] else {})}
 
 
 def summary(conn: psycopg.Connection, ref: str, *, lang: str | None = None) -> dict:
