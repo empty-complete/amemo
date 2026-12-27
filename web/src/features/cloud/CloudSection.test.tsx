@@ -303,7 +303,6 @@ test("вход чата ждёт решения: кристалл на серв�
             known: true,
             name_unverified: false,
             client_host: null,
-            write_requested: false,
             created_at: new Date().toISOString(),
             expires_at: soon,
             age_seconds: 20,

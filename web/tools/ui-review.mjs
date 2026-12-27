@@ -2073,7 +2073,6 @@ const scenes = {
               known: true,
               name_unverified: false,
               client_host: null,
-              write_requested: true,
               created_at: now,
               expires_at: soon,
               age_seconds: 20,

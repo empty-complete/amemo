@@ -630,7 +630,7 @@ def waiting(conn: psycopg.Connection) -> list[dict]:
     """Запросы входа, ждущие решения человека, — для приложения: с возрастом запроса (пустить можно только свежий)
     и отметкой approved — одобрен, ждёт кода на странице входа. Кода здесь нет: его отдаёт только decide."""
     rows = conn.execute(
-        "SELECT r.id, c.name, c.kind, c.id, r.redirect_uri, r.scope, r.created_at, r.expires_at, r.approved_at "
+        "SELECT r.id, c.name, c.kind, c.id, r.redirect_uri, r.created_at, r.expires_at, r.approved_at "
         "FROM oauth_request r JOIN oauth_client c ON c.id = r.client "
         "WHERE r.decision IS NULL AND r.expires_at > now() ORDER BY r.created_at").fetchall()
     out = []
@@ -639,10 +639,9 @@ def waiting(conn: psycopg.Connection) -> list[dict]:
         out.append({"id": str(r[0]), "redirect_host": host, "client_name": r[1],
                     "known": host in KNOWN_HOSTS, "name_unverified": name_unverified(r[1], host),
                     "client_host": urllib.parse.urlsplit(r[3]).hostname if r[2] == "cimd" else None,
-                    "write_requested": WRITE in r[5].split(),
-                    "created_at": r[6].isoformat(), "expires_at": r[7].isoformat(),
-                    "age_seconds": max(int((_now() - r[6]).total_seconds()), 0),
-                    "approved": r[8] is not None})
+                    "created_at": r[5].isoformat(), "expires_at": r[6].isoformat(),
+                    "age_seconds": max(int((_now() - r[5]).total_seconds()), 0),
+                    "approved": r[7] is not None})
     return out
 
 
@@ -712,17 +711,18 @@ class TooOld(LookupError):
 
 def _decide_step(conn, rid, *, approve, write, chosen=None):
     row = conn.execute(
-        "SELECT r.scope, r.confirm, r.created_at, r.approved_at FROM oauth_request r "
+        "SELECT r.confirm, r.created_at, r.approved_at FROM oauth_request r "
         "WHERE r.id = %s AND r.decision IS NULL AND r.expires_at > now() FOR UPDATE OF r", (rid,)).fetchone()
     if row is None:
         return LookupError("the sign-in request is gone: it was decided or it expired")
-    scope, code, created, approved_at = row
+    code, created, approved_at = row
     if not approve:
         conn.execute("UPDATE oauth_request SET decision = 'denied', decided_at = now() WHERE id = %s", (rid,))
         return {"id": str(rid), "decision": "denied"}
     if approved_at is None and created < _now() - APPROVE_WITHIN:
         return TooOld("the sign-in request is older than 2 minutes: start the sign-in in the chat again")
-    granted = f"{READ} {WRITE}" if write and WRITE in scope.split() else READ
+    # объём решает человек, а не просьба чата; какой выдан — называет каждый ответ токенов (RFC 6749, 3.3)
+    granted = f"{READ} {WRITE}" if write else READ
     try:
         crystal_ids = granted_crystals(conn, chosen)
     except (ValueError, LookupError) as e:
@@ -887,9 +887,8 @@ def _refresh_step(conn: psycopg.Connection, form, cloud: Cloud, hashed: str) -> 
         return OAuthError("invalid_grant", "the refresh token expired or the access was revoked")
     if form.get("resource") is not None and not resource_ok(form.get("resource"), cloud):
         return OAuthError("invalid_target", "resource names another server")
-    asked = form.get("scope")
-    if isinstance(asked, str) and asked.strip() and not set(asked.split()) - {OFFLINE} <= set(scope.split()):
-        return OAuthError("invalid_scope", "the refresh cannot widen the access")
+    # объём, названный при обновлении, ничего не меняет: его дал человек и мог сменить после входа (change_grant), а
+    # клиент повторяет то, что просил сначала. Ответ называет настоящий объём (RFC 6749, 3.3), отказа нет
     conn.execute("DELETE FROM oauth_token WHERE grant_id = %s AND kind = 'access' AND expires_at <= now()",
                  (grant_id,))
     return _issue(conn, grant_id, scope, parent=hashed)

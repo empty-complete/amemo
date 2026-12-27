@@ -249,13 +249,14 @@ async def revoke(request: Request) -> Response:
 
 
 def challenge(cloud: oauth.Cloud | None, *, invalid: bool) -> str:
-    """WWW-Authenticate ответа 401 у /mcp: где описание ресурса и какой объём просить (MCP: SHOULD scope)."""
+    """WWW-Authenticate ответа 401 у /mcp: где описание ресурса и какой объём просить (MCP: SHOULD scope). Названы
+    оба: клиент просит ровно то, что названо здесь, а сколько дать — решает человек."""
     parts = ['Bearer realm="amemo"']
     if invalid:
         parts.append('error="invalid_token"')
     if cloud is not None and cloud.public_url:
         parts.append(f'resource_metadata="{cloud.public_url}{PRM_MCP}"')
-    parts.append(f'scope="{oauth.READ}"')
+    parts.append(f'scope="{" ".join(oauth.SCOPES)}"')
     return ", ".join(parts)
 
 

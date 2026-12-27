@@ -6837,7 +6837,7 @@ paths:
     post:
       tags: [cloud]
       operationId: decideCloudSignIn
-      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write (only if the chat asked for it); otherwise read only. A request decided or expired — 404. Only the person"
+      summary: "Let a cloud chat in or not. Approve answers with confirm — the code the app shows the person («never give it to anyone»); the person types it on the chat's sign-in page, and only then the access exists (5 wrong codes decline the request). Only a request younger than 2 minutes can be approved (409 too_old). write — read and write, whatever the chat asked for; otherwise read only: the token answer names the scope given. A request decided or expired — 404. Only the person"
       parameters:
         - { name: id, in: path, required: true, schema: { type: string } }
       requestBody:
@@ -8673,7 +8673,7 @@ components:
         cloud_port: { type: [integer, "null"], description: "The cloud port on 127.0.0.1 that the tunnel must lead to (AMEMO_CLOUD_PORT); null — not listened" }
     CloudSignIn:
       type: object
-      required: [id, redirect_host, client_name, known, name_unverified, client_host, write_requested, created_at, expires_at, age_seconds, approved]
+      required: [id, redirect_host, client_name, known, name_unverified, client_host, created_at, expires_at, age_seconds, approved]
       properties:
         id: { type: string }
         redirect_host: { type: string, description: "Where the code goes after approval: the identity of the client" }
@@ -8681,7 +8681,6 @@ components:
         known: { type: boolean, description: "redirect_host is a client amemo knows (claude.ai, chatgpt.com)" }
         name_unverified: { type: boolean, description: "The name looks like a known client, but redirect_host is not its host" }
         client_host: { type: [string, "null"], description: "The host of the client's metadata document; null for a registered client" }
-        write_requested: { type: boolean }
         created_at: { type: string, format: date-time }
         expires_at: { type: string, format: date-time }
         age_seconds: { type: integer, description: "Only a request younger than 120 s can be approved" }

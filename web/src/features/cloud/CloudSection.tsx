@@ -398,17 +398,15 @@ function SignInRow({ r, crystals, person }: { r: CloudSignIn; crystals: CloudCry
         >
           {t("cloud.allow_read")}
         </Button>
-        {r.write_requested && (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="cloud-item__write"
-            isDisabled={busy || stale || chosen.length === 0}
-            onPress={() => decide.mutate({ decision: "approve", write: true })}
-          >
-            {t("cloud.allow_write")}
-          </Button>
-        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="cloud-item__write"
+          isDisabled={busy || stale || chosen.length === 0}
+          onPress={() => decide.mutate({ decision: "approve", write: true })}
+        >
+          {t("cloud.allow_write")}
+        </Button>
         <IconButton
           icon="cross"
           label={t("cloud.deny")}

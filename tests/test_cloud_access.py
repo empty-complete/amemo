@@ -198,6 +198,8 @@ def test_metadata_documents(svc):
     assert unauth.status_code == 401
     assert f'resource_metadata="{PUBLIC}/.well-known/oauth-protected-resource/mcp"' in \
         unauth.headers["www-authenticate"]
+    # a client asks for exactly what the challenge names: with reading alone no chat could ever ask to write
+    assert 'scope="amemo.read amemo.write"' in unauth.headers["www-authenticate"]
 
 
 def test_registration_rejects_bad_redirects(svc):
@@ -363,6 +365,20 @@ def test_write_scope_needs_the_person_choice(svc):
     hook = _tool(svc, signed["access_token"], sid, "amemo_link_changes", {})
     assert hook["isError"] and hook["structuredContent"]["code"] == "off_for_cloud"
     assert svc.get(f"{API}/grants").json()["grants"][0]["write"] is True
+
+
+def test_the_person_decides_the_scope_not_the_chat_and_every_token_answer_names_it(svc):
+    svc.open_()
+    asked_less = _sign_in(svc, write=True, scope="amemo.read")
+    asked_more = _sign_in(svc, write=False, scope="amemo.read amemo.write")
+    for signed, given in ((asked_less, "amemo.read amemo.write"), (asked_more, "amemo.read")):
+        assert signed["scope"] == given
+        # a chat repeats the words of its first request, or fewer: the access goes on and the answer names the real one
+        for words in ({}, {"scope": "amemo.read"}, {"scope": "amemo.read amemo.write offline_access"}):
+            fresh = _token(svc, grant_type="refresh_token", refresh_token=signed["refresh_token"],
+                           client_id=signed["client_id"], **words)
+            assert fresh.status_code == 200 and fresh.json()["scope"] == given, (words, fresh.text)
+            signed = {**signed, **fresh.json()}
 
 
 def test_cloud_tool_table_is_an_explicit_allow_list():
