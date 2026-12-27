@@ -1,6 +1,6 @@
-// Where a new thought goes: the pill in the row of the capture field, the one owner of this choice (choice.ts). The name
-// always stands, cut with «…». Only the crystals one may write to are offered; with a single crystal there is nothing
-// to choose and nothing to mistake.
+// Where a new thought goes: the pill in the row of the capture field, the one owner of this choice (choice.ts). The
+// name always stands, cut with «…». Only the crystals one may write to are offered; with a single crystal there is
+// nothing to choose and nothing to mistake.
 import { useTranslation } from "react-i18next";
 import { writeGate } from "../team/state";
 import { CrystalPill } from "./CrystalSelect";
