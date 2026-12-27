@@ -46,10 +46,11 @@ const SEV: Record<NonNullable<IssueObj["severity"]>, "bad" | "wait" | "quiet"> =
 };
 const REF = /^(atm|ent):/;
 
-/** Код ядра словами: известные — из перевода, прочие — сам код без подчёркиваний. */
+/** Код ядра словами: слова очереди, иначе слова замечания проверки, прочие — сам код без подчёркиваний. */
 function useCodeText() {
   const { t } = useTranslation();
-  return (code: string) => t(`review.code.${code}`, { defaultValue: code.replaceAll("_", " ") });
+  return (code: string) =>
+    t([`review.code.${code}`, `issue.code.${code}`], { defaultValue: code.replaceAll("_", " ") });
 }
 
 /** Похожая запись: ссылка с подписью; имя из той же пачки (@имя) — текстом, его не открыть. */

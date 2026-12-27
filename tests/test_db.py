@@ -162,7 +162,7 @@ def test_template_changed_without_new_version_is_refused(pg, monkeypatch):
     core.templates = [t.model_copy(update={"description": None}) if t.code == "has_label" else t
                       for t in core.templates]
     monkeypatch.setattr(packs, "load_packs", lambda: loaded)
-    with pytest.raises(db.MigrationError, match="template has_label 1.0.0: already loaded with other content"):
+    with pytest.raises(db.MigrationError, match="template has_label 1.0.1: already loaded with other content"):
         db.load_vocab(pg)
 
 

@@ -265,7 +265,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
            provider=None, on_semantic_error: str = "raise", crystal: uuid.UUID | None = None,
            on_stale: str = "reject", same_thing: str = "warn", person_status: str = "verified",
            quotes: str = "strict", received: bool = False, origins: dict[str, str] | None = None,
-           card_origin: str | None = None, owned: Sequence = (), meet: bool = True) -> Submitted:
+           card_origin: str | None = None, owned: Sequence = (), meet: bool = True,
+           outside: bool = False) -> Submitted:
     """Проверить пакет уровнями 1–4 и записать его со статусами, итогами сверки и пунктами очереди (разд. 1.1).
 
     Ошибка (violation) любого уровня — пакет отклонён целиком (records.reject), записей нет. Ошибки окружения
@@ -291,7 +292,11 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
     запроса происхождение не берётся никогда.
 
     card_origin — происхождение полей карточки, которую человек пишет нажатием из другой программы (zotero — «Прочитать»
-    в разделе Zotero, lit-34a): новое и изменённое поле получает его, а не имя нажавшего. Только у записи человека."""
+    в разделе Zotero, lit-34a): новое и изменённое поле получает его, а не имя нажавшего. Только у записи человека.
+
+    outside — пакет пришёл через внешний вход (инструмент агента, HTTP, команда), а не от самой службы: у программы
+    судится и то, как написаны записи (writing.py). Ставит вход, по имени агента это не угадывается; человека и
+    полученное обменом (received) не касается."""
     if card_origin is not None and (not _is_person(agent) or cards.rank(card_origin) != 1):
         raise CheckError(f"card_origin {card_origin!r}: a trusted machine origin of a person's press")
     if on_stale not in ("reject", "diverge"):
@@ -302,7 +307,8 @@ def _submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, pro
     level4.check_semantic_error(on_semantic_error)       # и у пакета, который до уровня 4 не дойдёт
     report = Report()
     levels = {"1": "done", "2": "done", "3": "skipped", "4": "skipped"}
-    batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal)
+    batch = level1.check(conn, proposals, links, report, agent=agent, crystal=crystal,
+                         outside=outside and not received)
     for one in owned:
         report.add(1, "violation" if one.only else "warning", "card_field_owned", one.label,
                    "These fields of the card were entered by a person or the card is checked: the values are kept as a "

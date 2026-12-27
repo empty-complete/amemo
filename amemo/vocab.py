@@ -62,8 +62,12 @@ def object_kinds(conn: psycopg.Connection, *, crystal=None) -> list[str]:
 def rows(conn, scheme, crystal=None):
     from .ontology import registry
     if registry.available(conn):
-        return conn.execute("SELECT c.code,c.body,c.origin FROM ontology_code c JOIN crystal_ontology o "
-                            "ON o.snapshot=c.snapshot WHERE o.crystal=coalesce(%s,amemo_main_crystal()) "
+        # a crystal keeps the core it was pinned with; the words of its codes are the ones of the core loaded now
+        return conn.execute("SELECT c.code,c.body||jsonb_strip_nulls(jsonb_build_object('label',w.data->'label',"
+                            "'definition',w.data->'definition','inverse_label',w.data->'inverse_label')),c.origin "
+                            "FROM ontology_code c JOIN crystal_ontology o ON o.snapshot=c.snapshot "
+                            "LEFT JOIN concept w ON c.origin='core' AND w.origin='core' AND w.scheme=c.scheme "
+                            "AND w.code=c.code WHERE o.crystal=coalesce(%s,amemo_main_crystal()) "
                             "AND c.scheme=%s ORDER BY c.code", (crystal, scheme)).fetchall()
     return conn.execute("SELECT code,data,origin FROM concept WHERE scheme=%s ORDER BY code", (scheme,)).fetchall()
 

@@ -3,7 +3,9 @@
 То, что пакет пишет в базу (packs.pack_digest: pack.yaml, vocab/*.yaml, templates/*.yaml), изменилось, а version в
 pack.yaml — та же: каждая база, куда этот пакет уже загружен, откажется его загружать («pack core 2.0.0: already
 loaded with other content — raise the version»), и обновление у пользователей откатится. Тексты skills/ на это
-не влияют. Нужна история меток (actions/checkout с fetch-depth: 0).
+не влияют. Пакет, в котором поменялись только слова, называет в packs.SAME_CODES выпуск с теми же кодами: версия и
+дайджест там должны быть из метки, иначе прежний amemo откажется от подборок и схем. Нужна история меток
+(actions/checkout с fetch-depth: 0).
 
   python tools/check_pack_versions.py [--tag v0.1.0a16]
 
@@ -50,7 +52,8 @@ def released(tag: str, folder: Path) -> Path:
 
 
 def problems(now: Path, then: Path, tag: str) -> list[str]:
-    """Пакеты из now, у которых содержимое для базы не то, что в then, при той же версии."""
+    """Пакеты из now, у которых содержимое для базы не то, что в then, при той же версии или SAME_CODES называет не то,
+    что выпущено в then."""
     out = []
     for path in sorted(p for p in now.iterdir() if (p / "pack.yaml").is_file()):
         old = then / path.name
@@ -64,6 +67,13 @@ def problems(now: Path, then: Path, tag: str) -> list[str]:
                        f"did not. Raise version in {path.relative_to(ROOT).as_posix()}/pack.yaml (see "
                        f"amemo/packs/README.md): bases with {pack.name} {pack.version} would refuse the new content "
                        f"and the update would roll back")
+        named = packs.SAME_CODES.get((pack.name, pack.version))
+        # the release may itself repeat the codes of an earlier one: then that one is named
+        known = packs.SAME_CODES.get((before.name, before.version), (before.version, before.digest))
+        if named is not None and named != known:
+            out.append(f"pack {pack.name} {pack.version}: packs.SAME_CODES names {named[0]} with digest {named[1]}, "
+                       f"but the release {tag} is {known[0]} with digest {known[1]}. Correct the row in "
+                       f"amemo/packs.py: an older amemo would refuse the bundles and schemas of this one")
     return out
 
 

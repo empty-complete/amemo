@@ -10,7 +10,7 @@ import pytest
 
 from ontology_support import activate_library
 
-from amemo import bundle, check, db, lookup, model_v1, records
+from amemo import bundle, check, db, lookup, model_v1, packs, records
 from amemo.check import Proposal
 from amemo.records import Item
 from check_support import atom, entity, source_md, value
@@ -68,6 +68,10 @@ def test_export_by_tag_closes_over_about_and_links(world, tmp_path):
     assert [(l["rel"], l["src"], l["dst"]) for l in links] == [("see_also", refs["@n"], refs["@m"])]
     assert links[0]["note"] == {"ru": "связаны"} and links[0]["agent"] == PERSON and links[0]["retired_at"] is None
     assert m["format"] == "amem.bundle/3" and {p["name"] for p in m["packs"]} == {"core", "quantities", "ontology"}
+    # ядро с новыми словами названо выпуском, коды которого повторяет: прежний amemo подборку примет
+    core = next(p for p in m["packs"] if p["name"] == "core")
+    [(version, digest)] = pg.execute("SELECT version, digest FROM pack WHERE name = 'core'").fetchall()
+    assert (core["version"], core["digest"]) == packs.SAME_CODES.get(("core", version), (version, digest))
     assert m["counts"] == {"atoms": 4, "links": 1, "objects": 1, "sources": 1,
                            "concepts": 0, "splits": 0, "molecules": 0}
     for name in ("splits.jsonl", "molecules.jsonl"):

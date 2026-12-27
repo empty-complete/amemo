@@ -726,6 +726,27 @@ def test_two_members_cannot_share_an_explicit_model_name(server_, world, kb):
                       "model:claude-admin": uuid.UUID(world["admin"]["uid"])}
 
 
+def test_a_revision_the_server_lost_is_not_judged_again(server_, world):
+    """Правка программы на сервере судится, как и дома (amemo/check/writing.py); потерянная сервером ревизия, которую
+    обмен присылает снова (sync.resend_lost), — обмен, а не новый текст: её узнают по resent, а у 0.1.0a19 — по причине
+    правки."""
+    client = server_()
+    headers = auth(world, "member", **{"X-Amemo-Agent": "model:claude"})
+    body = batch(fact(label="К" * 81))
+    refused = client.post(f"{V1}/submit", json=body, headers=headers)
+    assert refused.status_code == 422
+    assert "label_long" in [i["code"] for i in refused.json()["issues"] if i["severity"] == "violation"]
+    again = client.post(f"{V1}/submit", json={**body, "resent": True}, headers=headers)
+    assert again.status_code == 200, again.text
+    [record] = again.json()["records"]
+    older = {"proposals": [{"target": "atom", "record_id": record["record_id"], "base_revision": 1,
+                            "payload": fact(label="Л" * 81)}],
+             "reason": f"sent again after the server lost revision {uuid.uuid4()}"}
+    assert client.post(f"{V1}/submit", json={**older, "reason": "sent again"}, headers=headers).status_code == 422
+    lost = client.post(f"{V1}/submit", json=older, headers=headers)
+    assert lost.status_code == 200, lost.text
+
+
 # --- путь от участника: сервер команды не открывает файл, которого не принимал ---
 
 def _secret(docs):

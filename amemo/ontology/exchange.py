@@ -21,8 +21,8 @@ def _legacy_pins():
     doc = {
         "format": "amemo.ontology/1",
         "id": "installed",
-        "core": artifact.core().version,
-        "version": artifact.core().version,
+        "core": artifact.schema_core(),
+        "version": artifact.schema_core(),
         "concepts": [
             c.model_dump(mode="json", exclude_none=True)
             for c in sorted(team.concepts, key=lambda c: (c.scheme, c.code))

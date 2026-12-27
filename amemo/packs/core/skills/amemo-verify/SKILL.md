@@ -20,7 +20,8 @@ atom, do not look for new sources, do not judge usefulness.
    matching the source.
 3. Verdict with `amemo_review_resolve`:
    - `confirmed` — the fragment says the same: value, unit, conditions, scope;
-   - `refuted` — the fragment says something else or the opposite;
+   - `refuted` — the fragment says something else or the opposite, or is about the same thing but does not support
+     the claim;
    - `partial` — partly right: part of the claim does not follow from the fragment, or a condition is lost;
    - `uncertain` — the fragment is not enough to decide (cut off, unreadable, wrong page).
    `confidence` 0–1, honestly; below 0.8 the item goes to a human, which is fine. In `note`, one or two

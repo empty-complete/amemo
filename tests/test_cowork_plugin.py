@@ -71,7 +71,8 @@ def test_build_writes_a_thin_plugin_zip_with_manifest_server_hooks_and_helpers(h
     assert any("Upload plugin" in note for note in report.notes)
 
 
-ADDRESS = re.compile(r"(?:[a-z][a-z0-9+.-]*://)([^/\s\"'$:]+)|\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+# skill://… names a text the server itself gives, not an address
+ADDRESS = re.compile(r"\b(?!skill://)(?:[a-z][a-z0-9+.-]*://)([^/\s\"'$:]+)|\b(\d{1,3}(?:\.\d{1,3}){3})\b")
 
 
 def test_plugin_archive_holds_no_address_but_127_0_0_1_and_no_machine_data(home, env, tmp_path):

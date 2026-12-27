@@ -3243,7 +3243,8 @@ def resend_lost(conn: psycopg.Connection, name: str, *, agent: str, transport: T
         else:
             body = {"proposals": [{"target": "atom", "record_id": str(atom_id), "base_revision": base,
                                    "payload": outgoing.wire(payload)[0]}],    # forward maps the ids to the server's
-                    "reason": f"sent again after the server lost revision {rev_id}"}
+                    "reason": f"sent again after the server lost revision {rev_id}",
+                    "resent": True}            # an exchange, not a new text of a program (http_v1._write)
             forward(conn, remote, "POST", "/api/v1/submit", body, agent=sender, transport=transport)
             # сервер ушёл вперёд: текст стал его ревизией или расхождением, которое решает человек. Как только сервер
             # прислал ревизию с тем же телом, местная ревизия с занятым номером не нужна — её снимают, и отложенная

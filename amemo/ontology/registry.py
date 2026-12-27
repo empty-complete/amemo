@@ -73,7 +73,7 @@ def store(conn, pin, raw, *, origins=None):
 
 def library(conn):
     """Snapshot the installed extensions, including pre-upgrade personal kinds."""
-    core = artifact.core()
+    core, version = artifact.core(), artifact.schema_core()
     rows = conn.execute(
         "SELECT scheme,code,data,origin FROM concept WHERE origin NOT IN ('schema','core','@snapshot') "
         "ORDER BY scheme,code"
@@ -92,8 +92,8 @@ def library(conn):
         doc = {
             "format": "amemo.ontology/1",
             "id": "installed",
-            "core": core.version,
-            "version": core.version,
+            "core": version,
+            "version": version,
             "concepts": [r[2] for r in rows],
             "templates": templates,
         }
@@ -143,6 +143,19 @@ def concept(conn, crystal, scheme, code):
         "WHERE o.crystal=coalesce(%s,amemo_main_crystal()) AND c.scheme=%s AND c.code=%s",
         (crystal, scheme, code),
     ).fetchone()
+
+
+WORDS = frozenset({"label", "definition", "inverse_label"})
+
+
+def same_relation(code, one, other):
+    """Two crystals mean the same by a relation. A relation of the core may differ in words: a later core says it
+    better, and a crystal keeps the words it was pinned with. Any other relation is the same only as a whole."""
+    if one == other:
+        return True
+    if not one or not other or not any(c.scheme == "rel" and c.code == code for c in artifact.core().concepts):
+        return False
+    return {k: v for k, v in one.items() if k not in WORDS} == {k: v for k, v in other.items() if k not in WORDS}
 
 
 def document(conn, checksum):

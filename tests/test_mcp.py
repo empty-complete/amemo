@@ -260,6 +260,17 @@ def test_submit_as_model_with_private_and_secret_warnings(env, kb):
     sync(rejected)
 
 
+def test_submit_judges_how_a_record_is_written(env, kb):
+    """Инструмент — внешний вход: название длиннее 80 знаков — отказ, и в нём сказано, что сделать."""
+    async def main():
+        async with connect(env) as client:
+            long = {"target": "atom", "payload": fact(label="К" * 81)}
+            err, done = await call(client, "amemo_submit", proposals=[long])
+            assert err and [i["code"] for i in done["issues"] if i["severity"] == "violation"] == ["label_long"]
+            assert "put the claim into body" in json.dumps(done["issues"])
+    sync(main)
+
+
 def test_person_agent_is_refused(env, kb, run):
     with pytest.raises(ValueError, match="model:"):
         with mcp.open_stdio(settings.load(env), agent=PERSON):

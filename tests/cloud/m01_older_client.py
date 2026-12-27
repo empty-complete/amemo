@@ -4,8 +4,9 @@ The older client exchanges as before; versions of this build (an own version, a 
 record in its copy; what it writes reaches the others.
 
 An amemo reads the ontology of an earlier core, not of a later one: then its exchange stops with «update amemo»
-(tests/test_core_upgrade.py), and there is nothing to cross here. 4b915f6d has core 2.1.0 and this build 2.2.0; no
-release before 0.1.0a19 exchanges at all, so from the next release on OLD is the tag of the last one."""
+(tests/test_core_upgrade.py), and there is nothing to cross here. 4b915f6d has core 2.1.0 and this build 2.2.x; no
+release before 0.1.0a19 exchanges at all, so from the next release on OLD is the tag of the last one. A core that
+changed words alone is named by the release it repeats (packs.SAME_CODES), so the version a schema names is compared."""
 from live import check, log, sh, step, unique
 from versions import body_lines, count_in, edit_note, own, part, send, write_note
 
@@ -52,7 +53,7 @@ def scenario_older_client(world):
 
 def core(python) -> str:
     # from its own folder: in the checkout Python would import the amemo of the checkout
-    return sh(python, "-c", "from amemo.ontology import artifact; print(artifact.core().version)",
+    return sh(python, "-c", "from amemo.ontology import artifact as a; print(a.builtin('core')[0]['ontology']['core'])",
               cwd=python.parent).stdout.strip()
 
 
