@@ -6,11 +6,13 @@ import time
 
 import pytest
 
+import contract
 import fake_zotero
 from amemo import objects
+from amemo.zotero import client, read
 from amemo.zotero import map as zmap
-from amemo.zotero import read
-from test_service_write import PERSON
+from amemo.zotero.client import ZoteroError
+from test_service_write import PERSON, V1
 
 pytest_plugins = ["test_service_write"]
 
@@ -85,6 +87,13 @@ def test_the_title_of_an_attachment_without_a_parent_is_the_file_name_without_it
     assert title("СП 20.13330.2016", "СП 20.13330.2016") == "СП 20.13330.2016"
 
 
+@pytest.mark.parametrize("groups", ["group:42", ["user"], ["group:"], ["group:4x"], [42]])
+def test_a_wrong_group_is_refused_before_the_base(groups):
+    with pytest.raises(read.ReadError) as refused:
+        read.set_settings(None, {"groups": groups})
+    assert refused.value.code == "bad_request"
+
+
 # --- с базой
 
 
@@ -132,11 +141,62 @@ def test_p9_1_a_picked_collection_brings_its_items_with_their_attachments(kb, st
     assert not zotero.seen("GET", "/api/users/0/items/B2C3D4E5")
 
 
-def test_p9_2_an_unticked_group_library_is_not_read(kb, store, docs, zotero):
-    turn_on(kb)
-    kb.execute("INSERT INTO zotero_link (library, enabled, whole) VALUES ('group:42', false, true)")
+def test_p9_2_only_a_ticked_group_library_is_read(kb, store, docs, zotero):
+    book, report = zotero.items()["B2C3D4E5"], zotero.items()["R2S3T4U5"]
+    zotero.add_group(42, "Лаборатория", [book])
+    zotero.add_group(57, "Чужая", [report])
+    turn_on(kb, whole=False)
+    read.set_settings(kb, {"groups": ["group:42"]})                   # a group alone is enough to read
+    got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert (got["new"], got["failed"]) == (1, 0)
+    assert not zotero.seen("GET", "/api/groups/57") and not zotero.seen("GET", "/api/users/0/items")
+    read.set_settings(kb, {"whole": True})
     read.read(kb, store, docs, agent=PERSON, base=zotero.base)
-    assert not [r for r in zotero.requests if "/groups/" in r.path]
+    items = kb.execute("SELECT library FROM zotero_item WHERE item_key = 'B2C3D4E5' AND attachment_key = '' "
+                       "ORDER BY library").fetchall()
+    assert items == [("group:42",), ("user",)]                        # one key in two libraries is two items
+    [group] = read.set_settings(kb, {"groups": []})["groups"]
+    assert group["enabled"] is False and group["read_at"]
+    zotero.requests.clear()
+    read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert not zotero.seen("GET", "/api/groups/")
+    assert kb.execute("SELECT count(*) FROM zotero_item WHERE library = 'group:42' AND atom_id IS NOT NULL "
+                      "AND gone_at IS NULL").fetchone()[0] == 1       # the cards of an unticked group stay
+
+
+def test_a_left_group_and_a_deleted_collection_do_not_stop_the_reading(kb, store, docs, zotero):
+    zotero.add_group(42, "Лаборатория", [zotero.items()["B2C3D4E5"]])
+    turn_on(kb, whole=False, picked=["C2D3E4F5", "C9D9E9F9"])
+    read.set_settings(kb, {"groups": ["group:42", "group:57"]})
+    got = read.read(kb, store, docs, agent=PERSON, base=zotero.base)
+    assert (got["new"], got["failed"]) == (3, 2)
+    assert read.settings(kb)["job"]["state"] == "done"
+
+
+def test_a_tick_through_the_service_leaves_what_was_not_sent(start, kb, zotero, monkeypatch):
+    from amemo.service import http_zotero
+    monkeypatch.setattr(http_zotero, "BASE", zotero.base)
+    zotero.add_group(42, "Лаборатория")
+    person = start(person=True)
+    assert person.put(f"{V1}/zotero", json={"enabled": True}).status_code == 200
+
+    def pick(body):
+        contract.check_request(body, "/zotero/pick", "post")
+        return contract.check(person.post(f"{V1}/zotero/pick", json=body), "/zotero/pick", "post")
+    pick({"whole": False, "picked": ["C2D3E4F5"]})
+    got = pick({"groups": ["group:42"]})
+    assert (got["picked"], got["whole"]) == (["C2D3E4F5"], False)
+    assert got["groups"] == [{"library": "group:42", "enabled": True, "read_at": None}]
+    assert pick({"whole": True, "picked": []})["groups"] == got["groups"]
+    listed = contract.check(person.get(f"{V1}/zotero/collections"), "/zotero/collections")
+    assert listed["groups"] == [{"library": "group:42", "name": "Лаборатория"}]
+
+    def refuse(**kw):
+        raise ZoteroError("refused")
+    monkeypatch.setattr(client, "groups", refuse)
+    listed = contract.check(person.get(f"{V1}/zotero/collections"), "/zotero/collections")
+    assert listed["groups"] is None and len(listed["collections"]) == 2
+    assert person.post(f"{V1}/zotero/send/preview", json={"library": "group:42"}).status_code == 400
 
 
 def test_p9_4_three_thousand_items_give_cards_within_a_minute(kb, store, docs, tmp_path):

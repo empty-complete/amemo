@@ -1358,6 +1358,7 @@ paths:
                 enabled: { type: boolean }
                 picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
                 whole: { type: boolean }
+                groups: { type: array, maxItems: 1000, items: { type: string, pattern: "^group:[0-9]+$" }, description: "All the ticked group libraries; a group left out is unticked, its cards stay" }
                 notes: { type: boolean, description: "the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation)" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
@@ -1366,7 +1367,7 @@ paths:
     get:
       tags: [zotero]
       operationId: getZoteroCollections
-      summary: "The collections of the personal Zotero library, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
+      summary: "The collections of the personal Zotero library and the groups of the person, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server"
       responses:
         "200":
           description: OK
@@ -1374,7 +1375,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [collections]
+                required: [collections, groups]
                 properties:
                   collections:
                     type: array
@@ -1385,12 +1386,16 @@ paths:
                         key: { type: string }
                         name: { type: string }
                         parent: { type: [string, "null"] }
+                  groups:
+                    type: [array, "null"]
+                    description: "By name; null — Zotero did not give them, the collections still stand"
+                    items: { type: object, required: [library, name], properties: { library: { type: string }, name: { type: string } } }
         default: { $ref: "#/components/responses/Problem" }
   /zotero/pick:
     post:
       tags: [zotero]
       operationId: pickZotero
-      summary: "Pick collections, or the whole library (whole: true clears the picked collections). Sends Zotero nothing. Only the person of the app; off on a team server"
+      summary: "Pick collections, or the whole library (whole: true clears the picked collections), and tick groups; what is not sent stays as it was. Sends Zotero nothing. Only the person of the app; off on a team server"
       requestBody:
         required: true
         content:
@@ -1401,6 +1406,7 @@ paths:
               properties:
                 picked: { type: array, maxItems: 1000, items: { type: string, pattern: "^[A-Z0-9]{8}$" } }
                 whole: { type: boolean }
+                groups: { type: array, maxItems: 1000, items: { type: string, pattern: "^group:[0-9]+$" }, description: "All the ticked group libraries; a group left out is unticked, its cards stay" }
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ZoteroSettings" } } } }
         default: { $ref: "#/components/responses/Problem" }
@@ -9229,7 +9235,7 @@ components:
       additionalProperties: false
       properties:
         records: { type: array, items: { type: string }, description: "Карточки документов; без поля — все" }
-        library: { type: string, description: "user или group:<id>" }
+        library: { type: string, description: "Только user: отправка в группу не в этом выпуске" }
         files: { type: string, enum: [stored, linked, none] }
     ZoteroSent:
       type: object
@@ -9275,7 +9281,7 @@ components:
         read_at: { type: [string, "null"], format: date-time }
         groups:
           type: array
-          items: { type: object, required: [library, enabled], properties: { library: { type: string }, enabled: { type: boolean } } }
+          items: { type: object, required: [library, enabled, read_at], properties: { library: { type: string }, enabled: { type: boolean }, read_at: { type: [string, "null"], format: date-time } } }
         job:
           oneOf:
             - { type: "null" }

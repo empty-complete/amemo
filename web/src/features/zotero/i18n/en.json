@@ -10,9 +10,12 @@
     "silent": "Zotero did not answer.",
     "collections": "Collections",
     "whole": "Whole library",
+    "groups": "Groups",
+    "absent": "{{name}}: not in Zotero",
     "notes": "Notes and highlights",
     "new": "New: {{count}}",
     "failed": "Not read: {{count}}",
+    "unread": "Not read.",
     "do": {
       "read": "Read",
       "refresh": "Refresh",

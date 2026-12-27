@@ -43,6 +43,12 @@ def item_rows(kb, key) -> list:
                       "WHERE item_key = %s ORDER BY attachment_key", (key,)).fetchall()
 
 
+def items_of_article(kb) -> list:
+    """Элементы статьи и её второго экземпляра: (состояние карточки, с которой элемент появился, ключ, карточка)."""
+    return kb.execute("SELECT a.status, z.item_key, a.id FROM zotero_item z JOIN atom a ON a.id = z.atom_id WHERE "
+                      "z.item_key IN ('A2B3C4D5', 'A3B3C4D5') AND z.attachment_key = ''").fetchall()
+
+
 def remove(zotero, key):
     """Элемент удалён в Zotero насовсем — вместе со своими вложениями и выделениями."""
     for child in [k for k, i in zotero.items().items() if i["data"].get("parentItem") == key]:
@@ -75,6 +81,33 @@ def test_p5_3_a_field_the_person_edited_stays_and_zotero_s_value_waits(kb, store
     offers = [f for (f,) in kb.execute("SELECT fields FROM card_proposal WHERE atom_id = %s AND state = 'open'",
                                        (atom,))]
     assert {"volume": {"value": "15", "origin": "zotero"}} in offers
+
+
+@pytest.mark.parametrize("where", ["group", "own library"])
+def test_a_change_of_the_second_item_of_one_card_is_only_offered(kb, store, docs, tmp_path, where):
+    """A copy of a paper in a group, or twice in the own library, joins its card without a question. The fields then
+    follow one item: another member's edit neither replaces nor empties a field of the person's own card."""
+    lib, attached = fake_zotero._load("library.json"), fake_zotero._load("files.json")
+    article = next(i for i in lib["items"] if i["key"] == ARTICLE)
+    if where == "own library":
+        lib["items"].append({**article, "key": "A3B3C4D5"})
+    with fake_zotero.serve(tmp_path, (lib, attached)) as zotero:
+        group = zotero.add_group(42, "Лаборатория", [article]) if where == "group" else zotero
+        first_read(kb, store, docs, zotero, groups=["group:42"] if where == "group" else [])
+        [(leads, atom)] = [r[1:] for r in items_of_article(kb) if r[0] != "superseded"]
+        [(second, _)] = [r[1:] for r in items_of_article(kb) if r[0] == "superseded"]
+
+        def card() -> dict:
+            return kb.execute("SELECT payload FROM atom_current WHERE atom_id = %s", (atom,)).fetchone()[0]["bib"]
+        before = card()
+        group.change(second, volume="99", pages="")
+        assert refresh(kb, store, docs, zotero)["changed"] == 0
+        assert card() == before and before["volume"] == "14" and before["page"] == "33-47"
+        offers = [f for (f,) in kb.execute("SELECT fields FROM card_proposal WHERE atom_id = %s AND state = 'open'",
+                                           (atom,))]
+        assert {"volume": {"value": "99", "origin": "zotero"}} in offers
+        zotero.change(leads, volume="15")
+        assert refresh(kb, store, docs, zotero)["changed"] == 1 and card()["volume"] == "15"
 
 
 def test_p9_14_a_removed_item_is_found_by_the_full_list_and_its_card_stays(kb, store, docs, zotero):

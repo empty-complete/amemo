@@ -3,10 +3,10 @@
 Zotero по желанию. Переключатель раздела выключен (zotero_link «user», enabled), и пока он выключен, amemo не шлёт
 Zotero ни одного запроса: ни при запуске, ни по расписанию, ни из этого модуля. Всё здесь начинается с нажатия.
 
-  settings(conn) — что помнит раздел: переключатель, коллекции, «Вся библиотека», последнее чтение;
+  settings(conn) — что помнит раздел: переключатель, коллекции, «Вся библиотека», группы, последнее чтение;
   set_settings(conn, body) — переключатель и выбор (PUT /zotero); запроса к Zotero нет;
   connect(base=…) — есть ли Zotero (state клиента): одна строка ответа раздела 9.1;
-  collections(conn, base=…) — коллекции библиотеки для выбора;
+  collections(conn, base=…) — коллекции своей библиотеки для выбора; groups(conn, base=…) — группы;
   read(conn, store, docs, agent=…, base=…) — прочитать отмеченное: родительский элемент — карточка, вложение —
     место; вложение без родителя — карточка только с названием. Ни одного файла не читает.
 
@@ -21,6 +21,9 @@ Zotero ни одного запроса: ни при запуске, ни по �
 карточки «Теги: 5» (card_proposal.fields.tags), в bib.keyword их нет (П9.7). Карточку пишет нажавший человек
 (check.submit с card_origin="zotero"): программа карточку ещё не пишет (до lit-16).
 
+Группа читается целиком и только со своей галочкой: в ней чужие данные. Одна работа из двух библиотек — одна карточка,
+и её поля ведёт один элемент (_leads); правка другого, в том числе чужая в группе, — предложение.
+
 Уже прочитанный элемент второй раз карточки не даёт: изменения приносит «Обновить» (lit-34b). Вид работы doc_job —
 zotero: одна работа за раз, счёт идёт по страницам.
 """
@@ -28,6 +31,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,6 +50,7 @@ log = logging.getLogger(__name__)
 JOB = "zotero"
 BATCH = 100                     # карточек в одном пакете записи
 SKIP = ("note", "annotation")   # заметки и выделения не карточки; выделения читает annotations.fetch
+_GROUP = re.compile("group:[0-9]+")
 
 
 class ReadError(ValueError):
@@ -82,7 +87,8 @@ def settings(conn: psycopg.Connection) -> dict:
         "whole": bool(user and user[3]),
         "notes": bool(user and user[4]),
         "read_at": user[5].isoformat() if user and user[5] else None,
-        "groups": [{"library": k, "enabled": r[1]} for k, r in rows.items() if k != "user"],
+        "groups": [{"library": k, "enabled": r[1], "read_at": r[5].isoformat() if r[5] else None}
+                   for k, r in rows.items() if k != "user"],
         "job": None if job is None else {
             "id": str(job[0]), "state": job[1], "total": job[2], "done": job[3], "failed": job[4],
             "result": (job[5] or {}).get("result"), "started_at": job[6].isoformat(),
@@ -91,16 +97,20 @@ def settings(conn: psycopg.Connection) -> dict:
 
 
 def set_settings(conn: psycopg.Connection, body: dict) -> dict:
-    """PUT /zotero: {enabled?, picked?, whole?, notes?}. Только запоминает; к Zotero не обращается. notes — галочка
-    «Заметки и выделения» (lit-36)."""
+    """PUT /zotero: {enabled?, picked?, whole?, notes?, groups?}. Только запоминает; к Zotero не обращается. notes —
+    галочка «Заметки и выделения» (lit-36). groups — все отмеченные группы; у снятой карточки остаются."""
     if not isinstance(body, dict):
         raise ReadError("bad_request", "a JSON object is required", 400)
     enabled, picked, whole, notes = body.get("enabled"), body.get("picked"), body.get("whole"), body.get("notes")
+    groups = body.get("groups")
     if any(v is not None and not isinstance(v, bool) for v in (enabled, whole, notes)):
         raise ReadError("bad_request", "enabled, whole and notes: true or false", 400)
     if picked is not None and (not isinstance(picked, list) or len(picked) > 1000 or not all(
             isinstance(k, str) and client._KEY.fullmatch(k) for k in picked)):
         raise ReadError("bad_request", "picked: a list of keys of Zotero collections", 400)
+    if groups is not None and (not isinstance(groups, list) or len(groups) > 1000 or not all(
+            isinstance(g, str) and _GROUP.fullmatch(g) for g in groups)):
+        raise ReadError("bad_request", "groups: a list of group:<id>", 400)
     with conn.transaction():
         conn.execute("INSERT INTO zotero_link (library) VALUES ('user') ON CONFLICT DO NOTHING")
         was_picked, was_whole = conn.execute("SELECT picked, whole FROM zotero_link WHERE library = 'user'").fetchone()
@@ -117,6 +127,12 @@ def set_settings(conn: psycopg.Connection, body: dict) -> dict:
             conn.execute("UPDATE zotero_link SET whole = %s WHERE library = 'user'", (whole,))
         if notes is not None:
             conn.execute("UPDATE zotero_link SET notes = %s WHERE library = 'user'", (notes,))
+        if groups is not None:
+            conn.execute("UPDATE zotero_link SET enabled = false WHERE library <> 'user' AND NOT (library = ANY(%s))",
+                         (groups,))
+            for library in dict.fromkeys(groups):
+                conn.execute("INSERT INTO zotero_link (library, enabled, whole) VALUES (%s, true, true) "
+                             "ON CONFLICT (library) DO UPDATE SET enabled = true, whole = true", (library,))
     return settings(conn)
 
 
@@ -168,34 +184,53 @@ def collections(conn: psycopg.Connection, *, base: str = ZOTERO_URL) -> list[dic
     return sorted(out, key=lambda c: c["name"].lower())
 
 
+def groups(conn: psycopg.Connection, *, base: str = ZOTERO_URL) -> list[dict] | None:
+    """Группы Zotero для галочек: [{library, name}] по имени. None — Zotero их не отдал: коллекции от этого не
+    пропадают. Адреса групп у Zotero нет (404) — групп нет."""
+    _require_on(conn)
+    try:
+        found = client.groups(base=base)
+    except ZoteroError as e:
+        return [] if e.kind == "missing" else None
+    return sorted(({"library": f"group:{g['id']}", "name": g["name"]} for g in found),
+                  key=lambda g: g["name"].lower())
+
+
 # --- чтение
 
 
 def _gather(library: str, link: dict, *, base: str, server_id: str | None,
-            since: int | None = None) -> tuple[dict, bool, int | None]:
+            since: int | None = None) -> tuple[dict, bool, int | None, int]:
     """Элементы отмеченного: {ключ: элемент}, полон ли список (прочитано столько, сколько Total-Results), версия
-    библиотеки первой страницы. since — только новое и изменённое после этой версии библиотеки («Обновить»).
-    Заметки и выделения пропускаются здесь же (П9.29)."""
+    библиотеки первой страницы, сколько отмеченных коллекций в Zotero больше нет (остальное читается без них). since —
+    только новое и изменённое после этой версии библиотеки («Обновить»). Заметки и выделения пропускаются здесь же
+    (П9.29)."""
     params: dict = {} if link["notes"] else {"itemType": "-note"}
     if since is not None:
         params["since"] = since
     paths = ["items"] if link["whole"] else [f"collections/{k}/items" for k in link["picked"]]
     found: dict = {}
-    complete, version = True, None
+    complete, version, lost = True, None, 0
     for path in paths:
         got, total = 0, None
-        for page in client.pages(path, params, library=_path(library), base=base, server_id=server_id):
-            got += len(page.items)
-            total = page.total if total is None else total
-            version = page.library_version if version is None else version
-            for item in page.items:
-                data = item.get("data") if isinstance(item, dict) else None
-                key = item.get("key") if isinstance(item, dict) else None
-                if not isinstance(data, dict) or not isinstance(key, str) or not client._KEY.fullmatch(key):
-                    continue
-                if data.get("itemType") in SKIP:
-                    continue
-                found[key] = item
+        try:
+            for page in client.pages(path, params, library=_path(library), base=base, server_id=server_id):
+                got += len(page.items)
+                total = page.total if total is None else total
+                version = page.library_version if version is None else version
+                for item in page.items:
+                    data = item.get("data") if isinstance(item, dict) else None
+                    key = item.get("key") if isinstance(item, dict) else None
+                    if not isinstance(data, dict) or not isinstance(key, str) or not client._KEY.fullmatch(key):
+                        continue
+                    if data.get("itemType") in SKIP:
+                        continue
+                    found[key] = item
+        except ZoteroError as e:
+            if e.kind != "missing" or link["whole"]:
+                raise
+            lost += 1
+            continue
         if total is not None and got != total:
             complete = False
     if not link["whole"]:
@@ -214,7 +249,7 @@ def _gather(library: str, link: dict, *, base: str, server_id: str | None,
                     if isinstance(data, dict) and isinstance(ckey, str) and client._KEY.fullmatch(ckey) \
                             and data.get("itemType") not in SKIP:
                         found[ckey] = child
-    return found, complete, version
+    return found, complete, version, lost
 
 
 def _known_file(conn, md5: str | None) -> tuple[uuid.UUID, int, str] | None:
@@ -315,11 +350,13 @@ def _end_job(conn, job: uuid.UUID, state: str, *, total: int | None, done: int, 
 
 
 def _links(conn) -> list[dict]:
+    """Отмеченное: своя библиотека, за ней группы. «Заметки и выделения» — одна галочка на все (строка user)."""
     _require_on(conn)
     links = [{"library": r[0], "picked": list(r[1]), "whole": r[2], "notes": r[5], "server_id": r[3],
               "version": r[4]}
-             for r in conn.execute("SELECT library, picked, whole, server_id, version, notes FROM zotero_link WHERE "
-                                   "enabled ORDER BY library")]
+             for r in conn.execute("SELECT l.library, l.picked, l.whole, l.server_id, l.version, u.notes FROM "
+                                   "zotero_link l JOIN zotero_link u ON u.library = 'user' WHERE l.enabled "
+                                   "ORDER BY l.library <> 'user', l.library")]
     if not any(link["whole"] or link["picked"] for link in links):
         raise ReadError("zotero_nothing_picked", "pick collections or the whole library first")
     return links
@@ -347,7 +384,8 @@ def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, age
     """Прочитать отмеченное в каждой включённой библиотеке; у прочитанной раньше — «Обновить»: новое и изменённое,
     потом что ушло. Ответ: {new, known, changed, gone, gone_known (список ключей был полон), refresh, attachments,
     files_known, complete, failed}. Отказы до любого запроса: zotero_off, zotero_nothing_picked, zotero_busy; Zotero не
-    ответил — ZoteroError (карточки прочитанных раньше библиотек остаются, работа — failed с видом ошибки)."""
+    ответил — ZoteroError (карточки прочитанных раньше библиотек остаются, работа — failed с видом ошибки). Группа, из
+    которой человек вышел (404 или другой отказ), — в счёте failed, остальные библиотеки читаются дальше."""
     try:
         links = _links(conn)
     except ReadError:
@@ -361,7 +399,12 @@ def read(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, age
         for link in links:
             if not (link["whole"] or link["picked"]):
                 continue
-            _read_library(conn, store, docs, link, totals, agent=agent, base=base, job=job)
+            try:
+                _read_library(conn, store, docs, link, totals, agent=agent, base=base, job=job)
+            except ZoteroError as e:
+                if link["library"] == "user" or e.kind not in ("missing", "refused"):
+                    raise
+                totals["failed"] += 1
     except BaseException as e:
         error = e.kind if isinstance(e, ZoteroError) else "failed"
         _end_job(conn, job, "failed", total=None, done=totals["new"] + totals["known"], failed=totals["failed"],
@@ -383,13 +426,14 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
     before = link.get("version")
     since = before if before is not None and link.get("server_id") == state.server_id else None
     try:
-        items, complete, version = _gather(library, link, base=base, server_id=state.server_id, since=since)
+        items, complete, version, lost = _gather(library, link, base=base, server_id=state.server_id, since=since)
     except ZoteroError as e:
         if e.kind != "changed" or since is None:
             raise
         since = None
-        items, complete, version = _gather(library, link, base=base, server_id=state.server_id)
+        items, complete, version, lost = _gather(library, link, base=base, server_id=state.server_id)
     totals["complete"] = totals["complete"] and complete
+    totals["failed"] += lost
     conn.execute("UPDATE doc_job SET total = coalesce(total, 0) + %s WHERE id = %s", (len(items), job))
     attachments: dict[str, list] = {}
     parents: list = []
@@ -450,8 +494,8 @@ def _read_library(conn, store, docs, link: dict, totals: dict, *, agent: str, ba
             totals["failed"] += 1
         else:
             totals["new"] += 1
-    totals["changed"] += _follow(conn, store, docs, [p for p in plans if p.get("changed") or p.get("again")],
-                                 agent=agent, totals=totals)
+    totals["changed"] += _follow(conn, store, docs, library,
+                                 [p for p in plans if p.get("changed") or p.get("again")], agent=agent, totals=totals)
     with conn.transaction():
         for plan in plans:
             if plan["atom"] is None or plan.get("kept"):
@@ -561,10 +605,26 @@ def _same_work(conn, library: str, bib: dict, md5s: list) -> uuid.UUID | None:
     return None
 
 
-def _follow(conn, store, docs, plans: list[dict], *, agent: str, totals: dict) -> int:
+def _leads(conn, card: uuid.UUID, library: str, item_key: str) -> bool:
+    """Ведёт ли этот элемент Zotero поля карточки. Копия работы в группе и второй элемент той же работы сходятся в одну
+    карточку без вопроса (card_pairs.meet), а поля идут за одним: своя библиотека раньше группы, в одной библиотеке —
+    элемент, с которым карточка появилась. Ушедший и лежащий в корзине элемент не ведёт."""
+    rows = conn.execute(
+        "SELECT library, item_key, bool_or(atom_id = %(card)s) FROM zotero_item WHERE "
+        + cards.or_joined("atom_id", "%(card)s::uuid") + " AND (trashed_at IS NULL AND gone_at IS NULL OR "
+        "library = %(library)s AND item_key = %(key)s) GROUP BY library, item_key",
+        {"card": card, "library": library, "key": item_key}).fetchall()
+    if not any(r[:2] == (library, item_key) for r in rows):
+        rows.append((library, item_key, True))      # строки ещё нет: элемент с новым ключом или отправленный amemo
+    first = min(rows, key=lambda r: (r[0] != "user", not r[2], r[0], r[1]))
+    return first[:2] == (library, item_key)
+
+
+def _follow(conn, store, docs, library: str, plans: list[dict], *, agent: str, totals: dict) -> int:
     """Изменённые в Zotero элементы → новые ревизии карточек (9.2): поле с происхождением zotero следует за Zotero
     (и уходит, когда в Zotero его больше нет); пустое заполняется; поле человека и любое поле проверенной карточки
     («Верно») не меняются — значение Zotero становится предложением card_proposal (правило cards.patch, П5.3).
+    Элемент, который поля карточки не ведёт (_leads), ничего в ней не меняет и не убирает: всё его — предложение.
     Ответ — сколько карточек изменилось."""
     changed = 0
     for plan in plans:
@@ -584,17 +644,17 @@ def _follow(conn, store, docs, plans: list[dict], *, agent: str, totals: dict) -
             if citekeys.valid(theirs) and theirs != label:
                 conn.execute("INSERT INTO cite_key (key, atom_id, main, origin) VALUES (%s, %s, false, 'import') "
                              "ON CONFLICT DO NOTHING", (theirs, plan["atom"]))
-        verified = status == "verified"
+        keeps = status == "verified" or not _leads(conn, plan["atom"], library, plan["item"]["key"])
         offers: dict = {}
-        if not verified and not part:
+        if not keeps and not part:
             for name in [k for k, origin in by.items() if origin == "zotero" and k not in fresh
                          and k != "citation-key"]:
                 bib.pop(name, None)
                 by.pop(name, None)
-        follow = {k: v for k, v in fresh.items() if by.get(k) == "zotero" and not verified}
+        follow = {k: v for k, v in fresh.items() if by.get(k) == "zotero" and not keeps}
         bib.update(follow)
         rest = {k: v for k, v in fresh.items() if k not in follow}
-        bib, by, offers = cards.patch(bib, by, rest, "zotero", verified=verified)
+        bib, by, offers = cards.patch(bib, by, rest, "zotero", verified=keeps)
         if offers:
             _offer(conn, plan["atom"], offers)
         tags = zmap.tags(plan["item"]["data"])

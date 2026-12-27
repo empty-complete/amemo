@@ -3,6 +3,7 @@
 import hashlib
 import http.client
 import http.server
+import itertools
 import threading
 import urllib.request
 from pathlib import Path
@@ -154,6 +155,18 @@ def test_p9_1_changed_and_removed_items(zotero):
     assert "R2S3T4U5" not in full.keys and full.library_version == first.library_version + 2
     trash = [i["key"] for p in client.pages("items/trash", base=zotero.base) for i in p.items]
     assert trash == ["T2T3T4T5"]
+
+
+def test_groups_by_number_and_name_in_both_shapes(zotero, monkeypatch):
+    assert client.groups(base=zotero.base) == []
+    zotero.add_group(42, "Лаборатория")
+    assert client.groups(base=zotero.base) == [{"id": 42, "name": "Лаборатория"}]
+    rows = [{"id": 7, "data": {"id": 7, "name": "Фасады"}}, {"data": {"id": 8, "name": "Стекло"}},
+            {"id": "9", "name": "Узлы"}, {"id": 10}, {"name": "без номера"}, {"id": "x"}, "мусор"]
+    # an answer that does not know start repeats itself: the list still ends
+    monkeypatch.setattr(client, "pages", lambda *a, **kw: itertools.repeat(client.Page(rows, 0, None, None, None)))
+    assert client.groups() == [{"id": 7, "name": "Фасады"}, {"id": 8, "name": "Стекло"}, {"id": 9, "name": "Узлы"},
+                               {"id": 10, "name": "10"}]
 
 
 def test_p9_1_deleted_answers_404(zotero):

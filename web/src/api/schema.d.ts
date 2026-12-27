@@ -1549,7 +1549,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The collections of the personal Zotero library, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
+        /** The collections of the personal Zotero library and the groups of the person, asked from the local Zotero by the service. 409 zotero_off, zotero_closed, zotero_silent, zotero_forbidden, zotero_version. Only the person of the app; off on a team server */
         get: operations["getZoteroCollections"];
         put?: never;
         post?: never;
@@ -1568,7 +1568,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Pick collections, or the whole library (whole: true clears the picked collections). Sends Zotero nothing. Only the person of the app; off on a team server */
+        /** Pick collections, or the whole library (whole: true clears the picked collections), and tick groups; what is not sent stays as it was. Sends Zotero nothing. Only the person of the app; off on a team server */
         post: operations["pickZotero"];
         delete?: never;
         options?: never;
@@ -8831,7 +8831,7 @@ export interface components {
         ZoteroSendChoice: {
             /** @description Карточки документов; без поля — все */
             records?: string[];
-            /** @description user или group:<id> */
+            /** @description Только user: отправка в группу не в этом выпуске */
             library?: string;
             /** @enum {string} */
             files?: "stored" | "linked" | "none";
@@ -8870,6 +8870,8 @@ export interface components {
             groups: {
                 library: string;
                 enabled: boolean;
+                /** Format: date-time */
+                read_at: string | null;
             }[];
             job: null | {
                 /** Format: uuid */
@@ -15601,6 +15603,8 @@ export interface operations {
                     enabled?: boolean;
                     picked?: string[];
                     whole?: boolean;
+                    /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
+                    groups?: string[];
                     /** @description the box «Заметки и выделения»: «Прочитать» also takes the highlights of the attachments (itemType=annotation) */
                     notes?: boolean;
                 };
@@ -15640,6 +15644,11 @@ export interface operations {
                             name: string;
                             parent: string | null;
                         }[];
+                        /** @description By name; null — Zotero did not give them, the collections still stand */
+                        groups: {
+                            library: string;
+                            name: string;
+                        }[] | null;
                     };
                 };
             };
@@ -15658,6 +15667,8 @@ export interface operations {
                 "application/json": {
                     picked?: string[];
                     whole?: boolean;
+                    /** @description All the ticked group libraries; a group left out is unticked, its cards stay */
+                    groups?: string[];
                 };
             };
         };
