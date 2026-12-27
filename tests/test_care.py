@@ -63,7 +63,8 @@ def test_a_look_is_a_job_and_the_answer_itself_never_reads_the_disk(kb, store, d
     disk = tmp_path / "disk"
     files = {name: report(disk / f"{name}.pdf", name) for name in ("kept", "gone", "edited")}
     versions = {name: add(kb, store, file) for name, file in files.items()}
-    quote(kb, store, docs, versions["edited"], "Отчёт edited об испытаниях анкеров в бетоне")
+    # the next edition has other words here: a quote it still holds would raise no question (same_text)
+    quote(kb, store, docs, versions["edited"], "испытаниях анкеров в бетоне, первая редакция")
     first = view(kb)
     assert (first["checked_at"], first["partial"], first["due"]) == (None, False, True)
     assert first["lines"] == [{"code": "no_card", "count": 3}]

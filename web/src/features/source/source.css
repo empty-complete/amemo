@@ -288,6 +288,10 @@ blockquote.quote {
   .srcpanel__view {
     max-height: 70dvh;
   }
+  /* a page of a PDF takes its place at once: when it comes, nothing under it moves away from the finger */
+  .srcpanel__view:has(> .srcpanel__as-text + :is([role="status"], .pdf:not([data-empty]))) {
+    height: 70dvh;
+  }
 }
 
 .objpage {

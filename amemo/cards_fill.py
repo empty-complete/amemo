@@ -66,7 +66,7 @@ def _bodies(conn, store, items: list[tuple]) -> list[tuple[dict, dict]]:
         if file is None:
             try:
                 file = objects.locate(conn, store, object_id, n)
-            except (objects.ObjectError, OSError):
+            except (objects.ObjectError, objects.NotHere, OSError):
                 file = None
         info = pdf_info(file, ".pdf") if file is not None and name.lower().endswith(".pdf") else {}
         bib: dict = {"type": "document"}
@@ -132,7 +132,7 @@ def _pages(conn, store, payload: dict, file: Path | None) -> tuple[str, str, str
     if file is None and n is not None:
         try:
             file = objects.locate(conn, store, object_id, n)
-        except (objects.ObjectError, OSError):
+        except (objects.ObjectError, objects.NotHere, OSError):
             file = None
     rows = dict(conn.execute("SELECT page, text FROM object_text WHERE digest = %s AND (page <= 2 OR page = "
                              "(SELECT max(page) FROM object_text WHERE digest = %s))", (digest, digest)).fetchall()) \

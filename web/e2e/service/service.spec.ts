@@ -110,10 +110,12 @@ test("проверка: Y — решено в службе после окна; 
   // пункты образца — смысловая проверка черновиков модели: вкладка «Разбирает модель»
   await page.goto("./review?who=model");
   const list = page.getByRole("listbox", { name: "Очередь проверки" });
-  await expect(list.getByRole("option")).toHaveCount(2);
+  // the two items of the sample: other scenes leave records of a model here too
+  const items = list.getByRole("option").filter({ hasText: "В-2" });
+  await expect(items).toHaveCount(2);
   // порядок пунктов с одинаковым временем задаёт служба; берём пункт, у которого есть похожие записи
   const issues = page.getByRole("region", { name: "Замечания проверки" });
-  for (const option of await list.getByRole("option").all()) {
+  for (const option of await items.all()) {
     await option.click();
     await expect(option).toHaveAttribute("aria-selected", "true");
     const linked = await issues
@@ -133,7 +135,7 @@ test("проверка: Y — решено в службе после окна; 
   await page.waitForTimeout(WINDOW);
   const item = await page.request.get(`/api/v1/review/items/${id}`);
   expect(((await item.json()) as { item: { state: string } }).item.state).toBe("done");
-  await expect(list.getByRole("option")).toHaveCount(1);
+  await expect(items).toHaveCount(1);
   const again = await page.request.post(`/api/v1/review/items/${id}/resolve`, {
     data: { outcome: "confirmed" },
     headers: { origin: new URL(page.url()).origin },

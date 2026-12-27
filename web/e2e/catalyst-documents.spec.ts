@@ -45,7 +45,9 @@ test("the document count of the source opens the same twelve visible atoms in th
   await page.goto("./atom/" + record.ref);
   // the side panel «Документы» is gone (lit-17b): the same count opens from «Управление документом» of the source
   await page.getByRole("tab", { name: "Источник", exact: true }).click();
-  await page.getByRole("button", { name: "Управление документом", exact: true }).click();
+  const manage = page.getByRole("button", { name: "Управление документом", exact: true });
+  await manage.click();
+  await expect(manage).toHaveAttribute("aria-expanded", "true");
   const source = page.getByRole("complementary", { name: "Источник" });
   await source.getByRole("button", { name: "12 записей" }).click();
   await expect(source.getByRole("link", { name: /^Visible / })).toHaveCount(12);

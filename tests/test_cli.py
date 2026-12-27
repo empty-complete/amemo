@@ -827,7 +827,7 @@ def test_folders(run, base, start):
     code, out, _ = run("folders", "--json")
     assert code == 0 and js(out) == start().get(f"{V1}/folders").json()
     tree = run("folders", "tree")[1]
-    assert "Проекты  (0)" in tree and "Unfiled: 3" in tree and "Total records: 3" in tree
+    assert "Проекты  (0)" in tree and "Unfiled: 4" in tree and "Total records: 4" in tree    # и карточка документа
     assert run("folders", "create", "Проекты/Узлы")[:2] == (0, "Created folder: Проекты/Узлы\n")
     code, _, err = run("folders", "create", "Проекты/Узлы")
     assert code == 6 and "already exists" in err
@@ -867,7 +867,7 @@ def test_export_inspect_import(run, base, pg2, tmp_path):
     out_zip = tmp_path / "out" / "подборка.zip"
     code, out, _ = run("export", str(out_zip), "--json")
     made = js(out)
-    assert code == 0 and out_zip.is_file() and made["summary"]["counts"]["atoms"] == 3   # с объектом @node
+    assert code == 0 and out_zip.is_file() and made["summary"]["counts"]["atoms"] == 4   # с объектом @node и карточкой
     assert not any((tmp_path / "state" / api.BUNDLES).iterdir())     # папка состояния убрана
     assert run("export", str(out_zip))[0] == 2                         # файл не перезаписывается
 
@@ -890,7 +890,7 @@ def test_export_inspect_import(run, base, pg2, tmp_path):
     assert code == 2 and "only a person" in err
     code, out, _ = run("import", str(out_zip), "--apply", extra=other)
     assert code == 0 and "Imported in changeset" in out
-    assert pg2.execute("SELECT count(*) FROM atom").fetchone()[0] == 3
+    assert pg2.execute("SELECT count(*) FROM atom").fetchone()[0] == 4
     assert not any((tmp_path / "state" / api.UPLOADS).iterdir())
 
     anthology = tmp_path / "антология.zip"

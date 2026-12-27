@@ -62,7 +62,8 @@ def test_model_submit_of_a_semantic_link_is_rejected_and_writes_nothing(start, k
     issue = next(i for i in body["issues"] if i["code"] == "machine_link_requires_review")
     assert issue["ref"] == "links[0]"
     assert active_links(kb) == []
-    assert kb.execute("SELECT count(*) FROM atom").fetchone()[0] == 0     # the whole batch is refused
+    # the whole batch is refused; the file it quotes is in amemo now and keeps its card
+    assert kb.execute("SELECT count(*) FROM atom WHERE kind <> 'document'").fetchone()[0] == 0
 
 
 def test_model_submit_keeps_structural_links(start, kb):
