@@ -7,11 +7,13 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, type Locator, test } from "@playwright/test";
 
 const PDF =
   "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj " +
   "3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n";
+
+const holdsFocus = (box: Locator) => box.evaluate((el) => el.contains(document.activeElement));
 
 test("«Импорт»: preview, cards with their labels, the same file adds nothing, undo", async ({ page }) => {
   const tag = randomUUID().slice(0, 6);
@@ -39,8 +41,8 @@ test("«Импорт»: preview, cards with their labels, the same file adds not
 
   await dialog.getByRole("button", { name: "Импортировать" }).click();
   await expect(dialog.getByText("Добавлено: 2 · Предложений: 0")).toBeVisible();
-  // the pressed button is gone with its focus: the window has it, so Escape closes it
-  await expect(dialog).toBeFocused();
+  // the pressed button is gone with its focus: it stays in the window, so Escape closes it
+  await expect.poll(() => holdsFocus(dialog)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(page.locator(".docs-list").getByText(`Import road ${tag}`)).toBeVisible();
 
@@ -51,7 +53,7 @@ test("«Импорт»: preview, cards with their labels, the same file adds not
   await expect(again.getByText("Уже есть: 2")).toBeVisible();
   await again.getByRole("button", { name: "Импортировать" }).click();
   await expect(again.getByText("Добавлено: 0 · Предложений: 0")).toBeVisible();
-  await expect(again).toBeFocused();
+  await expect.poll(() => holdsFocus(again)).toBe(true);
   await page.keyboard.press("Escape");
 
   // a second file names a PDF; «Привязать файлы» links it, then «Отменить»: its cards leave as one
@@ -69,7 +71,7 @@ test("«Импорт»: preview, cards with their labels, the same file adds not
   await expect(third.getByText("Файлы: 1 из 1")).toBeVisible();
   await third.getByRole("button", { name: "Отменить" }).click();
   await expect(third.getByText("Отменено")).toBeVisible();
-  await expect(third).toBeFocused();
+  await expect.poll(() => holdsFocus(third)).toBe(true);
   await page.keyboard.press("Escape");
   await expect(page.locator(".docs-list").getByText(`Undo me ${tag}`)).toHaveCount(0);
 });

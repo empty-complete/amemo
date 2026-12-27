@@ -30,6 +30,7 @@
       "!python/amemo_web/dist/assets/markdownRenderer-*.js",
       "!python/amemo_web/dist/assets/markdown-*.js",
       "!python/amemo_web/dist/assets/RecordEditor-*.js",
+      "!python/amemo_web/dist/assets/yaml-*.js",
       "!python/amemo_web/dist/assets/ReferenceWindow-*.js",
       "!python/amemo_web/dist/assets/Export-*.js",
       "!python/amemo_web/dist/assets/physics-*.js",
@@ -141,7 +142,13 @@
   {
     "name": "Лениво: полный редактор записи (с общим текстом облачной записи)",
     "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
-    "limit": "58 kB",
+    "limit": "30 kB",
+    "gzip": true
+  },
+  {
+    "name": "Со страницей записи: чтение и запись шапки «Исходника» (yaml)",
+    "path": "python/amemo_web/dist/assets/yaml-*.js",
+    "limit": "36 kB",
     "gzip": true
   },
   {

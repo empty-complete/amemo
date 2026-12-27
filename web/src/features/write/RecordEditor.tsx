@@ -31,6 +31,8 @@ import {
   wikiKey,
 } from "./proposal";
 import { SameNameHint } from "./SameNameHint";
+import { SourcePicker } from "./SourcePicker";
+import { SourcesEditor } from "./SourcesEditor";
 import {
   differs,
   mark,
@@ -43,8 +45,6 @@ import {
   touch,
   whyNot,
 } from "./session";
-import { SourcePicker } from "./SourcePicker";
-import { SourcesEditor } from "./SourcesEditor";
 import { overlay, useSharedFields, withField } from "./sharedFields";
 import { sourceOf, withSource } from "./source";
 import { failed, lands, landsTogether, say } from "./submitQueue";

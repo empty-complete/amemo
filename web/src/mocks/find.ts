@@ -60,7 +60,13 @@ function records(q: string, url: URL): S["FoundRecord"][] {
     .sort((a, b) => a.step - b.step || b.recorded_at.localeCompare(a.recorded_at));
   return byCrystal(rows, url.searchParams.getAll("crystal")).map((r) => {
     const place = text && !r.label.toLowerCase().includes(text) ? placeOf(r.ref, r.label, words) : undefined;
-    return { ref: r.ref, label: r.label, kind: r.kind_or_class, crystal: r.crystal, ...(place ? { place } : {}) };
+    return {
+      ref: r.ref,
+      label: r.label,
+      kind: r.kind_or_class,
+      crystal: r.crystal,
+      ...(place ? { place } : {}),
+    };
   });
 }
 

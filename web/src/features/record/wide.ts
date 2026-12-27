@@ -9,10 +9,18 @@ function mark(text: HTMLElement) {
   }
 }
 
-/** Watch the drawn text while it is on the page: its width changes with the window. Returns the end of it. */
+/** Watch the drawn text while it is on the page: its width changes with the window, the width of a formula when its
+ * fonts come. Returns the end of it. */
 export function reachWide(text: HTMLElement) {
-  const seen = new ResizeObserver(() => mark(text));
+  const again = () => mark(text);
+  const seen = new ResizeObserver(again);
   seen.observe(text);
+  // no fonts in the page of a test
+  const fonts: FontFaceSet | undefined = document.fonts;
+  fonts?.addEventListener("loadingdone", again);
   mark(text);
-  return () => seen.disconnect();
+  return () => {
+    seen.disconnect();
+    fonts?.removeEventListener("loadingdone", again);
+  };
 }

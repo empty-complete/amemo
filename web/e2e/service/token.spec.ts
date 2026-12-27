@@ -29,7 +29,8 @@ test("с токеном: PDF источника грузится (pdf.js с за
   await page.getByRole("combobox", { name: "Найти в памяти" }).fill("погрешность влажности");
   await page.keyboard.press("Enter");
   await page
-    .getByRole("link", { name: /Погрешность влажности В-2/ })
+    // the record itself: a thought about it, left by another test, names it too
+    .getByRole("link", { name: /^Погрешность влажности В-2/ })
     .first()
     .click();
   await expect(page.locator(".textLayer mark, mark.q").first()).toBeVisible({ timeout: 15_000 });

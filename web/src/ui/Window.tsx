@@ -84,14 +84,26 @@ function Focus({ box, open }: { box: RefObject<HTMLElement | null>; open: boolea
   useEffect(() => {
     if (box.current && !box.current.contains(document.activeElement)) firstField(box.current)?.focus();
   }, [box]);
-  // a button that its own press took away took the focus along: the window has it then, so Esc still closes it. Two
-  // frames later: a list that closes in the same moment gives the focus back to its button in the first of them
+  // whether the last thing with the focus was in the window itself, not in a list over it
+  const inside = useRef(true);
+  useEffect(() => {
+    const at = (e: FocusEvent) => {
+      inside.current = !!box.current?.contains(e.target as Node);
+    };
+    document.addEventListener("focusin", at);
+    return () => document.removeEventListener("focusin", at);
+  }, [box]);
+  // a button that its own press took away took the focus along: the window has it then, so Esc still closes it. A
+  // list that closes in the same moment gives the focus back to its button in the next frame: that one is waited for
   useEffect(() => {
     if (!open) return;
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        if (document.activeElement === document.body) box.current?.focus();
-      });
+    let frame = 0;
+    const take = () => {
+      if (document.activeElement === document.body) box.current?.focus();
+    };
+    frame = requestAnimationFrame(() => {
+      if (inside.current) take();
+      else frame = requestAnimationFrame(take);
     });
     return () => cancelAnimationFrame(frame);
   });

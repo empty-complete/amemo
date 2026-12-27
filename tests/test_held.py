@@ -393,8 +393,9 @@ def test_bytes_dropped_into_the_window_stay_held_when_only_a_backup_has_them(ser
     client = _client(serve, tmp_path)
     assert _drop(client, "а.pdf", _pdf("a"))["state"] == "no_place" and len(_held_files(tmp_path)) == 1
     asked = client.post("/api/v1/documents/find", json={"paths": [str(tmp_path / "docs")]}).json()
-    assert asked["bound"] == 0 and len(_held_files(tmp_path)) == 1
-    assert pg.execute("SELECT count(*) FROM object_place").fetchone()[0] == 0
+    assert asked["bound"] == asked["found"] == 0 and len(_held_files(tmp_path)) == 1
+    # only the row of held bytes, which is gone from its start (objects.add_held)
+    assert pg.execute("SELECT count(*) FROM object_place WHERE gone_at IS NULL").fetchone()[0] == 0
 
 
 def test_a_document_picked_in_a_temporary_folder_is_held_and_let_go_when_it_has_a_place(
