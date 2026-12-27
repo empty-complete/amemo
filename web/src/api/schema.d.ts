@@ -11963,7 +11963,10 @@ export interface components {
                 digest?: string;
             }[];
             counts?: Record<string, never>;
+            /** @description Questions that wait for the person */
             review_open?: number;
+            /** @description Records of programs Catalyst can still compare with their sources; absent from a service before 0.1.0a20 */
+            to_compare?: number;
         };
         FormField: {
             key: string;
@@ -12428,11 +12431,11 @@ export interface components {
                  * @description Only in exchanges saved before entities became atoms (0029); always 0
                  */
                 entities?: number;
-                /** @description Open review items by reason */
+                /** @description Questions that wait for the person, by reason */
                 review_reasons?: {
                     [key: string]: number;
                 };
-                /** @description Age of the oldest open review item in days */
+                /** @description Age of the oldest of these questions in days */
                 review_oldest_days?: number | null;
                 objects: number;
                 links: number;
@@ -12618,7 +12621,7 @@ export interface components {
             };
             runs: components["schemas"]["MaintenanceRun"][];
             /**
-             * @description «Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on
+             * @description «Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; off by default until the owner turns it on
              * @default false
              */
             catalyst_verifies: boolean;
@@ -12627,9 +12630,12 @@ export interface components {
                 enabled: boolean;
                 /** @description Items per pass, 1-500; 100 by default */
                 budget: number;
-                /** @description Open semantic items Catalyst may check (not its own records) */
+                /** @description Records Catalyst can still compare with their sources (not its own) */
                 open_semantic: number;
-                /** @description Open items for a person without Catalyst's recommendation yet */
+                /**
+                 * @deprecated
+                 * @description Always 0: Catalyst no longer advises on the person's items
+                 */
                 open_other: number;
                 last_handled: number;
                 last_runs: number;
@@ -21064,6 +21070,7 @@ export interface operations {
         parameters: {
             query?: {
                 state?: "open" | "done";
+                /** @description person: open questions, and with a reason also the items that wait for nobody; model: records Catalyst compares with their sources */
                 who?: "person" | "model" | "all";
                 reason?: components["schemas"]["ReviewReason"];
                 object?: string;

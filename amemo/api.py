@@ -1770,7 +1770,8 @@ def template_delete(conn: psycopg.Connection, code, *, agent: str) -> None:
 
 
 def base(conn: psycopg.Connection, *, crystal=None) -> dict:
-    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и открытые пункты очереди.
+    """Base: id и имя базы, загруженные пакеты (последняя версия каждого), счётчики и очередь: review_open — вопросы
+    человеку, to_compare — сколько записей Каталисту осталось сравнить с источником (review.lane_sql).
     crystal — счётчики и пункты очереди одного кристалла, и имя — его имя (страница «О кристалле»); без него —
     все кристаллы под именем базы. Документ входит в кристалл, когда на него ссылается или прикрепляет его запись
     кристалла; связь — когда оба её конца в кристалле."""
@@ -1792,16 +1793,18 @@ def base(conn: psycopg.Connection, *, crystal=None) -> dict:
             f"(SELECT count(*) FROM object o WHERE {visibility.object_sql('o.id')} AND {cited}) AS objects, "
             "(SELECT count(*) FROM link l WHERE retired_at IS NULL "
             f"AND {visibility.edge_sql('l.src_atom', 'l.dst_atom')} "
-            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links, "
-            f"(SELECT count(*) FROM review_item ri WHERE {visibility.record_sql('ri.record_id')} "
-            f"AND {of.format('ri.record_id')} AND state = ANY(%(open)s)) AS review_open",
+            f"AND {of.format('l.src_atom')} AND {of.format('l.dst_atom')}) AS links", {"c": crystal}).fetchone()
+        queue = cur.execute(
+            "SELECT count(*) FILTER (WHERE lane = 'person') AS review_open, "
+            "count(*) FILTER (WHERE lane = 'catalyst') AS to_compare "
+            f"FROM (SELECT {review.lane_sql()} AS lane FROM review_item ri WHERE ri.state = ANY(%(open)s) "
+            f"AND {visibility.record_sql('ri.record_id')} AND {of.format('ri.record_id')}) q",
             {"c": crystal, "open": list(REVIEW_OPEN)}).fetchone()
-    review_open = counts.pop("review_open")
     name = db.base_name(conn)
     if crystal is not None:
         name = conn.execute("SELECT name FROM crystal WHERE id = %s", (crystal,)).fetchone()[0]
     return {"base_id": row[0] if row else None, "name": name, "amem_version": __version__,
-            "packs": packs, "counts": counts, "review_open": review_open}
+            "packs": packs, "counts": counts, **queue}
 
 
 def base_rename(conn: psycopg.Connection, name, *, agent: str) -> dict:

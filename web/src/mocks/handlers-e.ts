@@ -326,7 +326,8 @@ export const handlersE = [
           ? [{ name: "mine", version: "1", digest: "sha256-c1:mine" }]
           : []),
       ],
-      review_open: open().length,
+      review_open: open().filter((i) => i.reason !== "semantic").length,
+      to_compare: open().filter((i) => i.reason === "semantic").length,
     }),
   ),
   http.get("/api/v1/backups", () => HttpResponse.json(backups)),

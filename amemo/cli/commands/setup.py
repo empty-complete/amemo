@@ -300,7 +300,8 @@ def run_base(ctx, args) -> int:
         info = api.base(conn)
         ctx.emit(info, lambda b: f"Database {b['base_id']}" + (f" «{b['name']}»" if b["name"] else "")
                  + f", amemo {b['amem_version']}\n"
-                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items()) + f"; open for review: {b['review_open']}")
+                 + ", ".join(f"{k} {v}" for k, v in b["counts"].items())
+                 + f"; needs you: {b['review_open']}, to compare: {b.get('to_compare', 0)}")
         return 0
     if args.name is None:
         info = api.base(conn)

@@ -3717,7 +3717,7 @@ paths:
       summary: Operator queue with scoped totals and cursor pagination
       parameters:
         - { name: state, in: query, schema: { type: string, enum: [open, done] } }
-        - { name: who, in: query, schema: { type: string, enum: [person, model, all] } }
+        - { name: who, in: query, schema: { type: string, enum: [person, model, all] }, description: "person: open questions, and with a reason also the items that wait for nobody; model: records Catalyst compares with their sources" }
         - { name: reason, in: query, schema: { $ref: "#/components/schemas/ReviewReason" } }
         - { name: object, in: query, schema: { type: string } }
         - { name: about, in: query, schema: { type: string } }
@@ -12021,7 +12021,8 @@ components:
             required: [name, version]
             properties: { name: { type: string }, version: { type: string }, digest: { type: string } }
         counts: { type: object }
-        review_open: { type: integer }
+        review_open: { type: integer, description: "Questions that wait for the person" }
+        to_compare: { type: integer, description: "Records of programs Catalyst can still compare with their sources; absent from a service before 0.1.0a20" }
 
     FormField:
       type: object
@@ -12402,8 +12403,8 @@ components:
           properties:
             atoms: { type: integer }
             entities: { type: integer, deprecated: true, description: "Only in exchanges saved before entities became atoms (0029); always 0" }
-            review_reasons: { type: object, additionalProperties: { type: integer }, description: "Open review items by reason" }
-            review_oldest_days: { type: [integer, "null"], description: "Age of the oldest open review item in days" }
+            review_reasons: { type: object, additionalProperties: { type: integer }, description: "Questions that wait for the person, by reason" }
+            review_oldest_days: { type: [integer, "null"], description: "Age of the oldest of these questions in days" }
             objects: { type: integer }
             links: { type: integer }
             review_open: { type: integer }
@@ -12570,7 +12571,7 @@ components:
             platform: { type: [string, "null"], enum: [systemd, windows, null] }
             error: { type: [string, "null"], description: "Why the last registration failed; enabling again retries" }
         runs: { type: array, items: { $ref: "#/components/schemas/MaintenanceRun" } }
-        catalyst_verifies: { type: boolean, default: false, description: "«Каталист проверяет записи»: the pass checks semantic review items against their sources and recommends on the rest; off by default until the owner turns it on" }
+        catalyst_verifies: { type: boolean, default: false, description: "«Каталист проверяет записи»: the pass compares records of programs with their sources and asks the person only about a refuted one; off by default until the owner turns it on" }
         verification:
           type: object
           description: "The review stage of the pass: open work and how many items the last pass answered"
@@ -12578,8 +12579,8 @@ components:
           properties:
             enabled: { type: boolean }
             budget: { type: integer, description: "Items per pass, 1-500; 100 by default" }
-            open_semantic: { type: integer, description: "Open semantic items Catalyst may check (not its own records)" }
-            open_other: { type: integer, description: "Open items for a person without Catalyst's recommendation yet" }
+            open_semantic: { type: integer, description: "Records Catalyst can still compare with their sources (not its own)" }
+            open_other: { type: integer, deprecated: true, description: "Always 0: Catalyst no longer advises on the person's items" }
             last_handled: { type: integer }
             last_runs: { type: integer }
     UpdateStatus:
