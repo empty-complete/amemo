@@ -19,7 +19,7 @@ import { listStart, PERIODS, tagsOf } from "./useFilterOptions";
 import "../palette/palette.css";
 
 /** Whose records, when only some authors are listed («Все» of the library and Catalyst's node are no filter). */
-const oneAuthor = (f: RecordFilter) =>
+export const oneAuthor = (f: RecordFilter) =>
   f.author === "library,keeper"
     ? "keeper"
     : f.author === "mine" || f.author === "agents" || f.author === "keeper"

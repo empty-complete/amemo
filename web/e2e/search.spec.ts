@@ -59,6 +59,24 @@ test("фильтр списка записей живёт в адресе: пе�
   await expect(count).toHaveText(all ?? "");
 });
 
+test("отмена снятия фильтра автора возвращает выбор и в библиотеке", async ({ page, isMobile }) => {
+  test.skip(isMobile, "колонка открыта на компьютере");
+  await page.goto("./records");
+  const all = page.getByRole("button", { name: "Чьи записи: Все" });
+  const mine = page.getByRole("button", { name: "Чьи записи: Я" });
+  const chip = page.getByRole("main").getByRole("button", { name: "Убрать фильтр «Я»" });
+  await all.click();
+  await page.getByRole("option", { name: "Я", exact: true }).click();
+  await expect(mine).toBeVisible();
+  await chip.click();
+  await expect(all).toBeVisible();
+  await expect(page).not.toHaveURL(/author=/);
+  await page.getByRole("button", { name: "Отменить" }).click();
+  await expect(page).toHaveURL(/author=mine/);
+  await expect(chip).toBeVisible();
+  await expect(mine).toBeVisible();
+});
+
 /** A deed of the bar of a choice: on a phone what does not fit into the bar stands under «Ещё». */
 async function deed(bar: Locator, name: string) {
   await expect(bar).toBeVisible();

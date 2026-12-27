@@ -6,6 +6,7 @@ import { type RecordFilter, VERSIONS_ROWS } from "../api/queries";
 import { treeAuthor, useLibraryAuthor } from "../app/shell/folderTree";
 import { crystalParam, rememberCrystal } from "../features/crystals/choice";
 import { useKindVocab } from "../features/crystals/kindVocab";
+import { oneAuthor } from "../features/records/RecordFilters";
 import { kindLabel, RecordList } from "../features/records/RecordList";
 import { PERIODS, STATUSES } from "../features/records/useFilterOptions";
 import { list } from "../features/search/params";
@@ -90,9 +91,13 @@ function Records() {
       title={kind ? kindLabel(vocab.data, kind, i18n.language) : title}
       filter={filter}
       onFilter={(f) => {
-        // the author's chip was taken off: the library shows every author again too
+        // Removing the author chip and undoing it change the library and the address together.
         const everyone = "author" in f && !f.author;
-        if (s.author && everyone) setAuthor("all");
+        const next = everyone ? "all" : oneAuthor(f);
+        if (!own && !f.versions && s.author !== f.author && next && next !== author) {
+          applied.current = next;
+          setAuthor(next);
+        }
         if (f.crystal !== s.crystal) rememberCrystal(f.crystal ?? null);
         navigate({
           search: (prev) => ({

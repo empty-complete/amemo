@@ -339,10 +339,18 @@ function Mine({ seen }: { seen: (author: string | undefined) => void }) {
 test("a list of one author says whose records it holds; the chip's cross brings every author back", async () => {
   const user = userEvent.setup();
   const seen: (string | undefined)[] = [];
-  await renderWithApp(<Mine seen={(author) => seen.push(author)} />);
+  await renderWithApp(
+    <>
+      <Mine seen={(author) => seen.push(author)} />
+      <UndoToasts />
+    </>,
+  );
   await user.click(await screen.findByRole("button", { name: /«Я»/ }));
   expect(screen.queryByRole("button", { name: /«Я»/ })).not.toBeInTheDocument();
   expect(seen).toEqual([undefined]);
+  await user.click(screen.getByRole("button", { name: "Отменить" }));
+  expect(await screen.findByRole("button", { name: /«Я»/ })).toBeVisible();
+  expect(seen).toEqual([undefined, "mine"]);
 });
 
 test("выбор: флажок и Shift — диапазон; «Все N» и перенос списком одним запросом", async () => {
