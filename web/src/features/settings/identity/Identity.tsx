@@ -142,7 +142,7 @@ export function Identity() {
   // a server that names no id to say «Да» to (declined there, an older record) leaves «Ввести» and «Сделать новый»
   const named = (me.data.asks ?? []).filter((a) => a.id && a.shown);
   const asked = named.filter((a, i) => named.findIndex((b) => b.id === a.id) === i);
-  const failed = state === "none" ? (take.error ?? make.error) : state === "absent" ? take.error : null;
+  const failed = state === "none" ? (take.error ?? make.error) : take.error;
   const elsewhere =
     (me.data.asks ?? []).length > 0 ||
     (make.error instanceof ApiError && make.error.code === "key_elsewhere");
@@ -209,8 +209,9 @@ export function Identity() {
               </Button>
             </>
           )}
-          {/* a new key was made on the computer that holds the key: this one goes by an id declined there */}
-          {state === "absent" && asked.length > 0 && (
+          {/* absent: a new key was made on the computer that holds the key, the id here is declined there.
+              open, locked: the key made here is known to nobody yet and gives way */}
+          {state !== "none" && asked.length > 0 && (
             <MadeOn asks={asked} busy={take.isPending} onYes={(ask) => take.mutate(ask)} />
           )}
           {(state === "open" || state === "locked") && (

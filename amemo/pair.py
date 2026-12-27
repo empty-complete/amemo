@@ -152,13 +152,13 @@ def _there(conn, crystal: str) -> list[dict]:
 
 def _take_id(conn, doc: dict, agent: str, crystal: str, before: set[str]) -> bool:
     """The id of the link becomes the id of this computer («Подключить» is the press): only under the uid of the link,
-    only where there is no id yet, and never past a server that names other ids of this person (then the question
-    «Ваш id сделан …» stays). The link alone is no proof, every member knows the uid, and a server that came with the
-    link is no proof either (read-18 keys-3, read-20 keys-0): a crystal of this computer must name this id for this
-    person too, one connected before the link when there was one. An id held here without its secret is never changed
-    by a link: the next exchange brings the question with the full id to the Profile. No crystal names an id yet (the
-    key of the first computer has not come there): the question waits too, and no second key is made by itself. True —
-    taken now."""
+    only where there is no id yet or one nobody knows (keyfile.loose), and never past a server that names other ids of
+    this person (then the question «Ваш id сделан …» stays). The link alone is no proof, every member knows the uid,
+    and a server that came with the link is no proof either (read-18 keys-3, read-20 keys-0): a crystal of this
+    computer must name this id for this person too, one connected before the link when there was one. An id held here
+    without its secret is never changed by a link: the next exchange brings the question with the full id to the
+    Profile. No crystal names an id yet (the key of the first computer has not come there): the question waits too, and
+    no second key is made by itself. True — taken now."""
     from . import keyfile, person_keys
 
     state = person_keys.HOME[0]
@@ -169,7 +169,8 @@ def _take_id(conn, doc: dict, agent: str, crystal: str, before: set[str]) -> boo
         own = keyfile.settle(conn, state, uuid.UUID(uid))
     except keyfile.KeyfileError:
         return False
-    if own["state"] != "none":
+    if own["state"] != "none" and (own["state"] == "absent" or own["id"] is None
+                                   or own["id"] != keyfile.loose(conn)):
         return False
     named = _there(conn, crystal)
     if not named:
@@ -207,11 +208,12 @@ def _state(e: Exception) -> str:
 def _by_key(conn, c: dict, doc: dict, agent: str, key_one) -> dict | None:
     """A crystal of the link without a usable code: the key of this computer, when this base is the person of the link
     (the first crystal took its id) and has its key. None — not tried or refused by key: the row waits. A key the
-    first computer has not signed yet is not tried: every server would refuse it."""
+    first computer has not signed yet is not tried, nor one nobody knows (keyfile.loose): every server would refuse
+    it."""
     from . import keyfile, person_keys
 
     own = keyfile._own(conn)
-    if identity.show(conn, agent)["uid"] != doc["uid"] or own is None:
+    if identity.show(conn, agent)["uid"] != doc["uid"] or own is None or keyfile.loose(conn) is not None:
         return None
     state = person_keys.HOME[0]
     try:

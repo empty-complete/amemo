@@ -1266,6 +1266,25 @@ def reveal(conn: psycopg.Connection, kid: str) -> None:
         conn.execute("UPDATE people_card SET seq = nextval('people_seq') WHERE id = %s OR now_id = %s", (kid, kid))
 
 
+def unseen(conn: psycopg.Connection, uid: str, ids: list[str]) -> None:
+    """Свои ids, о которых никто не знает, уступили id другого своего компьютера (keyfile._give_way; ids[0] —
+    нынешний): их визитки не видел никто, и они уходят, а текст ждёт в черновике. Пустое поле из черновика снимается:
+    иначе первая же подпись здесь стёрла бы текст визитки, показанной с первого компьютера."""
+    draft = _draft(conn, uid)
+    texts = _draft_text(conn, ids[0], draft)
+    kept = {**{k: v for k, v in draft.items() if k not in texts}, **{f: text for f, text in texts.items() if text}}
+    if isinstance(kept.get("was"), list):
+        kept["was"] = [w for w in kept["was"] if w not in ids]
+    if kept != draft:
+        conn.execute("INSERT INTO people_note (who) VALUES (%s) ON CONFLICT (who) DO NOTHING", (uid,))
+        conn.execute("UPDATE people_note SET draft = %s WHERE who = %s", (Jsonb(kept), uid))
+    conn.execute("DELETE FROM people_card WHERE id = ANY(%s)", (ids,))
+    conn.execute("DELETE FROM meta WHERE key = 'people_gone' AND value ->> 'id' = ANY(%s)", (ids,))
+    for kid in ids:
+        if kid in hidden(conn):
+            _hide(conn, kid, False)
+
+
 def _stands(conn, kid: str | None) -> bool:
     """Своя визитка здесь есть: подписана и не отозвана."""
     return kid is not None and conn.execute(
@@ -1339,14 +1358,17 @@ def show(conn: psycopg.Connection, state, uid: str, name: str | None, opener=Non
          today: date | None = None, denies: bool = False) -> dict:
     """«Показать» и «Готово» показанной: ключ человека (сделан при первом «Показать» из `none`), подпись визиткой
     черновика, новая версия в people_card и «показать здесь» у отмеченных кристаллов. Отправку на серверы делает
-    обмен."""
-    from . import people_net
+    обмен. Ключ, о котором никто не знает (keyfile.loose), пока сервер называет другой id этого человека, — тоже «Ключ
+    на другом компьютере»: показанная визитка оставила бы у одного человека два id."""
+    from . import keyfile, people_net
 
     today = today or _utc_today()
     draft = _draft(conn, uid)
     where = [w for w in draft.get("where", []) if w in {c["remote"] for c in _clouds(conn) if not c["older"]}]
     if not where:
         raise PeopleError("where: choose a cloud crystal", code="no_crystal", status=409)
+    if keyfile.loose(conn) is not None:
+        _no_key_elsewhere(conn, uid)
     kid = _own_id(conn)
     was, text = _was(conn, kid, draft), _draft_text(conn, kid, draft)
     same = _same_card(conn, kid, name, text, was, denies=denies)

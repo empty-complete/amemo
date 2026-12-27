@@ -131,9 +131,10 @@ async def make(request: Request) -> JSONResponse:
     anyway = body.get("anyway") is True
 
     def run(c, s, a, u, n):
-        if not anyway and people.key_elsewhere(c, str(u)):
+        elsewhere = people.key_elsewhere(c, str(u))
+        if not anyway and elsewhere:
             raise problems.Problem(409, "key_elsewhere", "the key of this person is on another computer: enter it")
-        return _whole(c, a, keyfile.make(c, s, u))
+        return _whole(c, a, keyfile.make(c, s, u, by="replace" if elsewhere else "here"))
     result = await _run(request, "making a private key", run)
     return JSONResponse(result, headers=NO_STORE)
 

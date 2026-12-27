@@ -413,9 +413,10 @@ def _computers(conn, state, uid: uuid.UUID, id_: str | None) -> dict:
 
 # --- сделать ---
 
-def make(conn, state: Path | str, uid: uuid.UUID) -> dict:
+def make(conn, state: Path | str, uid: uuid.UUID, *, by: str = "here") -> dict:
     """«Сделать»: новые 16 байт, `open`. Только из `none`: ключ в базе без файла — «Ввести ключ» или «Новый ключ».
-    Файл пишется раньше строки: служба упала между ними — settle привяжет ключ при следующем чтении."""
+    Файл пишется раньше строки: служба упала между ними — settle привяжет ключ при следующем чтении. by replace —
+    «Сделать новый» вместо ключа другого компьютера: такой ключ никому не уступает (loose)."""
     _need_work()
     with _WRITING:
         found = settle(conn, state, uid)
@@ -427,7 +428,7 @@ def make(conn, state: Path | str, uid: uuid.UUID) -> dict:
         write(state, doc)
         with conn.transaction():
             _public(conn, secret)
-            _bind(conn, uid, doc["person"]["id"])
+            _bind(conn, uid, doc["person"]["id"], by=by)
     return view(conn, state, uid)
 
 
@@ -437,9 +438,10 @@ def take(conn, state: Path | str, uid: uuid.UUID, id_: Any) -> bool:
     """«Ваш id сделан на «Ноутбуке». Это вы?» — «Да», или «Подключить» у ссылки «Добавить компьютер»: id другого
     компьютера становится своим без секрета (`absent`). Свой у этого компьютера только ключ компьютера: он уходит под
     этим id неподписанным, а подписывает его первый компьютер («Ноутбук ваш?»). Зовётся только по нажатию человека —
-    сервер один id сюда не ставит. True — id взят сейчас; свой другой id не меняется (key_exists), кроме id без
-    секрета (`absent`): он ничего не держит, и его сменяет новый id первого компьютера («Новый ключ» там). Что сервер
-    назвал новый id вместо прежнего, проверил тот, кто зовёт (person_keys.answer, pair._take_id)."""
+    сервер один id сюда не ставит. True — id взят сейчас; свой другой id не меняется (key_exists), кроме двух: id без
+    секрета (`absent`) ничего не держит, и его сменяет новый id первого компьютера («Новый ключ» там); ключ, о котором
+    ещё никто не знает (loose), уступает. Что сервер назвал новый id вместо прежнего, проверил тот, кто зовёт
+    (person_keys.answer, pair._take_id)."""
     _need_work()
     if not keys.valid_id(id_):
         raise KeyfileError("bad_request", "id: the id of a person is required", 400)
@@ -447,13 +449,16 @@ def take(conn, state: Path | str, uid: uuid.UUID, id_: Any) -> bool:
         found = settle(conn, state, uid)
         if found["id"] == id_ and found["state"] != "missing":
             return False
-        if found["id"] is not None and found["id"] != id_ and found["state"] != "absent":
+        ids = _loose_ids(conn) if found["id"] != id_ else []
+        if found["id"] not in (None, id_) and found["state"] != "absent" and not ids:
             raise KeyfileError("key_exists", "there is a key here already: enter it or make a new one")
         doc = _fresh(_for_write(conn, state), _base(conn))
         doc["person"] = {"id": id_, "state": "absent", "made": _iso(_now()), "saved": None, "locked": None}
         write(state, doc)
         with conn.transaction():
-            _bind(conn, uid, id_)
+            if ids:
+                _give_way(conn, uid, ids)
+            _bind(conn, uid, id_, by="import")                                   # ключ сделан не здесь
             conn.execute("DELETE FROM meta WHERE key LIKE 'keys_ask:%%'")        # ответ дан
     return True
 
@@ -838,6 +843,39 @@ def takes_uid(conn) -> bool:
     return not identity._remote_conflicts(conn, uuid.UUID(int=0))       # nobody's uid: every connected crystal counts
 
 
+def _loose_ids(conn) -> list[str]:
+    """Свой id и прежние свои, если ключ ещё никому не известен, иначе пусто: он сделан здесь («Сделать», «Готово»
+    визитки), ни один кристалл этих id не знает, и визитку ни с одним из них никому не показали. «Сделать новый»
+    вместо ключа другого компьютера (by replace) и прежний ключ, введённый сюда, — решения человека: свой после них
+    остаётся."""
+    from . import people
+
+    return [r[0] for r in conn.execute(
+        "WITH mine AS (SELECT m.id, m.state, m.by, m.since FROM person_key o JOIN person_key m ON m.person = o.person "
+        "AND m.crystal IS NULL AND m.state IN ('own', 'replaced') WHERE o.state = 'own') SELECT id FROM mine "
+        "WHERE NOT EXISTS (SELECT 1 FROM mine m WHERE m.by <> 'here' "
+        "OR EXISTS (SELECT 1 FROM person_key k WHERE k.id = m.id AND k.crystal IS NOT NULL) "
+        "OR EXISTS (SELECT 1 FROM people_there t WHERE t.id = m.id) "
+        f"OR EXISTS (SELECT 1 FROM people_card c WHERE c.id = m.id AND c.signed IS NOT NULL AND NOT {people.HIDDEN})) "
+        "ORDER BY (state = 'own') DESC, since DESC, id").fetchall()]
+
+
+def loose(conn) -> str | None:
+    """Свой id, о котором ещё никто не знает (_loose_ids): он уступает id другого своего компьютера — ссылке «Добавить
+    компьютер», «Да», файлу ключа и 12 словам. Иначе «Готово» визитки в первом запуске заперло бы второй компьютер."""
+    return next(iter(_loose_ids(conn)), None)
+
+
+def _give_way(conn, uid: uuid.UUID, ids: list[str]) -> None:
+    """ids (_loose_ids) уходят без следа: «Раньше» о них не говорит, ни один сервер о них не услышит. Текст визитки
+    остаётся в черновике (people.unseen). В транзакции того, кто сразу привяжет новый id."""
+    from . import people
+
+    people.unseen(conn, str(uid), ids)
+    conn.execute("DELETE FROM computer_key WHERE id = ANY(%s)", (ids,))
+    conn.execute("DELETE FROM person_key WHERE person = %s AND crystal IS NULL AND id = ANY(%s)", (uid, ids))
+
+
 def _former_here(conn, uid: uuid.UUID, id_: str) -> bool:
     """id, который эта база уже пометила replaced (потерян, украден, заменён): нынешним он снова не становится
     (общая страница, раздел 3: «Старый ключ нынешним не становится: возможно, он украден»)."""
@@ -884,8 +922,9 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
     - свой id принят где-то, или введённый эта база уже пометила replaced, — свой остаётся, введённый — «раньше»: оба
       секрета подписывают replace введённый → свой (why merge), введённый забыт, своё состояние прежнее. Кроме id без
       секрета (absent), о смене которого на введённый спрашивает подключённый кристалл: секрет решает (read-21 keys-0);
-    - иначе введённый становится своим, прежний (нигде не принятый) — replaced; uid из файла берётся через
-      identity.adopt (вопрос «Это вы?», если под ним здесь записи с другим ключом).
+    - иначе введённый становится своим, прежний (нигде не принятый) — replaced, а тот, о котором никто не знает
+      (loose), уходит совсем; uid из файла берётся через identity.adopt (вопрос «Это вы?», если под ним здесь записи с
+      другим ключом).
     without — «Без пароля»: id из файла (пароль не подошёл) идёт в «Раньше» без подписи.
     """
     from . import person_keys
@@ -926,6 +965,7 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
         if question:
             out.update(name=question[0], count=question[1])
         return out
+    ids = _loose_ids(conn)
     uid = _take_uid(conn, agent, uid, other)
     with _WRITING:
         doc = _fresh(_for_write(conn, state), _base(conn))
@@ -933,6 +973,8 @@ def enter(conn, state: Path | str, agent: str, uid: uuid.UUID, opener: Any, *, o
                          else _person_open(entered["secret"]))
         write(state, doc)
         with conn.transaction():
+            if ids:
+                _give_way(conn, uid, ids)
             _public(conn, entered["secret"])
             _bind(conn, uid, id_, by="import")
             _vouch(conn, doc, uid, entered["secret"])
@@ -1058,7 +1100,10 @@ def _without(conn, state, uid: uuid.UUID, opener: Any, own_id: str | None, yes: 
 
 def renew(conn, state: Path | str, uid: uuid.UUID, stolen: bool = False) -> dict:
     """«Новый ключ»: новые 16 байт, `open`; ключ компьютера тот же. Прежний секрет лежал открыто — им и новым
-    подписан replace (why lost), потом прежний стёрт. stolen — replace не делается («Прежний украден», net-6)."""
+    подписан replace (why lost), потом прежний стёрт. stolen — replace не делается («Прежний украден», net-6). Сервер
+    уже называет id этого человека — новый ключ сделан вместо него и никому не уступает (loose)."""
+    from . import people
+
     _need_work()
     with _WRITING:
         found = settle(conn, state, uid)
@@ -1078,7 +1123,7 @@ def renew(conn, state: Path | str, uid: uuid.UUID, stolen: bool = False) -> dict
         with conn.transaction():
             _public(conn, secret)
             old_id = found["id"]
-            _bind(conn, uid, fresh.id())
+            _bind(conn, uid, fresh.id(), by="replace" if people.key_elsewhere(conn, str(uid)) else "here")
             if envelope is not None and old_id is not None:
                 conn.execute("UPDATE person_key SET next_signed = %s, next_sig = %s, next_sig_to = %s "
                              "WHERE person = %s AND crystal IS NULL AND id = %s",

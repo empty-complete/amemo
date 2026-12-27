@@ -298,9 +298,23 @@ def test_an_own_key_and_another_id_named_by_a_server_stay(kb, home):
     _press(kb)
     assert _shown(kb, home) == ("none", None)                        # «Ваш id сделан …» stays: two ids, one person
     kb.execute("DELETE FROM meta WHERE key LIKE 'keys_ask:%'")
-    own = keyfile.make(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))["id"]
+    uid = uuid.UUID(identity.show(kb, PERSON)["uid"])
+    own = keyfile.make(kb, home, uid)["id"]
+    kb.execute("INSERT INTO person_key (person, crystal, id, state, by) VALUES (%s, %s, %s, 'waiting', 'server')",
+               (uid, uuid.uuid4(), own))
     _press(kb)
-    assert _shown(kb, home) == ("open", own)
+    assert _shown(kb, home) == ("open", own)                         # a crystal knows it
+
+
+def test_an_own_key_nobody_knows_gives_way_and_opens_no_crystal(kb, home):
+    """a20: the key of the first launch. A crystal of the link without a code is not asked by it (every server would
+    refuse), and a crystal that names the id of the link puts that id here."""
+    keyfile.make(kb, home, uuid.UUID(identity.show(kb, PERSON)["uid"]))
+    tried = []
+    assert _press(kb, code=None, by_key=lambda url, crystal: tried.append(url)) == ["waits"] and tried == []
+    assert _shown(kb, home)[0] == "open"
+    _press(kb)
+    assert _shown(kb, home) == ("absent", _id(3))
 
 
 def test_a_crystal_that_knows_this_computer_under_another_id_says_so(kb):
