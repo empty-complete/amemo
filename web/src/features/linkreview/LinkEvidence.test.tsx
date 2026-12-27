@@ -185,7 +185,7 @@ test("a link that was not made says why, and not that the owner removed it", asy
     await screen.findByRole("button", { name: "Почему есть связь с «Два слова на закладке»" }),
   );
   const cloud = (await screen.findByText("Не установлена")).closest("li");
-  expect(cloud).toHaveTextContent("Запись в облачном кристалле: её меняют там.");
+  expect(cloud).toHaveTextContent("Запись облачного кристалла: Каталист её не меняет.");
   expect(screen.getByText("Убрана владельцем").closest("li")).toHaveTextContent("вы её убрали");
   expect(screen.getByText("Ожидает").closest("li")).toHaveTextContent("уже есть связь другого приложения");
 });

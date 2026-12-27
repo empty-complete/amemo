@@ -89,8 +89,6 @@ export const handlersRights = [
     if (change.version !== state.version) return problem(409, "policy_changed");
     const c = db.crystals.find((x) => x.id === crystal);
     if (crystal && !c) return problem(404, "not_found");
-    if (who === "catalyst" && mode === "service" && (c ? sortOf(c) : sort) === "cloud")
-      return problem(422, "catalyst_reads_cloud");
     // a choice equal to what holds without it is not kept
     const key = `${who} ${crystal ?? sort}`;
     state.chosen.delete(key);

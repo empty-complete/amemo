@@ -1711,7 +1711,7 @@ export interface paths {
         };
         /** What one agent may do in every crystal of this computer: see nothing (deny), read (read), read and write (service). The person has no such limit. Only the person of the app; off on a team server */
         get: operations["getRights"];
-        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed; service for Catalyst in a cloud crystal — 422 catalyst_reads_cloud. A write an agent may not do is answered with 403 crystal_read_only */
+        /** Choose for one crystal, or for all own or all cloud ones; mode null takes the choice away. An older version — 409 policy_changed. What the server of a crystal gives the person stays the limit (effective). A write an agent may not do is answered with 403 crystal_read_only */
         put: operations["setRight"];
         post?: never;
         delete?: never;

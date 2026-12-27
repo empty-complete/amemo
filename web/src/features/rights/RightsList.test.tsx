@@ -104,18 +104,18 @@ test("a server that gives less stands apart, and the wider right cannot be chose
   );
 });
 
-test("Catalyst only reads cloud crystals; his own memory is named", async () => {
+test("Catalyst reads cloud crystals until he is let write there; his own memory is named", async () => {
   const user = userEvent.setup();
   crystal(206, "Стройка", CLOUD);
   crystal(207, "Заметки", { purpose: "catalyst" });
   state.chosen.set(`catalyst ${id(207)}`, "read");
   await list();
   expect(screen.getByText("Здесь его память")).toBeInTheDocument();
-  await user.click(selectTrigger("Облачные"));
-  expect(await screen.findByRole("option", { name: "Читать и писать" })).toHaveAttribute(
-    "aria-disabled",
-    "true",
-  );
+  expect(selectTrigger("Облачные")).toHaveTextContent(/^Читать$/);
+  expect(screen.queryByText("Изменения сразу увидят остальные участники.")).toBeNull();
+  await choose(user, "Облачные", "Читать и писать");
+  expect(await screen.findByText("Изменения сразу увидят остальные участники.")).toBeInTheDocument();
+  expect(state.puts.at(-1)).toMatchObject({ who: "catalyst", sort: "cloud", mode: "service" });
 });
 
 test("a refused save puts the value back and says why at its row; a change elsewhere is read quietly", async () => {

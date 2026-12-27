@@ -116,14 +116,9 @@ function Lists({
     if (c.memory && who === CATALYST) return t("rights.memory");
     return c.folder ? t("rights.folder", { name: c.folder }) : t(`rights.one_${c.sort}`);
   };
-  // Catalyst only reads cloud crystals as yet: the service refuses more (amemo/rights.py, choose)
-  const options = (cloud: boolean, server: Mode) =>
+  const options = (server: Mode) =>
     MODES.map((mode) => (
-      <option
-        key={mode}
-        value={mode}
-        disabled={wider(mode, server) || (mode === "service" && cloud && who === CATALYST)}
-      >
+      <option key={mode} value={mode} disabled={wider(mode, server)}>
         {t(`rights.${mode}`)}
       </option>
     ));
@@ -152,7 +147,7 @@ function Lists({
                   save.mutate({ sort, mode: mode as Mode });
                 }}
               >
-                {options(sort === "cloud", "service")}
+                {options("service")}
               </Select>
             </Row>
           );
@@ -216,7 +211,7 @@ function Lists({
                     }}
                     onChange={(mode) => choose(c, mode as Mode)}
                   >
-                    {options(c.sort === "cloud", c.server)}
+                    {options(c.server)}
                   </Select>
                 </Row>
               ),

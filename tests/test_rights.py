@@ -170,20 +170,27 @@ def test_narrowing_catalyst_stops_his_run_and_nothing_else_does(kb):
             pytest.fail("a run under the old right")
 
 
-def test_a_choice_from_an_old_page_or_beyond_the_rule_is_refused(kb):
-    lab, seen = cloud_crystal(kb, "lab"), rights.version(kb, OWNER)
+def test_a_choice_from_an_old_page_or_for_no_crystal_is_refused(kb):
+    seen = rights.version(kb, OWNER)
     rights.choose(kb, OWNER, "codex", seen=seen, sort="own", mode="read")
     with pytest.raises(api.Conflict) as old:
         rights.choose(kb, OWNER, "codex", seen=seen, sort="own", mode="deny")
     assert old.value.code == "policy_changed" and right(kb, "codex", crystals.main_id(kb)) == "read"
-    for where in ({"sort": "cloud"}, {"crystal": lab}):
-        with pytest.raises(api.Rejected) as cloud:
-            choose(kb, "catalyst", "service", **where)
-        assert cloud.value.code == "catalyst_reads_cloud"
     with pytest.raises(api.Missing):
         choose(kb, "codex", "deny", crystal=uuid7())
     with pytest.raises(api.BadRequest):
         choose(kb, "codex", "write", sort="own")
+
+
+def test_catalyst_writes_a_cloud_crystal_where_the_person_says_so_and_may_write_themself(kb):
+    lab = server_crystal(kb, "lab")
+    choose(kb, "catalyst", "service", crystal=lab)
+    with scope.operation(kb, OWNER, service=True):
+        assert lab in rights.writable()
+    kb.execute("UPDATE remote SET role = 'reader' WHERE crystal = %s", (lab,))
+    assert right(kb, "catalyst", lab) == "read"                      # the choice stays, the server allows no more
+    with scope.operation(kb, OWNER, service=True):
+        assert lab not in rights.writable()
 
 
 # --- the update ---
