@@ -1,13 +1,12 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { api, data } from "../../api/client";
 import { q } from "../../api/queries";
-import { useCrystal } from "../crystals/choice";
 
-/** The tag pool of the chosen crystal (all of them with «Все кристаллы»): by the beginning of a tag (any tag, however
- * many there are) or, with nothing typed, the newest tags and then the most frequent, so a tag written a moment ago
- * is offered at once. */
-export function useTagPool(query: string, enabled: boolean) {
-  const crystal = useCrystal().id ?? undefined;
+/** The tag pool of one crystal (null — of all of them): by the beginning of a tag (any tag, however many there are)
+ * or, with nothing typed, the newest tags and then the most frequent, so a tag written a moment ago is offered at
+ * once. */
+export function useTagPool(query: string, enabled: boolean, only: string | null) {
+  const crystal = only ?? undefined;
   const typed = useQuery({ ...q.tags(query, undefined, crystal), enabled: enabled && query.length > 0 });
   const recent = useQuery({ ...q.tags("", "recent", crystal), enabled: enabled && !query });
   const frequent = useQuery({ ...q.tags("", undefined, crystal), enabled: enabled && !query });

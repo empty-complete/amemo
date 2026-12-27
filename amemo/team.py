@@ -59,7 +59,7 @@ AUTHORS_MAX = 200                      # авторов без участия в
 # «Личность» и «Люди» дописывают свои. Отказы у двери новых имён не получают: join_refused с detail.what
 ACTIONS = ("team_init", "invite", "device_invite", "device_invite_for_member", "invitation_delete", "join",
            "join_device", "join_refused", "token_revoke", "role_change", "member_remove", "sign_in_refused",
-           "ask", "ask_answer", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
+           "ask", "ask_answer", "ask_reopen", "join_key", "admit", "name_change", "pass_on_change", "token_agent",
            "key_add", "key_replace", "key_accept", "key_refuse", "key_cancel",
            "people_close", "people_open", "people_brought",
            # страница кристалла, ссылки, соседи и владелец («Кристаллы», net-8)
@@ -868,6 +868,8 @@ def _join_new(conn, invitation, role: str, name, uid, device: str, invited_by, r
             conn.execute("INSERT INTO agent (id) VALUES (%s)", (agent,))
         conn.execute("UPDATE person SET name = %s, agent = %s WHERE uid = %s", (name, agent, person))
     conn.execute("INSERT INTO member (person, role, invited_by) VALUES (%s, %s, %s)", (person, role, invited_by))
+    from . import news
+    news.first_mark(conn, person)
     token, tid = _issue(conn, person, device)
     return {"token": token, "token_id": str(tid), "as_author": authored, "as_author_name": before,
             "member": {"uid": str(person), "name": name, "agent": agent, "role": role}}

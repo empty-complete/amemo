@@ -204,6 +204,22 @@ def test_declined_and_withdrawn(kb, server):
     assert asks.look(kb, team.digest(other))["state"] == "closed"
 
 
+def test_an_answer_can_be_taken_back_until_the_person_has_joined(kb, server):
+    """«Вернуть» of «Новое»: the request waits again, with the code the asker has; the unused invitation is gone."""
+    code, _ = _ask(kb, server, 1)
+    aid = asks.listing(kb)["asks"][0]["id"]
+    asks.answer(kb, aid, {"accept": False}, actor=server["admin"])
+    assert asks.reopen(kb, aid, actor=server["admin"]) and asks.look(kb, team.digest(code)) == {"state": "waiting"}
+    asks.answer(kb, aid, {"accept": True, "role": "reader"}, actor=server["admin"])
+    assert asks.reopen(kb, aid, actor=server["admin"]) and asks.look(kb, team.digest(code)) == {"state": "waiting"}
+    with pytest.raises(team.TeamError):                     # no door is left open behind a taken back answer
+        team.join(kb, code, name="Вера")
+    asks.answer(kb, aid, {"accept": True, "role": "member"}, actor=server["admin"])
+    assert team.join(kb, code, name="Вера")["member"]["role"] == "member"
+    assert asks.reopen(kb, aid, actor=server["admin"]) is False                  # she is in already
+    assert kb.execute("SELECT count(*) FROM access_log WHERE action = 'ask_reopen'").fetchone()[0] == 2
+
+
 def test_connect_asks_the_server_once_at_the_click_and_keeps_the_code_at_home(kb, monkeypatch):
     """«Попросить» from the own amemo: only the hash leaves; «Подключить» on a waiting request asks POST /asks/look
     once and joins with the kept code when the answer is yes."""

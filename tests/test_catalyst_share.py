@@ -79,10 +79,13 @@ def test_enough_clear_rows_give_an_estimate_and_never_more_than_the_bound():
     assert told(readings + NOW, [*runs, run(2.2, weight=500, week=1)]) == Share("estimate", 1 + 1)
     # one of the five is too small to say anything, or has a run without a price: only the bound
     small, before = history([4, 4, 5, 12, 2])
-    assert told(small + NOW, [*before, run(2.2, week=1)]) == Share("bound", 2)
+    few = told(small + NOW, [*before, run(2.2, week=1)])
+    assert few == Share("bound", 2) and few.price is None
     unknown = [Run(runs[0].start, runs[0].end, None), *runs[1:]]
     assert told(readings + NOW, [*unknown, run(2.2, week=1)]) == Share("bound", 2)
-    assert told(readings + NOW, [*runs, run(2.2, weight=None, week=1)]) == Share("bound", 2)
+    # a run of this week told no tokens: no estimate, but the price is known for the others
+    silent = told(readings + NOW, [*runs, run(2.2, weight=None, week=1)])
+    assert silent == Share("bound", 2) and silent.price == 4 / 100
 
 
 def test_a_run_the_readings_do_not_hold_whole_gives_no_price():

@@ -1,5 +1,6 @@
 """Background maintenance over HTTP (the Settings screen): GET/PUT /api/v1/maintenance, POST /api/v1/maintenance/run,
-GET /api/v1/maintenance/progress (what a running pass is doing, with record titles: the crystal owner only).
+POST /api/v1/maintenance/stop (the running pass ends after the record it is at, runner.Wish), GET
+/api/v1/maintenance/progress (what a running pass is doing, with record titles: the crystal owner only).
 
 Anyone with read access sees MaintenanceStatus (amemo/maintenance/status.py). Only a person with write access turns
 maintenance on or off, pauses it, chooses the agents, turns checking by another model on or off, or starts a pass. A pass runs in a background thread on its
@@ -20,7 +21,9 @@ from . import problems
 
 API = "/api/v1"
 KEYS = {"enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge", "linker",
-        "reviewer", "catalyst_verifies", "verify_budget"}
+        "reviewer", "catalyst_verifies", "verify_budget", "when", "week_share", "offers"}
+SWITCHES = ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
+            "catalyst_verifies", "offers")
 SYNTHETIC_ENV = "AMEMO_MAINTENANCE_SYNTHETIC"     # UI tests: a fake status in memory; no database writes, no agents
 
 
@@ -39,8 +42,7 @@ def _synthetic(app) -> dict | None:
 def _synthetic_apply(fake: dict, body: dict) -> dict:
     from ..maintenance import runner
 
-    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
-                "catalyst_verifies"):
+    for key in (*SWITCHES, "when", "week_share"):
         if key in body:
             fake[key] = body[key]
     if "verify_budget" in body:
@@ -65,10 +67,25 @@ def _synthetic_apply(fake: dict, body: dict) -> dict:
 
 
 def _synthetic_run(fake: dict) -> dict:
+    return _synthetic_end(fake, "paused" if fake["paused"] else "done", ["paused"] if fake["paused"] else [])
+
+
+def _synthetic_stop(fake: dict) -> dict:
+    from ..maintenance import status
+
+    if fake["state"] != "running":
+        return fake
+    fake["state"] = "idle"
+    for run in fake["runs"]:
+        if run["state"] == "running":
+            run.update(state="done", reason="stopped", label=status.RUN_LABELS[run["role"], "done"],
+                       finished_at="2026-12-04T03:35:00+00:00")
+    return _synthetic_end(fake, "partial", ["stopped"])
+
+
+def _synthetic_end(fake: dict, result: str, reasons: list[str]) -> dict:
     from ..maintenance import runner
 
-    result = "paused" if fake["paused"] else "done"
-    reasons = ["paused"] if fake["paused"] else []
     fake["last_run"] = {"started_at": "2026-12-04T03:30:00+00:00", "finished_at": "2026-12-04T03:35:00+00:00",
                         "result": result, "label": runner.label({"result": result}), "reasons": reasons,
                         "reason_labels": [runner.reason_label(r) for r in reasons]}
@@ -132,6 +149,12 @@ def _apply(app, body: dict) -> dict:
             runs.set_verify_budget(conn, body["verify_budget"])
         if "auto_merge" in body:
             runs.set_flags(conn, auto_merge=body["auto_merge"])
+        if "when" in body:
+            runs.set_when(conn, body["when"])
+        if "week_share" in body:
+            runs.set_week_share(conn, body["week_share"])
+        if "offers" in body:
+            runs.set_flags(conn, offers=body["offers"])
         if "paused" in body:
             runs.set_flags(conn, paused=body["paused"])
         for role in ("linker", "reviewer"):
@@ -148,6 +171,8 @@ async def get_maintenance(request: Request) -> JSONResponse:
 
 
 async def put_maintenance(request: Request) -> JSONResponse:
+    from ..maintenance import runs
+
     _person_writer(request, "changes background maintenance")
     try:
         body = await request.json()
@@ -155,16 +180,19 @@ async def put_maintenance(request: Request) -> JSONResponse:
         raise problems.Problem(400, "bad_request", "the body is not JSON") from None
     if not isinstance(body, dict) or not body or set(body) - KEYS:
         raise problems.Problem(400, "bad_request", f"body: one or more of {', '.join(sorted(KEYS))}")
-    if ({"allow_clarity", "independent_review", "keeper_writes", "auto_merge", "linker", "reviewer",
-         "catalyst_verifies", "verify_budget"} & body.keys()
+    if (body.keys() - {"enabled", "paused"}
             and request.state.agent != request.app.state.settings.agent):
         raise api.Forbidden("only the crystal owner changes agent connections, checking by another model, the "
-                            "wording-edit permission, Catalyst's own notes, merging of obvious duplicates or "
-                            "Catalyst's verification")
-    for key in ("enabled", "paused", "allow_clarity", "independent_review", "keeper_writes", "auto_merge",
-                "catalyst_verifies"):
+                            "wording-edit permission, Catalyst's own notes, merging of obvious duplicates, "
+                            "Catalyst's verification, or when and how much he works by himself")
+    for key in SWITCHES:
         if key in body and not isinstance(body[key], bool):
             raise problems.Problem(400, "bad_request", f"{key}: true or false")
+    if "when" in body and body["when"] not in runs.WHEN:
+        raise problems.Problem(400, "bad_request", f"when: one of {', '.join(runs.WHEN)}")
+    if "week_share" in body and body["week_share"] not in (None, *runs.WEEK_SHARES):
+        raise problems.Problem(400, "bad_request", f"week_share: one of {', '.join(map(str, runs.WEEK_SHARES))}, "
+                               "or null")
     if "verify_budget" in body and (isinstance(body["verify_budget"], bool) or not isinstance(body["verify_budget"], int)
                                     or not 1 <= body["verify_budget"] <= 500):
         raise problems.Problem(400, "bad_request", "verify_budget: an integer from 1 to 500")
@@ -210,6 +238,23 @@ async def run_maintenance(request: Request) -> JSONResponse:
         raise problems.Problem(409, "maintenance_running", "a maintenance pass is already running")
     (getattr(app.state, "maintenance_pass", None) or start_pass)(app)
     return JSONResponse(await run_in_threadpool(_status, app), status_code=202)
+
+
+def _stop(app) -> dict:
+    from ..maintenance import runs
+
+    with app.state.pool.connection() as conn:
+        runs.ask_stop(conn)
+    return _status(app)
+
+
+async def stop_maintenance(request: Request) -> JSONResponse:
+    """«Пауза» of the running pass; without one the answer is the same status."""
+    _person_writer(request, "stops a maintenance pass")
+    fake = _synthetic(request.app)
+    if fake is not None:
+        return JSONResponse(_synthetic_stop(fake))
+    return JSONResponse(await run_in_threadpool(_stop, request.app))
 
 
 def _owner(request: Request, what: str) -> None:
@@ -282,6 +327,7 @@ ROUTES = [
     Route(f"{API}/maintenance", get_maintenance, methods=["GET"]),
     Route(f"{API}/maintenance", put_maintenance, methods=["PUT"]),
     Route(f"{API}/maintenance/run", run_maintenance, methods=["POST"]),
+    Route(f"{API}/maintenance/stop", stop_maintenance, methods=["POST"]),
     Route(f"{API}/maintenance/lessons", list_lessons, methods=["GET"]),
     Route(f"{API}/maintenance/lessons/{{id}}", delete_lesson, methods=["DELETE"]),
     Route(f"{API}/maintenance/notes", list_flagged_notes, methods=["GET"]),

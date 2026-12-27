@@ -1,6 +1,6 @@
-// «Перенести в кристалл» (Figma P-02, P-05): one record from its page, or the selected rows of a list. A single
-// record's own crystal is not offered; several records may sit in different crystals, so every crystal is offered
-// and the ones already in the chosen crystal stay where they are.
+// «Перенести в кристалл» (Figma P-02, P-05): one record from its page, or the selected rows of a list. The crystal
+// they are in stands dimmed, «сейчас здесь»; when they sit in different ones, each says how many it has, and those
+// already in the chosen crystal stay where they are.
 import { Button } from "@heroui/react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -11,15 +11,6 @@ import { useMoveToCrystal } from "./move";
 import "../write/write.css";
 import "./crystals.css";
 
-type Place = { id: string; name: string };
-
-/** «2 записи в «Obsidian», 1 в «Основной»»: crystals of the records, the largest group first. */
-function groups(places: Place[]) {
-  const by = new Map<string, { name: string; n: number }>();
-  for (const p of places) by.set(p.id, { name: p.name, n: (by.get(p.id)?.n ?? 0) + 1 });
-  return [...by.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
-}
-
 export function MoveCrystalDialog({
   records,
   count,
@@ -28,7 +19,7 @@ export function MoveCrystalDialog({
   onMoved,
 }: {
   /** The records with their crystal when known (one record, or the loaded selected rows). */
-  records: { ref: string; label: string; crystal?: Place }[];
+  records: { crystal?: { id: string } }[];
   /** How many records move (all rows under a filter may be more than the loaded ones). */
   count: number;
   /** The refs to move; a function for «all under the filter» (read page by page). */
@@ -39,73 +30,47 @@ export function MoveCrystalDialog({
   const { t, i18n } = useTranslation();
   const { crystals } = useCrystal();
   const move = useMoveToCrystal();
-  const single = count === 1 && records.length === 1 ? records[0] : undefined;
-  const places = records.length === count ? records.flatMap((r) => (r.crystal ? [r.crystal] : [])) : [];
-  const known = places.length === count ? groups(places) : [];
-  // one crystal for them all: it is not offered, and nothing needs explaining
-  const same = known.length === 1 ? known[0] : undefined;
-  const current = same ? places[0]?.id : undefined;
-  // a cloud crystal takes records only by publishing («Опубликовать»): it is not offered as a target
-  const offered: Crystal[] = sortCrystals(crystals, i18n.language).filter(
-    (c) => c.id !== current && !c.remote,
-  );
+  const single = count === 1;
+  const places = records.flatMap((r) => (r.crystal ? [r.crystal.id] : []));
+  // «all under the filter» may be more than the loaded rows: then nobody can say who is where
+  const known = places.length === count;
+  const here = (id: string) => (known ? places.filter((x) => x === id).length : 0);
+  // a cloud crystal takes records only by publishing («Опубликовать»): it is here only when the record is in it
+  const shown = sortCrystals(crystals, i18n.language).filter((c) => !c.remote || here(c.id) > 0);
   const [to, setTo] = useState<string | null>(null);
-  const target = offered.find((c) => c.id === to);
-  const title = single ? t("crystals.move_one_title") : t("crystals.move_title", { count });
-  const body = single
-    ? single.crystal
-      ? t("crystals.move_one_text", { label: single.label, crystal: single.crystal.name })
-      : t("crystals.move_one_links")
-    : same
-      ? t("crystals.move_same", { crystal: same.name })
-      : known.length > 1
-        ? t("crystals.move_where", {
-            where: t(`crystals.in_crystals_${Math.min(known.length, 5)}`, { count: known.length }),
-            groups: known
-              .map((g, i) =>
-                i === 0
-                  ? t("crystals.move_group_first", { count: g.n, name: g.name })
-                  : t("crystals.move_group", { count: g.n, name: g.name }),
-              )
-              .join(", "),
-          })
-        : "";
+  const target = shown.find((c) => c.id === to);
+  // the button counts the records that will move
+  const moving = target ? count - here(target.id) : count;
+  const option = (c: Crystal) => {
+    const n = here(c.id);
+    if (n === count) return { value: c.id, label: c.name, detail: t("crystals.now_here"), disabled: true };
+    return { value: c.id, label: c.name, detail: n > 0 ? t("crystals.now_here_n", { n }) : undefined };
+  };
   const confirm = () => {
     if (!target) return;
     move(
       refs,
       target.id,
-      single || count === 1
+      single
         ? t("crystals.moved_one", { to: target.name })
-        : t("crystals.moved_many", { count, to: target.name }),
+        : t("crystals.moved_many", { count: moving, to: target.name }),
     );
     onMoved?.();
     onClose();
   };
   return (
     <Window
-      title={title}
-      describedBy={body ? "crymove-text" : undefined}
+      title={single ? t("crystals.move_one_title") : t("crystals.move_title", { count })}
       onOpenChange={(open) => !open && onClose()}
     >
-      {body && (
-        <p id="crymove-text" className="crymove__text">
-          {body}
-        </p>
-      )}
-      <Radios
-        label={t("crystals.list")}
-        value={to}
-        onChange={setTo}
-        options={offered.map((c) => ({ value: c.id, label: c.name }))}
-      />
-      {!single && !same && <p className="crymove__note">{t("crystals.move_note")}</p>}
+      <Radios label={t("crystals.list")} value={to} onChange={setTo} options={shown.map(option)} />
+      {!single && !known && <p className="crymove__note">{t("crystals.move_note")}</p>}
       <WindowFoot>
         <Button size="sm" variant="ghost" onPress={onClose}>
           {t("crystals.cancel")}
         </Button>
         <Button size="sm" isDisabled={!target} onPress={confirm}>
-          {single ? t("crystals.move_do_single") : t("crystals.move_do", { count })}
+          {single ? t("crystals.move_do_single") : t("crystals.move_do", { count: moving })}
         </Button>
       </WindowFoot>
     </Window>

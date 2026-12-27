@@ -166,7 +166,7 @@ for (const theme of ["dark", "light"] as const) {
     const scene = (await materials(page)).scene;
     const filtered = await atoms();
     for (const n of filtered) expect(n.actual).not.toBe(n.expected);
-    await page.getByRole("button", { name: "Clear filters" }).click();
+    await page.getByRole("button", { name: "Remove the filter «Objects»" }).click();
     await expect(async () => {
       const restored = await atoms();
       expect(restored).toHaveLength(filtered.length);

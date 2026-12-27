@@ -212,7 +212,7 @@ function CrystalList() {
                     <>
                       <IconButton
                         icon="stack"
-                        label={t("ontology.title")}
+                        label={t("ontology.add")}
                         aria-expanded={ontologyId === c.id}
                         onPress={() => setOntologyId(ontologyId === c.id ? null : c.id)}
                       />

@@ -15,7 +15,7 @@ import { i18n } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { renderWithApp } from "../../test/render";
-import { rememberCrystal } from "../crystals/choice";
+import { rememberTarget } from "../crystals/choice";
 import { SharedText } from "../live/collab";
 import type { Together } from "../live/Together";
 import { RecordPage } from "../record/RecordPage";
@@ -592,7 +592,7 @@ test("a restored draft of a record links to its linked record even when the link
   }
 });
 
-test("«Уже есть» ищет в кристалле переключателя — туда, куда пишется запись", async () => {
+test("«Уже есть» ищет в том кристалле, куда пишется запись", async () => {
   const LAB = "0193b7c2-0000-7000-8000-0000000000e1";
   db.crystals.push({
     id: LAB,
@@ -607,7 +607,7 @@ test("«Уже есть» ищет в кристалле переключате�
       return HttpResponse.json({ items: [] });
     }),
   );
-  rememberCrystal(LAB);
+  rememberTarget(LAB);
   try {
     await renderWithApp(
       <RecordEditor
@@ -620,7 +620,7 @@ test("«Уже есть» ищет в кристалле переключате�
     await waitFor(() => expect(asked).toContain(LAB));
     expect(asked).not.toContain(null);
   } finally {
-    rememberCrystal(null);
+    rememberTarget(null);
   }
 });
 
@@ -1146,19 +1146,19 @@ test("both changed the title: both values are shown, the own one is kept over «
   room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
   expect(title).toHaveValue("Мачта М-2"); // never taken away under the hand
   await user.click(screen.getByLabelText("Суть"));
-  expect(await screen.findByRole("button", { name: "Ваше Мачта М-2" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Сейчас Борино" })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: /^Мачта М-2\s*Моё$/ })).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /^Борино\s*Сейчас$/ })).toBeChecked();
   expect(title).toHaveValue("Борино");
   await user.click(screen.getByRole("button", { name: "Записать" }));
   await waitFor(() => expect(together.save).toHaveBeenCalled());
   await waitFor(() => expect(screen.getByRole("button", { name: "Записать" })).toBeEnabled());
   expect(loadDraft("beside-boris")).toMatchObject({ label: "Мачта М-2" }); // not lost with the page either
   expect(sets()).toEqual([]);
-  await user.click(screen.getByRole("button", { name: "Ваше Мачта М-2" }));
+  await user.click(screen.getByRole("radio", { name: /^Мачта М-2\s*Моё$/ }));
   await waitFor(() => expect(title).toHaveValue("Мачта М-2"));
   // the #tag of the text went into its field with «Записать», and to the others beside the title
   expect(sets()).toContainEqual(["label", { ru: "Мачта М-2" }]);
-  expect(screen.queryByRole("button", { name: /^Ваше/ })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: /^Выберите/ })).toBeNull();
   shared.leave();
 });
 
@@ -1271,14 +1271,14 @@ test("another wrote the text without the own title: «Выйти» asks while it
   await user.type(title, " М-2");
   room("room.set", { key: "label", value: { ru: "Борино" }, version: 2, from: 2 });
   await user.click(screen.getByLabelText("Суть"));
-  await screen.findByRole("button", { name: "Ваше Мачта М-2" });
+  await screen.findByRole("radio", { name: /^Мачта М-2\s*Моё$/ });
   room("room.saved", { revision: 6, base_id: "rev6", version: 2, written: 2, by: "Борис" });
   room("room.people", { people: [{ uid: "a", name: "Анна", n: 1, color: 0 }], held: {} });
   await user.click(screen.getByRole("button", { name: "Выйти" }));
   await user.click(await screen.findByRole("button", { name: "Остаться" }));
   expect(onCancel).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("button", { name: "Сейчас Борино" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: /^Ваше/ })).toBeNull());
+  await user.click(screen.getByRole("radio", { name: /^Борино\s*Сейчас$/ }));
+  await waitFor(() => expect(screen.queryByRole("radiogroup", { name: /^Выберите/ })).toBeNull());
   await user.click(screen.getByRole("button", { name: "Выйти" }));
   expect(onCancel).toHaveBeenCalledTimes(1);
   shared.leave();
@@ -1307,16 +1307,17 @@ test("a property the source does not show stays after it", async () => {
   await waitFor(() => expect(loadDraft("source-own")).toMatchObject({ extra, removed: [] }));
 });
 
-test("«Своя версия» of a shared text that is over here takes the text on the screen (spec-28 live-6)", async () => {
+test("«Сохранить своей версией» takes the text on the screen (spec-28 live-6)", async () => {
   const make = vi.fn();
   const ownText = vi.fn((payload: Record<string, unknown>) => ({ payload, base: "rev5" }));
   const { shared, title } = await besideBoris({ ownText }, { own: { make, busy: false } });
-  expect(screen.queryByRole("button", { name: "Своя версия" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Сохранить своей версией" })).toBeNull();
   act(() => shared.end("closed"));
-  expect(await screen.findByText("Доступ закрыт, текст здесь")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Записать" })).toBeDisabled();
+  expect(await screen.findByText("Доступ закрыт, текст у вас")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Записать" })).toBeNull(); // nothing can be written there
+  expect(screen.getByRole("button", { name: "Выйти" })).toBeInTheDocument();
   expect(title).toHaveAttribute("readonly"); // nobody would get what is typed there
-  await userEvent.setup().click(screen.getByRole("button", { name: "Своя версия" }));
+  await userEvent.setup().click(screen.getByRole("button", { name: "Сохранить своей версией" }));
   await waitFor(() => expect(make).toHaveBeenCalledTimes(1));
   expect(ownText).not.toHaveBeenCalled(); // the text is taken when it is sent, not at the first press
   expect(await make.mock.calls[0]?.[0]()).toMatchObject({

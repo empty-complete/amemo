@@ -85,7 +85,7 @@ export const remoteApi = {
         params: { path: { id: crystal }, query: { action } },
       }),
     ),
-  /** files — the ticks «Отправить файл» (lit-31): {digest: true or false}; a document not named stays at home. */
+  /** files — the ticks «Отправить» (lit-31): {digest: true or false}; a document not named stays at home. */
   publishPreview: async (crystal: string, refs: string[], files?: Record<string, boolean>) =>
     data(
       await api.POST("/crystals/{id}/publish/preview", {

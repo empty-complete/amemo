@@ -25,7 +25,7 @@ import { Icon } from "../../ui/icons";
 import { langOf, textLang } from "../../ui/lang";
 import { Window } from "../../ui/Window";
 import { CrystalTarget } from "../crystals/CrystalTarget";
-import { useCrystal } from "../crystals/choice";
+import { useTarget } from "../crystals/choice";
 import { FieldRow } from "../field/FieldRow";
 import { pastedFiles, sends, useEnterKey } from "../field/keys";
 import { useFieldSpeech } from "../field/useFieldSpeech";
@@ -89,8 +89,7 @@ export function QuickWrite({
   focusSearch: () => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { writeId: crystalId, crystal, inbox, main } = useCrystal();
-  const target = crystal ?? (!crystalId ? (inbox ?? main) : null);
+  const { id: crystalId } = useTarget();
   const crystalNow = useRef(crystalId);
   crystalNow.current = crystalId;
   const qc = useQueryClient();
@@ -378,7 +377,7 @@ export function QuickWrite({
   });
   const records = (recordHits.data?.items ?? []).map((h) => ({ ref: h.ref, label: h.label ?? h.ref }));
   const same = twins(records.map((h) => h.label));
-  const tagPool = useTagPool(words, fresh && source === "tags");
+  const tagPool = useTagPool(words, fresh && source === "tags", crystalId);
   const options: Option[] = !fresh
     ? []
     : source === "tags"
@@ -814,7 +813,7 @@ export function QuickWrite({
       ) : null}
       <FieldRow
         add={<AddFiles disabled={noFiles} onAdd={(selected) => void addFiles(selected)} />}
-        target={(target?.remote || session.data?.role) && target && <CrystalTarget name={target.name} />}
+        target={<CrystalTarget cloud={!!session.data?.role} />}
         speech={speech}
         label={t("capture.save")}
         ready={ready}

@@ -1,10 +1,11 @@
 """Экспорт карточек (литература 8.1, lit-26): .bib, .ris или .json для выбранных карточек и запомненные файлы.
 
-Человек выбирает программу, amemo — формат. Пути к файлам идут в экспорт только с «С путями»: путь показывает имя
-пользователя и папки. Рядом с PDF файл не пишется: папку запомненного файла выбирает человек (окно папки приложения
-или поле пути, правило раздела 6.2), имя ставит amemo. Запомненный файл пишется только по «Обновить», во временный
-файл с переименованием. Перед записью amemo сравнивает хэш того, что писал, с файлом на диске, приведя концы строк:
-файл, правленный не amemo, не переписывается — «Файл изменён не amemo.», «Заменить» или «Сохранить рядом»."""
+Человек выбирает программу, amemo — формат. Пути к файлам идут в экспорт только с «Указать, где лежат файлы»: путь
+показывает имя пользователя и папки. Рядом с PDF файл не пишется: папку запомненного файла выбирает человек (окно
+папки приложения или поле пути, правило раздела 6.2), имя ставит amemo. Запомненный файл пишется только по «Обновить»,
+во временный файл с переименованием. Перед записью amemo сравнивает хэш того, что писал, с файлом на диске, приведя
+концы строк: файл, правленный не amemo, не переписывается — «Файл изменён не amemo.», «Заменить» или «Сохранить
+рядом»."""
 from __future__ import annotations
 
 import hashlib
@@ -78,7 +79,7 @@ def paths_of(conn, ids: list[str]) -> tuple[dict[str, list[str]], int]:
 def text_of(conn, source: dict, fmt: str, *, with_paths: bool = False) -> tuple[str, int, dict]:
     """(текст файла, сколько карточек, чего в нём нет): missing — метки статьи без карточки; left — имена файлов,
     которые записи цитируют, а работа в файл не вошла (reference_list.collect); no_path — сколько карточек со своим
-    файлом вышли без пути, когда пути просили («С путями»; в CSL-JSON для них нет поля)."""
+    файлом вышли без пути, когда пути просили (в CSL-JSON для них нет поля)."""
     if fmt not in FORMATS:
         raise ExchangeError("bad_request", "format: bibtex, ris or csl")
     missing: list[str] = []
@@ -108,7 +109,7 @@ def _base(source: dict) -> str:
 
 
 def export(conn, source, fmt: str, *, with_paths: bool = False) -> dict:
-    """Экспорт одним файлом для «Сохранить»: {text, name, mime, count} и, если есть, missing, left, no_path."""
+    """Экспорт одним файлом для «Сохранить файл»: {text, name, mime, count} и, если есть, missing, left, no_path."""
     source = _source(source)
     text, count, apart = text_of(conn, source, fmt, with_paths=with_paths)
     return {"text": text, "name": _base(source) + FORMATS[fmt][0], "mime": FORMATS[fmt][2], "count": count,
@@ -217,7 +218,7 @@ def forget(conn, file_id) -> None:
 
 # --- импорт (литература 8.2, lit-27) ---
 # Файл из чужой программы — данные: предел размера и времени, ни одна команда файла не исполняется, ни один путь
-# списка не открывается и не читается без нажатия. До «Импортировать» ничего не пишется. Известная работа (правило
+# списка не открывается и не читается без нажатия. До «Добавить» ничего не пишется. Известная работа (правило
 # 5.8) не получает второй карточки: заполняются только её пустые поля, отличия становятся предложениями; поле человека
 # и поле проверенной карточки не меняются. Ключевые слова ждут предложением «Теги», заметки остаются в исходной
 # записи (card_raw). Импорт отменяется одним действием: все его пакеты несут причину «import:<id>».
@@ -227,7 +228,7 @@ SECONDS = 60.0                   # чтение дольше — отказ impo
 PREVIEW = 3                      # первые записи как прочитаны
 BATCH = 100
 ORIGIN = "import"
-LOCK = 0x616D656D6F494D50          # pg advisory lock of «Импортировать»: "amemoIMP"
+LOCK = 0x616D656D6F494D50          # pg advisory lock of an import: "amemoIMP"
 READERS = {"bibtex": bibtex.read, "ris": ris.read, "csl": csljson.read}
 _LIVE = ("draft", "needs_review", "auto_verified", "verified")
 
@@ -463,7 +464,7 @@ def _fill_known(conn, store, docs, atom_id: uuid.UUID, entry: dict, *, agent: st
 
 def run(conn, store, docs, data: bytes, name: str | None = None, encoding: str | None = None, *,
         agent: str) -> dict:
-    """«Импортировать»: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
+    """«Добавить» импорта: {id, format, encoding, added, proposals, known, unread}. Ту же запись второй раз — ничего."""
     got = parse(data, name, encoding)
     # one import at a time (read-8 import-second-4): a second press while the first runs would see its cards as new
     if not conn.execute("SELECT pg_try_advisory_lock(%s)", (LOCK,)).fetchone()[0]:

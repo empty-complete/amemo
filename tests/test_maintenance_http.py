@@ -86,6 +86,32 @@ def test_run_starts_one_background_pass(client):
     assert len(client.started) == 1
 
 
+def test_the_owner_says_when_and_how_much(client, pg):
+    said = {"when": "week", "week_share": 20, "offers": False}
+    assert client.put(f"{V1}/maintenance", json=said).status_code == 403
+    person(client)
+    s = client.put(f"{V1}/maintenance", json=said, headers=SAME).json()
+    assert {key: s[key] for key in said} == said and runs.state(pg)["run_when"] == "week"
+    assert client.put(f"{V1}/maintenance", json={"week_share": None}, headers=SAME).json()["week_share"] is None
+    for bad in ({"when": "daily"}, {"week_share": 15}, {"week_share": True}, {"offers": None}):
+        assert client.put(f"{V1}/maintenance", json=bad, headers=SAME).status_code == 400
+
+
+def test_a_running_pass_is_asked_to_stop(client, pg):
+    from datetime import datetime, timedelta, timezone
+
+    import contract
+
+    def stop():
+        return contract.check(client.post(f"{V1}/maintenance/stop", headers=SAME), "/maintenance/stop", "post")
+
+    assert client.post(f"{V1}/maintenance/stop").status_code == 403
+    person(client)
+    assert stop()["state"] == "off" and not runs.stop_asked(pg)          # nothing runs, nothing is remembered
+    runs.force_holder(pg, "other", until=datetime.now(timezone.utc) + timedelta(minutes=5))
+    assert stop()["state"] == "running" and runs.stop_asked(pg)
+
+
 def test_run_refuses_while_a_pass_holds_the_lease(client, pg):
     from datetime import datetime, timedelta, timezone
     person(client)
@@ -133,7 +159,8 @@ def test_every_reason_code_has_an_english_label():
              "auth_required", "usage_limit", "model_unavailable", "client_error", "scan_incomplete",
              "linker_incomplete", "runner_error", "interrupted", "same_model", "model_unattested", "model_unpinned",
              "executor_unsupported", "reviewer_unavailable", "disabled", "paused", "text_only", "lease_held",
-             "run_incomplete", "same_run", "agent_not_connected", "tools_missing", "runs_limit"]
+             "run_incomplete", "same_run", "agent_not_connected", "tools_missing", "runs_limit",
+             "week_share", "week_full", "stopped", "links_weekly"]
     for code in codes:
         assert runner.reason_label(code) != code and runner.reason_label(code).isascii(), code
     assert runner.reason_label("exit_3") == "The agent client exited with code 3."

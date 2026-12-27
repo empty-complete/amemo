@@ -27,6 +27,7 @@ import logging
 import re
 import threading
 import uuid
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -391,7 +392,7 @@ def set_state(conn: psycopg.Connection, remote_id: uuid.UUID, state: str, error:
                  (state, (error or "")[:2000] or None, remote_id))
     if state in ("revoked", "detached"):
         # доступа больше нет: кэш «Нового» (подписи, полученные, пока он был) не показывается и не хранится
-        conn.execute("UPDATE remote SET news = NULL WHERE id = %s", (remote_id,))
+        conn.execute("UPDATE remote SET news = NULL, needs = NULL WHERE id = %s", (remote_id,))
 
 
 def _classify(answer: Answer) -> SyncError:
@@ -2786,6 +2787,7 @@ def _exchange(conn: psycopg.Connection, name: str, transport: Transport | None =
         except SyncError as e:
             failed = e
     refresh_news(conn, get(conn, name), transport)
+    refresh_needs(conn, get(conn, name), transport)
     if failed is not None:
         set_state(conn, remote.id, failed.state, str(failed))
         raise failed
@@ -3062,6 +3064,30 @@ def refresh_news(conn: psycopg.Connection, remote: Remote, transport: Transport 
               "fetched_at": datetime.now(timezone.utc).isoformat()}
     conn.execute("UPDATE remote SET news = %s WHERE id = %s", (Jsonb(cached), remote.id))
     return cached
+
+
+NEEDS_CACHED = 50              # вопросов одного сервера в remote.needs: группа — одна строка
+
+
+def refresh_needs(conn: psycopg.Connection, remote: Remote, transport: Transport | None = None) -> bool:
+    """Вопросы этому человеку с сервера — в remote.needs: страница «Новое» показывает их и без связи (amemo/needs.py).
+    Сбой — остаётся прежнее. Сервер без адреса /needs (0.1.0a19 и старше) отвечает 404: вопросов от него нет."""
+    if remote.crystal is None:
+        return False
+    transport = transport or transport_for(conn, remote.name)
+    try:
+        answer = transport.request("GET", "/api/v1/needs")
+        body = answer.json() if answer.status == 200 else None
+    except (TransportError, SyncError):
+        return False
+    if not isinstance(body, dict) or not isinstance(body.get("items"), list):
+        return False
+    from .sync_ids import Ids
+    items = [i for i in body["items"] if isinstance(i, dict) and isinstance(i.get("key"), str)
+             and isinstance(i.get("kind"), str)][:NEEDS_CACHED]
+    conn.execute("UPDATE remote SET needs = %s WHERE id = %s",
+                 (Jsonb({"items": Ids(conn, remote.id, remote.crystal).inward(items)}), remote.id))
+    return True
 
 
 def _local_record(conn, remote: Remote, wire) -> str:
@@ -3622,15 +3648,15 @@ _HELD_ELSEWHERE = ("EXISTS (SELECT 1 FROM atom a2 JOIN remote o ON o.crystal = a
                    "a.id) AND coalesce(r2.origin_hash, r2.content_hash) = coalesce(r.origin_hash, r.content_hash))")
 
 
-def only_here(conn: psycopg.Connection, remote: Remote) -> int:
+def only_here(conn: psycopg.Connection, remote: Remote) -> set[uuid.UUID]:
     """Records a server knew whose copy here has a text no server has confirmed and no other connected crystal holds:
-    turning the copy off keeps them (purge). After a server was made again from a bundle (remote.rebuild) these are the texts the new
-    server lacks."""
-    return conn.execute(
-        "SELECT count(DISTINCT a.id) FROM atom a JOIN atom_revision r ON r.atom_id = a.id WHERE a.crystal = %(c)s "
+    turning the copy off keeps them (purge). After a server was made again from a bundle (remote.rebuild) these are the
+    texts the new server lacks."""
+    return {r[0] for r in conn.execute(
+        "SELECT DISTINCT a.id FROM atom a JOIN atom_revision r ON r.atom_id = a.id WHERE a.crystal = %(c)s "
         "AND EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = a.id) "
         "AND NOT EXISTS (SELECT 1 FROM sync_known k WHERE k.ref = r.id AND k.confirmed) "
-        f"AND NOT {_HELD_ELSEWHERE}", {"r": remote.id, "c": remote.crystal}).fetchone()[0]
+        f"AND NOT {_HELD_ELSEWHERE}", {"r": remote.id, "c": remote.crystal}).fetchall()}
 
 
 PURGE_TABLES = ("atom", "atom_revision", "link", "changeset", "status_log", "folder_log", "atom_about",
@@ -4201,7 +4227,9 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     """Что сделает выключение синхронизации (disable) или отключение (disconnect), без изменений — ответ службы для
     окна подтверждения: сколько записей в копии, какие записи не отправлены (поимённо, до PLAN_LIST), нужен ли личный
     кристалл для них, и что мешает сделать это сейчас (blocked: in_flight — ушедшее ждёт ответа, unsent_links — связи
-    записей сервера не отправлены). Считает то же, что disable и remote.remove, теми же запросами."""
+    записей сервера не отправлены). Для выключения — ещё сколько записей уйдёт отсюда (removed; из них останутся те, на
+    которые ссылаются личные: их находит только само удаление) и сколько вернётся в каждый личный кристалл (homes).
+    Считает то же, что disable и remote.remove, теми же запросами."""
     remote = get(conn, name)
     if action not in ("disable", "disconnect"):
         raise SyncError("action: disable or disconnect", code="bad_request", status=400)
@@ -4229,10 +4257,16 @@ def plan(conn: psycopg.Connection, name: str, action: str) -> dict:
     # a record going home whose home crystal holds an imported copy of it: both texts stay there (fixes-storage-1)
     twins = sum(1 for atom_id, target in going_home.items()
                 if conn.execute(_TWIN_AT_HOME, {"a": atom_id, "t": target}).fetchone())
+    stays = only_here(conn, remote) if action == "disable" and remote.crystal else set()
+    counts = Counter(going_home.values())
+    homes_ = [{"crystal": str(c), "name": title, "count": counts[c]} for c, title in conn.execute(
+        "SELECT id, name FROM crystal WHERE id = ANY(%s) ORDER BY name", (list(counts),)).fetchall()]
     return {"name": name, "action": action, "records": records_, "unsent_count": len(atoms), "unsent": unsent,
             "unsent_links": len(links), "move_required": action == "disable" and bool(atoms),
             "copy_kept": action == "disconnect" and records_ > 0, "blocked": blocked, "home": len(own),
-            "twins": twins, "only_here": only_here(conn, remote) if action == "disable" and remote.crystal else 0}
+            "homes": homes_, "twins": twins, "only_here": len(stays),
+            "removed": records_ - len(going_home) - len(atoms) - len(stays - set(going_home))
+            if action == "disable" else 0}
 
 
 def record_states(conn: psycopg.Connection, crystal) -> list[dict]:
@@ -4420,7 +4454,7 @@ def publish_preview(conn: psycopg.Connection, name: str, refs: list[str], files:
             "home_links": [{"ref": f"atm:{src}", "target": f"atm:{dst}", "label": home_labels.get(dst, ""),
                             "chain": src not in set(start)} for src, dst in home],
             "server_cards": ("cards" in server[0]) if server else None,
-            # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить файл»
+            # lit-31: the server takes a file without its bytes, so each file has its tick «Отправить»
             "server_files": server_has(conn, remote.crystal, "files_optional"),
             "outgoing": [outgoing.as_json(i) for i in items],
             "digest": outgoing.batch_digest(alone), "digest_with_links": leaving["digest"], "mark": marking}

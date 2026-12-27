@@ -59,14 +59,6 @@ test("телефон: список и пункт — на разных экра�
   await expect(page.getByRole("listbox", { name: "Очередь проверки" })).toBeVisible();
 });
 
-test("База — таблицы статусов, очереди, пакетов, бэкапов", async ({ page }) => {
-  await page.goto("./base");
-  await page.getByText("Служебные сведения", { exact: true }).click();
-  await expect(page.getByRole("table", { name: "Записи по статусам" })).toBeVisible();
-  await expect(page.getByRole("table", { name: "Очередь по причинам" })).toContainText("правка");
-  await expect(page.getByRole("table", { name: "Бэкапы" })).toContainText("amemo-2026-11-07T03-00.dump");
-});
-
 test("по документам: группы, фильтр документа, решение — следующий в той же группе", async ({
   page,
   isMobile,

@@ -2217,9 +2217,10 @@ def remote_connect(conn: psycopg.Connection, *, agent: str, url, code, label=Non
     изменится везде.», новое имя уходит и на другие серверы. Сервер ответил другим именем (приглашение устройства
     имени не меняет) — имя из поля уходит первым обменом («Доступ», «Имя»).
 
-    keep — «Хранить: целиком · кратко» (net-9): brief keeps no copy (remote.sync = false, no first exchange); the
-    page of the crystal is read once and the key is presented, as part of this click. None — nobody chose (a link of
-    another computer, an accepted request): a crystal kept in brief here stays so, a new one is kept in full."""
+    keep — «Хранить целиком» (on: full, off: brief; net-9): brief keeps no copy (remote.sync = false, no first
+    exchange); the page of the crystal is read once and the key is presented, as part of this click. None — nobody
+    chose (a link of another computer, an accepted request): a crystal kept in brief here stays so, a new one is kept
+    in full."""
     from . import crystals, far, identity, remote, sync
 
     _person_crystals(agent, "connects a team crystal")
@@ -2331,7 +2332,7 @@ def remotes_key(conn: psycopg.Connection, url, crystal, *, agent: str) -> dict:
 def _key_connect(conn: psycopg.Connection, url: str, crystal: uuid.UUID, *, agent: str, moved: bool = False) -> dict:
     from . import far, key_join, remote, sync
 
-    # «Перейти» and «Подключить» by key change the address or the token, not the choice «Хранить: кратко» (net-9): no
+    # «Перейти» and «Подключить» by key change the address or the token, not the choice «Хранить кратко» (net-9): no
     # copy starts by itself
     brief = conn.execute(f"SELECT 1 FROM remote r WHERE r.crystal = %s AND {far.BRIEF}",
                          (crystal,)).fetchone() is not None
@@ -2425,7 +2426,7 @@ def crystal_sync_records(conn: psycopg.Connection, crystal_id) -> dict:
 
 
 def crystal_publish_preview(conn: psycopg.Connection, crystal_id, *, refs, files=None) -> dict:
-    """Что тянет за собой публикация (sync.publish_preview), без изменений. files — галочки «Отправить файл»
+    """Что тянет за собой публикация (sync.publish_preview), без изменений. files — галочки «Отправить»
     (lit-31): {отпечаток: да или нет}."""
     from . import sync
 
@@ -4714,7 +4715,7 @@ def upload_finish(state: Path, upload_id: str, part: Path, *, owner: str, quota:
         _within_quota(state, owner, quota, folder, "bundle upload")
         report = _ontology_report(root) or (notes_md.inspect(root) if notes_md.is_notes(root) else
                                             _export_report(root) or bundle.inspect(migrate.unpacked_root(root)[0]))
-        _write_meta(folder, {"owner": owner, "created_at": _now()})
+        _write_meta(folder, {"owner": owner, "created_at": _now(), "filename": filename})
     except BaseException:
         _remove(folder)
         Path(part).unlink(missing_ok=True)
@@ -4784,12 +4785,12 @@ def bundle_import(conn: psycopg.Connection, store: ObjectStore, state: Path, upl
     if not dry and not (isinstance(agent, str) and agent.startswith("person:")):
         raise Forbidden(f"only a person (person:) merges a bundle into the crystal, not {agent}: a model can run "
                         f"a trial import (dry_run: true)")
-    folder, _ = _stored(state, UPLOADS, upload_id, owner)
+    folder, meta = _stored(state, UPLOADS, upload_id, owner)
     if notes_md.is_notes(folder / UPLOAD_DIR):
         return _jsonable(notes_md.import_(conn, store, docs, folder / UPLOAD_DIR, agent=agent, dry_run=dry,
                                           crystal=crystal))
     result = bundle.import_(conn, store, migrate.unpacked_root(folder / UPLOAD_DIR)[0], agent=agent, trust=trust,
-                            dry_run=dry, crystal=crystal)
+                            dry_run=dry, crystal=crystal, name=meta.get("filename"))
     out = {"changeset_id": str(result.changeset_id) if result.changeset_id is not None else None,
            "counts": result.counts, "queued": result.queued, "warnings": result.warnings,
            "collisions": result.collisions, "complete": result.complete}

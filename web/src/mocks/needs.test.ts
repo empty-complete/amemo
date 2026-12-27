@@ -1,0 +1,120 @@
+// Every state and press of the mocks of «Новое» answers by the contract (test/setup.ts checks each answer).
+import type { components } from "../api/schema";
+import { type DoneGroup, NEED_KINDS, type NeedKind, needsMock } from "./needs";
+
+type S = components["schemas"];
+
+const origin = typeof location === "undefined" ? "http://localhost" : location.origin;
+const call = (method: string, path: string, body?: unknown) =>
+  fetch(`${origin}/api/v1${path}`, {
+    method,
+    headers: { "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+const page = async (): Promise<S["Needs"]> => (await call("GET", "/needs")).json();
+const done = async (query = ""): Promise<S["CatalystDone"]> =>
+  (await call("GET", `/catalyst/done${query}`)).json();
+const answer = (key: string, choice = "right") => call("POST", `/needs/${key}`, { answer: choice });
+
+const ANSWERED: NeedKind[] = [
+  "ask",
+  "new_id",
+  "folder",
+  "file",
+  "refuted",
+  "two_values",
+  "edit",
+  "deviation",
+  "versions",
+  "import",
+  "rule",
+];
+
+test.each(NEED_KINDS)("the question %s stands alone and is answered where it belongs", async (kind) => {
+  needsMock.show(kind);
+  const { count, items } = await page();
+  expect([count, items.map((row) => row.kind)]).toEqual([1, [kind]]);
+  const key = items[0]?.key ?? "";
+  const made = await answer(key);
+  expect(made.status).toBe(ANSWERED.includes(kind) ? 200 : 400);
+  if (!made.ok) return;
+  expect((await page()).count).toBe(0);
+  const { undo } = (await made.json()) as { undo: string | null };
+  expect(undo === null).toBe(kind === "new_id");
+  if (!undo) return;
+  // the records of an import go back one by one
+  const undone = kind === "import" ? items[0]?.n : 1;
+  expect(await (await call("POST", `/needs/answers/${undo}/undo`)).json()).toEqual({ undone, skipped: [] });
+  expect((await page()).items[0]?.key).toBe(key);
+  expect((await call("POST", `/needs/answers/${undo}/undo`)).status).toBe(409);
+});
+
+test("nothing to answer, a server without a connection, a crystal that did not come, no base", async () => {
+  needsMock.show("usual");
+  expect(await page()).toMatchObject({ count: 0, items: [], failed: [], crystals: [{ unread: 2 }] });
+  needsMock.show("offline");
+  const { items, crystals } = await page();
+  expect(crystals[0]?.offline).toBe(true);
+  expect((await answer(items[0]?.key ?? "")).status).toBe(409);
+  needsMock.show("crystal");
+  expect(await page()).toMatchObject({ crystals: [], failed: [{ name: "Стройка" }] });
+  needsMock.show("failed");
+  expect((await call("GET", "/needs")).status).toBe(503);
+});
+
+test("a crowded page: the rest waits, a group is answered whole or one by one, «Позже» can be cancelled", async () => {
+  needsMock.show("crowded");
+  const { count, items } = await page();
+  expect(count).toBe(items.filter((row) => !row.late).length);
+  expect(count).toBeLessThan(items.length);
+  const edits = items.find((row) => row.kind === "edit");
+  expect(edits?.n).toBe(edits?.items.length);
+  await answer(edits?.items[0]?.key ?? "");
+  const left = (await page()).items.find((row) => row.kind === "edit");
+  expect(left?.n).toBe((edits?.n ?? 0) - 1);
+
+  needsMock.moved = 2;
+  const { undo } = (await (await answer(left?.key ?? "")).json()) as { undo: string };
+  const back = (await (await call("POST", `/needs/answers/${undo}/undo`)).json()) as S["NeedUndone"];
+  expect([back.undone, back.skipped.length]).toEqual([(left?.n ?? 0) - 2, 2]);
+
+  const file = items.find((row) => row.kind === "file")?.key ?? "";
+  expect((await call("POST", `/needs/${file}/later`)).status).toBe(200);
+  expect((await page()).items.some((row) => row.kind === "file")).toBe(false);
+  expect((await call("DELETE", `/needs/${file}/later`)).status).toBe(204);
+  expect((await page()).items.some((row) => row.kind === "file")).toBe(true);
+});
+
+test("somebody was faster", async () => {
+  needsMock.show("ask");
+  needsMock.refuse = "already";
+  const { items } = await page();
+  const refused = await answer(items[0]?.key ?? "", "editor");
+  expect(refused.status).toBe(409);
+  expect(await refused.json()).toMatchObject({ code: "already", who: { name: "Ирина Волкова" } });
+});
+
+test("what Catalyst did: groups of a day, their rows, seen and taken back", async () => {
+  const { days } = await done();
+  const [today, yesterday] = days;
+  expect(today?.groups.map((g) => [g.group, g.n])).toEqual([
+    ["compared", 41],
+    ["no_proof", 12],
+    ["linked", 8],
+    ["merged", 3],
+    ["typos", 2],
+  ] satisfies [DoneGroup, number][]);
+  expect(today?.groups[0]?.rows).toBeNull();
+  expect(yesterday?.groups.map((g) => g.rows?.length)).toEqual([2, 1]);
+  const linked = (await done(`?day=${today?.day}&group=linked`)).days[0]?.groups[0]?.rows ?? [];
+  expect(linked).toHaveLength(8);
+
+  expect((await page()).done?.fresh).toBeGreaterThan(0);
+  expect((await call("POST", "/catalyst/done/seen")).status).toBe(204);
+  expect((await page()).done).toEqual({ fresh: 0, any: true });
+
+  await call("POST", "/catalyst/done/undo", { key: linked[0]?.key });
+  needsMock.moved = 3;
+  const back = await call("POST", "/catalyst/done/undo", { day: today?.day, group: "linked" });
+  expect(await back.json()).toMatchObject({ undone: 4, skipped: [{}, {}, {}] });
+});

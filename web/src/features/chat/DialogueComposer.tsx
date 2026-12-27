@@ -282,12 +282,7 @@ export function DialogueComposer({
   // a job runs only while the desktop app is open: said before a start. «/team» and a half-typed command
   // start nothing, «/research» and «/deep_revision» say it in their own cards
   const asleep =
-    scoped &&
-    session === false &&
-    !commandHints(state.text).length &&
-    !revision &&
-    !research &&
-    !team;
+    scoped && session === false && !commandHints(state.text).length && !revision && !research && !team;
   const preview =
     send.data &&
     send.data.key === key &&

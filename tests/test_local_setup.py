@@ -6,7 +6,7 @@
 
 С PostgreSQL: AMEMO_TEST_PG_SERVER_BIN — каталог initdb, pg_ctl и postgres 18+ с pgvector (в CI —
 /usr/lib/postgresql/18/bin из пакетов PGDG). Полный setup во временной папке, повторный запуск ничего не ломает,
-amemo pg stop|status|start. Без переменной тест пропускается.
+amemo pg stop|status|start; первый запуск из бэкапа. Без переменной тест пропускается.
 """
 import json
 import os
@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from amemo import cli, localpg, settings
+from amemo.cli import first_restore
 from amemo.cli.commands import local
 
 AGENT_VARS = ("CLAUDECODE", "AMEMO_AS_MODEL", "CODEX_SANDBOX", "CODEX_SANDBOX_NETWORK_DISABLED", "CODEX_HOME")
@@ -62,6 +63,16 @@ def fake_bin(folder: Path, version: str = "18.1") -> Path:
         script.write_text(f"#!/bin/sh\n{body}echo 'не должен запускаться' >&2\nexit 9\n", encoding="utf-8")
         script.chmod(0o755)
     return folder
+
+
+def no_restore(monkeypatch) -> None:
+    """Вместо базы кластера: она есть, и прерванного восстановления в нём нет."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
+    monkeypatch.setattr(first_restore, "alone", lambda dsn: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(first_restore, "settle", lambda *args: False)
+    monkeypatch.setattr(first_restore, "_empty", lambda dsn: True)
 
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="поддельные программы — скрипты sh")
@@ -130,7 +141,7 @@ def test_repeat_setup_language_choice(run, env, tmp_path, monkeypatch, saved, ch
     monkeypatch.setattr(localpg.Cluster, "check", lambda self: 18)
     monkeypatch.setattr(localpg.Cluster, "start", lambda self: False)
     monkeypatch.setattr(localpg.Cluster, "port", lambda self: 5436)
-    monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
+    no_restore(monkeypatch)
     monkeypatch.setattr("amemo.cli.commands.setup.prepare", lambda ctx: ([], {"base_id": "test"}, data / "objects"))
 
     flags = ["--lang", choice] if choice is not None else []
@@ -179,7 +190,7 @@ def without_pg(tmp_path, monkeypatch) -> Path:
     monkeypatch.setattr(localpg.Cluster, "stop", lambda self: False)
     monkeypatch.setattr(localpg.Cluster, "running", lambda self: False)
     monkeypatch.setattr(localpg.Cluster, "port", lambda self: 5436)
-    monkeypatch.setattr(localpg, "ensure_database", lambda dsn: [])
+    no_restore(monkeypatch)
     monkeypatch.setattr("amemo.cli.commands.setup.prepare", lambda ctx: ([], {"base_id": "test"}, data / "objects"))
     return data
 
@@ -255,7 +266,7 @@ def test_init_first_run_ocr_prompt(run, tmp_path, monkeypatch):
 
 
 def test_agent_cannot_ask_for_embed_or_ocr(run, tmp_path):
-    for flag in (["--embed"], ["--ocr", "rus"]):
+    for flag in (["--embed"], ["--ocr", "rus"], ["--restore", str(tmp_path)]):
         code, _, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(tmp_path / "d"), *flag,
                            extra={"CLAUDECODE": "1"})
         assert code == 2, err
@@ -268,6 +279,49 @@ def test_env_overrides_are_refused(run, tmp_path):
                        extra={"AMEMO_DSN": "postgresql://x@127.0.0.1/x"})
     assert code == 2 and json.loads(out)["code"] == "env_overrides", err
     assert not (tmp_path / "d").exists()
+
+
+def test_a_folder_without_a_backup_stops_the_setup_with_a_word_for_the_wizard(run, tmp_path, without_pg):
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--progress", "--json",
+                         "--restore", str(tmp_path))
+    assert code == 1 and json.loads(out)["code"] == "restore_none", out + err
+    assert [json.loads(line) for line in err.splitlines() if line.startswith("{")][-2:] == [
+        {"stage": "restore", "state": "running"}, {"stage": "restore", "state": "failed", "message": "none"}]
+
+
+def test_a_refused_backup_leaves_nothing_and_another_data_folder_can_be_chosen(run, env, tmp_path, without_pg,
+                                                                               monkeypatch):
+    """Кластер и amemo.toml, которые сделал отказавший запуск, уходят; прежняя установка остаётся как была."""
+    def init(cluster, password, port):
+        cluster.data.mkdir(parents=True)
+        (cluster.data / "PG_VERSION").write_text("18\n", encoding="utf-8")
+
+    monkeypatch.setattr(localpg.Cluster, "init", init)
+    config, other = Path(env["HOME"]) / ".config" / "amemo" / "amemo.toml", tmp_path / "другая"
+
+    def setup(data: Path, *more: str) -> tuple[int, dict]:
+        code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(data), "--json", *more)
+        assert out, err
+        return code, json.loads(out)
+
+    code, problem = setup(without_pg, "--restore", str(tmp_path))
+    assert (code, problem["code"]) == (1, "restore_none")
+    assert not config.exists() and list(without_pg.iterdir()) == []
+    assert setup(other)[0] == 0 and settings.load(env).pg_data == other / "pg"
+    before = config.read_bytes()
+    code, problem = setup(other, "--restore", str(tmp_path))
+    assert (code, problem["code"]) == (1, "restore_none")
+    assert config.read_bytes() == before and (other / "pg" / "PG_VERSION").is_file()
+
+
+def test_another_setup_waits_for_the_last_step_of_this_one(run, tmp_path, without_pg, monkeypatch):
+    from types import SimpleNamespace
+
+    done = []
+    monkeypatch.setattr(first_restore, "alone", lambda dsn: SimpleNamespace(close=lambda: done.append("free")))
+    monkeypatch.setattr("amemo.cli.commands.embed.enable", lambda *args: done.append("search"))
+    code, out, err = run("setup", "--pg-bin", str(tmp_path / "bin"), "--data", str(without_pg), "--embed", "--json")
+    assert (code, done) == (0, ["search", "free"]), out + err
 
 
 def test_unknown_agent_is_refused(run, tmp_path):
@@ -489,3 +543,98 @@ def test_pg_ctl_start_gets_a_hidden_console_on_windows(monkeypatch, tmp_path):
     cluster._run(["pg_ctl", "start"], "pg_ctl start", detach=True)
     assert seen["flags"] == 0x0000_0200 | 0x0800_0000          # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
     assert not seen["flags"] & 0x0000_0008                      # не DETACHED_PROCESS
+
+
+@pytest.mark.skipif(not SERVER_BIN, reason="нужен AMEMO_TEST_PG_SERVER_BIN — каталог initdb, pg_ctl, postgres 18+")
+def test_a_new_computer_begins_with_the_backup(run, tmp_path, docs, monkeypatch):
+    """Компьютер ann сделал автобэкап, новый, с другим именем пользователя, начинает с него. Прервали до замены базы —
+    нет ничего, после — база целая. Та же папка ещё раз ничего не меняет, поверх новых записей копия не встаёт, а сама
+    она только читается."""
+    from psycopg.conninfo import make_conninfo
+
+    from amemo import db
+    from amemo.autobackup import Autobackup
+    from test_autobackup import make, note, sha256, tree
+    from test_backup import fill
+
+    monkeypatch.setenv("AMEMO_PG_BIN", SERVER_BIN)
+    chosen = tmp_path / "Бэкапы amemo"
+    chosen.mkdir()
+
+    def config(name: str) -> Path:                           # своя папка: бэкап рядом с настройками amemo не встаёт
+        return tmp_path / f"{name}-settings" / "amemo.toml"
+
+    def setup(name: str, user: str, *more: str) -> tuple:
+        code, out, err = run("setup", "--pg-bin", SERVER_BIN, "--data", str(tmp_path / name), "--progress", "--json",
+                             *more, extra={"AMEMO_CONFIG": str(config(name)), "LOGNAME": user})
+        said = [json.loads(line) for line in err.splitlines() if line.startswith('{"stage": "restore"')]
+        return code, json.loads(out) if out.strip() else {}, [(s["state"], s.get("message")) for s in said]
+
+    def loaded(name: str, user: str) -> settings.Settings:
+        return settings.load({"AMEMO_CONFIG": str(config(name)), "HOME": str(tmp_path), "LOGNAME": user})
+
+    def cut(*args):
+        raise KeyboardInterrupt
+
+    def cut_in_the_switch(admin, *more):
+        with first_restore._connect(admin) as conn:
+            conn.execute("DROP DATABASE amemo")
+        cut()
+
+    again = ("new", "boris", "--restore", str(chosen))
+    try:
+        assert setup("old", "ann")[0] == 0
+        old = loaded("old", "ann")
+        base_id = fill(old.dsn, old.data, docs)["base_id"]
+        held = f"sha256-{sha256(b'%PDF held')}"
+        (old.state / "held").mkdir(exist_ok=True)
+        (old.state / "held" / held).write_bytes(b"%PDF held")
+        service = Autobackup(lambda: old, base_id)
+        service.save(folder=str(chosen))
+        assert make(service)["state"] == "idle"
+        copy = tree(chosen)
+
+        with monkeypatch.context() as power:
+            power.setattr(first_restore, "_switch", cut_in_the_switch)
+            assert setup(*again)[0] == 130
+        code, empty, said = setup("new", "boris")
+        assert code == 0 and empty["base_id"] != base_id and said == []
+        assert not (tmp_path / "new" / "restore.tmp").exists() and loaded("new", "boris").agent == "person:boris"
+
+        with monkeypatch.context() as power:
+            power.setattr(first_restore, "_finish", cut)
+            assert setup(*again)[0] == 130
+        code, whole, _ = setup("new", "boris")
+        assert (code, whole["base_id"]) == (0, base_id)
+        new = loaded("new", "boris")
+        assert new.agent == "person:ann" and tree(new.data) == tree(old.data)
+        assert [p.name for p in (new.state / "held").iterdir()] == [held]
+        backup = json.loads((new.state / "autobackup.json").read_text(encoding="utf-8"))
+        assert (backup["on"], backup["folder"], backup["last"]) == (True, str(chosen), None)
+
+        code, same, said = setup(*again)
+        assert (code, same["base_id"], said) == (0, base_id, [("running", None), ("done", None)])
+        note(new.dsn, "new", "Новое")
+        code, problem, said = setup(*again)
+        assert (code, problem["code"], said) == (1, "restore_taken", [("running", None), ("failed", "taken")])
+
+        # человек сам завёл рядом базу amemo_restore и вписал её в amemo.toml: setup её не сносит, а восстановление,
+        # которое видит только её, не трогает записи в amemo
+        with first_restore._connect(new.dsn) as conn:
+            conn.execute("CREATE DATABASE amemo_restore")
+        (tmp_path / "own").mkdir()
+        for key, value in (("dsn", make_conninfo(new.dsn, dbname="amemo_restore")),
+                           ("data", tmp_path / "own" / "objects")):
+            local.set_config_value(config("new"), key, value)
+        code, own, _ = setup("new", "boris")
+        assert code == 0 and own["base_id"] != base_id
+        code, problem, said = setup(*again)
+        assert (code, problem["code"], said) == (1, "restore_base", [("running", None)])
+        with db.connect(new.dsn) as conn:
+            assert conn.execute("SELECT count(*) FROM atom").fetchone()[0] == 4
+        assert tree(chosen) == copy
+    finally:
+        for name in ("old", "new"):
+            cluster = localpg.Cluster(Path(SERVER_BIN), tmp_path / name / "pg")
+            if cluster.exists:
+                cluster.stop()

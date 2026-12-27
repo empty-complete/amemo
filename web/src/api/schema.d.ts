@@ -202,7 +202,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Сохранить» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «С путями»: only the person of this amemo; without it no path is in the file. Off on a team server */
+        /** «Сохранить файл» of «Экспорт» (literature 8.1): the cards of source as one file — bibtex (.bib for BibTeX and biblatex), ris or csl (CSL-JSON). paths — «Указать, где лежат файлы»: only the person of this amemo; without it no path is in the file. Off on a team server */
         post: operations["exportReferences"];
         delete?: never;
         options?: never;
@@ -288,7 +288,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Импортировать» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo */
+        /** «Добавить» of «Импорт» (literature 8.2): the same bytes become cards. A known work (rule 5.8, or the same entry read before) gets no second card: only its empty fields are filled, differences and keywords wait as proposals. A broken entry is named by its line; the others are imported. 409 import_busy while another import runs. Only the person of this amemo */
         post: operations["runReferenceImport"];
         delete?: never;
         options?: never;
@@ -1626,6 +1626,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/catalyst/notices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What Catalyst has to say (one thing at a time) and the offers the person agreed to; only the owner of this computer.
+         * @description An offer comes from fixed rules over the statistics of seven days, no model writes it, and at most one comes in a week. The message about the new defaults comes once, after the first pass under them. A team server refuses with 403 scope_unavailable or person_required.
+         */
+        get: operations["getCatalystNotices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/notices/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a notice; only the owner of this computer. Returns what is left to say.
+         * @description seen — it was on the screen. yes — the settings of «to» are set (for the message about the defaults: it is read); after an undo they are set again. no — the rule is silent for 30 days, after the second time for good. later — it comes back in seven days. undo — the settings of «from» are back, for the message at once, and a running pass ends. A setting the person changed since keeps its value. The message takes no «no» and no «later» (400).
+         */
+        post: operations["answerCatalystNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/catalyst/destinations": {
         parameters: {
             query?: never;
@@ -1827,7 +1867,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Отправить»: what a send would do — «Создать 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app */
+        /** «Отправить»: what a send would do — «Отправить 28», «Уже есть: 12» (rule 5.8: ISBN knows only a book), files and their size; nothing is written. 409 zotero_off, zotero_update, zotero_closed. Only the person of the app */
         post: operations["previewZoteroSend"];
         delete?: never;
         options?: never;
@@ -1844,7 +1884,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Создать 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden, zotero_sending (another sending runs); 429 zotero_wait */
+        /** «Отправить 28»: only creation, never a change or a removal; Zotero shows its own window of permission and the key lives in memory only. files: stored («С файлами»), linked («Ссылками», own library only), none. With a one-time key only the items are created and the files wait («Файлы не переданы»). 409 zotero_off, zotero_update, zotero_other, zotero_forbidden, zotero_sending (another sending runs); 429 zotero_wait */
         post: operations["sendToZotero"];
         delete?: never;
         options?: never;
@@ -2521,7 +2561,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key, except in the last month of the year a card is taken for. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that stands in a crystal of this computer — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server */
+        /** «Done» without «Show»: the person's key signs the card of the draft (the key is made when there is none; at a first launch from a backup too: the id of the copy becomes a former one), and the card stays on this computer: no crystal is chosen and nothing is sent to anybody; «Show» shows it later as it is. The same text is not signed again and needs no key, except in the last month of the year a card is taken for. window is the one-time value of POST /identity/window for card, spent by the signature; opener carries the password, the words or the key file when the secret is not open; nothing entered — 409 key_needed, a card that stands in a crystal of this computer — 409 shown (POST /people/me/show changes it), the key is on another computer — 409 key_elsewhere. no-store. Only the person of the app (X-Amemo-Door, as at every address with the secret); off on a team server */
         post: operations["signOwnCard"];
         delete?: never;
         options?: never;
@@ -3298,6 +3338,143 @@ export interface paths {
         put?: never;
         /** Mark the news of a crystal as read up to up_to (the cursor of a news answer; without it — up to now). The mark only moves forward. Only a person: a model (X-Amemo-Agent) — 403. A connected team crystal — on the server */
         post: operations["markCrystalRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** «Новое»: the questions only this person can answer, their number for the menu, the cloud crystals with something unread and how much Catalyst did. Rows are data, the words are the screen's. The own amemo adds the questions its team servers gave at the last exchange. On a team server: only what is addressed to this member. Only a person: 403 for a program */
+        get: operations["getNeeds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The answer. left and right are the pair of the row, right is the one that changes things; editor (ask), both and atm:<uuid> (two_values) are the further ones. The questions signin, login, paid, accepted, mine, made_on, key, refused, answered, declined, and an ask that names a known id, are answered by the calls of their own places: 400. The question of a cloud crystal is answered on its server. 409 already (with who) — settled elsewhere; changed — it is not the one that was shown. undo: for undoNeed, null — there is no way back */
+        post: operations["answerNeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/{key}/later": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Позже»: the question is asked again after a week, key after a month. until: null — after the third time key is not asked again. 400 for signin, which ends by itself */
+        post: operations["putOffNeed"];
+        /** «Отменить» after «Позже» */
+        delete: operations["bringBackNeed"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/{key}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** answered and declined are read by opening them */
+        post: operations["readNeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/needs/answers/{id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Вернуть»: the question is asked again, the records stand as before the answer. A record changed since stays as it is now; the other records of a group and of an import go back. 409 already_undone */
+        post: operations["undoNeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** What Catalyst did in the own crystals in the last 30 days, by day and group. With day and group — the rows of that one group. Off on a team server */
+        get: operations["getCatalystDone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/done/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The list was opened: Needs.done.fresh counts from now */
+        post: operations["readCatalystDone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/catalyst/done/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** «Вернуть» one thing (key) or a group of a day (day and group). What was changed since stays as it is now. 409 already_undone */
+        post: operations["undoCatalystDone"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4693,6 +4870,26 @@ export interface paths {
          * @description 202 with the status; the outcome appears in last_run. 409 maintenance_running while a pass holds the lease. A paused vault answers with last_run.result paused and nothing runs.
          */
         post: operations["runMaintenance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/maintenance/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End the running pass (no body); only a person (person:) with write access
+         * @description The pass ends after the record it is at: last_run.result partial. What is done stays, and the next pass goes on from there. When nothing runs, the answer is the same status.
+         */
+        post: operations["stopMaintenance"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10422,7 +10619,7 @@ export interface components {
             /** @description Personal records here (not in a crystal connected to a server): «Enter key» shows it, a server page cannot know it */
             personal?: number;
             /**
-             * @description The first step «Your Pass Card» on this computer (GET only): due — there is no key yet; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it
+             * @description The first step «Your Pass Card» on this computer (GET only): due — there is no key yet, also at a first launch from a backup, which carries none; cannot — a key cannot be made here (signatures do not work, or the service is open to a network without sign-in): the name is kept and the person goes on (POST /people/me/step); passed — there is a key, or the person went on without it
              * @enum {string}
              */
             card_step?: "due" | "cannot" | "passed";
@@ -10692,6 +10889,15 @@ export interface components {
             twins?: number;
             /** @description disable: records known to a server with a text no server confirmed now (a server made again from a bundle lacks it); turning off keeps them here */
             only_here?: number;
+            /** @description disable: records of the copy that leave this computer. Those that personal records refer to stay: only the removal itself finds them */
+            removed?: number;
+            /** @description disable: how many records go back to each personal crystal (home, by crystal) */
+            homes?: {
+                /** Format: uuid */
+                crystal: string;
+                name: string;
+                count: number;
+            }[];
         };
         SyncRecordState: {
             ref: string;
@@ -10731,7 +10937,7 @@ export interface components {
             }[];
             /** @description The server of the crystal takes cards (feature cards of its last state); null — not known yet */
             server_cards?: boolean | null;
-            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить файл», off for documents */
+            /** @description lit-31: the server takes a file without its bytes (feature files_optional): each cited file has its tick «Отправить», off for documents */
             server_files?: boolean;
             /** @description net-2: of the records chosen, those whose version the crystal holds already: «Уже есть в кристалле: N» · «Отправить версию». The preview, its digests and the publishing take the others; when every record chosen is there, 409 version_there with there */
             there?: {
@@ -10773,7 +10979,7 @@ export interface components {
                 url: string | null;
                 /** Format: date-time */
                 retrieved_at: string | null;
-                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить файл», off by default, when the server takes a file without bytes; an older server and pictures of notes — true */
+                /** @description Whether the bytes of the file leave (lit-29, lit-31): a cited document goes only with its tick «Отправить», off by default, when the server takes a file without bytes; an older server and pictures of notes — true */
                 send?: boolean;
                 /** @description The cited versions of the file: the tick names the file by them in files of the preview and the publishing */
                 digests?: string[];
@@ -10858,6 +11064,280 @@ export interface components {
                 /** Format: date-time */
                 decided_at: string | null;
             }[];
+        };
+        NeedValue: {
+            amount: number | null;
+            lower_bound: number | null;
+            upper_bound: number | null;
+            unit: string | null;
+            value_text: string | null;
+        };
+        NeedNamed: {
+            code: string;
+            label: string | null;
+        };
+        /** @description Where it is written */
+        NeedPlace: {
+            /** @description obj:<uuid> */
+            object: string;
+            version: number | null;
+            page: number | null;
+            quote: string | null;
+            /** @description The document card, else the name of the file */
+            title: string | null;
+        };
+        /** @description Another person (uid, name), or a program of this person (agent, client) */
+        NeedWho: {
+            /** Format: uuid */
+            uid: string | null;
+            name: string | null;
+            agent: string | null;
+            /** @description The name of the program on this computer */
+            client: string | null;
+        };
+        /** @description The closed list of questions: Need.kind is a name here, Need.values has its shape. A new question is one line here */
+        NeedValues: {
+            signin?: {
+                /** @description For POST /cloud-access/requests/{id} */
+                id: string;
+                /** @description Where the answer of the sign-in goes */
+                host: string;
+                /** @description Allowed; the code of its page is still awaited */
+                approved: boolean;
+                /**
+                 * Format: date-time
+                 * @description The request ends then
+                 */
+                until: string;
+                /** @description The program gave its name itself */
+                unverified: boolean;
+            };
+            login?: {
+                /** @description The program that wants a sign-in */
+                id: string | null;
+            };
+            paid?: {
+                /**
+                 * Format: uuid
+                 * @description The job
+                 */
+                id: string;
+                /** @description For POST /catalyst/jobs/{id}/actions */
+                version: number;
+                /** Format: uuid */
+                proposal: string;
+                /** @description Why the connections without payment per use cannot run */
+                reason: string;
+                /** @description The first words of the request */
+                text: string | null;
+                clients: string[];
+                cost: number | null;
+            };
+            ask?: {
+                note: string | null;
+                /**
+                 * @description The request names an id this server knows: it is answered in the list of the requests
+                 * @enum {string|null}
+                 */
+                known: "author" | "removed" | null;
+                known_name: string | null;
+                records: number | null;
+                /** @description Signed by an id that is accepted here */
+                proven: boolean | null;
+            };
+            accepted?: {
+                /**
+                 * Format: uuid
+                 * @description For POST /asks/{id}/connect
+                 */
+                id: string;
+                role: string | null;
+            };
+            new_id?: {
+                id: string;
+                computer: string | null;
+                /** @description The member says that the former id was stolen */
+                stolen: boolean;
+            };
+            mine?: {
+                /** @description The key of the computer */
+                id: string;
+                computer: string | null;
+            };
+            made_on?: {
+                id: string | null;
+                computer: string | null;
+            };
+            folder?: {
+                /** @description The name of the folder */
+                folder: string;
+                path: string;
+            };
+            file?: {
+                /** @description The name of the file */
+                file: string;
+                path: string;
+            };
+            key?: Record<string, never>;
+            refuted?: {
+                value: null | components["schemas"]["NeedValue"];
+            };
+            two_values?: {
+                property: components["schemas"]["NeedNamed"];
+                /** @description The older one first */
+                sides: {
+                    ref: string;
+                    title: string | null;
+                    /** Format: date-time */
+                    at: string;
+                    place: null | components["schemas"]["NeedPlace"];
+                    value: components["schemas"]["NeedValue"];
+                }[];
+            };
+            edit?: {
+                /** @description The other fields the edit changes */
+                fields: string[];
+                /** @description The one value it changes */
+                value: null | {
+                    before: components["schemas"]["NeedValue"];
+                    after: components["schemas"]["NeedValue"];
+                };
+            };
+            deviation?: {
+                /** @description Why, in the first words of the record */
+                text: string | null;
+            };
+            versions?: {
+                /**
+                 * Format: date-time
+                 * @description When the text of this person, or the one that stands, was written
+                 */
+                mine: string;
+                /** Format: date-time */
+                theirs: string;
+                /**
+                 * Format: uuid
+                 * @description The other text among the versions of the record
+                 */
+                version: string;
+            };
+            import?: {
+                file: string | null;
+            };
+            rule?: {
+                kind: components["schemas"]["NeedNamed"];
+            };
+            refused?: {
+                /** @description The words of the server */
+                reason: string | null;
+            };
+            answered?: {
+                /** @description The first words of the answer */
+                text: string | null;
+            };
+            declined?: Record<string, never>;
+        };
+        Need: {
+            /** @description Names the question and what was shown: an answer to a question that changed since is refused */
+            key: string;
+            /** @description A name in NeedValues */
+            kind: string;
+            /** Format: date-time */
+            at: string | null;
+            who: null | components["schemas"]["NeedWho"];
+            crystal: null | {
+                /**
+                 * Format: uuid
+                 * @description null — a request accepted by a server that did not name its crystal
+                 */
+                id: string | null;
+                name: string | null;
+            };
+            /** @description The records it is about, at most three of a group or an import */
+            refs: {
+                ref: string;
+                title: string | null;
+            }[];
+            /** @description As NeedValues says for the kind; empty for a group */
+            values: {
+                [key: string]: unknown;
+            };
+            place: null | components["schemas"]["NeedPlace"];
+            /** @description How many questions the row stands for */
+            n: number;
+            /** @description Waits behind «Ещё» and is not in count */
+            late: boolean;
+            /** @description The rows of a group; empty for one question */
+            items: components["schemas"]["Need"][];
+        };
+        Needs: {
+            /** @description The number of the menu */
+            count: number;
+            items: components["schemas"]["Need"][];
+            /** @description The cloud crystals and their news */
+            crystals: {
+                /** Format: uuid */
+                id: string;
+                name: string | null;
+                unread: number;
+                /** @description The rows are those of the last exchange */
+                offline: boolean;
+            }[];
+            /** @description Cloud crystals whose first exchange did not go through */
+            failed: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            /** @description What Catalyst did; null on a team server */
+            done: null | {
+                /** @description Since CatalystDone was last opened */
+                fresh: number;
+                /** @description Anything in 30 days */
+                any: boolean;
+            };
+        };
+        NeedUndone: {
+            /** @description Questions asked again, of an import its records; things taken back */
+            undone: number;
+            /** @description Changed since: left as they are now */
+            skipped: {
+                key: string;
+                /** @description The record that was changed */
+                ref: string | null;
+                /** @enum {string} */
+                code: "changed_since";
+            }[];
+        };
+        CatalystDone: {
+            days: {
+                /** Format: date */
+                day: string;
+                /** @description The largest first */
+                groups: {
+                    /** @enum {string} */
+                    group: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                    n: number;
+                    /** @description null in a day with more than five things: ask for the group */
+                    rows: null | components["schemas"]["CatalystDoneRow"][];
+                }[];
+            }[];
+        };
+        CatalystDoneRow: {
+            key: string;
+            /** Format: date-time */
+            at: string;
+            /** @description The record; then the one it was linked with, or the repeat it took in */
+            refs: {
+                ref: string;
+                title: string | null;
+            }[];
+            /** @description What the document says */
+            quote: string | null;
+            rel: null | components["schemas"]["NeedNamed"];
+            /** @description The corrected words */
+            before: string | null;
+            after: string | null;
         };
         CrystalNews: {
             /** Format: uuid */
@@ -12331,6 +12811,45 @@ export interface components {
                 }[];
             }[];
         };
+        CatalystNotices: {
+            /** @description The one thing to say now */
+            open: components["schemas"]["CatalystNotice"] | null;
+            /** @description «Договорились»: offers with the answer yes that are still in force */
+            agreed: components["schemas"]["CatalystNotice"][];
+        };
+        CatalystNotice: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description defaults — the message about the new defaults; the others are offers: links are rarely kept, nobody reads the advice, the checks find no fault, an expensive model fills the cards, the weekly limit ran out three weeks in a row, there is plenty of it
+             * @enum {string}
+             */
+            kind: "defaults" | "links" | "advice" | "clean" | "cards" | "limit" | "plenty";
+            seen: boolean;
+            /** @description The numbers of the sentence. links: percent of the tokens, kept, of; advice: count; clean: clean, of; empty for the others */
+            data: {
+                [key: string]: number;
+            };
+            from: components["schemas"]["CatalystNoticeSettings"];
+            to: components["schemas"]["CatalystNoticeSettings"];
+            /** Format: date-time */
+            answered_at: string | null;
+        };
+        /** @description The settings a notice changes; only those it is about */
+        CatalystNoticeSettings: {
+            /** @enum {string} */
+            when?: "now" | "day" | "week" | "button";
+            /** @description null — no ceiling */
+            week_share?: number | null;
+            /** @description Links are looked for once a week */
+            links_weekly?: boolean;
+            /** @description No new advice until fewer than ten wait */
+            advice_paused?: boolean;
+            /** @description Records per pass */
+            verify_budget?: number;
+            /** @description client:model that fills the document cards; null — the one of Catalyst */
+            cards_model?: string | null;
+        };
         CatalystUsagePurpose: {
             /**
              * @description route — the choice of what kind of answer is needed; card — a document card
@@ -12617,8 +13136,11 @@ export interface components {
                 started_at: string | null;
                 /** Format: date-time */
                 finished_at: string | null;
-                /** @enum {string} */
-                result: "done" | "failed" | "skipped" | "refused" | "paused" | "lease_held";
+                /**
+                 * @description partial — the person ended it (POST /maintenance/stop)
+                 * @enum {string}
+                 */
+                result: "done" | "partial" | "failed" | "skipped" | "refused" | "paused" | "lease_held";
                 label: string;
                 reasons: string[];
                 reason_labels: string[];
@@ -12665,6 +13187,30 @@ export interface components {
                 last_handled: number;
                 last_runs: number;
             };
+            /**
+             * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never
+             * @default day
+             * @enum {string}
+             */
+            when: "now" | "day" | "week" | "button";
+            /**
+             * @description Percent of the weekly limit the passes nobody asked for may take; null — no ceiling
+             * @default 10
+             * @enum {integer|null}
+             */
+            week_share: 5 | 10 | 20 | 50 | null;
+            /**
+             * @description «Предлагать, как тратить меньше»
+             * @default true
+             */
+            offers: boolean;
+            /** @description The passes nobody asked for wait for the reset of the week: week_share — they took their part, week_full — the week is almost used by all programs together */
+            held?: {
+                /** @enum {string} */
+                reason: "week_share" | "week_full";
+                /** Format: date-time */
+                until: string;
+            } | null;
         };
         UpdateStatus: {
             /** @description Текущая версия amemo */
@@ -14254,7 +14800,7 @@ export interface operations {
                     tag?: string;
                     /** @description Labels of cards (citation keys) */
                     keys?: string[];
-                    /** @description «Из текста»: the text of an article; its labels [@key] and \cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing */
+                    /** @description «Вставить текст статьи»: the text of an article; its labels [@key] and \cite{key} in order of first use. A bare @name is not a label. Labels without a card come back in missing */
                     text?: string;
                     /**
                      * @description true — every card of «Документы» («Список» under «Ещё»)
@@ -16805,6 +17351,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalystUsage"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystNotices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystNotices"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerCatalystNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    answer: "seen" | "yes" | "no" | "later" | "undo";
+                };
+            };
+        };
+        responses: {
+            /** @description The notices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystNotices"];
                 };
             };
             default: components["responses"]["Problem"];
@@ -20212,6 +20809,227 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    getNeeds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Needs"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    answerNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    answer: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        undo: string | null;
+                    };
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    putOffNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        until: string | null;
+                    };
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    bringBackNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoNeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeedUndone"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    getCatalystDone: {
+        parameters: {
+            query?: {
+                day?: string;
+                group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalystDone"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    readCatalystDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    undoCatalystDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    key?: string;
+                    /** Format: date */
+                    day?: string;
+                    /** @enum {string} */
+                    group?: "compared" | "no_proof" | "linked" | "merged" | "typos";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NeedUndone"];
+                };
+            };
+            409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
     listProjects: {
         parameters: {
             query?: never;
@@ -22484,7 +23302,7 @@ export interface operations {
                     profile: string | null;
                     /** @description One level from the model's efforts, or null (omitted) for the client's default */
                     effort?: string | null;
-                    /** @description Enable processing after save and the vault schedule. Omitting this keeps the existing choice. */
+                    /** @description Turn the background work on or off. Omitting this keeps the existing choice; the first agent turns the work on, unless the person turned it off. */
                     process_new?: boolean;
                 };
             };
@@ -22992,6 +23810,18 @@ export interface operations {
                     verify_budget?: number;
                     /** @description «Каталист объединяет явные дубликаты»: two records of one kind with one name, written by models and untouched by a person, are merged by the maintenance pass when the pair is clear (undo on the record page). Off initially: the pass only proposes. Owner only; never on a team server. */
                     auto_merge?: boolean;
+                    /**
+                     * @description When the app starts a pass by itself: after a saved record and once a day, once a day, once a week, or never. Owner only.
+                     * @enum {string}
+                     */
+                    when?: "now" | "day" | "week" | "button";
+                    /**
+                     * @description Percent of the weekly limit the passes nobody asked for may take; null — no ceiling. Owner only.
+                     * @enum {integer|null}
+                     */
+                    week_share?: 5 | 10 | 20 | 50 | null;
+                    /** @description «Предлагать, как тратить меньше». Owner only. */
+                    offers?: boolean;
                 };
             };
         };
@@ -23030,6 +23860,28 @@ export interface operations {
             };
             403: components["responses"]["Problem"];
             409: components["responses"]["Problem"];
+            default: components["responses"]["Problem"];
+        };
+    };
+    stopMaintenance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MaintenanceStatus"];
+                };
+            };
+            403: components["responses"]["Problem"];
             default: components["responses"]["Problem"];
         };
     };
@@ -26015,7 +26867,7 @@ export interface operations {
                     refs: string[];
                     /** @default false */
                     with_links?: boolean;
-                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    /** @description lit-31: the ticks «Отправить», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
                     files?: {
                         [key: string]: boolean;
                     };
@@ -26198,7 +27050,7 @@ export interface operations {
                      */
                     member?: string | null;
                     /**
-                     * @description «Хранить: целиком · кратко» (net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
+                     * @description «Хранить целиком» (on: full, off: brief; net-9): brief keeps no copy here — no first exchange, the crystal is read by clicks
                      * @default full
                      * @enum {string}
                      */
@@ -26525,7 +27377,7 @@ export interface operations {
             content: {
                 "application/json": {
                     refs: string[];
-                    /** @description lit-31: the ticks «Отправить файл», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
+                    /** @description lit-31: the ticks «Отправить», {sha256 digest: true or false}; a cited document not named stays at home when the server takes a file without bytes (off by default); the preview and the publishing take the same map */
                     files?: {
                         [key: string]: boolean;
                     };

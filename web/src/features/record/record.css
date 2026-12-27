@@ -279,7 +279,9 @@ a.pill:hover {
   display: block;
   height: 100%;
   background: var(--muted);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.4 2.9 2.8 5.9-6.2'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.6 8.4 2.9 2.8 5.9-6.2'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 /* a number stays on one line with its unit; the editor marks the same ones */
 .nb {
@@ -372,7 +374,9 @@ summary.callout__head::after {
   width: 14px;
   height: 14px;
   background: var(--co);
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.8 6 8 10.2 12.2 6'/%3E%3C/svg%3E")
+    center / contain no-repeat;
   transition: rotate 320ms var(--sp-pop);
 }
 .callout[open] > .callout__head::after {

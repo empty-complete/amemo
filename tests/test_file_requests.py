@@ -2,7 +2,7 @@
 «Добавить» и «Нет» — на службе (только CI)."""
 import json
 
-from amemo import check, file_requests
+from amemo import check, file_requests, objects
 from amemo.check import Proposal
 from test_documents_add import PDF
 from test_service_write import fact
@@ -80,6 +80,26 @@ def test_p6_26_no_closes_a_request_and_a_cloud_program_leaves_none(start, kb, st
     text = _cite(kb, store, docs, tmp_path / "secret.txt")   # not a document type: refused, nothing asked
     assert "add_in_amemo" in _codes(text)
     assert kb.execute("SELECT count(*) FROM file_request WHERE state = 'open'").fetchone()[0] == 0
+
+
+def test_an_answer_to_a_program_is_taken_back(start, kb, store, docs, tmp_path):
+    """«Вернуть» of «Новое»: the request is open again; the tick this answer gave goes, the document stays, and a tick
+    the person had set before is not touched."""
+    paper = tmp_path / "Загрузки" / "статья.pdf"
+    paper.parent.mkdir()
+    paper.write_bytes(PDF)
+    _cite(kb, store, docs, paper)
+    rid = str(kb.execute("SELECT id FROM file_request").fetchone()[0])
+    settings = start(person=True).app.state.settings
+    result, allowed = file_requests.give(kb, settings, store, rid, agent="person:ann")
+    assert allowed == [result["added"][0]["id"]]
+    assert file_requests.reopen(kb, rid, allowed, agent="person:ann")
+    assert kb.execute("SELECT state, decided_at FROM file_request").fetchone() == ("open", None)
+    assert kb.execute("SELECT count(*) FROM object_agents").fetchone()[0] == 0
+    assert kb.execute("SELECT count(*) FROM object").fetchone()[0] == 1
+    assert file_requests.reopen(kb, rid, [], agent="person:ann") is False         # nothing is answered any more
+    objects.set_agents(kb, allowed[0], True, by="person:ann")
+    assert file_requests.give(kb, settings, store, rid, agent="person:ann")[1] == []
 
 
 def test_after_no_the_same_file_is_not_asked_again_and_the_program_is_told_so(kb, store, docs, tmp_path):

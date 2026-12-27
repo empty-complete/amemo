@@ -6,7 +6,8 @@ What lies in the chosen folder:
   <chosen>/amemo-<computer>-<8 hex>/       the own folder of this computer and this base (places.in_backup)
       files/ab/<sha256>                    every file of the store and every held file, once for all copies
       2026-12-27T15-05-11Z.dump            pg_dump of one snapshot of the base
-      2026-12-27T15-05-11Z.json            the list: what the copy holds. It is written last: a copy is its list
+      2026-12-27T15-05-11Z.json            the list: what the copy holds, whose base it is (agent) and where it was
+                                           made. It is written last: a copy is its list
 
 A run (Run.copy): the place answers and is the same disk → the snapshot of the base and of the store and pg_dump go
 into <state>/autobackup/work, near the base (Base) → the files the place does not have, each read back → the dump →
@@ -971,7 +972,7 @@ class Base:
                                     run=partial(pg_dump, run, work / "pg" / f"{name}.dump.tmp"))
         except (psycopg.Error, BackupError) as e:
             raise Failed("database") from e
-        near.data.update({k: v for k, v in made.items() if k not in ("dump", "manifest")}, **kept)
+        near.data.update({k: v for k, v in made.items() if k not in ("dump", "manifest")}, **kept, agent=settings.agent)
         return near
 
     def _objects(self, conn, settings, near: Near, work: Path, run: Run) -> dict:

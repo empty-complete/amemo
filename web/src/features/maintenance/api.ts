@@ -22,6 +22,9 @@ export type MaintenanceChange = {
   catalyst_verifies?: boolean;
   verify_budget?: number;
   auto_merge?: boolean;
+  when?: MaintenanceStatus["when"];
+  week_share?: MaintenanceStatus["week_share"];
+  offers?: boolean;
   linker?: string | null;
   reviewer?: string | null;
 };

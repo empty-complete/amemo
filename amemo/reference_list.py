@@ -154,7 +154,7 @@ def collect(conn, *, refs: list[str] | None = None, folder: str | None = None, t
             keys: list[str] | None = None, text: str | None = None, all: bool = False,
             missing: list[str] | None = None, left: list[str] | None = None) -> list[dict]:
     """Карточки списка: [{id: atm:…, bib, bib_en, key, status}] по порядку. Ровно один из refs, folder, tag, keys,
-    text, all. text — статья: метки из неё (citekeys.scan, «Из текста»); метка без карточки идёт в missing, не в
+    text, all. text — статья: метки из неё (citekeys.scan); метка без карточки идёт в missing, не в
     отказ. all — все карточки «Документов». left — имена файлов, которые записи цитируют, а карточка в список не
     вошла (cards_of_records)."""
     given = [x for x in (refs, folder, tag, keys, text, all or None) if x not in (None, [], "")]

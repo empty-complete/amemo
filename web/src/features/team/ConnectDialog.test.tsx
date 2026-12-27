@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import main from "../../i18n/ru.json";
@@ -70,14 +70,17 @@ const paste = async (text: string) => {
   await userEvent.paste(text);
 };
 
-test("вставленная ссылка проверяется сразу: кристалл, роль, «Имя» и две кнопки", async () => {
+test("вставленная ссылка проверяется сразу; на её месте — кристалл, сервер, роль, «Имя» и две кнопки", async () => {
   const asked: string[] = [];
   serve(SEEN, asked);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(LINK);
-  expect(await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"))).toBeInTheDocument();
+  expect(await screen.findByText("Лаборатория")).toBeInTheDocument();
   expect(asked).toEqual(["c0de"]);
+  expect(screen.getByText(`team.example.org · ${ru.team.roles.member}`)).toBeInTheDocument();
+  expect(screen.queryByLabelText(ru.team.link)).toBeNull();
   expect(screen.getByLabelText(ru.team.name)).toHaveValue("anna");
+  expect(screen.getByLabelText(ru.team.name)).toHaveFocus();
   expect(screen.getByRole("button", { name: ru.team.connect_do })).toBeEnabled();
   expect(screen.getByRole("button", { name: ru.team.cancel })).toBeInTheDocument();
   expect(screen.queryByText(ru.team.everywhere)).toBeNull();
@@ -139,24 +142,25 @@ test("прежнее имя — строки нет и everywhere не уход�
   expect(sent[0]).toMatchObject({ name: "anna", everywhere: false });
 });
 
-test("«Хранить: целиком · кратко»: выбрано «целиком», «кратко» уходит как keep brief", async () => {
+test("«Хранить целиком» включено; выключенное уходит как keep brief", async () => {
   const sent: Record<string, unknown>[] = [];
   serve(SEEN, [], sent);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(LINK);
-  expect(await screen.findByRole("radio", { name: ru.team.keep_full })).toBeChecked();
-  await userEvent.click(screen.getByRole("radio", { name: ru.team.keep_brief }));
+  const keep = await screen.findByRole("switch", { name: ru.team.sync_on });
+  expect(keep).toBeChecked();
+  await userEvent.click(keep);
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ keep: "brief" });
 });
 
-test("«Перейти» у кристалла «кратко»: «Хранить» уже стоит на «кратко»", async () => {
+test("«Перейти» у кристалла «кратко»: «Хранить целиком» выключено", async () => {
   serve();
   await renderWithApp(<ConnectDialog offered="https://team.example.org" moved brief onClose={() => {}} />);
   await userEvent.clear(await screen.findByLabelText(ru.team.link));
   await paste(LINK);
-  expect(await screen.findByRole("radio", { name: ru.team.keep_brief })).toBeChecked();
+  expect(await screen.findByRole("switch", { name: ru.team.sync_on })).not.toBeChecked();
 });
 
 test("a new link to a crystal kept in brief here keeps it in brief (read-21 brief-2)", async () => {
@@ -165,7 +169,7 @@ test("a new link to a crystal kept in brief here keeps it in brief (read-21 brie
   serve({ ...SEEN, crystal: { id: TEAM, name: TEAM_NAME } }, [], sent);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
   await paste(LINK);
-  await waitFor(() => expect(screen.getByRole("radio", { name: ru.team.keep_brief })).toBeChecked());
+  await waitFor(() => expect(screen.getByRole("switch", { name: ru.team.sync_on })).not.toBeChecked());
   await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0]).toMatchObject({ keep: "brief" });
@@ -180,7 +184,7 @@ test("ссылка из #open=: до «Продолжить» никуда не 
   ).toBeInTheDocument();
   expect(asked).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: ru.team.go_on }));
-  await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"));
+  await screen.findByText("Лаборатория");
   expect(asked).toEqual(["c0de"]);
 });
 
@@ -284,7 +288,7 @@ test("адрес без https:// — тот же адрес; набранный 
   await userEvent.type(await screen.findByLabelText(ru.team.link), "team.example.org");
   const code = await screen.findByLabelText(ru.team.code);
   await userEvent.type(code, "c0de{Enter}");
-  expect(await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"))).toBeInTheDocument();
+  expect(await screen.findByText("Лаборатория")).toBeInTheDocument();
   expect(asked.at(-1)).toBe("c0de");
   expect(urls.at(-1)).toBe("https://team.example.org");
 });
@@ -293,16 +297,69 @@ test("ссылка внутри сообщения берётся; без код
   const asked: string[] = [];
   serve(SEEN, asked);
   await renderWithApp(<ConnectDialog onClose={() => {}} />);
-  await paste(`Заходи: ${LINK} — до пятницы`);
-  await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"));
-  expect(asked).toEqual(["c0de"]);
-  const field = screen.getByLabelText(ru.team.link);
-  await userEvent.clear(field);
-  await userEvent.paste("https://team.example.org/join#");
+  await paste("https://team.example.org/join#");
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.invitation_invalid);
+  const field = screen.getByLabelText(ru.team.link);
   await userEvent.clear(field);
   await userEvent.paste("привет");
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.not_https);
+  await userEvent.clear(field);
+  await userEvent.paste(`Заходи: ${LINK} — до пятницы`);
+  await screen.findByText("Лаборатория");
+  expect(asked).toEqual(["c0de"]);
+});
+
+test("кнопка не мертва: чего не хватает, сказано под полем, и никуда не идёт", async () => {
+  const asked: string[] = [];
+  const sent: Record<string, unknown>[] = [];
+  serve(SEEN, asked, sent);
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  const go = await screen.findByRole("button", { name: ru.team.connect_do });
+  await userEvent.click(go);
+  expect(screen.getByLabelText(ru.team.link)).toHaveAccessibleDescription(ru.team.error.no_link);
+  await userEvent.type(screen.getByLabelText(ru.team.link), "team.example.org");
+  await userEvent.click(go);
+  expect(screen.getByLabelText(ru.team.code)).toHaveAccessibleDescription(ru.team.error.no_code);
+  expect(asked).toEqual([]);
+  await userEvent.type(screen.getByLabelText(ru.team.code), "c0de{Enter}");
+  await userEvent.clear(await screen.findByLabelText(ru.team.name));
+  await userEvent.click(screen.getByRole("button", { name: ru.team.connect_do }));
+  expect(screen.getByLabelText(ru.team.name)).toHaveAccessibleDescription(ru.team.error.no_name);
+  expect(sent).toEqual([]);
+});
+
+test("отказ, которому поможет только другая ссылка, возвращает её поле", async () => {
+  serve();
+  server.use(http.post("/api/v1/remotes", () => problem(403, "invitation_invalid")));
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste(LINK);
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  const field = await screen.findByLabelText(ru.team.link);
+  expect(field).toHaveAccessibleDescription(ru.team.error.invitation_invalid);
+  expect(field).toHaveFocus();
+});
+
+test("пока записи идут, есть только ×; потом «Открыть кристалл» показывает его записи", async () => {
+  const { router } = await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  const done = await screen.findByRole("dialog", {
+    name: ru.team.connected.replace("{{name}}", TEAM_NAME),
+  });
+  expect(within(done).getAllByRole("button")).toHaveLength(1);
+  const open = await within(done).findByRole("button", { name: ru.team.open_crystal }, { timeout: 4000 });
+  expect(within(done).getByRole("status")).toHaveTextContent(/^Получен/);
+  await userEvent.click(open);
+  await waitFor(() => expect(router.state.location.pathname).toBe("/records"));
+  expect(router.state.location.search).toEqual({ crystal: TEAM });
+});
+
+test("копия уже была здесь: её записи не названы полученными", async () => {
+  connectTeam({ state: "detached", sync: false });
+  await renderWithApp(<ConnectDialog onClose={() => {}} />);
+  await paste("https://team.example.org/join#m3f9a1c0e5b7d2a4c");
+  await userEvent.click(await screen.findByRole("button", { name: ru.team.connect_do }));
+  expect(await screen.findByText(ru.team.state.in_sync, {}, { timeout: 4000 })).toBeInTheDocument();
 });
 
 test("первая проверка не дошла — «Повторить» проверяет ссылку ещё раз (F6)", async () => {
@@ -320,7 +377,7 @@ test("первая проверка не дошла — «Повторить» �
   await paste(LINK);
   expect(await screen.findByRole("alert")).toHaveTextContent(ru.team.error.unreachable);
   await userEvent.click(screen.getByRole("button", { name: ru.team.retry }));
-  expect(await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"))).toBeInTheDocument();
+  expect(await screen.findByText("Лаборатория")).toBeInTheDocument();
 });
 
 test("поздний ответ на прежнюю ссылку не заменяет ответ на нынешнюю (client-11, F7)", async () => {
@@ -343,11 +400,11 @@ test("поздний ответ на прежнюю ссылку не замен
   const field = screen.getByLabelText(ru.team.link);
   await userEvent.clear(field);
   await userEvent.paste(LINK);
-  await screen.findByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"));
+  await screen.findByText("Лаборатория");
   release();
   await new Promise((r) => setTimeout(r, 50));
-  expect(screen.queryByText(ru.join.crystal.replace("{{crystal}}", "Чужой"))).toBeNull();
-  expect(screen.getByText(ru.join.crystal.replace("{{crystal}}", "Лаборатория"))).toBeInTheDocument();
+  expect(screen.queryByText("Чужой")).toBeNull();
+  expect(screen.getByText("Лаборатория")).toBeInTheDocument();
 });
 
 test.each([
@@ -421,7 +478,6 @@ test("ссылка на кристалл из #open=: до «Продолжит�
   expect(looked).toEqual([]);
   await userEvent.click(screen.getByRole("button", { name: ru.team.go_on }));
   expect(await screen.findByText("Ножи и рецепты")).toBeInTheDocument();
-  expect(screen.getByLabelText(ru.team.link)).toHaveValue(link);
   expect(looked).toEqual([{ link }]);
 });
 

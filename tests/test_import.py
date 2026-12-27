@@ -329,7 +329,7 @@ def test_a_title_too_long_for_an_index_and_a_refused_entry_leave_the_others(kb, 
 
 
 def test_a_second_import_waits_while_the_first_runs(kb, store, docs, dsn):
-    """read-8 import-second-4: второе «Импортировать», пока первое идёт, — import_busy, а не двойные карточки."""
+    """read-8 import-second-4: второй импорт, пока первое идёт, — import_busy, а не двойные карточки."""
     import psycopg
     with psycopg.connect(dsn, autocommit=True) as other:
         other.execute("SELECT pg_advisory_lock(%s)", (exchange.LOCK,))

@@ -1,4 +1,4 @@
-/* «Переезд из Obsidian» (M-01…M-07): inline in the settings section, actions in the flow, no footer bar */
+/* «Переезд из …» (M-01…M-07): inline in the settings section; the button of a step stands in a foot that sticks */
 .migr {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -30,9 +30,10 @@
   line-height: 18px;
   white-space: nowrap;
 }
+/* a column, not a grid: a row of a grid would hold the foot, and it could not stick */
 .migr__body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: var(--s-xs);
   min-width: 0;
   color: var(--foreground);
@@ -49,29 +50,26 @@
   font-size: var(--t-meta);
   line-height: 18px;
 }
-.migr__tile {
+/* the folder: the typed path and the dialog of the desktop app in one line, the button as wide as the one below */
+.migr__pick {
   display: flex;
-  align-items: center;
-  gap: var(--s-sm);
+  gap: var(--s-xs);
   min-width: 0;
-  padding: var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: 12px;
-  background: var(--surface);
 }
-.migr__tiletext {
-  display: grid;
+.migr__pick > .fld {
   flex: 1;
   min-width: 0;
-  font-weight: 500;
 }
-.migr__tiletext .migr__meta {
-  font-weight: 400;
+.migr__pick > .button {
+  flex: none;
+  min-width: var(--set-btn);
+  height: var(--set-h);
 }
-.migr__path {
-  margin-top: var(--s-xs);
-  font-family: var(--mono, monospace);
-  font-weight: 400;
+.migr .fld {
+  height: var(--set-h);
+}
+.migr__pick > [aria-invalid] {
+  border-color: var(--danger);
 }
 .migr__source {
   display: flex;
@@ -80,14 +78,26 @@
   min-width: 0;
   min-height: 32px;
 }
-.migr__source code {
+.migr .uifold__in {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-2xs);
+}
+/* a long path: its beginning is cut, the last folder stays */
+.migr__path {
+  display: flex;
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--ink-2);
-  font-family: var(--mono, monospace);
-  font-size: var(--t-meta);
-  line-height: 18px;
+  white-space: nowrap;
+}
+.migr__path > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.migr__path > span:first-child {
+  flex-shrink: 1000;
 }
 .migr__sub {
   margin: 0;
@@ -172,25 +182,40 @@
   padding: var(--s-xs) 0;
   border-bottom: 1px solid var(--separator);
 }
-.migr__rejected code {
+.migr__rejected li > span:first-child {
   color: var(--foreground);
-  font-family: var(--mono, monospace);
-  font-size: var(--t-meta);
+  font-size: var(--t-label);
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
-.migr__name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-xs);
+.migr__rejected .migr__meta::first-letter {
+  text-transform: uppercase;
 }
-.migr__name .fld {
-  flex: 1 1 14rem;
+/* the foot of a step: where to, the name and the button are seen while the rest scrolls */
+.migr__foot {
+  position: sticky;
+  z-index: 1;
+  bottom: var(--status-height, 0px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-sm);
+  padding: var(--s-sm) 0 var(--s-md);
+  border-top: 1px solid var(--separator);
+  background: var(--background);
+}
+.migr__foot > .button {
+  justify-self: end;
+}
+/* in the window the pane scrolls inside its padding: the foot sticks to the pane's edge, over that padding */
+.setwin .migr__foot {
+  bottom: calc(-1 * var(--s-lg));
+  background: var(--overlay);
+}
+.migr__changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-xs);
   min-width: 0;
-}
-.migr__buttons {
-  display: flex;
-  gap: var(--s-xs);
 }
 .migr__actions {
   display: flex;
@@ -242,108 +267,23 @@
   transition: width var(--dur-micro) var(--ease);
 }
 @media (max-width: 40rem) {
-  /* a phone: the step goes under the title, tiles stack, the main action comes first */
+  /* a phone: the step goes under the title */
   .migr__status {
     flex-basis: 100%;
     order: 3;
   }
-  .migr__tile {
-    flex-direction: column;
-    align-items: flex-start;
+  .setwin .migr__foot {
+    bottom: calc(-1 * var(--s-md));
   }
-  .migr__tiletext {
-    width: 100%;
-  }
-  .migr__buttons {
-    flex-direction: row-reverse;
+  .migr__foot > .button {
+    min-height: 2.75rem;
   }
 }
-/* the app to move from: three tiles in a row, one column on a phone */
-.migr__apps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.migr__app {
-  position: relative;
-  display: grid;
-  align-content: start;
-  gap: 2px;
-  min-width: 0;
-  padding: var(--s-sm) var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--foreground);
-  cursor: pointer;
-  outline: none;
-}
-.migr__app[data-hovered] {
-  background: var(--surface-secondary);
-}
-.migr__app[data-selected] {
-  border-color: var(--accent);
-}
-.migr__app[data-focus-visible] {
-  box-shadow: 0 0 0 2px var(--focus);
-}
-.migr__appname {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-xs);
-  font-weight: 600;
-}
-.migr__appname svg {
-  color: var(--accent);
-}
-@media (max-width: 40rem) {
-  .migr__apps {
-    grid-template-columns: minmax(0, 1fr);
+/* a low window (a phone on its side): the foot would take the place of the text */
+@media (max-height: 26rem) {
+  .migr__foot {
+    position: static;
   }
-}
-
-/* куда переносить: новый кристалл или снова в существующий (подтянуть изменения) */
-.migr__target {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-  margin-top: var(--s-md);
-}
-/* position: the hidden radio input of React Aria sits inside its pill; otherwise it lands far up in the scroll box
-   of Settings, and focusing it (keyboard, a tap through a screen reader) scrolls the page away from the choice */
-.migr__choice {
-  position: relative;
-  padding: var(--s-2xs) var(--s-md);
-  border: 1px solid var(--separator);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--foreground);
-  font-size: var(--t-label);
-  cursor: pointer;
-}
-.migr__choice[data-hovered] {
-  background: var(--surface-secondary);
-}
-.migr__choice[data-selected] {
-  border-color: var(--accent);
-  color: var(--accent);
-}
-.migr__choice[data-focus-visible] {
-  box-shadow: 0 0 0 2px var(--focus);
-}
-.migr__choice[data-disabled] {
-  opacity: 0.5;
-  cursor: default;
-}
-.migr__into {
-  display: grid;
-  gap: var(--s-xs);
-  min-width: 0;
-}
-.migr__into > .uisel {
-  max-width: 24rem;
 }
 .migr__overwrite {
   display: flex;

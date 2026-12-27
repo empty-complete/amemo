@@ -89,9 +89,17 @@ test("a failed request can be retried", async () => {
   expect(await screen.findByRole("link", { name: /Second attempt/ })).toBeVisible();
 });
 
+test("records with one title are told apart by their first line", async () => {
+  const at = (id: string) => ({ ...row("Замер"), ref: `atm:0193b7c2-5e1a-7d40-9f2e-0000000000${id}` });
+  server.use(http.post(endpoint, () => HttpResponse.json([at("0b"), at("14")])));
+  await renderWithApp(<Composer />);
+  expect(await screen.findByRole("link", { name: /Датчик влажности В-2 измеряет/ })).toBeVisible();
+  expect(await screen.findByRole("link", { name: /Температура, до которой надо охладить/ })).toBeVisible();
+});
+
 function CaptureOrNote() {
   const home = useRouterState({ select: (state) => state.location.pathname === "/" });
-  return home ? <CaptureHome mapEnabled={false} /> : <h1>Opened note</h1>;
+  return home ? <CaptureHome /> : <h1>Opened note</h1>;
 }
 
 test.each(["", "a typed thought"])("keyboard Back restores suggestion context for %j", async (text) => {

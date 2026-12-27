@@ -115,13 +115,43 @@
 [data-theme="light"] :is(.recsync, .backup-files__notice) {
   --default: var(--surface);
 }
-/* the bars of «Вместе»: the words and the buttons in one row, wrapping only when narrow */
-.recsync.together {
+/* who edits and the bars of «Вместе»: one row, the words on the left and the buttons at its end, wrapping only when
+   narrow */
+.recsync:is(.livestrip, .together) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s-2xs) var(--s-sm);
+  min-height: 44px;
+  padding-block: var(--s-2xs);
   font-size: var(--t-label);
+}
+.recsync:is(.livestrip, .together) > :is(p, span):first-child {
+  flex: 1 1 10rem;
+}
+@media (max-width: 40rem) {
+  .livestrip__own {
+    display: none;
+  }
+}
+.together__who {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2xs);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* white is read on each of the eight colours of a room (cursors.ts), 4.7:1 or more, in both themes */
+.face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: var(--t-meta);
+  font-weight: 600;
 }
 /* «Не вошло: 2» · «Показать» stand in that row; the opened list takes the next one */
 .together-left {
@@ -137,39 +167,16 @@
   padding: 0;
   list-style: none;
 }
-/* a field of «Не вошло»: its name, then the values side by side, each a press */
+/* a field of «Не вошло»: the question, then its values as rows */
 .together-left li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--s-2xs) var(--s-xs);
+  display: grid;
+  gap: var(--s-2xs);
 }
-.together-left li > span:first-child {
-  flex: 1 0 100%;
+.together-left .uiradios {
+  background: var(--surface);
 }
 .together-value {
-  display: grid;
-  gap: var(--s-3xs);
-  max-width: 100%;
-  padding: var(--s-2xs) var(--s-xs);
-  border: 1px solid var(--separator);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--foreground);
-  font: inherit;
-  text-align: start;
   white-space: pre-line;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-}
-.together-value:hover:enabled {
-  border-color: var(--focus);
-}
-.together-value:focus-visible {
-  outline: 2px solid var(--focus);
-}
-.together-value:disabled {
-  cursor: default;
 }
 .recsync__line {
   display: flex;

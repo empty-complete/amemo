@@ -1,4 +1,4 @@
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { i18n } from "../../app/i18n";
 import { renderWithApp } from "../../test/render";
@@ -51,7 +51,7 @@ const X = "Вывод агента: влажность и температура
 
 test("a selected bridge shows its stage, confirmed links, scope and the real path on demand", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
+  await renderWithApp(<HomeMap project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: X }));
   const card = screen.getByRole("region", { name: "Selected record" });
   const role = await within(card).findByRole("group", { name: "Role in the graph" });
@@ -70,7 +70,7 @@ test("a selected bridge shows its stage, confirmed links, scope and the real pat
 
 test("a member of a loop and an isolated seed", async () => {
   const user = userEvent.setup();
-  await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
+  await renderWithApp(<HomeMap project="roles" />, "/?project=roles");
   await user.click(await screen.findByRole("button", { name: "Почему датчик врёт ночью" }));
   let role = await screen.findByRole("group", { name: "Role in the graph" });
   expect(role).toHaveTextContent("Tree");
@@ -83,25 +83,18 @@ test("a member of a loop and an isolated seed", async () => {
   expect(role).toHaveTextContent("No confirmed links yet");
 });
 
-test("the author dropdown hides other authors' records on the same layout and scopes the role", async () => {
+test("the author filter hides other authors' records on the same layout and scopes the role", async () => {
   const user = userEvent.setup();
-  const { router } = await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
-  const author = await screen.findByRole("button", { name: /Whose records/ });
-  expect(author).toHaveTextContent("All");
-  // the same React Aria menu as the crystal switcher, not a native select
-  await user.click(author);
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
-    "All",
-    "Me",
-    "Agents",
-    "Catalyst",
-  ]);
-  await user.keyboard("{Escape}");
+  const { router } = await renderWithApp(<HomeMap project="roles" />, "/?project=roles");
+  // one of the choices behind «Filters»
   const pick = async (name: string) => {
-    await user.click(screen.getByRole("button", { name: /Whose records/ }));
-    await user.click(screen.getByRole("option", { name }));
+    await user.click(screen.getByRole("button", { name: /^Filters/ }));
+    await user.click(await screen.findByRole("button", { name: /Whose records/ }));
+    await user.click(await screen.findByRole("option", { name }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   };
-  expect(await screen.findByText("10 records")).toBeVisible();
+  expect(await screen.findByText("10 records · 19 links")).toBeVisible();
   await user.click(screen.getByRole("button", { name: X }));
   expect(screen.getByRole("region", { name: "Selected record" })).toBeVisible();
   await pick("Me");
@@ -110,7 +103,8 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.queryByRole("region", { name: "Selected record" })).toBeNull();
   // the visible induced graph: 8 own atoms, the own object, links among them (X's two links and about are gone)
-  expect(await screen.findByText("9 records")).toBeVisible();
+  expect(await screen.findByText("Filtered map · 9 records · 16 links")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove the filter «Me»" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Нагрев корпуса днём" }));
   // the card's map links walk only the visible induced graph: C's links to X are gone in Mine
   const card = screen.getByRole("region", { name: "Selected record" });
@@ -129,24 +123,5 @@ test("the author dropdown hides other authors' records on the same layout and sc
   expect(screen.queryByRole("button", { name: X })).toBeNull();
   expect(screen.getByText("Catalyst has no notes yet")).toBeVisible();
   await pick("All");
-  expect(await screen.findByText("10 records")).toBeVisible();
-});
-
-test("graph statistics open over the map in plain words", async () => {
-  const user = userEvent.setup();
-  await renderWithApp(<HomeMap pending={false} project="roles" />, "/?project=roles");
-  const button = await screen.findByRole("button", { name: "Statistics" });
-  await user.click(button);
-  const stats = await screen.findByRole("region", { name: "Statistics" });
-  // an overlay on the map stage, not a row of the header that would push the map down
-  expect(stats.closest(".home__stage")).not.toBeNull();
-  expect(stats.closest(".home__head")).toBeNull();
-  const value = (term: string) => within(stats).getByText(term).nextElementSibling?.textContent;
-  expect(value("Records")).toBe("32");
-  expect(value("Confirmed links")).toBe("9");
-  expect(value("No confirmed links")).toBe("24");
-  expect(value("Links in review")).toBe("0");
-  expect(stats.querySelectorAll("dt")).toHaveLength(4);
-  await user.click(button);
-  expect(screen.queryByRole("region", { name: "Statistics" })).toBeNull();
+  expect(await screen.findByText("10 records · 19 links")).toBeVisible();
 });

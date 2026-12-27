@@ -5,7 +5,7 @@ import type { components } from "./schema";
 export type ReferenceList = components["schemas"]["ReferenceList"];
 export type ReferenceStyle = components["schemas"]["ReferenceStyle"];
 export type ReferenceJob = components["schemas"]["ReferenceListJob"];
-/** Откуда карточки: выбранные записи, папка, тег, текст статьи («Из текста») или все карточки («Список» в «Ещё»). */
+/** Откуда карточки: выбранные записи, папка, тег, текст статьи или все карточки («Список» в «Ещё»). */
 export type ReferenceSource =
   | { refs: string[] }
   | { folder: string }

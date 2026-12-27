@@ -3,8 +3,10 @@ import { HttpResponse, http } from "msw";
 import { db } from "../../mocks/db";
 import session from "../../mocks/fixtures/session.json";
 import { server } from "../../mocks/node";
+import { connectTeam, TEAM, TEAM_NAME } from "../../mocks/team";
+import { DraftsOrHome } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
-import { rememberCrystal } from "../crystals/choice";
+import { rememberTarget } from "../crystals/choice";
 import { QuickWrite } from "../write/QuickWrite";
 import { captureScope, readQuickDrafts } from "../write/quickDrafts";
 
@@ -76,36 +78,11 @@ test("a changed login stops a text-only send before the device or the base recei
 });
 
 describe("the crystal of a new note", () => {
-  const WORK = "0193b7c2-0000-7000-8000-00000000c001";
-  afterEach(() => rememberCrystal(null));
+  afterEach(() => rememberTarget(null));
 
-  test("the composer names the cloud crystal the note goes to", async () => {
-    db.crystals.push({
-      id: WORK,
-      name: "Работа",
-      remote: {
-        name: "team",
-        url: "https://team.example",
-        role: "member",
-        sync: true,
-        busy: false,
-        state: "in_sync",
-        error: null,
-        unsent: 0,
-        rejected: 0,
-        diverged: 0,
-        parked: 0,
-        parked_reasons: [],
-        incomplete: [],
-        lost: 0,
-        member: null,
-        device: null,
-        synced_at: null,
-      },
-      main: false,
-      created_at: "2026-12-01T10:00:00Z",
-    });
-    rememberCrystal(WORK);
+  test("the field names the chosen cloud crystal and the note goes there", async () => {
+    connectTeam();
+    rememberTarget(TEAM);
     const bodies: { crystal?: string }[] = [];
     server.use(
       http.post("*/api/v1/submit", async ({ request }) => {
@@ -115,20 +92,23 @@ describe("the crystal of a new note", () => {
     const saved = vi.fn();
     await renderWithApp(composer(scope, saved));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "мысль для работы" } });
-    expect(await screen.findByTitle("Запись пойдёт в кристалл Работа")).toHaveTextContent("Работа");
+    expect(await screen.findByRole("button", { name: /Куда пойдёт/ })).toHaveTextContent(TEAM_NAME);
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
-    expect(bodies.at(-1)?.crystal).toBe(WORK);
+    expect(bodies.at(-1)?.crystal).toBe(TEAM);
   });
 
-  test("the personal inbox stays unnamed and the service places the note", async () => {
-    db.crystals.push({
-      id: WORK,
-      name: "Личный приём",
-      purpose: "inbox",
-      main: false,
-      created_at: "2026-12-01T10:00:00Z",
-    });
+  test("a sole cloud destination is named even without a choice", async () => {
+    server.use(http.get("/api/v1/session", () => HttpResponse.json({ ...session, role: "member" })));
+    await renderWithApp(<DraftsOrHome />);
+    expect(await screen.findByTitle("Основной")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Куда пойдёт/ })).toBeNull();
+  });
+
+  test("a sole personal inbox stays unnamed and the service places the note", async () => {
+    const [main] = db.crystals;
+    if (!main) throw new Error("Missing main crystal");
+    main.purpose = "inbox";
     const bodies: { crystal?: string }[] = [];
     server.use(
       http.post("*/api/v1/submit", async ({ request }) => {
@@ -141,6 +121,6 @@ describe("the crystal of a new note", () => {
     fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(bodies.at(-1)).not.toHaveProperty("crystal");
-    expect(screen.queryByTitle("Запись пойдёт в кристалл Личный приём")).toBeNull();
+    expect(document.querySelector(".field-row .crystal-target")).toBeNull();
   });
 });

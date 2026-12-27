@@ -166,6 +166,7 @@ export function CardWindow({
 
   const field = (line: CardLine, note = "", bad = false) => {
     const common = {
+      id: `${ids}-${line}-field`,
       className: "fld",
       value: words[line],
       "aria-describedby": note ? `${ids}-${line}` : undefined,
@@ -173,7 +174,7 @@ export function CardWindow({
     };
     return (
       <div className="people__field">
-        <label className="people__label">
+        <label className="people__label" htmlFor={common.id}>
           <span>{t(`pcard.${line}`)}</span>
           {line === "about" && long ? (
             <textarea {...common} rows={4} maxLength={ABOUT_MAX} />

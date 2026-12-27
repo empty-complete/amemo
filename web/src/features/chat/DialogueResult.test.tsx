@@ -104,7 +104,8 @@ test("над ответом нет строки «Готово»; кто раб�
   };
   // biome-ignore lint/suspicious/noExplicitAny: the history job is assembled by hand for this test
   await renderWithApp(<Result job={job as any} thread="t" refresh={() => {}} />);
-  expect(await screen.findByText("Замеры утром точнее")).toBeInTheDocument();
+  // the folded actions keep the same words in the field of the future record
+  expect(await screen.findByText("Замеры утром точнее", { selector: "p" })).toBeInTheDocument();
   expect(screen.queryByRole("status")).toBeNull();
   for (const name of ["Диалектик", "Рецензент"])
     expect(screen.getByText(name).closest(".cat-more")).not.toBeNull();

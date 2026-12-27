@@ -119,7 +119,14 @@ test("a computer that cannot sign: one line, the name is kept, «Дальше» 
 test("a computer that cannot sign, a name the service does not take: «Дальше» goes on too", async () => {
   const user = userEvent.setup();
   Object.assign(db.key, { state: "no_work" });
-  server.use(http.patch("*/api/v1/identity", () => HttpResponse.json({ code: "internal" }, { status: 500 })));
+  server.use(
+    http.patch("*/api/v1/identity", () =>
+      HttpResponse.json(
+        { type: "about:blank", title: "internal", status: 500, code: "internal" },
+        { status: 500, headers: { "content-type": "application/problem+json" } },
+      ),
+    ),
+  );
   await renderWithApp(<Shell />);
   const step = await card();
   await user.type(within(step).getByRole("textbox", { name: "Имя" }), " П.");

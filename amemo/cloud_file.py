@@ -30,7 +30,7 @@ def view(conn: psycopg.Connection, object_id, digest: str | None) -> dict | None
     if stored_ is not None:
         stored = bool(stored_)
     elif mine:
-        # the own file: on the server when the tick «Отправить файл» was on, or sent before lit-31 (no choice)
+        # the own file: on the server when the tick «Отправить» was on, or sent before lit-31 (no choice)
         stored = send is not False
     else:
         stored = True                       # an older server names no state: a pulled file is there, as before
@@ -61,7 +61,7 @@ def taken(conn: psycopg.Connection, object_id) -> list[int]:
 
 def absence(conn: psycopg.Connection, object_id, n: int) -> str:
     """Why the server holds no bytes of this version: «taken» — the author took them back; «not_sent» — they never went
-    (a document cited without «Отправить файл»), which must not be told as somebody's act."""
+    (a document cited without «Отправить»), which must not be told as somebody's act."""
     return "taken" if n in taken(conn, object_id) else "not_sent"
 
 

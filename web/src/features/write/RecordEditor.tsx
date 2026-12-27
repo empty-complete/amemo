@@ -126,7 +126,7 @@ export interface RecordEditorProps {
   onRejected?: (d: Draft, issues: FieldIssues, newer: boolean) => void;
   /** Связи, которые добавить к новой записи (например, «Записать своё рядом» → see_also). */
   extraLinks?: { src: string; dst: string; rel: string }[];
-  /** Write into this crystal, not the chosen one: a decision goes where its question is. */
+  /** Write into this crystal, not the chosen one: a record goes where the one it is begun at is (NewRecord). */
   writeTo?: string | null;
   /** Папка новой записи («» — корень); без неё — из настроек. */
   folder?: string;
@@ -293,7 +293,7 @@ export function RecordEditor(p: RecordEditorProps) {
   // what @ marks in the text: the kind chosen in Settings (person by default), named in the placeholder
   const [markKind] = useMentionKind();
   const kindNames = useKindVocab(p.crystal);
-  // the crystal the record is written to (useSubmit: the switcher's): «Уже есть» looks there; none chosen — everywhere
+  // the crystal the record is written to (useSubmit): «Уже есть» looks there; none chosen — everywhere
   const { writeId } = useCrystal();
   const markLabel = pickText(kindNames.data?.find((v) => v.code === markKind)?.label, lang) || markKind;
   const markName = markLabel.charAt(0).toLocaleLowerCase(lang) + markLabel.slice(1);
@@ -345,7 +345,7 @@ export function RecordEditor(p: RecordEditorProps) {
   const editor = useRef<BodyEditorApi>(null);
   const submit = useSubmit();
   // a new record: only the kinds the crystal accepts (team crystals)
-  // a decision for a question is written into the question's crystal: its kinds, not the switcher's
+  // one begun at another record is written into the crystal of that one: its kinds, not the chosen crystal's
   const chosenKinds = useAllowedKinds();
   const writeKinds = useKindsOf(p.writeTo);
   const allowed = p.writeTo ? writeKinds : chosenKinds;
@@ -944,6 +944,7 @@ export function RecordEditor(p: RecordEditorProps) {
 
   // the text of a stored record is kept by leaving it: there is nothing to cancel, and nothing to ask
   const asks = !p.session || !!sharedText;
+  const over = sharedText?.state === "closed";
   return (
     <div className="editor" ref={root}>
       {issues?.other.length ? (
@@ -1141,21 +1142,23 @@ export function RecordEditor(p: RecordEditorProps) {
       {/* always in view, with the question of another above «Записать» */}
       <div className="editor__foot editor__foot--stick">
         {p.together && !source && tpl?.body !== "none" && <QuestionBar together={p.together} />}
-        {/* a shared text that is over here cannot be written: the bar above offers «Своя версия» */}
-        <Button
-          className="pillbtn"
-          onPress={press}
-          isDisabled={busy || sharedText?.state === "closed" || idle()}
-        >
-          {t("edit.save")}
-        </Button>
+        {/* a shared text that is over here cannot be written: the bar above saves it as an own version */}
+        {!over && (
+          <Button className="pillbtn" onPress={press} isDisabled={busy || idle()}>
+            {t("edit.save")}
+          </Button>
+        )}
         {asks && (
           <Button variant="ghost" onPress={cancel}>
             {sharedText ? t("live.leave") : t("edit.cancel")}
           </Button>
         )}
         <span className="editor__keys">
-          <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+          {!over && (
+            <>
+              <kbd>{MOD}Enter</kbd> {t("edit.k_save")}{" "}
+            </>
+          )}
           <kbd>
             {MOD}
             {"\\"}

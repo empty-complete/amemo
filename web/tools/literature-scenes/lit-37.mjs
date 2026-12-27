@@ -1,4 +1,4 @@
-// lit-37. «Отправить в Zotero»: «Создать 28», «Уже есть: 12», the choice «Файлы» with «С файлами» chosen and the line
+// lit-37. «Отправить в Zotero»: «Отправить 28», «Уже есть: 12», the choice «Файлы» with «С файлами» chosen and the line
 // before the press that says where the files go. The answers are the page's own (route): nothing is sent.
 import { view, zoteroSection } from "./lit-34a.mjs";
 
@@ -30,7 +30,7 @@ export default ({ t, openPlace, shot }) => ({
     const dialog = page.locator(".zsend");
     await dialog.getByText(fill(t("zotero.send.there"), 12), { exact: true }).waitFor();
     await shot(page, "lit37-send", {
-      create: await dialog.getByRole("button", { name: fill(t("zotero.send.do.create"), 28) }).count(),
+      send: await dialog.getByRole("button", { name: fill(t("zotero.send.do.send"), 28) }).count(),
     });
   },
 });

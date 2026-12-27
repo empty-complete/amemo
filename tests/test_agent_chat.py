@@ -259,7 +259,9 @@ def test_on_save_choice_is_persisted_even_if_legacy_timer_removal_fails(client, 
         assert report.remove
         raise schedule.ScheduleError("test scheduler unavailable")
     monkeypatch.setattr(schedule, "apply", missing_scheduler)
-    start(client)
+    assert start(client)["enabled"]                                   # the first agent turns the work on
+    with client.app.state.pool.connection() as conn:
+        runs.set_flags(conn, enabled=False)
     state = client.put(AGENTS, json={"slot": "linker", "profile": PROFILE, "process_new": True})
     assert state.status_code == 200 and state.json()["enabled"]
     with client.app.state.pool.connection() as conn:
@@ -360,6 +362,11 @@ def test_keeper_status_reflects_real_background_runs_and_missing_client(client, 
         runs.finish(pg, run, state="failed", reason="timeout")
         runs.set_result(pg, "failed", ["timeout"])
     assert state() == {"state": "background_error", "reason": "timeout"}
+    for reason in runs.AGREED:                             # the person said so; then a pass waits for the week
+        run = runs.start(pg, role="linker", client="codex", requested=PROFILE.split(":")[1], interval_end=None)
+        runs.finish(pg, run, state="skipped", reason=reason)
+        runs.set_result(pg, "skipped", ["week_full"])
+        assert state() == {"state": "idle", "reason": None}
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX fake executables")

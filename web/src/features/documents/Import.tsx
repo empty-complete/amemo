@@ -1,8 +1,8 @@
 // «Импорт» (literature 8.2, lit-27): a .bib, .ris or .json file becomes cards. The person picks the file (or drops it
-// on «Документы»); the service finds the format and the encoding and shows a preview: «Записей: 42», «Новых: 37»,
-// «Уже есть: 5», the first three entries as read, the lines it could not read. Nothing is written before
-// «Импортировать». The small menu «Кодировка» shows the one found and lets the person change it. «Отменить» takes the
-// whole import back. The window is its own lazy chunk.
+// on «Документы»); the service finds the format and the encoding and shows a preview: «Новых 37», «Уже есть 5» (a zero
+// is not said), the first three entries as read, the lines it could not read. Nothing is written before «Добавить 37»;
+// a file of known works only fills the empty fields of their cards: «Дополнить 5». «Отменить» takes the whole import
+// back. The window is its own lazy chunk.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -11,10 +11,9 @@ import { apiFetch } from "../../api/auth";
 import { errorText, problemFromResponse } from "../../api/errors";
 import type { components } from "../../api/schema";
 import { FileButton } from "../../ui/FileButton";
-import { Icon } from "../../ui/icons";
 import { RegionState } from "../../ui/RegionState";
 import { Select } from "../../ui/Select";
-import { Window } from "../../ui/Window";
+import { Window, WindowFoot } from "../../ui/Window";
 import { IMPORT_TYPES } from "./importTypes";
 import "./i18n/load";
 
@@ -94,6 +93,10 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
   }, [file, encoding]);
   const preview = inspect.data;
   const done = run.data;
+  // the menu «Кодировка» stands only where the letters can be wrong: a line was not read, or the service judged by the
+  // bytes which of the two Windows sets it is. UTF-8 and UTF-16 are found for certain. Once changed, it stays
+  const doubt =
+    !!preview && (encoding != null || preview.unread_count > 0 || /^Windows/.test(preview.encoding));
   const error = inspect.error ?? run.error ?? link.error ?? undo.error;
   return (
     <Window
@@ -116,9 +119,9 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
       {preview && !done && (
         <>
           <p className="docs-import__counts">
-            <span>{t("docs.import.entries", { count: preview.entries })}</span>
-            <span>{t("docs.import.new", { count: preview.new })}</span>
-            <span>{t("docs.import.known", { count: preview.known })}</span>
+            {preview.new > 0 && <span>{t("docs.import.new", { count: preview.new })}</span>}
+            {preview.known > 0 && <span>{t("docs.import.known", { count: preview.known })}</span>}
+            {preview.entries === 0 && <span>{t("docs.import.none")}</span>}
           </p>
           {preview.first.length > 0 && (
             <ol className="docs-import__first">
@@ -132,64 +135,40 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
               ))}
             </ol>
           )}
-          <div className="docs-import__encoding">
-            <span>{t("docs.import.encoding")}</span>
-            <Select
-              label={t("docs.import.encoding")}
-              look="pill"
-              disabled={run.isPending}
-              value={encoding ?? preview.encoding}
-              onChange={(v) => setEncoding(v)}
-            >
-              {ENCODINGS.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </div>
           {preview.files > 0 && (
             <p>{t("docs.import.files", { found: preview.files_found, count: preview.files })}</p>
           )}
           <Lines unread={preview.unread} count={preview.unread_count} />
-          <div className="docs-export__acts">
-            <Button size="sm" isDisabled={run.isPending || !preview.entries} onPress={() => run.mutate()}>
-              <Icon name="upload" />
-              {t("docs.import.do.run")}
-            </Button>
-          </div>
+          {doubt && (
+            <div className="docs-import__encoding">
+              <span>{t("docs.import.encoding")}</span>
+              <Select
+                label={t("docs.import.encoding")}
+                look="pill"
+                disabled={run.isPending}
+                value={encoding ?? preview.encoding}
+                onChange={(v) => setEncoding(v)}
+              >
+                {ENCODINGS.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
         </>
       )}
       {done && (
         <>
-          <p role="status">{t("docs.import.done", { added: done.added, proposals: done.proposals })}</p>
+          <p role="status" className="docs-import__counts">
+            {done.added > 0 && <span>{t("docs.import.added", { count: done.added })}</span>}
+            {done.known > 0 && <span>{t("docs.import.known", { count: done.known })}</span>}
+            {done.proposals > 0 && <span>{t("docs.import.proposals", { count: done.proposals })}</span>}
+          </p>
           <Lines unread={done.unread} count={done.unread_count} />
           {link.data && (
             <p role="status">{t("docs.import.files", { found: link.data.linked, count: link.data.count })}</p>
-          )}
-          {!undo.data && (done.added > 0 || done.proposals > 0) && (
-            <div className="docs-export__acts">
-              {done.files > 0 && !link.data && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  isDisabled={link.isPending}
-                  onPress={() => link.mutate(done.id)}
-                >
-                  <Icon name="link" />
-                  {t("docs.import.do.link")}
-                </Button>
-              )}
-              <Button
-                size="sm"
-                variant="outline"
-                isDisabled={undo.isPending}
-                onPress={() => undo.mutate(done.id)}
-              >
-                <Icon name="history" />
-                {t("docs.import.do.undo")}
-              </Button>
-            </div>
           )}
           {undo.data && (
             <p role="status">
@@ -202,6 +181,27 @@ export default function Import({ initial, onClose }: { initial?: File | null; on
       )}
       {(inspect.isPending || run.isPending || link.isPending) && <RegionState state="loading" />}
       {error && <p role="alert">{errorText(error, t("chat.offline"))}</p>}
+      {preview && !done && preview.entries > 0 && (
+        <WindowFoot>
+          <Button size="sm" isDisabled={run.isPending} onPress={() => run.mutate()}>
+            {preview.new > 0
+              ? t("docs.import.do.add", { count: preview.new })
+              : t("docs.import.do.fill", { count: preview.known })}
+          </Button>
+        </WindowFoot>
+      )}
+      {done && !undo.data && (done.added > 0 || done.known > 0) && (
+        <WindowFoot>
+          <Button size="sm" variant="ghost" isDisabled={undo.isPending} onPress={() => undo.mutate(done.id)}>
+            {t("docs.import.do.undo")}
+          </Button>
+          {done.files > 0 && !link.data && (
+            <Button size="sm" isDisabled={link.isPending} onPress={() => link.mutate(done.id)}>
+              {t("docs.import.do.link")}
+            </Button>
+          )}
+        </WindowFoot>
+      )}
     </Window>
   );
 }

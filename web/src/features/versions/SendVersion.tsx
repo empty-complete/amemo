@@ -1,5 +1,6 @@
-// «Отправить мою версию» (spec «Версии одной записи», «Что уходит на сервер»): what changes for others, what else
-// leaves or is named, and exactly the previewed text goes: the click carries the digest of what was shown.
+// «Отправить мою версию» (spec «Версии одной записи», «Что уходит на сервер»): who will see it, what changes for them,
+// what else leaves or is named, and exactly the previewed text goes: the click carries the digest of what was shown.
+// When it cannot leave, the window is only the reason and one button that helps, or closes.
 import { Button } from "@heroui/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
@@ -64,6 +65,33 @@ export function SendVersion({
       void seen.refetch();
     }
   };
+  // the one button beside a reason: the merge, another try, or nothing to do here
+  const merge = p?.blocked === "places_open" && onMerge;
+  const way = merge ? "versions.act.merge" : p?.blocked === "offline" ? "region.retry" : "window.close";
+  const go = () => {
+    if (p?.blocked === "offline") void seen.refetch();
+    else {
+      onClose();
+      if (merge) merge();
+    }
+  };
+  if (p?.blocked)
+    return (
+      <Window
+        title={t("versions.send.title")}
+        describedBy={`${ids}-text`}
+        onOpenChange={(open) => !open && onClose()}
+      >
+        <p id={`${ids}-text`} role="status">
+          {t(`versions.send.blocked.${p.blocked}`)}
+        </p>
+        <WindowFoot>
+          <Button size="sm" isPending={seen.isFetching} onPress={go}>
+            {t(way)}
+          </Button>
+        </WindowFoot>
+      </Window>
+    );
   return (
     <Window
       title={t("versions.send.title")}
@@ -77,7 +105,17 @@ export function SendVersion({
       ) : seen.isError || !p ? (
         <RegionState state="error" message={versionError(seen.error, t)} retry={() => seen.refetch()} />
       ) : (
-        <div id={`${ids}-text`} className="vsend">
+        <div className="vsend">
+          <p id={`${ids}-text`} className="modal__lead">
+            <Icon name="warn" />
+            <span>{t("versions.send.seen_by", { crystal: p.crystal.name })}</span>
+          </p>
+          {p.parent_proven === false && (
+            <p className="crymerge__warn">
+              <Icon name="warn" />
+              <span>{t("versions.send.unproven")}</span>
+            </p>
+          )}
           <h3 className="vsend__h">{t("versions.send.changes")}</h3>
           {p.changes.length ? (
             <DiffFields changes={fromServiceChanges(p.changes)} />
@@ -115,39 +153,8 @@ export function SendVersion({
               </span>
             </p>
           )}
-          {p.blocked ? (
-            <p className="crymerge__warn" role="status">
-              <Icon name="lock" />
-              <span>{t(`versions.send.blocked.${p.blocked}`)}</span>
-              {(p.blocked as string) === "places_open" && onMerge && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onPress={() => {
-                    onClose();
-                    onMerge();
-                  }}
-                >
-                  {t("versions.act.merge")}
-                </Button>
-              )}
-            </p>
-          ) : (
-            <>
-              {/* with files the list «Уйдут файлы:» above already says what leaves */}
-              {!p.files.length && <p className="vsend__note">{t("versions.send.only_text")}</p>}
-              {p.parent_proven === false && (
-                <p className="crymerge__warn">
-                  <Icon name="warn" />
-                  <span>{t("versions.send.unproven")}</span>
-                </p>
-              )}
-              <p className="crymerge__warn">
-                <Icon name="warn" />
-                <span>{t("versions.send.seen_by", { crystal: p.crystal.name })}</span>
-              </p>
-            </>
-          )}
+          {/* with files the list «Уйдут файлы:» above already says what leaves */}
+          {!p.files.length && <p className="vsend__note">{t("versions.send.only_text")}</p>}
         </div>
       )}
       {failure && (
@@ -159,10 +166,12 @@ export function SendVersion({
         <Button size="sm" variant="ghost" onPress={onClose} isDisabled={busy}>
           {t("versions.cancel")}
         </Button>
-        <Button size="sm" isPending={busy} isDisabled={!p || !!p.blocked} onPress={() => void send()}>
-          <Icon name="upload" />
-          {t("versions.send.do")}
-        </Button>
+        {p && (
+          <Button size="sm" isPending={busy} onPress={() => void send()}>
+            <Icon name="upload" />
+            {t("versions.send.do")}
+          </Button>
+        )}
       </WindowFoot>
     </Window>
   );

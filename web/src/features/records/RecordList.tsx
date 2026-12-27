@@ -24,7 +24,7 @@ import { MoveCrystalDialog } from "../crystals/MoveCrystalDialog";
 import { recordPath } from "../record/ref";
 import { useReferenceWindow } from "../references/open";
 import { RowSyncMark } from "../team/marks";
-import { linkState } from "../team/state";
+import { linkState, writeGate } from "../team/state";
 import { MoveDialog } from "../write/MoveDialog";
 import { useMoveRecords } from "../write/move";
 import { hasFilter, RecordFilters } from "./RecordFilters";
@@ -211,11 +211,16 @@ export function RecordList({
   const chosen = all ? total : sel.size;
   // «Перенести в кристалл» only when no chosen record lives in a cloud crystal (it leaves one only as a personal
   // copy) and a crystal without a server is there to take them; «all under the filter» counts the records not loaded
+  const chosenIn = (ids: Set<string>) =>
+    items.some((r) => (all || sel.has(r.ref)) && !!r.crystal && ids.has(r.crystal.id));
   const cloud = new Set(crystals.filter((c) => c.remote).map((c) => c.id));
   const inCloud =
-    items.some((r) => (all || sel.has(r.ref)) && !!r.crystal && cloud.has(r.crystal.id)) ||
+    chosenIn(cloud) ||
     (all && (crystal ? cloud.has(crystal) : crystals.some((c) => c.remote && c.atoms > 0)));
   const canCrystal = person && crystals.filter((c) => !c.remote).length > 1 && !inCloud;
+  // «В папку» changes the record: not for one who only reads, nor in a crystal that is only read
+  const onlyRead = new Set(crystals.filter((c) => writeGate(c.remote).read).map((c) => c.id));
+  const canFile = person && !chosenIn(onlyRead);
   const refs = () => (all ? allRecordRefs(folder, filter) : Promise.resolve([...sel]));
   const head = (
     <div className="page-head">
@@ -245,7 +250,7 @@ export function RecordList({
           count={chosen}
           onClear={clear}
           deeds={[
-            { id: "folder", label: t("select.move"), run: () => setMoving(true) },
+            ...(canFile ? [{ id: "folder", label: t("select.move"), run: () => setMoving(true) }] : []),
             ...(canCrystal
               ? [{ id: "crystal", label: t("select.crystal"), run: () => setToCrystal(true) }]
               : []),
@@ -312,9 +317,7 @@ export function RecordList({
       />
       {toCrystal && (
         <MoveCrystalDialog
-          records={items
-            .filter((r) => all || sel.has(r.ref))
-            .map((r) => ({ ref: r.ref, label: r.label, crystal: r.crystal }))}
+          records={items.filter((r) => all || sel.has(r.ref))}
           count={chosen}
           refs={all ? () => allRecordRefs(folder, filter) : [...sel]}
           onClose={() => setToCrystal(false)}

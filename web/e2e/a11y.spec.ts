@@ -70,7 +70,7 @@ const opened: [string, string, (p: import("@playwright/test").Page) => Promise<v
     "./base",
     async (p) => {
       await p.getByText("Служебные сведения", { exact: true }).click();
-      await p.getByRole("table", { name: "Очередь по причинам" }).waitFor();
+      await p.getByRole("table", { name: "Бэкапы" }).waitFor();
     },
   ],
   ["виды записей", "./kinds", async () => {}],

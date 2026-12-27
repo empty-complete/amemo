@@ -514,8 +514,8 @@ function NewFolder({
 }
 
 /** A crystal at the top of the tree when there are several: its folders and its records without a folder inside.
- * Its name opens its records and makes it the chosen crystal (the switcher on the screens is the same state); a team
- * crystal carries the state of its exchange when the service gives one. */
+ * Its name opens its records and makes it the crystal looked at (the switcher on the screens is the same state), never
+ * the place of new thoughts; a team crystal carries the state of its exchange when the service gives one. */
 function CrystalBranch({
   c,
   current,
@@ -668,7 +668,8 @@ export function Library() {
       return;
     }
     if (k === "note")
-      navigate({ to: "/new", search: { folder: f?.path ?? "-", ...(crystal ? { crystal } : {}) } as never });
+      // the root names no crystal: the one looked at stays behind (routes/new.tsx)
+      navigate({ to: "/new", search: { folder: f?.path ?? "-", crystal: crystal ?? undefined } as never });
     if (k === "child") {
       if (f) setFolderOpen(f.path, true);
       setEdit({ path: f?.path ?? null, mode: "child" });

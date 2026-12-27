@@ -36,3 +36,28 @@ test("one of several: a row says its name and its second line; one that cannot b
   // a folder in a folder stands further right
   expect(screen.getByText("Весна").closest("label")?.style.paddingInlineStart).toContain("1rem");
 });
+
+test("a press that acts at once: the chosen row can be pressed too, the arrows change nothing", async () => {
+  const user = userEvent.setup();
+  const act = vi.fn();
+  render(
+    <Radios
+      atOnce
+      label="Заголовок"
+      value="now"
+      onChange={act}
+      options={[
+        { value: "now", label: "Мачта" },
+        { value: "mine", label: "Мачта М-2" },
+      ]}
+    />,
+  );
+  await user.click(screen.getByText("Мачта"));
+  expect(act.mock.calls).toEqual([["now"]]);
+  await user.keyboard("{ArrowDown}");
+  expect(screen.getByRole("radio", { name: "Мачта М-2" })).toHaveFocus();
+  expect(act).toHaveBeenCalledTimes(1);
+  await user.keyboard(" ");
+  expect(act.mock.calls).toEqual([["now"], ["mine"]]);
+  expect(screen.getByRole("radio", { name: "Мачта" })).toBeChecked();
+});

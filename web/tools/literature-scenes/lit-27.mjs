@@ -1,5 +1,6 @@
-// lit-27. «Импорт» under «Ещё» of «Документы» (literature 8.2): a chosen .bib shows the counts, the first entries
-// as read, the menu «Кодировка» and a line that could not be read; nothing is written before «Импортировать».
+// lit-27. «Импорт» under «Ещё» of «Документы» (literature 8.2): a chosen .bib shows how many are new, the first entries
+// as read, a line that could not be read and, because of it, the menu «Кодировка»; nothing is written before
+// «Добавить 3».
 const BIB =
   '@article{muller2019,\n  author = {M{\\"u}ller, Hans and Smith, John},\n' +
   "  title = {Thermal bridges in glass facades},\n  journal = {Building and Environment},\n  year = {2019}\n}\n\n" +
@@ -22,7 +23,7 @@ export default ({ t, open, shot }) => ({
       mimeType: "application/x-bibtex",
       buffer: Buffer.from(BIB),
     });
-    await dialog.getByText(t("docs.import.entries", { count: 3 })).waitFor();
+    await dialog.getByRole("button", { name: t("docs.import.do.add", { count: 3 }) }).waitFor();
     await shot(page, "lit27-import", {
       entries: 3,
       unread: await dialog.getByText(t("docs.import.unread", { count: 1 })).isVisible(),

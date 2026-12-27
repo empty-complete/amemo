@@ -86,7 +86,7 @@ def entry(bib: dict, bib_en: dict | None = None, paths: list[str] | None = None)
 
 
 def write(cards: list[dict], *, paths: dict[str, list[str]] | None = None) -> str:
-    """Файл .ris: cards — [{id, bib, bib_en?}], paths — {id: [путь]} только с «С путями»."""
+    """Файл .ris: cards — [{id, bib, bib_en?}], paths — {id: [путь]}, когда их просили."""
     out = []
     for card in cards:
         for tag, value in entry(card.get("bib") or {}, card.get("bib_en"), (paths or {}).get(card.get("id"))):

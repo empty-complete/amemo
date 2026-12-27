@@ -189,7 +189,7 @@ def _send_body(body) -> dict:
 
 
 async def send_preview(request: Request) -> JSONResponse:
-    """«Отправить» (lit-37): «Создать 28» and «Уже есть: 12» before anything is written."""
+    """«Отправить» (lit-37): «Отправить 28» and «Уже есть: 12» before anything is written."""
     session.person_only(request, PERSON)
     from ..zotero import send
     body, store = await _body(request), request.app.state.store
@@ -198,7 +198,7 @@ async def send_preview(request: Request) -> JSONResponse:
 
 
 async def send_now(request: Request) -> JSONResponse:
-    """«Создать 28»: only by this press; Zotero shows its own window of permission; the key lives in memory only."""
+    """«Отправить 28»: only by this press; Zotero shows its own window of permission; the key lives in memory only."""
     session.person_only(request, PERSON)
     from ..zotero import send
     body, store = await _body(request), request.app.state.store
