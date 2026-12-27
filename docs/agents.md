@@ -244,14 +244,15 @@ What the direct installation writes:
 - **How a text is written.** One thought is one paragraph, things of one sort are a list, numbers that changed are a
   table. A paragraph over 400 characters with six sentences or six values goes back to the agent. amemo tidies the
   layout of an agent's text by itself, the words stay; yours only when you press "Tidy the layout" in "⋯" of the
-  record. For example:
+  record. The agent links each thing it names at the first mention. If there is no record for it, the agent
+  creates one in the same batch.
 
   ```markdown
   The north span is raised by 200 mm, the rest of the bridge stays.
 
   | What | Was | Now |
   |---|---|---|
-  | Top of the span | 3.526 m | 3.726 m |
+  | Top of [[@span\|S-3]] | 3.526 m | 3.726 m |
   | Slope | 5 % | 6 % |
 
   The boat hire asked for more room under the deck.

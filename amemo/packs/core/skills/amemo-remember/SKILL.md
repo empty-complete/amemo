@@ -50,13 +50,23 @@ A person reads it on a page: one thought — one paragraph, with an empty line b
 numbers that changed — a table; a heading `##` only in a long text. A paragraph over 400 characters with six sentences or
 six values comes back to you.
 
+**Link what the text names.** Every particular thing in the text – a part, a product, a project, a place, a person, an
+organization, a document – is linked where it is named first, and stands in `about`.
+1. Search for it with `amemo_search` by name or code, with the project or the whole it belongs to in `about`: gate G-4
+   of another lock is another thing.
+2. It is there: `[[atm:<id>|G-4]]`.
+3. It is not there: create it in the same batch as "A thing" below says, with its code, a label that tells it apart
+   ("Gate G-4, Reed Lock") and a link `part_of` when it is a part, then `[[@gate|G-4]]`.
+4. Several fit and nothing says which one is meant: ask the user; nobody to ask – leave plain words.
+A word that names no particular thing (a gate, the wind) is not linked.
+
 Good:
 ~~~markdown
 The north span is raised by 200 mm, the rest of the bridge stays.
 
 | What | Was | Now |
 |---|---|---|
-| Top of the span | 3.526 m | 3.726 m |
+| Top of [[atm:…\|S-3]] | 3.526 m | 3.726 m |
 | Slope | 5 % | 6 % |
 
 The boat hire asked for more room under the deck.
@@ -100,7 +110,7 @@ renew the offer". Three claims are three records, a long row of numbers is a tab
 ## A thought: decision, lesson, note, question, method
 
 The label is a claim one can argue with; a method or question is "How to …?". The text: the thought, why, when it does
-not hold. Keep the user's words; add no links, tags or next steps the user did not state.
+not hold. Keep the user's words; add no relations, tags or next steps the user did not state; the things they name are linked as above.
 
 Good:
 ```json

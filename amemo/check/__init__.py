@@ -585,7 +585,7 @@ def _write(conn, batch: Batch, plans: list[_Plan], checks: dict[str, list[Source
                           proposal=p.item.propose is not None,
                           parents=[uuid.UUID(p.branch["base_revision_id"])] if p.branch and p.same is None else None,
                           together=p.item.together if p.same is None else None,
-                          restore_revision=p.item.restore_revision) for p in plans]
+                          restore_revision=p.item.restore_revision, text_refs=p.item.text_refs) for p in plans]
     result = records.commit(conn, items, batch.links, agent=agent, activity=activity, reason=reason,
                             check_report=body, crystal=crystal)
     cs = result.changeset_id

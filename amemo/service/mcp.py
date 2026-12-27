@@ -363,11 +363,10 @@ def _scoped(conn, scope, ctx, work, caller, *, cloud_grant):
     arguments = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
     with visibility.using(scope.crystals):
         try:
-            # For a local new record the destination may be a session binding. Submit validates its resolved target.
-            check_name = "" if name == "amemo_submit" and cloud_grant is None else name
             # The hook carries the person's own words, not references to open: a prompt that mentions a record the
             # agent cannot see must neither fail the hook nor tell that such a record exists.
-            cloud_scope.check_inputs(conn, scope, check_name, {} if name == "amemo_hook" else arguments or {})
+            if name != "amemo_submit":     # submit checked its fields and text separately in _authorized_tool
+                cloud_scope.check_inputs(conn, scope, name, {} if name == "amemo_hook" else arguments or {})
             if cloud_grant is not None and name in GRAPH_TOOLS:
                 cloud_scope.require_every_crystal(conn, cloud_grant)
             try:
@@ -428,6 +427,11 @@ def _authorized_tool(conn, runtime, ctx, caller, work, *, write):
             if write:
                 conn.execute("SELECT epoch FROM catalyst_policy_epoch WHERE owner=%s FOR SHARE", (owner,))
                 scope.recheck(conn)
+            if name == "amemo_submit":
+                args = params.get("arguments") if isinstance(params, dict) else getattr(params, "arguments", None)
+                guarded, links = cloud_scope.submit_links(args or {})
+                cloud_scope.check_inputs(conn, visible, name, guarded)
+                cloud_scope.check_submit_links(conn, guarded, links)
             try:
                 return _scoped(conn, visible, ctx, work, limited, cloud_grant=caller.scope)
             except problems.Problem as e:
@@ -834,14 +838,15 @@ def build(runtime: Runtime) -> MCPServer:
             where=ref, lang=lang)
 
     @server.tool(annotations=WRITE, description=(
-        "Записать пакет: proposals, links, reason; проходит автопроверку, <private> вырезается. До первой записи "
-        "прочитайте skill://amemo-remember/SKILL.md. label — предмет, до 80 знаков; summary_plain — одна фраза; body — "
-        "весь текст; факты о предмете — отдельные записи с about. / Submit a batch; read the skill first: all text "
-        "goes to body, facts of a thing are records of their own."))
+        "Записать пакет с проверкой. Сначала прочитайте skill://amemo-remember/SKILL.md. Текст в body, факты "
+        "отдельно с about. При первом упоминании дайте ссылку на запись, а если её нет, создайте в этом же пакете. / "
+        "Submit a batch. Read the skill first. Text in body, facts in separate records with about. "
+        "Link each thing on first mention and create missing records in the same batch."))
     async def amemo_submit(
             proposals: Annotated[list[dict[str, Any]], Field(description=(
                 "[{target: \"atom\", payload, record_id?, base_revision?, distinct_from?}]; payload: {kind, label, "
-                "summary_plain, body, content, about, codes, sources | basis}; base_revision — номер ревизии из "
+                "summary_plain, body, content, about, codes, sources | basis}; <private> вырезается, label — предмет "
+                "до 80 знаков, summary_plain — одна фраза. base_revision — номер версии из "
                 "amemo_get, от которой начата правка; distinct_from — [{ref, reason}] only when a record with the same "
                 "name is a different thing"))],
             ctx: Context,

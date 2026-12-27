@@ -4089,7 +4089,7 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
     signatures, proposals = _take_signatures(proposals)
     tidy = tidy and not signatures
     crystal = _crystal(conn, crystal)
-    from . import visibility
+    from . import cloud_scope, visibility
     if visibility.current() is not None:
         allowed = visibility.current()
         if crystal is not None and crystal not in allowed:
@@ -4106,7 +4106,6 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
             else:
                 records.resolve(conn, f"atm:{rid}")
         # облачный вызов: правка видимой записи не теряет ссылок на скрытые записи, которых чат не видел (NEW-8)
-        from . import cloud_scope
         proposals = cloud_scope.keep_hidden(conn, proposals)
     if crystal is not None:
         crystals.require_active(conn, crystal)
@@ -4123,10 +4122,22 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
         from . import sync
         remote, forward = route
         if forward:
+            from . import textform
+            addresses = {}
             # путь источника — файл этого устройства: сервер прочёл бы под этим путём свой файл. Правка записи,
             # которая уже на сервере, ссылается на файлы командного кристалла (obj:); новый файл — с новой записью
             for i, proposal in enumerate(proposals):
                 payload = proposal.get("payload") if isinstance(proposal, dict) else None
+                # человек сошлётся и на свою личную запись: его текст из-за ссылки не возвращается, как и здесь
+                if isinstance(payload, dict) and not agent.startswith("person:") and \
+                        (refs := list(textform.links(payload))):
+                    added = cloud_scope.added_links(conn, proposal, refs)
+                    if targets := [link for link in added if not link.ref.startswith("@")]:
+                        addresses[i] = targets
+                    if any(link.ref.startswith("@") for link in added) and \
+                            not sync.server_has(conn, remote.crystal, "batch_text_links"):
+                        raise BadRequest("This server needs the record first. Create it in this crystal, "
+                                         "then link it by its atm: id.")
                 for j, source in enumerate((payload or {}).get("sources") or []):
                     if isinstance(source, dict) and source.get("path") and not source.get("object"):
                         raise BadRequest(f"proposals[{i}].payload.sources[{j}]: an edit of a record already on the team "
@@ -4134,7 +4145,6 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                                          "a new file goes with a new record", code="source_new_file")
                 # a card leaves in its wire form (cards.wire): a field typed now that the form would cut is refused,
                 # never dropped in silence (cards-page-2)
-                from . import cards
                 if isinstance(payload, dict) and proposal.get("record_id") and \
                         cards.is_card(payload.get("kind"), payload):
                     try:
@@ -4146,6 +4156,9 @@ def submit(conn: psycopg.Connection, store: ObjectStore, docs: Path | None, *, a
                     if lost:
                         raise Rejected(f"proposals[{i}].payload.bib: these fields never leave this computer for a "
                                        f"cloud crystal: {', '.join(lost)}", code="card_home_field")
+            if addresses:
+                # До подстановки серверных id: у записи должна быть версия в этом кристалле.
+                cloud_scope.check_text_links(conn, proposals, addresses, crystal=remote.crystal, agent=agent)
             if tidy and not agent.startswith("person:"):
                 proposals = _tidy_texts(conn, proposals)
             # правка записи, которая уже на сервере: только со связью, ответ — сервера; копия догоняет сразу

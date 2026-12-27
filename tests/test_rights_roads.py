@@ -1,19 +1,20 @@
 """The roads by which a program reaches the records (amemo/rights.py): the same crystal closed, only read and open to
 writing, through each entrance. What the database answers and how the guard stands is in tests/test_rights.py."""
 import json
+from types import SimpleNamespace
 
 import anyio
 import psycopg
 import pytest
 
 import contract
-from amemo import api, binding, bundle, crystals, db, folders, rights
+from amemo import api, binding, bundle, crystals, db, folders, rights, sync
 from amemo.agents import hooks
 from amemo.service import access, http_find_all, http_v1
 from test_mcp import call, connect
 from test_rights import OWNER, choose, note, own_crystal, right, server_crystal
 from test_service_write import ORIGIN, V1, fact
-from versions_support import cloud_crystal, write
+from versions_support import cloud_crystal, twin, write
 
 pytest_plugins = ["test_service_write", "test_cli"]          # the fixtures kb, env, run and start
 
@@ -85,6 +86,31 @@ def test_a_program_reads_a_cloud_crystal_and_is_told_why_it_may_not_write(env, k
             choose(kb, "codex", "service", crystal=lab)
             err, done = await call(client, "amemo_move", ref=seen, folder="Архив")
             assert not err and done["folder"] == "Архив"
+    anyio.run(main)
+
+
+def test_text_links_use_the_programs_read_right_even_during_a_write(env, kb):
+    lab, shut, seen, hidden = frames(kb)
+    choose(kb, "catalyst", "deny", crystal=lab)
+
+    async def main():
+        async with connect(env, agent=CODEX) as client:
+            async def submit(ref):
+                payload = note("Осмотр рамы", basis="assumed", summary_plain={"ru": "Проверить раму."})
+                payload["body"] = {"ru": f"Проверить [[{ref}|раму]]."}
+                return await call(client, "amemo_submit", crystal=str(crystals.main_id(kb)),
+                                  proposals=[{"target": "atom", "payload": payload}])
+
+            for ref in (hidden, "atm:018f0000-0000-7000-8000-000000000001"):
+                err, body = await submit(ref)
+                assert err and body["code"] == "check_rejected"
+                assert body["issues"] == [{
+                    "code": "ref_unknown", "severity": "violation", "ref": "proposals[0]", "path": "body.ru",
+                    "message": "No such record: link 1 in this text. Use amemo_search or leave plain words."}]
+                assert ref[4:] not in json.dumps(body)
+                assert str(shut) not in json.dumps(body) and "закрыта" not in json.dumps(body, ensure_ascii=False)
+            err, body = await submit(seen)
+            assert not err, body
     anyio.run(main)
 
 
@@ -215,6 +241,27 @@ def asked(client, path, params=None, *, who=CODEX, status=200, method="get", rou
                               headers={"X-Amemo-Agent": who} if who else {})
     assert response.status_code == status, (path, response.text)
     return contract.check(response, route or path, method)
+
+
+def test_forwarding_never_exposes_a_hidden_record_by_its_cloud_version(start, kb, monkeypatch):
+    lab, shut = cloud_crystal(kb), own_crystal(kb, "shut")
+    hidden = write(kb, note("Рама"), crystal=shut)
+    twin(kb, hidden, lab)
+    edit = write(kb, note("Осмотр"), crystal=lab)
+    choose(kb, "codex", "deny", crystal=shut)
+    choose(kb, "codex", "service", crystal=lab)
+    monkeypatch.setattr(api, "_sync_route", lambda *a: (SimpleNamespace(crystal=lab), True))
+    monkeypatch.setattr(sync, "forward", lambda *a, **kw: pytest.fail("the link reached the server"))
+    client = start()
+
+    def refused(target):
+        body = note("Осмотр", basis="assumed", body={"ru": f"Проверить [[atm:{target}|раму]]."})
+        proposal = {"target": "atom", "record_id": str(edit), "base_revision": 1, "payload": body}
+        return asked(client, "/submit", method="post", status=422, proposals=[proposal])
+
+    missing = refused("018f0000-0000-7000-8000-000000000001")
+    assert missing["code"] == "check_rejected" and missing["issues"][0]["code"] == "ref_unknown"
+    assert refused(hidden) == missing
 
 
 def test_a_request_without_the_cookie_is_held_to_the_rights_of_its_program(start, kb):

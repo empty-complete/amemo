@@ -106,6 +106,14 @@ def test_keeper_writes_its_own_note_only_while_allowed(kb, store):
         memory.write(kb, store, None, "<private>pin 1234</private>")
 
 
+def test_a_keeper_note_uses_the_words_of_an_unavailable_link(kb, store):
+    memory_policy.set_consent(kb, OWNER, True, 0)
+    with scope.operation(kb, OWNER):
+        note = memory.write(kb, store, None, f"Inspect [[atm:{uuid.uuid4()}|the latch]].", owner=OWNER)
+    assert note["label"] == "Inspect the latch."
+    assert api.record(kb, note["ref"])["payload"]["body"]["en"] == note["label"]
+
+
 def test_note_tool_needs_the_keepers_own_run(kb, store, scoped):
     memory_policy.set_consent(kb, OWNER, True, 0)
     with pytest.raises(api.RunCredentialRequired):
