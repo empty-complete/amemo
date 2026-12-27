@@ -2798,6 +2798,7 @@ const scenes = {
       effort: "high",
       connected: true,
       available: true,
+      pictures: true,
       source,
       reason: null,
     });
@@ -2950,6 +2951,60 @@ const scenes = {
     hold?.();
     await panel.locator(".chat-error").waitFor();
     await shot(page, "14b-catalyst-error");
+    // Только данные сцены. Два файла уйдут по нажатию, третий не помещается.
+    await openPanel();
+    await panel.locator(".chat-chip").first().waitFor();
+    let upload = 0;
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/chat/files"),
+      (route) => {
+        const image = ++upload === 2;
+        return route.fulfill(
+          json({
+            id: T(500 + upload),
+            kind: image ? "image" : "text",
+            name: image ? "График.png" : "Замеры.txt",
+            type: image ? "image/png" : "text/plain",
+            size: 1024,
+            pages: image ? 0 : 1,
+          }),
+        );
+      },
+    );
+    await page.route("**/api/v1/chat/files/*", (route) => route.fulfill({ status: 204 }));
+    const graph = await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 160;
+      canvas.height = 96;
+      const ctx = canvas.getContext("2d");
+      const tokens = getComputedStyle(document.documentElement);
+      ctx.fillStyle = tokens.getPropertyValue("--surface-secondary");
+      ctx.fillRect(0, 0, 160, 96);
+      ctx.fillStyle = tokens.getPropertyValue("--focus");
+      [22, 38, 28, 54, 46, 70, 61].forEach((h, i) => ctx.fillRect(i * 20 + 12, 84 - h, 14, h));
+      return canvas.toDataURL().split(",")[1];
+    });
+    const png = Buffer.from(graph, "base64");
+    await panel.locator(".chat-compose input[type=file]").setInputFiles([
+      { name: "Замеры.txt", mimeType: "text/plain", buffer: Buffer.from("12, 15, 11") },
+      { name: "График.png", mimeType: "image/png", buffer: png },
+      { name: "Архив.png", mimeType: "image/png", buffer: Buffer.concat([png, Buffer.alloc(5 * 1024 * 1024)]) },
+    ]);
+    await field.fill("Как менялась влажность?");
+    await panel.locator(".chat-file img").waitFor();
+    const refused = panel.locator('.chat-file[data-error="too_large"]');
+    await refused.waitFor();
+    await shot(page, "14b-catalyst-files", { phone, chips: await panel.locator(".chat-file").count() });
+    await refused.locator("button").click();
+    const posted = page.waitForRequest(
+      (r) => r.method() === "POST" && r.url().endsWith("/api/v1/chat/conversations/linker"),
+    );
+    await panel.locator(".field-row__send:not([aria-disabled])").click();
+    await posted;
+    await panel.locator(".chat-turn--pending .chat-file img").waitFor();
+    await shot(page, "14b-catalyst-picture", { phone });
+    hold?.();
+    await panel.locator(".chat-error").waitFor();
     // сохранённые чаты и длинный ответ
     threads = [
       { id: T(1), title: "Что у меня записано о датчиках влажности?", created_at: at(2), updated_at: at(1) },
