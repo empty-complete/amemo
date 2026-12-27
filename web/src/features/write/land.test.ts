@@ -32,6 +32,18 @@ function known(who: object = me, updatedAt?: number) {
   qc.setQueryData(q.crystals().queryKey, { crystals: [] } as never);
   return qc;
 }
+/** The same, with a cloud crystal beside one's own. */
+function knownTeam() {
+  const qc = known();
+  const crystals = [{ id: TEAM, name: TEAM_NAME, main: false, remote: remote() }];
+  qc.setQueryData(q.crystals().queryKey, { crystals } as never);
+  return qc;
+}
+/** The text goes out, nobody answers, and its packet has left the queue. */
+async function unanswered(qc: QueryClient) {
+  expect(await landText(qc, KEY, {}, true)).toBe("silent");
+  await vi.waitFor(() => expect(wayOf(ID)).toBeNull());
+}
 const gone = () => vi.waitFor(() => expect(loadDraft(KEY)).toBeNull());
 
 afterEach(() => {
@@ -70,7 +82,7 @@ test.each(LOST)("no answer (%s): the very same goes again under its key, and is 
   seen.answers = no;
   lay();
   const qc = known();
-  await landText(qc, KEY, {}, true);
+  await unanswered(qc);
   seen.answers = "ok";
   tryAgain(qc, "", true);
   await gone();
@@ -116,15 +128,44 @@ test("typed while the record was one's own and published since: it waits there f
   connectTeam();
   const seen = typedService({ crystal: { id: TEAM, name: TEAM_NAME } });
   lay();
-  const qc = known();
-  const crystals = [{ id: TEAM, name: TEAM_NAME, main: false, remote: remote() }];
-  qc.setQueryData(q.crystals().queryKey, { crystals } as never);
+  const qc = knownTeam();
   expect(await landText(qc, KEY, {}, true)).toBe("kept");
   expect(seen.sent).toEqual([]);
   expect(loadDraft(KEY)).toMatchObject({ label: TYPED, session: { state: "held", crystal: TEAM } });
   // the press is for those who see it there
   expect(await endText(qc, KEY, "press", {}, true)).toBe("written");
   expect(seen.sent).toHaveLength(1);
+});
+
+test.each<[string, boolean]>([
+  ["", false],
+  [" М-2", false],
+  ["", true],
+  [" М-2", true],
+])("no answer, then published (typed since: «%s», a new start: %s): it waits too", async (more, anew) => {
+  connectTeam();
+  const page: { crystal?: object } = {};
+  const seen = typedService(page);
+  seen.answers = "away";
+  lay();
+  let qc = knownTeam();
+  await unanswered(qc);
+  const left = loadDraft(KEY) as Draft;
+  const label = `${TYPED}${more}`;
+  const session = { ...touch(left.session, of, "ended"), silent: left.session?.silent };
+  if (more) saveDraft(KEY, { ...left, label, session });
+  // another window publishes it: this one still has it as one's own, and a new start has not read it
+  page.crystal = { id: TEAM, name: TEAM_NAME };
+  seen.answers = "ok";
+  if (anew) {
+    qc = knownTeam();
+    expect(await endText(qc, KEY, "leave", {}, true)).toBe("kept");
+  } else tryAgain(qc, "", true);
+  const held = { label, session: { state: "held", crystal: TEAM } };
+  await vi.waitFor(() => expect(loadDraft(KEY)).toMatchObject(held));
+  expect(seen.packets).toHaveLength(1);
+  expect(await endText(qc, KEY, "press", {}, true)).toBe("written");
+  expect(seen.revisions.at(-1)?.label).toEqual({ ru: label });
 });
 
 test("after a sign-in a text goes only for the one who typed it", async () => {

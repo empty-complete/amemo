@@ -208,6 +208,11 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if (draftMark(key) !== null) note(key, was, then);
       else saveDraft(key, { ...text, session: { ...was, ...then } });
     };
+    /** It is typed in another window by now, or it is not certain that its person is still the one signed in. */
+    const taken = () => {
+      const other = loadDraft(key)?.session;
+      return (!!other && !sameText(other, was)) || foreign(qc, was) || unsure(qc);
+    };
     /** Typed while nobody else saw the record, and published since: nobody pressed for those who see it there. */
     const published = () => {
       const home = homeOf(qc, ref, was.crystal);
@@ -253,6 +258,12 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
 
     try {
       if (unsure(qc)) return unanswered();
+      // a packet goes again before the record is joined: where the record is now is asked first
+      if (was.sent && othersSee(qc, was.crystal) === null) {
+        const read = await within(readRecord(qc, ref), ASK_MS, null);
+        if (!there() || taken()) return end("gone");
+        if (!read) return unanswered();
+      }
       if (published()) return end("kept");
       // the very same as before, to the letter: whether it was written then is not known
       if (was.sent?.key === keyOf(was)) {
@@ -332,10 +343,6 @@ export function landText(qc: QueryClient, key: string, known: Known = {}, now = 
       if ("ask" in joined) return apart(joined.ask, null);
       const going: Proposal = { ...proposal, ...joined.go };
       const name = known.name ?? (othersSee(qc, was.crystal) || undefined);
-      const taken = () => {
-        const other = loadDraft(key)?.session;
-        return (!!other && !sameText(other, was)) || foreign(qc, was) || unsure(qc);
-      };
       const send = (): string =>
         submitBatch(
           qc,
