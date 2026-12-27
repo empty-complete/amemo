@@ -1,0 +1,89 @@
+name: advisories
+# Known faults of the packages amemo is built from (Python, npm, Rust, Go), read from the public advisory lists.
+# Once a week, by hand, and in a pull request that changes what is installed. Not a required check: a new advisory
+# must not stop other work, it asks for an update of the package.
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - pyproject.toml
+      - web/python/pyproject.toml
+      - web/package-lock.json
+      - gate/go.mod
+      - gate/go.sum
+      - desktop/src-tauri/Cargo.toml
+      - .github/workflows/advisories.yml
+
+concurrency:
+  group: advisories-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: What a person installs, with the search and the web part
+        # amemo-web and amemo-gate of this version are not on PyPI before the release: their requirements by name
+        run: |
+          python -m venv /tmp/amemo
+          /tmp/amemo/bin/pip install --quiet -e ".[embed]" ./web/python
+          /tmp/amemo/bin/pip freeze --exclude-editable | grep -v '^amemo' > /tmp/installed.txt
+          wc -l /tmp/installed.txt
+      - name: pip-audit
+        run: |
+          pip install --quiet pip-audit
+          pip-audit --requirement /tmp/installed.txt --no-deps --disable-pip --desc
+  npm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: npm audit, what goes to the person
+        working-directory: web
+        run: npm audit --package-lock-only --omit=dev
+      - name: npm audit, the tools of the build (only told)
+        working-directory: web
+        run: npm audit --package-lock-only || true
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1   # branch stable, 2026-12-10
+      - name: cargo audit
+        working-directory: desktop/src-tauri
+        run: |
+          cargo install cargo-audit --locked
+          cargo generate-lockfile
+          cargo audit
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: gate/go.mod
+          cache-dependency-path: gate/go.sum
+      - name: govulncheck
+        working-directory: gate
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
