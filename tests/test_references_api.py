@@ -1,5 +1,9 @@
 """Список литературы: служба и инструмент (литература 8.4, lit-23b; П8.29, П8.30, П11.7). Тесты идут только в CI."""
-from amemo import folders, merges, objects, reference_list
+import pytest
+
+from amemo import exchange, folders, merges, objects, reference_list
+from amemo.ids import uuid7
+from amemo.service import http_references
 from test_mcp import call, connect, sync
 from test_service_write import MD, PERSON, QUOTE, fact, written
 
@@ -26,6 +30,57 @@ def setup(kb, store, docs):
     ids = [f"atm:{r.records[0]['record_id']}" for r in (note, card, standard)]
     folders.move(kb, ids[0], "Статья", agent=PERSON)
     return ids
+
+
+class _Counted:
+    """A connection that counts its questions."""
+
+    def __init__(self, conn):
+        self.conn, self.n = conn, 0
+
+    def execute(self, *a, **kw):
+        self.n += 1
+        return self.conn.execute(*a, **kw)
+
+
+def test_a_long_choice_goes_whole_and_one_over_the_limit_is_refused_before_the_base():
+    refs = [f"atm:r{n}" for n in range(6000)]
+    assert exchange._source({"refs": refs}) == {"refs": refs}
+    with pytest.raises(reference_list.ListError) as e:
+        http_references.run(None, {"refs": ["atm:a"] * (reference_list.MAX_ASKED + 1)})
+    assert e.value.code == "too_large" and http_references._refuse(e.value).status == 413
+
+    class Base:                                 # 6 000 records, and it keeps to the LIMIT of a question
+        def execute(self, sql, _params=None):
+            return [(n,) for n in range(10 if "LIMIT" in sql else 6000)]
+
+    assert len(reference_list._in_folder(Base(), "Статья")) == len(reference_list._with_tag(Base(), "узлы")) == 6000
+
+
+def test_a_long_list_asks_as_often_as_a_short_one_and_the_newest_work_is_in_it(kb, store, docs):
+    """The cards of a record were looked for one record at a time, and a limit of 5 000 dropped the newest ones."""
+    note, card, _ = setup(kb, store, docs)
+
+    def asked(**source):
+        conn = _Counted(kb)
+        return [c["id"] for c in reference_list.collect(conn, **source)], conn.n
+    short = {name: asked(**source) for name, source in (
+        ("refs", {"refs": [note]}), ("folder", {"folder": "Статья"}), ("tag", {"tag": "узлы"}))}
+    assert {name: ids for name, (ids, _) in short.items()} == {name: [card] for name in short}
+    more = written(kb, store, docs, *[fact(ref=f"@n{i}", label=f"Кронштейн номер {i}", tags=["узлы"])
+                                      for i in range(12)], agent=PERSON)
+    late = written(kb, store, docs, {"ref": "@l", "kind": "document", "label": {"ru": "x"}, "tags": ["узлы"],
+                                     "bib": {"type": "book", "title": "Snow on roofs"}}, agent=PERSON)
+    more, late = [f"atm:{r['record_id']}" for r in more.records], f"atm:{late.records[0]['record_id']}"
+    folders.move_many(kb, [*more, late], "Статья", agent=PERSON)
+    for name, source, want in (("refs", {"refs": [late, *more, note, late]}, [late, card]),
+                               ("folder", {"folder": "Статья"}, [card, late]), ("tag", {"tag": "узлы"}, [card, late])):
+        ids, n = asked(**source)
+        assert ids == want and n <= short[name][1] + 2, (name, n, short[name][1])
+    gone = f"atm:{uuid7()}"
+    with pytest.raises(reference_list.ListError) as e:
+        reference_list.collect(kb, refs=[note, gone])
+    assert (e.value.code, e.value.details) == ("not_found", {"ref": gone})
 
 
 def test_p8_30_a_list_from_records_a_folder_and_a_tag_has_the_cards_of_their_sources(start, kb, store, docs):

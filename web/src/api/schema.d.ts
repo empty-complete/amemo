@@ -134,7 +134,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print. Off on a team server */
+        /** A reference list (literature 8.4): the cards the records refs cite (a record that is a card is itself), the cards of the records of a folder or of a tag, the cards with the labels keys or the labels of an article text, or every card (all), in citation order, printed in a style. Without style the last choice. More than 300 cards: 202 with a job (GET /references/list/{id}; «Стоп» is POST /documents/jobs/{id}/stop). 409 style_unknown — the style is removed or unknown (styles names the ones there are); 422 style_broken — the style did not print; 413 too_large — more than 20 000 refs or keys. Off on a team server */
         post: operations["makeReferenceList"];
         delete?: never;
         options?: never;

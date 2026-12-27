@@ -555,13 +555,23 @@ def short(bib: dict, lang: str = "ru", printed_page: str | None = None, file_pag
 
 # --- собственный источник ---
 
-def own_file(conn, payload: dict) -> str | None:
+def file_names(conn, bodies: list[dict]) -> dict[str, tuple]:
+    """{id файла: (имя,)} для собственных источников многих карточек одним запросом — names для own_file."""
+    ids = {str(src["object"])[4:] for body in bodies for src in body.get("sources") or []
+           if str(src.get("object") or "").startswith("obj:") and not src.get("quote")}
+    return {r[0]: r[1:] for r in conn.execute("SELECT id::text, original_name FROM object WHERE id = ANY(%s::uuid[])",
+                                              (list(ids),))} if ids else {}
+
+
+def own_file(conn, payload: dict, names: dict[str, tuple] | None = None) -> str | None:
     """Имя файла собственного источника карточки (источник без цитаты, который называет файл). У карточки диапазона
-    part — с диапазоном перед расширением: «Сборник, 120–131.pdf» (название по правилу 5.5 без title)."""
+    part — с диапазоном перед расширением: «Сборник, 120–131.pdf» (название по правилу 5.5 без title). names — имена,
+    прочитанные заранее (file_names)."""
     for src in payload.get("sources") or []:
         ref = src.get("object")
         if isinstance(ref, str) and ref.startswith("obj:") and not src.get("quote"):
-            row = conn.execute("SELECT original_name FROM object WHERE id = %s", (ref[4:],)).fetchone()
+            row = names.get(ref[4:]) if names is not None else conn.execute(
+                "SELECT original_name FROM object WHERE id = %s", (ref[4:],)).fetchone()
             if row:
                 span = part_of({"sources": [src]}, ref[4:])
                 if span is None or not row[0]:

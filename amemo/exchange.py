@@ -49,7 +49,7 @@ def _source(source) -> dict:
     if name in ("refs", "keys"):
         if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
             raise ExchangeError("bad_request", f"{name}: a list of strings")
-        return {name: value[:reference_list.MAX_RECORDS]}
+        return {name: value}
     if not isinstance(value, str):
         raise ExchangeError("bad_request", f"{name}: a string")
     return {name: value}
