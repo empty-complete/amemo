@@ -22,6 +22,7 @@ import { CATCH_UP_MS } from "../write/land";
 import { type Draft, type DraftSource, saysNothingNew, type Template } from "../write/proposal";
 import { rests } from "../write/rest";
 import {
+  type Around,
   asRead,
   differs,
   type Session,
@@ -203,7 +204,7 @@ export function useTyped(saved: View | undefined, writing = false): Typed {
   const news = known && says && !open;
   // the list of crystals may say it later than the answer to the save did
   const gone = away || !!draft.session?.silent?.away || (server && !navigator.onLine);
-  const nobody = signin ? "signin" : gone ? "offline" : null;
+  const nobody: Around["lost"] = signin ? "signin" : gone ? "offline" : null;
   const around = { way, slow, news, closed, lives, lost: nobody, full };
   return { ...about, draft, ...standing(draft, saved, around) };
 }

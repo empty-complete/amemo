@@ -565,7 +565,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
   const stays = useRef(false);
   const rests = useRef(false);
   // the tab of this page goes behind another one: the text rests, and the editor opens on it again
-  const tab = useRef({ rest: () => false, wake: () => {} });
+  const tab = useRef<{ rest: () => boolean; wake: () => void }>({ rest: () => false, wake: () => {} });
   tab.current = {
     rest: () => editing && !together.showing && rest(place, editKey),
     wake: () => wake(place),
