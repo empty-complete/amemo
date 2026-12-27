@@ -387,6 +387,19 @@ async fn update_now(window: tauri::WebviewWindow) -> Result<Option<String>, Stri
     update::check_now(&app).await
 }
 
+/// «Выйти из amemo» в меню страницы службы — то же, что «Выход» значка. Окно прячется сразу: служба и база
+/// останавливаются несколько секунд.
+#[tauri::command]
+fn quit_app(window: tauri::WebviewWindow) -> Result<(), String> {
+    if !service_page(&window) {
+        return Err("unavailable".into());
+    }
+    let _ = window.hide();
+    let app = window.app_handle().clone();
+    std::thread::spawn(move || quit(&app));
+    Ok(())
+}
+
 /// Обновление до мастера (первый запуск): окно показывает его, пока ответ не None, и потом мастер.
 #[tauri::command]
 fn app_update() -> Option<update::Progress> {
@@ -659,6 +672,7 @@ fn main() {
             pick_folder,
             pick_documents,
             update_now,
+            quit_app,
         ])
         .setup(move |app| {
             if quit_only {
