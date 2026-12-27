@@ -415,7 +415,18 @@ test("a place in dispute does not close the form of a card opened meanwhile", as
   server.use(
     http.post("/api/v1/records/:ref/versions/draft/preview", async () => {
       await asked;
-      return HttpResponse.json({ base: null, heads: { other: revisionId(2) }, places: [{ id: "label.ru" }] });
+      const place = { id: "label.ru", field: "label", slot: "ru", name: null, lang: "ru", part: null };
+      const texts = { base: "Отчёт", mine: TYPED, other: "Отчёт об осмотре" };
+      return HttpResponse.json({
+        base: null,
+        heads: { mine: revisionId(1), other: revisionId(2) },
+        joined: 0,
+        places: [{ ...place, ...texts, own_text: true, both_allowed: false }],
+        result: { payload: card, changes: [], digest: "sha256:r", open: 1 },
+        status: "draft",
+        exposes: { chats: [], catalyst: false },
+        digest: "sha256:mock",
+      });
     }),
   );
   const { user } = await openPage();
