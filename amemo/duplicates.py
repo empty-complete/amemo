@@ -238,7 +238,9 @@ def _ruled(conn: psycopg.Connection, rows, namings: dict) -> list[dict]:
     ids = sorted({str(x) for row in rows for x in row})
     info = {r[0]: r for r in conn.execute(
         "SELECT a.id, a.kind, a.created_at, c.payload, a.crystal FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", (ids,))} if ids else {}
+        # условие — на столбец atom_current: на a.id внутрь представления не попало бы, и читались бы ревизии всей базы
+        f"WHERE c.atom_id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}",
+        (ids,))} if ids else {}
     out = []
     for x, y in rows:
         if x not in info or y not in info:
@@ -545,7 +547,9 @@ def clear_blocker(conn: psycopg.Connection, older, newer) -> str | None:
     name_words, evidence, cited, distinct, undone, contradiction:<что>."""
     rows = {r[0]: r for r in conn.execute(
         "SELECT a.id, a.kind, a.crystal, c.payload FROM atom a JOIN atom_current c ON c.atom_id = a.id "
-        f"WHERE a.id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}", ([str(older), str(newer)],))}
+        # на c.atom_id, а не на a.id — см. _ruled
+        f"WHERE c.atom_id = ANY(%s::uuid[]) AND {visibility.sql('a')} AND {access.references_sql('c.payload')}",
+        ([str(older), str(newer)],))}
     if len(rows) < 2:
         return "missing"
     (_, ka, ha, pa), (_, kb, hb, pb) = rows[older], rows[newer]

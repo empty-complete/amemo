@@ -4,7 +4,7 @@ import uuid
 
 import pytest
 
-from amemo import db, duplicates, embed, records
+from amemo import db, duplicates, embed, records, search
 from amemo.check import Proposal, level1, level4
 from amemo.check.report import Report
 from check_support import atom, entity
@@ -131,14 +131,19 @@ def bodies_read(kb, monkeypatch, call) -> list[list[str]]:
 def test_only_the_records_in_question_are_read(kb, monkeypatch):
     """Сначала — какие это записи, потом их тела: соединённое с atom_current, каждое из этих мест читало и сортировало
     ревизии всей базы ради нескольких записей."""
-    stored(kb, atom("@old", label=lab(WIND)), entity("@p", cls="person", label=lab("Соколов Иван Петрович")))
+    ids = stored(kb, atom("@old", label=lab(WIND)), entity("@p", cls="person", label=lab("Соколов Иван Петрович")),
+                 entity("@q", cls="person", label=lab("Соколов И. П.")))
+    pair = duplicates.ordered(ids["@p"], ids["@q"])
     batch = level1.check(kb, [prop(atom("@a1", label=lab(WIND_NEW)))], [], Report())
     person = {"kind": "person", "label": lab("Соколов И. П.")}
     found = {name: bodies_read(kb, monkeypatch, call) for name, call in {
         "text": lambda: level4._text_rows(kb, batch.items[0]),
         "names": lambda: duplicates.search_candidates(kb, person),
+        "pairs": lambda: duplicates._ruled(kb, [pair], {}),
+        "clear pair": lambda: duplicates.clear_blocker(kb, *pair),
+        "found": lambda: search._enrich(kb, [{"target": "atom", "record_id": str(pair[0]), "ref": f"atm:{pair[0]}"}]),
     }.items()}
-    assert found == {"text": [[]], "names": [[], []]}
+    assert found == {"text": [[]], "names": [[], []], "pairs": [[]], "clear pair": [[]], "found": [[]]}
 
 
 # --- атомы, вектор ---

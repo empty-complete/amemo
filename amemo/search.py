@@ -730,7 +730,9 @@ def _enrich(conn: psycopg.Connection, candidates: list[dict], *, include_record=
             f"SELECT d.target, d.record_id, d.document, r.n, r.review_state, rec.status, r.payload "
             f"FROM search_document d JOIN {target} rec ON rec.id = d.record_id "
             f"JOIN {target}_current r ON r.id = d.revision_id "
-            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[]) AND {visibility.sql('rec')}",
+            # and r.{target}_id: without it the view reads and sorts the revisions of the whole base
+            f"WHERE d.target = %(target)s AND d.record_id = ANY(%(ids)s::uuid[]) "
+            f"AND r.{target}_id = ANY(%(ids)s::uuid[]) AND {visibility.sql('rec')}",
             {"target": target, "ids": record_ids}).fetchall()
         rows.update({(row[0], str(row[1])): row for row in result})
 
