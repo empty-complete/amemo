@@ -248,8 +248,7 @@ function Publish({
                   ? (p.outgoing ?? [])
                   : (p.outgoing ?? []).filter(
                       (o) =>
-                        refs.includes(o.record) ||
-                        (o.document && documents.some((d) => d.ref === o.record)),
+                        refs.includes(o.record) || (o.document && documents.some((d) => d.ref === o.record)),
                     )
             }
             busy={seen.isFetching || check.isFetching}

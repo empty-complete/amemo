@@ -479,7 +479,6 @@ export function ConnectDialog({
               inputMode="url"
               autoComplete="off"
               spellCheck={false}
-              autoFocus
               value={text}
               onPaste={(e) => {
                 e.preventDefault();

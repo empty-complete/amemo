@@ -313,11 +313,7 @@ export function MergeDialog({
         <Button
           size="sm"
           isDisabled={
-            !other ||
-            !body ||
-            (!edition && !label.trim()) ||
-            busy ||
-            conflicts.some((c) => !choices[c.field])
+            !other || !body || (!edition && !label.trim()) || busy || conflicts.some((c) => !choices[c.field])
           }
           onPress={submit}
         >

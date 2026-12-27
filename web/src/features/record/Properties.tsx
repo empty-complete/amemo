@@ -79,13 +79,7 @@ export function valueLine(v: Value, lang: string) {
 }
 
 /** Свойства как в Obsidian: значок типа, имя, значение; только заполненные. Технические поля — в «Как видит агент». */
-export function Properties({
-  view,
-  kindLabel,
-}: {
-  view: View;
-  kindLabel: string;
-}) {
+export function Properties({ view, kindLabel }: { view: View; kindLabel: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const p = view.payload as unknown as Payload;
