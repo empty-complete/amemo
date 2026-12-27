@@ -114,7 +114,7 @@ const SECONDS = {
   "40-team-connect": 12,
   "41-team-states": 10,
   "42-team-leave": 6,
-  "43-team-records": 17,
+  "43-team-records": 21,
   "44-team-publish": 5,
   "45-team-divergence": 4,
   "46-team-section": 7,

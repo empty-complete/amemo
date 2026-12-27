@@ -3838,6 +3838,30 @@ const scenes = {
     await open(page, "/ui/records");
     await page.locator(".recmark").first().waitFor();
     await shot(page, "43-team-records-list", { marks: await page.locator(".recmark").count() });
+    // a value filled in on a record of a cloud crystal that takes no values: the line says who sees it. Nothing goes
+    // to the service
+    const sensor = await find("Датчик влажности В-2");
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await fakeTeam(page, { states: [{ state: "in_sync", role: "member" }], teamRefs: [sensor] });
+    await kindsMock(page, teamId(0), ["decision", "deviation", "question", "note"]);
+    await page.route(
+      (url) => url.pathname.endsWith("/api/v1/submit"),
+      (route) => route.abort(),
+    );
+    await open(page, `/ui/atom/${encodeURIComponent(sensor)}?view=human`);
+    await page
+      .locator(".props-view")
+      .getByRole("button", { name: t("card.need"), exact: true })
+      .first()
+      .click();
+    const value = page.locator(".fillform input");
+    await value.fill("-40");
+    await value.press("Enter");
+    const line = page.locator(".undo");
+    await line.getByText(t("session.saved_own"), { exact: true }).waitFor();
+    await shot(page, "43-team-record-value", { line: await box(line) });
+    await line.getByRole("button", { name: t("write.undo") }).click();
+    await line.waitFor({ state: "hidden" });
   },
   async "44-team-publish"(page) {
     const ref = await find("Погрешность влажности В-2");

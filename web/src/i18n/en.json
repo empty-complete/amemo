@@ -808,6 +808,7 @@
     "saved": "Saved",
     "saved_title": "Saved: “{{title}}”",
     "saved_seen": "Saved, “{{crystal}}” will see it",
+    "saved_own": "Saved, only you can see it",
     "undone": "Undone",
     "removed": "Discarded",
     "back": "Bring back",
