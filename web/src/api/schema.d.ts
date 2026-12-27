@@ -3216,7 +3216,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** «Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9) */
+        /** «Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file, and the ticket then stays for «Ещё файл» (lit-9) */
         post: operations["objectVersionPlace"];
         delete?: never;
         options?: never;
@@ -11570,6 +11570,8 @@ export interface components {
             files?: number;
             /** @description Bytes of the attached files */
             files_size?: number;
+            /** @description Attached documents that stay in the source folder and are not copied */
+            in_place?: number;
             /** @description Files no note refers to: moved as files */
             unused?: number;
             /** @description Notes that do not pass the check */

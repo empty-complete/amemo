@@ -16,6 +16,7 @@
   save(conn, store, digests=None) — «Сохранить»: придержанные байты → «Загрузки» папки документов, обычный файл с
     местом, без копии в хранилище.
   drop(conn, digests) — «Удалить»: стереть придержанные байты; файл, который цитируют записи, — HeldError records.
+  release(conn, digest) — отпустить придержанные байты: у файла есть место (на диске или, после «С файлами», в Zotero).
   waiting(conn) — (число файлов, байт): «Ждут места: 3 файла, 40 МБ»."""
 from __future__ import annotations
 
@@ -157,18 +158,20 @@ def _search(folders: list[Path], name: str, size: int, digest: str, *, limit: in
 def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *, source: str,
          agent: str) -> dict:
     """Байты без пути → объект и версия (описание модуля). Ответ: id, version, name, created, state (in_place или
-    no_place)."""
+    no_place). Из поля записи (capture) читаются страницы карточки: «Запомнить» ждёт этого ответа, остальные страницы
+    прочтёт сверка цитаты."""
+    only = objects.COVER_PAGES if source == "capture" else None
     name = _nfc(Path(name.replace("\\", "/")).name) or "file"
     size = file.stat().st_size
     with open(file, "rb") as f:
         digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
     found = _search(_folders(conn, store.docs), name, size, digest)
     if found is not None and places.counts(found):
-        got = objects.add_file(conn, store, found, agent=agent)
+        got = objects.add_file(conn, store, found, agent=agent, only=only)
         file.unlink(missing_ok=True)
         return {"id": str(got.version.object_id), "version": got.version.n, "name": name,
                 "created": got.version.created, "state": "in_place"}
-    got = objects.add_held(conn, file, name, agent=agent, place=found)
+    got = objects.add_held(conn, file, name, agent=agent, place=found, only=only)
     base = root()
     if base is None:
         raise HeldError("no state folder for the held bytes", "unavailable")
@@ -185,7 +188,7 @@ def take(conn: psycopg.Connection, store: ObjectStore, file: Path, name: str, *,
             "created": got.version.created, "state": "no_place"}
 
 
-def _release(conn, digest: str) -> None:
+def release(conn, digest: str) -> None:
     with conn.transaction():
         conn.execute("DELETE FROM object_held WHERE digest = %s", (digest,))
     held = file_of(digest)
@@ -199,7 +202,7 @@ def settle(conn: psycopg.Connection, file: Path, digest: str, name: str) -> None
     file outlives the cleaning of that folder."""
     if places.counts(file):
         if conn.execute("SELECT 1 FROM object_held WHERE digest = %s", (digest,)).fetchone():
-            _release(conn, digest)
+            release(conn, digest)
         return
     base = root()
     if base is None:
@@ -242,7 +245,7 @@ def bind_folder(conn: psycopg.Connection, store: ObjectStore, folder: Path, *, a
             continue
         objects.add_file(conn, store, found, agent=agent)
         if places.counts(found):
-            _release(conn, digest)
+            release(conn, digest)
             bound += 1
     return bound
 
@@ -261,7 +264,7 @@ def save(conn: psycopg.Connection, store: ObjectStore, digests: list[str] | None
             key = objects.to_uploads(conn, store.docs, row[0], held, name, digest, at)
         if key is None:
             raise HeldError("the documents folder is not available", "docs_unavailable")
-        _release(conn, digest)
+        release(conn, digest)
         saved += 1
     return saved
 
@@ -282,7 +285,7 @@ def drop(conn: psycopg.Connection, digests: list[str]) -> int:
         if cited:
             raise HeldError(f"{cited} records cite the file", "records", cited)
     for digest, _, _ in rows:
-        _release(conn, digest)
+        release(conn, digest)
     return len(rows)
 
 

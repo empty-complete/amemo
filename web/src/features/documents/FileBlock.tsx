@@ -126,6 +126,8 @@ export function FileBlock({
   const info = o.pages ? t("docs.file.info", { type, pages: o.pages, size }) : `${type} · ${size}`;
   const app = Boolean(desktop()) && owner;
   const err = open.error ?? reveal.error ?? agents.error ?? forget.error ?? copy.error;
+  // the card of the whole file; a card of a cloud crystal takes no file from here
+  const card = o.cloud ? undefined : o.cards?.find((c) => !c.part)?.id.replace(/^atm:/, "");
   return (
     <section className="widget file-block" aria-label={t("docs.file.title")}>
       <h2>{t("docs.file.title")}</h2>
@@ -133,7 +135,7 @@ export function FileBlock({
         <span>{info}</span>
         <FileState state={last.state} />
       </p>
-      {owner && finding && <FindFiles id={o.id} version={last.n} />}
+      {owner && finding && <FindFiles id={o.id} version={last.n} card={card} />}
       {o.cloud && <CloudFile o={o} owner={owner} />}
       <div className="file-block__do">
         {/* a file of a cloud crystal that is not here opens by «Открыть» of CloudFile: it brings the bytes first */}

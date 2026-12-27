@@ -139,13 +139,14 @@ other records.
 **What else is in the app**
 
 - **Capture.** Type or dictate a thought on the Capture screen. <kbd>Ctrl</kbd>+<kbd>Enter</kbd> saves it. The **+**
-  button adds files; choose "Source" to cite a file. If the connection to the service was lost, the thought stays in
-  Library → **Drafts**.
+  button adds files: a PDF or another document becomes a source and is not copied, any other file is attached. If the
+  connection to the service was lost, the thought stays in Library → **Drafts**.
 - **Several crystals.** You can keep a separate crystal for a topic, a project or notes moved from another app.
   Create, rename, merge: Settings → Crystals. The switcher on the Capture screen, in the record list, in search and on
   the map picks one crystal or **All crystals**. New records go to **Inbox**, AI records to **From AI**.
 - **Moving from Obsidian, Notion and Evernote.** Settings → Crystals → **Move notes**: amemo shows what it
-  will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal.
+  will move and what it cannot, then moves notes, folders, tags, links and attachments into a new crystal. The PDFs
+  of an Obsidian folder stay where they lie.
 - **Tags and links in the text.** Type `#tag` right in the text; tags filter the record list and the map, and Settings
   → Tags renames and merges them. `[[Title]]` links the thought to another record, `@Name` marks a person.
 - **Duplicates.** **Find duplicates** in Review puts similar pairs into the queue: **Merge**, **Different** or
@@ -161,8 +162,9 @@ keeps its card, place, fingerprint and quotes. A copy of a file appears only aft
 and search counts and removes copies. A backup with files: **About this crystal** → **With files** → **Back up**.
 
 - **A card for any document:** an article, a book, a standard, a report, a letter, a drawing. It is there even when
-  only the file name is known; **Create** makes one without a file. Fields come from the file, a pattern, **Look up**
-  and **Catalyst** → **Ask**. What a machine may not write by itself waits for **Accept** or **No**.
+  only the file name is known; a DOI or an ISBN typed into the field and **Add** make a card without a file. Fields
+  come from the file, a pattern, **Look up** and **Catalyst** → **Ask**. What a machine may not write by itself waits
+  for **Accept** or **No**.
 - **Quotes.** The text of the pages stays on this computer and shows a quote without the file. **Forget text** erases
   it; the quotes stay. amemo knows a moved file by its fingerprint and says **Not found** when it cannot find it.
 - **Reference list.** Choose documents, press **List**, then **Copy** or **For LaTeX**. Elsevier comes first; beside

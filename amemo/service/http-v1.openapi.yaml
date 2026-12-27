@@ -3300,7 +3300,7 @@ paths:
         default: { $ref: "#/components/responses/Problem" }
   /objects/{id}/versions/{n}/place:
     post:
-      summary: "«Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file (lit-9)"
+      summary: "«Указать»: one file for this version, by a ticket of the desktop dialog or one path in a browser; the same fingerprint records the place, another is refused with other_file, and the ticket then stays for «Ещё файл» (lit-9)"
       operationId: objectVersionPlace
       tags: [objects]
       parameters: [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}, {"name": "n", "in": "path", "required": true, "schema": {"type": "integer"}}]
@@ -11757,6 +11757,7 @@ components:
         dangling: { type: integer, description: "Links to notes that do not exist: they stay text" }
         files: { type: integer, description: "Attached files, used or not" }
         files_size: { type: integer, description: "Bytes of the attached files" }
+        in_place: { type: integer, description: "Attached documents that stay in the source folder and are not copied" }
         unused: { type: integer, description: "Files no note refers to: moved as files" }
         rejected: { type: integer, description: "Notes that do not pass the check" }
 

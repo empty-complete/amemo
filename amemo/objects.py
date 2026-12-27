@@ -678,11 +678,12 @@ class AddedFile:
 _NOT_READ = sources.Extracted(None)
 
 
-def _read_once(file: Path, only: tuple[int, ...] | None = None,
-               suffix: str | None = None) -> tuple[str, os.stat_result, sources.Extracted | None]:
+def _read_once(file: Path, only: tuple[int, ...] | None = None, suffix: str | None = None, *,
+               text: bool = True) -> tuple[str, os.stat_result, sources.Extracted | None]:
     """Отпечаток и текст файла (раздел 6.1). До READ_IN_MEMORY байты читаются один раз в память, отпечаток — из
     них; текст читается из файла, и размер и время до и после сверяются. Больше — отпечаток берётся ещё раз после
-    текста. Файл менялся — текст None (вызывающий показывает «Меняется»); отпечаток — до чтения текста."""
+    текста. Файл менялся — текст None (вызывающий показывает «Меняется»); отпечаток — до чтения текста. text=False —
+    только отпечаток (_NOT_READ)."""
     try:
         with open(file, "rb") as f:
             before = os.fstat(f.fileno())
@@ -692,11 +693,13 @@ def _read_once(file: Path, only: tuple[int, ...] | None = None,
                 digest = "sha256:" + hashlib.file_digest(f, "sha256").hexdigest()
     except OSError as e:
         raise ObjectError(f"{file.name}: the file is not readable ({e.strerror or e})", code="not_readable") from e
-    try:
-        got = sources.extract_text(file, suffix, only=only) if only is not None else \
-            sources.extract_text(file, suffix)
-    except (OSError, sources.OcrError, ValueError, RuntimeError):
-        got = _NOT_READ
+    got = _NOT_READ
+    if text:
+        try:
+            got = sources.extract_text(file, suffix, only=only) if only is not None else \
+                sources.extract_text(file, suffix)
+        except (OSError, sources.OcrError, ValueError, RuntimeError):
+            pass
     try:
         after = file.stat()
     except OSError:
@@ -747,14 +750,19 @@ COVER_PAGES = (1, 2, -1)      # страницы карточки: первые 
 
 
 def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent: str,
-             only: tuple[int, ...] | None = None) -> AddedFile:
+             only: tuple[int, ...] | None = None, text: bool = True) -> AddedFile:
     """«Добавить»: файл из любой папки (путь уже прошёл places.allowed) → объект и версия (описание модуля). only —
-    читать только эти страницы PDF (папка, lit-7: COVER_PAGES); остальные дочитывает extraction, когда нужны."""
+    читать только эти страницы PDF (папка, lit-7: COVER_PAGES); остальные дочитывает extraction, когда нужны.
+    text=False — страниц сейчас не читать вовсе (перенос заметок, amemo.migrate): их прочтёт extraction."""
     _require_autocommit(conn)
     _check_agent(agent)
     file = Path(file)
     name = _nfc(file.name)
-    digest, st, got = _read_once(file, only)
+    digest, st, got = _read_once(file, only, text=text)
+    if not text and conn.execute(
+            "SELECT EXISTS (SELECT 1 FROM object_place WHERE kind = 'path' AND key = %s AND gone_at IS NULL) AND NOT "
+            "EXISTS (SELECT 1 FROM object_version WHERE digest = %s)", (places.form(file).key, digest)).fetchone()[0]:
+        digest, st, got = _read_once(file, only)     # an edited document: its text decides the questions below
     _remember(file, st, digest)
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
@@ -794,13 +802,14 @@ def add_file(conn: psycopg.Connection, store: ObjectStore, file: Path, *, agent:
     return AddedFile(version, got is None, pages)
 
 
-def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, place: Path | None = None) -> AddedFile:
-    """Байты без пути (held.take, lit-8) → объект и версия, текст из тех же байт; места нет. place — файл с теми же
-    байтами во временной папке или корзине: место записывается, а байты всё равно держатся."""
+def add_held(conn: psycopg.Connection, file: Path, name: str, *, agent: str, place: Path | None = None,
+             only: tuple[int, ...] | None = None) -> AddedFile:
+    """Байты без пути (held.take, lit-8) → объект и версия, текст из тех же байт (only — как у add_file); места нет.
+    place — файл с теми же байтами во временной папке или корзине: место записывается, а байты всё равно держатся."""
     _require_autocommit(conn)
     _check_agent(agent)
     # the bytes lie under a temporary name (<uuid>.part): they are read by the name the person dropped
-    digest, st, got = _read_once(Path(file), suffix=PurePosixPath(name).suffix or None)
+    digest, st, got = _read_once(Path(file), only, PurePosixPath(name).suffix or None)
     with conn.transaction():
         conn.execute("INSERT INTO agent (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (agent,))
         at = _lock(conn)

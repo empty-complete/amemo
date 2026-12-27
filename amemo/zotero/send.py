@@ -22,7 +22,7 @@ from pathlib import PurePosixPath
 
 import psycopg
 
-from .. import cards, objects, places
+from .. import cards, held, objects, places
 from . import client, files as zfiles, map as zmap
 from .client import MAX_WRITE, Grant, WriteError, ZoteroError
 from .read import ReadError, _norm_title
@@ -384,7 +384,7 @@ def _create_items(conn, writer: _Writer, jobs: list, mode: str, library: str, re
 
 def _upload_files(conn, store, writer: _Writer, jobs: list, library: str, result: dict) -> None:
     """Файлы созданных вложений (только с запомненным разрешением): три шага, потом md5 вложения у Zotero; сошёлся —
-    у документа место Zotero. Файл на прежнем месте не трогается."""
+    у документа место Zotero, а придержанные байты (6.3) отпущены. Файл на прежнем месте не трогается."""
     for job in jobs:
         object_id, n, digest, size, name = job["own"]
         status = "failed"
@@ -403,6 +403,7 @@ def _upload_files(conn, store, writer: _Writer, jobs: list, library: str, result
             if (theirs.get("data") or {}).get("md5") == md5:
                 places.note_zotero(conn, object_id, n, library, job["attachment"], at=_now())
                 status = "stored"
+                held.release(conn, digest)                      # П9.24: the bytes held «Без места» have a place now
         except WriteError as e:
             if e.kind in ("other_zotero", "wait"):
                 raise

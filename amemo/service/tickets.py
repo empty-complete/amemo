@@ -4,7 +4,8 @@
 `{"kind": "files" | "folder" | "file", "paths": [...]}`, desktop/src-tauri/src/main.rs, pick_documents); страница
 шлёт службе только id билета. take берёт билет: id — UUIDv7, возраст не больше минуты (проверяет служба), взятый
 билет удаляется, просроченные убираются при каждом вызове. Путь из билета дальше проходит places.allowed, как
-путь человека."""
+путь человека. back возвращает взятый билет, который ничего не записал: «Указать» ответил «Это другой файл.», и «Ещё
+файл» берёт тот же файл без второго окна."""
 from __future__ import annotations
 
 import json
@@ -64,3 +65,15 @@ def take(state: Path, ticket: str, *, name: str = ADD, now: float | None = None)
             or not all(isinstance(p, str) and p for p in body["paths"]) or not body["paths"]:
         raise TicketRefused("a broken ticket")
     return body["kind"], body["paths"]
+
+
+def back(state: Path, ticket: str, kind: str, paths: list[str], *, name: str = ADD) -> None:
+    """Вернуть взятый билет с теми же путями ещё на минуту. Не вышло — человек выберет файл снова."""
+    root = Path(state) / name
+    part = root / f"{ticket}.part"
+    try:
+        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as f:
+            json.dump({"kind": kind, "paths": paths}, f, ensure_ascii=False)
+        os.replace(part, root / f"{ticket}.ready")
+    except OSError:
+        pass

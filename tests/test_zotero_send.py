@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import fake_zotero
-from amemo import check, objects
+from amemo import check, held, objects
 from amemo.check import Proposal
 from amemo.zotero import client, read, send
 from amemo.zotero.client import WriteError
@@ -289,6 +289,34 @@ def test_send_files_uploads_again_into_the_attachment_that_is_there(kb, store, d
     zotero.wrong_md5 = False
     with zotero.sending():
         assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
+
+
+def test_p9_24_held_bytes_are_let_go_only_after_the_md5_of_zotero_matches(kb, store, docs, zotero, tmp_path,
+                                                                          monkeypatch):
+    """A file dragged into the window has no place: its bytes are held «Без места». Once Zotero has the same bytes, the
+    file has a place, and «Где лежат файлы?» no longer asks about it."""
+    monkeypatch.setattr(held, "_ROOT", [tmp_path / "state"])
+    ready(kb, store, docs, zotero)
+    part = tmp_path / "dropped.part"
+    fake_zotero._pdf(part, ["A report dragged into the window."])
+    data = part.read_bytes()
+    got = held.take(kb, store, part, "dragged report.pdf", source="drop", agent=PERSON)
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    assert got["state"] == "no_place" and held.waiting(kb) == (1, len(data))
+    body = {"ref": "@c", "kind": "document", "label": {"en": "A report dragged into the window"},
+            "bib": {"type": "report", "title": "A report dragged into the window"},
+            "sources": [{"object": f"obj:{got['id']}", "object_version": got["version"], "digest": digest}]}
+    made = check.submit(kb, store, docs, [Proposal("atom", body)], agent=PERSON)
+    assert made.state == "approved", made.report["issues"]
+    zotero.window, zotero.wrong_md5 = "always", True
+    with zotero.sending():
+        assert send.send(kb, store, files="stored", base=zotero.base)["not_sent"] == 1
+    assert held.waiting(kb) == (1, len(data)) and held.file_of(digest).read_bytes() == data      # another md5: kept
+    zotero.wrong_md5 = False
+    with zotero.sending():
+        assert send.files(kb, store, mode="stored", base=zotero.base)["not_sent"] == 0
+    assert held.waiting(kb) == (0, 0) and held.file_of(digest) is None
+    assert objects.locate(kb, store, got["id"], got["version"]).read_bytes() == data              # read in Zotero
 
 
 def test_a_second_sending_while_one_waits_for_the_window_is_refused(kb, store, docs, zotero):

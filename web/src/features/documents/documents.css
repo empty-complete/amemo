@@ -186,12 +186,7 @@
   max-width: 32rem;
 }
 
-/* «Папка» and the job with a count (lit-7) */
-.docs-add__buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--s-xs);
-}
+/* «Папка»: the job with a count (lit-7) */
 .job-bar {
   display: grid;
   gap: var(--s-xs);

@@ -18,6 +18,7 @@ import { MergedBar } from "../../record/MergedBar";
 import { fileType } from "../../source/SourcePanel";
 import { useRemoteOf } from "../../team/state";
 import { FileBlock } from "../FileBlock";
+import { AnotherFile } from "./AnotherFile";
 import { type Bib, type CardType, openLink, typeOf } from "./bib";
 import { CardForm } from "./CardForm";
 import { CardHeader } from "./CardHeader";
@@ -62,19 +63,27 @@ function CardFile({ file, owner, link }: { file: DocumentFile; owner: boolean; l
   return <FileBlock o={obj.data} type={fileType(obj.data, i18n.language)} owner={owner} link={link} viewer />;
 }
 
-/** No file at all (a record of a cloud crystal whose file was not sent, a card from a reference): the work's link. */
-function NoFile({ link }: { link: string | null }) {
+/** No file at all (a record of a cloud crystal whose file was not sent, a card from a reference): the work's link, and
+ * «Ещё файл» on a card that may receive one. */
+function NoFile({ link, card }: { link: string | null; card: string | null }) {
   const { t } = useTranslation();
-  if (!link) return null;
+  if (!link && !card) return null;
   return (
     <section className="widget file-block" aria-label={t("docs.file.title")}>
       <h2>{t("docs.file.title")}</h2>
       <p className="file-block__info">
         <span className="muted">{t("docs.card.file_away")}</span>
       </p>
-      <a className="file-block__link" href={link} target="_blank" rel="noreferrer noopener">
-        {link}
-      </a>
+      {link && (
+        <a className="file-block__link" href={link} target="_blank" rel="noreferrer noopener">
+          {link}
+        </a>
+      )}
+      {card && (
+        <div className="file-block__do">
+          <AnotherFile card={card} />
+        </div>
+      )}
     </section>
   );
 }
@@ -268,7 +277,7 @@ export default function CardPage({
       {files.length ? (
         files.map((f) => <CardFile key={`${f.object}-${f.version}`} file={f} owner={owner} link={link} />)
       ) : (
-        <NoFile link={link} />
+        <NoFile link={link} card={owner && isCard && !info.cloud ? id : null} />
       )}
       <Records card={id} object={files[0]?.object ?? null} count={card.data?.records ?? 0} />
       {blockSlots.map((Slot, i) => (

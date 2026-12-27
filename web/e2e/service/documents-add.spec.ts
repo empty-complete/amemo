@@ -73,6 +73,11 @@ test("the desktop app adds by a ticket of its dialog and shows the file in its f
   });
   await page.goto("./documents");
   await expect(page.getByLabel("Путь")).toHaveCount(0);
+  // a DOI typed into the field of the app is a card without a file (5.6); the empty field opens the dialog again
+  await page.getByLabel("DOI, ISBN").fill("10.1234/sensor.t1");
+  await page.getByRole("button", { name: "Добавить" }).click();
+  await expect(docRow(page, "10.1234/sensor.t1")).toBeVisible();
+  await expect(page.getByLabel("DOI, ISBN")).toHaveValue("");
   await page.getByRole("button", { name: "Добавить" }).click();
   await expect(page.getByText("Добавлено: 1")).toBeVisible();
   await openDocument(page, "Calibration of sensor T-1");

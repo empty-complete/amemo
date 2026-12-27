@@ -48,7 +48,8 @@ def _preview(d: dict) -> str:
     lines = [f"Preview of {d['source']} «{d['name']}» (no changes written):",
              f"  notes {c['notes']}, records to make {c['atoms']}, folders {c['folders']}, tags {c['tags']}",
              f"  links {c['links']}, leading nowhere {c['dangling']}",
-             f"  files {c['files']} ({c['files_size']} bytes), not used by any note {c['unused']}"]
+             f"  files {c['files']} ({c['files_size']} bytes), documents that stay in place {c['in_place']}, "
+             f"not used by any note {c['unused']}"]
     lines += [f"  Not moved: {u['kind']} — {u['count']}" for u in d["unsupported"]]
     lines += [f"  Will not pass the check: {r['path']} — {r['reason']}" for r in d["rejected"]]
     lines += [f"  Warning: {w}" for w in d["warnings"]]

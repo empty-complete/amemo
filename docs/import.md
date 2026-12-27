@@ -12,6 +12,8 @@ into the chosen one. Nothing changes in the source program itself.
 2. If the vault is on another computer, pack it into a `.zip` and upload it.
 3. Folders deeper than the allowed level go into the nearest allowed one;
    amemo shows where each such note went.
+4. PDFs and other documents stay in the vault: amemo records where they lie, so
+   keep the folder. Pictures are copied, and so are all files of a `.zip`.
 
 ## Notion
 

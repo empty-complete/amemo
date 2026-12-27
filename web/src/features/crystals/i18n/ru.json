@@ -65,6 +65,7 @@
     "links": "Связи между заметками",
     "links_short": "Связи",
     "files": "Вложения",
+    "in_place": "На месте: {{count}}",
     "of": "{{done}} из {{total}}",
     "of_hint": "из {{total}}",
     "unused_one": "{{count}} не использует ни одна заметка",

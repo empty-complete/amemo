@@ -7,8 +7,13 @@ import { uploadObject } from "./uploadObject";
 export const pdfSource = (file: CaptureFile) =>
   file.role === "source" && (file.type === "application/pdf" || /\.pdf$/iu.test(file.name));
 
+/** A PDF is cited by a page and a quote. While no quote is typed, the note takes it as a file: saving a thought with a
+ * PDF does not wait for a quote. */
+const cited = (file: CaptureFile) => file.role === "source" && (!pdfSource(file) || !!file.quote?.trim());
+
 export const completeSource = (file: CaptureFile) =>
   !pdfSource(file) ||
+  !cited(file) ||
   (/^[1-9]\d*$/u.test(file.page ?? "1") && Array.from(file.quote?.trim() ?? "").length >= 15);
 
 export async function uploadCaptureFile(file: File, entry: CaptureFile, checkSession: () => void) {
@@ -69,15 +74,13 @@ export async function submitCapture(
   /** The chosen crystal of the new note; null — the main one. */
   crystal?: string | null,
 ) {
-  const sources = files
-    .filter((file) => file.role === "source")
-    .map((file) => ({
-      ...file.uploaded,
-      selectors: pdfSource(file) ? [{ type: "page", value: file.page ?? "1" }] : [],
-      ...(file.quote?.trim() ? { quote: file.quote.trim() } : {}),
-    }));
+  const sources = files.filter(cited).map((file) => ({
+    ...file.uploaded,
+    selectors: pdfSource(file) ? [{ type: "page", value: file.page ?? "1" }] : [],
+    ...(file.quote?.trim() ? { quote: file.quote.trim() } : {}),
+  }));
   const attachments = files
-    .filter((file) => file.role === "attachment")
+    .filter((file) => !cited(file))
     .map((file) => ({ ...file.uploaded, name: file.name }));
   const payload = { ...plain };
   if (sources.length) {

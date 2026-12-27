@@ -1,7 +1,7 @@
 // «Указать» and «Найти» for a file that is not found (lit-9). «Указать» takes one file: the same fingerprint records
-// the place, another answers «Это другой файл.». «Найти» takes a folder and binds every document not found whose
-// fingerprint is there: «Найдено 214 из 230». In the app both go by a ticket of the native dialog, in a browser by a
-// path the person types.
+// the place, another answers «Это другой файл.» with «Ещё файл», which adds it to the card as another file of the same
+// work. «Найти» takes a folder and binds every document not found whose fingerprint is there: «Найдено 214 из 230».
+// In the app both go by a ticket of the native dialog, in a browser by a path the person types.
 import { Button } from "@heroui/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -10,11 +10,13 @@ import { api, data } from "../../api/client";
 import { ApiError, errorText } from "../../api/errors";
 import { Icon } from "../../ui/icons";
 import { inDesktop, OldApp, pickFiles } from "../../ui/pickFiles";
+import { AnotherFile } from "./card/AnotherFile";
 import "./i18n/load";
 
 type Body = { ticket: string } | { paths: string[] };
 
-export function FindFiles({ id, version }: { id: string; version: number }) {
+/** card: the card of this file, when it has one of this computer. */
+export function FindFiles({ id, version, card }: { id: string; version: number; card?: string }) {
   const { t } = useTranslation();
   const client = useQueryClient();
   const app = inDesktop();
@@ -83,7 +85,12 @@ export function FindFiles({ id, version }: { id: string; version: number }) {
       {got?.total != null && (
         <p role="status">{t("docs.find.found", { found: got.found ?? 0, total: got.total })}</p>
       )}
-      {other && <p role="alert">{t("docs.file.other")}</p>}
+      {other && (
+        <div className="file-block__do">
+          <p role="alert">{t("docs.file.other")}</p>
+          {card && <AnotherFile card={card} known={locate.variables} />}
+        </div>
+      )}
       {oldApp && <p role="status">{t("docs.old_app")}</p>}
       {err && <p role="alert">{errorText(err, t("chat.offline"))}</p>}
     </div>

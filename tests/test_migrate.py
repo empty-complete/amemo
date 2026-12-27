@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from amemo import api, db
+from amemo import api, db, document_list, held, objects, places, visibility
 from amemo.migrate import obsidian, writer
 
 VAULT = Path(__file__).parent / "fixtures" / "obsidian-vault"
@@ -41,6 +41,19 @@ def migrate(kb, store, docs, vault, **kw) -> dict:
     return api.migration_run(kb, store, docs, agent=PERSON, path=str(vault), **kw)
 
 
+@pytest.fixture
+def own_folder(monkeypatch):
+    """Папка теста лежит во временной: здесь она — обычная папка человека, а держать байты негде."""
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    monkeypatch.setattr(held, "_ROOT", [])
+
+
+def attached(kb, crystal, path: str) -> dict[str, tuple]:
+    """Вложения записи заметки path: имя → (id объекта, версия)."""
+    return {a["name"]: (a["object"][4:], a["object_version"])
+            for a in atoms(kb, crystal)[path][1]["attachments"]}
+
+
 def atoms(kb, crystal) -> dict[str, tuple]:
     """Атомы кристалла: путь заметки → (id, тело текущей ревизии, номер ревизии, папка)."""
     found = kb.execute("SELECT a.id, r.payload, r.n, a.folder FROM atom a JOIN atom_current r ON r.atom_id = a.id "
@@ -53,14 +66,15 @@ def links(kb, ids) -> set[frozenset]:
                                              "AND retired_at IS NULL AND src_atom = ANY(%s)", (list(ids),))}
 
 
-def test_preview_gives_exact_numbers_and_writes_nothing(kb, vault, tmp_path):
+def test_preview_gives_exact_numbers_and_writes_nothing(kb, vault, tmp_path, own_folder):
     before = rows(kb)
     report = api.migration_inspect(kb, tmp_path / "state", agent=PERSON, owner=PERSON, local_owner=True,
                                    path=str(vault))
     assert rows(kb) == before
     assert not (tmp_path / "objects").exists()                         # хранилище копий не тронуто
     size = sum(f.stat().st_size for f in (vault / "Вложения").iterdir())
-    assert report["counts"] == {**COUNTS, "files_size": size, "elsewhere": 0, "edited": 0, "same_elsewhere": 0}
+    assert report["counts"] == {**COUNTS, "files_size": size, "elsewhere": 0, "edited": 0, "same_elsewhere": 0,
+                                "in_place": 1}
     assert report["source"] == "obsidian" and report["name"] == "Хранилище"
     assert report["dangling"] == [{"path": "Входящие/Идея.md", "text": "[[Несуществующая заметка]]"},
                                   {"path": "Проекты/Кампус/Расчёты/Сводка.md", "text": "[в никуда](../Нет%20такой.md)"}]
@@ -136,6 +150,66 @@ def test_repeated_import(kb, store, docs, vault):
     assert n == 2 and body["body"]["ru"] == "Снег во входящих: правка в Obsidian."
     assert changed["missing"] == [{"path": "Входящие/Идея.md", "ref": f"atm:{found['Входящие/Идея.md'][0]}"}]
     assert len(found) == 7                                             # удалённое в источнике не удаляется
+
+
+WIND = "Проекты/Кампус/Нагрузка ветра.md"
+COPIES = "SELECT count(*) FROM object_copy c JOIN object_version v ON v.digest = c.digest WHERE v.object_id = %s"
+LIVE = "SELECT value FROM object_place WHERE object_id = %s AND kind = 'path' AND gone_at IS NULL"
+
+
+def test_p6_22_an_embedded_pdf_stays_in_the_vault_and_a_picture_is_copied(kb, store, docs, vault, own_folder):
+    file = vault / "Вложения" / "отчёт.pdf"
+    before = file.read_bytes()
+    seen = writer.preview(kb, obsidian.read(vault, in_place=True), agent=PERSON)["counts"]
+    done = migrate(kb, store, docs, vault, name="Из Obsidian")
+    assert seen["in_place"] == done["counts"]["in_place"] == 1 and done["counts"]["files"] == 3
+    files = attached(kb, done["crystal"]["id"], WIND)
+    pdf, picture = files["отчёт.pdf"], files["схема.png"]
+    # the PDF: no copy, its path in the vault is its place, and the note opens it there
+    assert kb.execute(COPIES, (pdf[0],)).fetchone()[0] == 0 and store.head(pdf[0]) == 0
+    assert kb.execute(LIVE, (pdf[0],)).fetchall() == [(places.form(file).value,)]
+    assert objects.file_state(kb, store, *pdf) == "in_place"
+    assert objects.locate(kb, store, *pdf).read_bytes() == before == file.read_bytes()
+    # the picture is a part of the note: a copy, as before
+    assert kb.execute(COPIES, (picture[0],)).fetchone()[0] == 1
+    assert objects.locate(kb, store, *picture).is_file() and not kb.execute(LIVE, (picture[0],)).fetchall()
+    # a second run changes nothing, the place is still one
+    rows_before = rows(kb)
+    again = migrate(kb, store, docs, vault, crystal=done["crystal"]["id"])
+    after = rows(kb)
+    assert again["counts"]["same"] == 7 and again["counts"]["in_place"] == 1
+    tables = (*KEPT, "object_place", "object_copy", "object_text")
+    assert {t: after[t] for t in tables} == {t: rows_before[t] for t in tables}
+
+
+def test_an_unpacked_archive_and_a_temporary_folder_keep_a_copy(kb, store, docs, vault, monkeypatch, own_folder):
+    """Файлу архива негде остаться: распакованное amemo сотрёт. То же с папкой, которую чистит система, пока держать
+    байты негде."""
+    target = api._migration_target(kb, agent=PERSON, can_write=True, name="Архив", crystal=None)
+    done = writer.write(kb, store, docs, obsidian.read(vault), crystal=target["id"], agent=PERSON)
+    pdf = attached(kb, target["id"], WIND)["отчёт.pdf"]
+    assert done["counts"]["in_place"] == 0 and kb.execute(COPIES, (pdf[0],)).fetchone()[0] == 1
+    source = obsidian.read(vault, in_place=True)
+    file = vault / "Вложения" / "отчёт.pdf"
+    assert writer.stays(kb, source, file)
+    monkeypatch.setattr(places, "TEMP_ROOTS", (vault.parent,))
+    assert not writer.stays(kb, source, file)
+    monkeypatch.setattr(held, "_ROOT", [vault.parent / "state"])       # служба: байты ждут места, копии нет
+    assert writer.stays(kb, source, file)
+
+
+def test_a_pdf_of_the_notes_is_a_row_of_documents_and_leaves_the_list_without_breaking_the_note(
+        kb, store, docs, vault, own_folder):
+    crystal = migrate(kb, store, docs, vault, name="Из Obsidian")["crystal"]["id"]
+    pdf = attached(kb, crystal, WIND)["отчёт.pdf"]
+    every = [r[0] for r in kb.execute("SELECT id FROM crystal")]
+    with visibility.using(every):
+        page = document_list.rows(kb, store)
+        assert [r["name"] for r in page["items"] if r["name"] in ("отчёт.pdf", "схема.png")] == ["отчёт.pdf"]
+        assert next(r for r in page["items"] if r["name"] == "отчёт.pdf")["state"] == "in_place"
+        assert document_list.remove(kb, [pdf[0]], agent=PERSON) == {"removed": 1}
+        assert "отчёт.pdf" not in [r["name"] for r in document_list.rows(kb, store)["items"]]
+    assert objects.locate(kb, store, *pdf).is_file()                    # the note still opens its file
 
 
 def test_an_interrupted_import_continues(kb, store, docs, vault, monkeypatch):

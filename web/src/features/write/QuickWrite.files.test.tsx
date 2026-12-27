@@ -7,6 +7,7 @@ import { server } from "../../mocks/node";
 import { continueFromList } from "../../test/drafts";
 import { renderWithApp } from "../../test/render";
 import { chooseValue, selectTrigger } from "../../test/select";
+import { isDocument } from "../documents/documentTypes";
 import type { CaptureFile } from "./captureFileStore";
 import { type CaptureCommands, QuickWrite } from "./QuickWrite";
 import { newQuickDraft, readQuickDrafts, storeQuickDraft } from "./quickDrafts";
@@ -17,7 +18,8 @@ vi.mock("./captureFileStore", () => ({
   stageCaptureFile: async (_draft: string, file: File) => {
     const id = crypto.randomUUID();
     bytes.set(id, file);
-    return { id, name: file.name, size: file.size, type: file.type, role: "attachment" };
+    const role = isDocument(file.name) ? "source" : "attachment";
+    return { id, name: file.name, size: file.size, type: file.type, role };
   },
   readCaptureFile: async (_draft: string, entry: CaptureFile) => {
     const file = bytes.get(entry.id);
@@ -86,7 +88,10 @@ test("files stay local until Save, roles survive reload, and a file alone names 
     new File(["two"], "Two.txt"),
     new File(["three"], "Three.txt"),
   );
-  await chooseValue(userEvent.setup(), "Роль файла One.pdf", "source");
+  // a document is a source from the start (П6.21); a quote that is too short waits for the rest of it
+  expect(selectTrigger("Роль файла One.pdf")).toHaveAccessibleName("Источник Роль файла One.pdf");
+  expect(selectTrigger("Роль файла Two.txt")).toHaveAccessibleName("Вложение Роль файла Two.txt");
+  fireEvent.change(screen.getByLabelText("Цитата"), { target: { value: "Коротко" } });
   expect(screen.getByRole("button", { name: "Запомнить" })).toBeDisabled();
   fireEvent.change(screen.getByLabelText("Цитата"), { target: { value: "Достаточно длинная цитата" } });
   fireEvent.change(screen.getByLabelText("Страница"), { target: { value: "3" } });
@@ -125,6 +130,27 @@ test("files stay local until Save, roles survive reload, and a file alone names 
   });
   await waitFor(() => expect(bytes.size).toBe(0));
   expect(readQuickDrafts()).toHaveLength(0);
+});
+
+test("a PDF without a quote does not hold the thought back: the note takes it as a file", async () => {
+  const posts: { proposals: { payload: Record<string, unknown> }[] }[] = [];
+  server.use(
+    http.post("*/api/v1/submit", async ({ request }) => {
+      posts.push((await request.json()) as (typeof posts)[number]);
+      return HttpResponse.json(submitted);
+    }),
+  );
+  await renderWithApp(home());
+  await pick(new File(["one"], "One.pdf", { type: "application/pdf" }), new File(["two"], "Two.docx"));
+  await chooseValue(userEvent.setup(), "Роль файла Two.docx", "attachment");
+  fireEvent.click(screen.getByRole("button", { name: "Запомнить" }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  const payload = posts[0]?.proposals[0]?.payload;
+  expect(payload).toMatchObject({
+    basis: "author",
+    attachments: [{ name: "One.pdf" }, { name: "Two.docx" }],
+  });
+  expect(payload).not.toHaveProperty("sources");
 });
 
 test("a failed second upload keeps the first file reference for a retry, including after reload", async () => {

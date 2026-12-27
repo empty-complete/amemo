@@ -46,6 +46,12 @@ ATTACHED = ("SELECT substr(x->>'object', 5)::uuid FROM atom_current ar, "
             "jsonb_array_elements(CASE WHEN jsonb_typeof(ar.payload->'attachments') = 'array' "
             "THEN ar.payload->'attachments' ELSE '[]'::jsonb END) x WHERE x->>'object' LIKE 'obj:%%'")
 
+# Строка файла без держателя: вложением не держится, цитируется источником или сам — документ этой базы (PDF из
+# заметок Obsidian остаётся в их папке, 6.9): правило идёт от типа файла, а не от его роли.
+LISTED = ("(o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source s WHERE s.object_id = o.id) "
+          "OR (lower(coalesce(o.original_name, '')) ~ '[.](" + "|".join(sorted(t[1:] for t in places.DOCUMENT_TYPES))
+          + ")$' AND NOT EXISTS (SELECT 1 FROM sync_object sa WHERE sa.object_id = o.id)))")
+
 # Состояние файла версии из записанного, по порядку раздела 3 (придержанные байты — раньше места: место во временной
 # папке или корзине держит байты, и строка — «Без места», held.settle) (без «Меняется», «Не скачан», «Нет доступа»:
 # их видит только чтение файла). Версии старше этого выпуска без мест — копия: amemo копировал каждый файл.
@@ -91,7 +97,7 @@ d AS (
     coalesce(o.original_name, o.url, ''), NULL, NULL, false
   FROM object o
   WHERE o.id NOT IN (SELECT object_id FROM held)
-    AND (o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source s WHERE s.object_id = o.id))
+    AND """ + LISTED + """
     AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived)
     AND ({objects} OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))
 ),
@@ -225,7 +231,7 @@ def no_card(conn) -> int:
     return conn.execute(
         "WITH held AS (" + HELD + "), attached AS (" + ATTACHED + ") SELECT count(*) FROM object o "
         "WHERE o.kind = 'file' AND o.id NOT IN (SELECT object_id FROM held) "
-        "AND (o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source s WHERE s.object_id = o.id)) "
+        "AND " + LISTED + " "
         "AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) AND ("
         + visibility.object_sql("o.id") + " OR NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id))",
         {"retired": RETIRED}).fetchone()[0]
@@ -295,6 +301,7 @@ def _card_zotero(conn, atom_id, files: list[dict]) -> dict | None:
 def remove(conn, ids: list[str], *, agent: str) -> dict:
     """«Убрать» (6.11): карточка выходит из оборота (deprecated), файл без карточки — из списка
     (document_preference.archived); места помечены ушедшими, текст страниц забыт, если его байты больше ничьи.
+    Вложение заметки место сохраняет: из заметки файл открывается и дальше.
     Файл на диске, копия и придержанные байты остаются. Цитирует хоть одна текущая запись — Cited, ничего не
     тронуто."""
     from . import records as records_mod
@@ -346,8 +353,11 @@ def remove(conn, ids: list[str], *, agent: str) -> dict:
                 "(SELECT max(n) FROM object_version WHERE object_id = %s), NULL, true) "
                 "ON CONFLICT (object_id) DO UPDATE SET archived = true", (object_id, object_id))
         if objects_:
+            # an attachment of a note keeps its place: the document leaves the list, the note still opens its file
+            attached = {r[0] for r in conn.execute("SELECT o.id FROM object o WHERE o.id = ANY(%s) AND o.id IN ("
+                                                   + ATTACHED + ")", (objects_,))}
             conn.execute("UPDATE object_place SET gone_at = %s WHERE object_id = ANY(%s) AND gone_at IS NULL",
-                         (at, objects_))
+                         (at, [o for o in objects_ if o not in attached]))
             # текст страниц забывается у байтов, которые больше ни у какого объекта в списке не лежат
             digests = [r[0] for r in conn.execute(
                 "SELECT DISTINCT v.digest FROM object_version v WHERE v.object_id = ANY(%s) AND v.digest IS NOT NULL "

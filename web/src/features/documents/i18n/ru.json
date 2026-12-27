@@ -20,6 +20,7 @@
     "empty": "Документов нет.",
     "added": "Добавлено: {{count}}",
     "path": "Путь",
+    "identifier": "DOI, ISBN",
     "old_app": "Обновите приложение.",
     "file": {
       "title": "Файл",

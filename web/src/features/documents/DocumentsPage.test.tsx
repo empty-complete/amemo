@@ -84,6 +84,43 @@ test("в приложении поля пути нет: окно выбора о
   expect(screen.queryByLabelText("Путь")).toBeNull();
 });
 
+test("в приложении DOI из поля заводит карточку без файла, пустое поле открывает окно (5.6)", async () => {
+  const asked: unknown[] = [];
+  mock(asked);
+  const invoke = vi.fn().mockResolvedValue(TICKET);
+  (window as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke } };
+  localStorage.setItem("amemo.remember.docs-folder", "C:\\Docs\\");
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  const field = await screen.findByLabelText("DOI, ISBN");
+  expect(field).toHaveValue("");
+  await user.type(field, "978-5-02-038221-4{Enter}");
+  await waitFor(() => expect(asked).toEqual([{ identifier: "978-5-02-038221-4" }]));
+  await waitFor(() => expect(field).toHaveValue(""));
+  expect(invoke).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  await waitFor(() => expect(asked).toHaveLength(2));
+  expect(asked[1]).toEqual({ ticket: TICKET });
+});
+
+test("в приложении текст, который не DOI и не ISBN, остаётся в поле, причина сказана словами", async () => {
+  (window as { __TAURI__?: unknown }).__TAURI__ = { core: { invoke: vi.fn() } };
+  server.use(
+    http.post("/api/v1/documents/add", () =>
+      HttpResponse.json(
+        { title: "No", status: 422, code: "identifier_invalid", detail: "identifier invalid" },
+        { status: 422 },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  await renderWithApp(<DocumentsPage />);
+  await user.type(await screen.findByLabelText("DOI, ISBN"), "ветер");
+  await user.click(screen.getByRole("button", { name: "Добавить" }));
+  expect(await screen.findByText("Это не DOI и не ISBN.")).toBeInTheDocument();
+  expect(screen.getByLabelText("DOI, ISBN")).toHaveValue("ветер");
+});
+
 test("приложение без команды выбора: «Обновите приложение.», поля пути нет", async () => {
   const asked: unknown[] = [];
   mock(asked);

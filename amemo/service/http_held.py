@@ -17,13 +17,13 @@ from pathlib import Path
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .. import cards_fill, documents, held, moved, places, team
+from .. import cards_fill, held, moved, places, team
 from ..catalyst.dispatch import Refused
 from ..ids import uuid7
 from . import problems, session, tickets
 from .app import API
 from .http_add import _forbidden
-from .http_v1 import _body, _call
+from .http_v1 import UPLOAD_LIMIT, _body, _call
 
 SOURCES = ("drop", "picker", "capture")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -49,8 +49,8 @@ async def add_bytes(request, agent: str):
         with open(part, "xb") as f:
             async for chunk in request.stream():
                 size += len(chunk)
-                if size > documents.MAX_UPLOAD:
-                    raise problems.Problem(413, "document_too_large", "the file exceeds the limit of an edition")
+                if size > UPLOAD_LIMIT:             # the bytes go to the disk as they come, as at POST /objects
+                    raise problems.Problem(413, "document_too_large", "the file is over the upload limit")
                 f.write(chunk)
         if not size:
             raise problems.Problem(422, "invalid_request", "an empty file")

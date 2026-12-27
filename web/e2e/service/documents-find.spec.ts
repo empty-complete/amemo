@@ -1,6 +1,6 @@
 // lit-9: a file that moved. Its page shows «Не найден» with «Указать» and «Найти»; «Указать» with a file of other
-// bytes answers «Это другой файл.», «Найти» with the folder it moved to binds it: «Найдено 1 из 1». «Проверить файлы»
-// under «Ещё» answers «Не найдено: … · Изменилось: …».
+// bytes answers «Это другой файл.», and «Ещё файл» adds that file to the card; «Найти» with the folder it moved to
+// binds it: «Найдено 1 из 1». «Проверить файлы» under «Ещё» answers «Не найдено: … · Изменилось: …».
 import { randomUUID } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,6 +41,11 @@ test("a moved file: «Указать» refuses another file, «Найти» bind
   await block.getByLabel("Путь").fill(other);
   await block.getByRole("button", { name: "Указать" }).last().click();
   await expect(block.getByText("Это другой файл.")).toBeVisible();
+  // the same press goes on: that file joins the card as another file of the same work
+  const met = block.locator(".file-block__do", { hasText: "Это другой файл." });
+  await met.getByRole("button", { name: "Ещё файл" }).click();
+  await expect(met.getByText("Добавлено: 1")).toBeVisible();
+  await expect(block).toHaveCount(2);
 
   await block.getByRole("button", { name: "Найти" }).first().click();
   await block.getByLabel("Путь").fill(join(root, "far"));

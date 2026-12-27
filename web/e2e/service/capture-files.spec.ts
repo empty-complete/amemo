@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 import { chooseValue, selectButton, selectValue } from "../select";
@@ -157,14 +158,20 @@ test("Ctrl+N on the map cites a page of the selected PDF", async ({ page }) => {
   const sheet = page.getByRole("dialog");
   const field = sheet.getByRole("textbox");
   await field.fill("Данные передаются раз в минуту");
+  // bytes of its own: the sample's manual lies in the documents folder, and amemo would find it there
   const file = {
     name: "station-manual.pdf",
     mimeType: "application/pdf",
-    buffer: readFileSync("src/mocks/fixtures/manual.pdf"),
+    buffer: Buffer.concat([
+      readFileSync("src/mocks/fixtures/manual.pdf"),
+      Buffer.from(`\n% ${randomUUID()}\n`),
+    ]),
   };
   await selectFiles(page, "Добавить файлы", [file]);
-  await chooseValue(page, selectButton(sheet, "Роль файла station-manual.pdf"), "source");
+  // a document is a source from the start (П6.21)
+  await expect(selectValue(selectButton(sheet, "Роль файла station-manual.pdf"))).toHaveValue("source");
   const done = sheet.getByRole("button", { name: "Готово" });
+  await sheet.getByLabel("Цитата").fill("Данные");
   await expect(done).toBeDisabled();
   const quote = "Данные передаются по линии RS-485 раз в минуту.";
   await sheet.getByLabel("Цитата").fill(quote);
@@ -182,4 +189,8 @@ test("Ctrl+N on the map cites a page of the selected PDF", async ({ page }) => {
     selectors: [{ type: "page", value: "1" }],
     verdict: "ok",
   });
+  // no copy and no file in the documents folder: amemo holds the bytes until the person says where the file lies
+  const listed = await (await page.request.get("/api/v1/documents?q=station-manual")).json();
+  const row = listed.items.find((r: { object: string }) => record.sources[0].object.endsWith(r.object));
+  expect(row).toMatchObject({ name: "station-manual.pdf", state: "no_place" });
 });

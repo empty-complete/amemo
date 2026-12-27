@@ -211,6 +211,58 @@ def test_a_dropped_pdf_with_a_text_layer_is_read_by_its_name(serve, pg, tmp_path
     assert got.status_code == 200 and "facade" in json.dumps(got.json())
 
 
+def test_p6_21_a_pdf_of_the_capture_field_is_a_source_that_nothing_copies(serve, pg, tmp_path, monkeypatch):
+    """«Запись» sends a document as bytes (source=capture): it is cited by its page and quote, held «Без места», and
+    neither the documents folder nor the store of amemo gets a copy; a picture is stored as before."""
+    from amemo.ocfl_store import ObjectStore
+    from samples import make_pdf
+    from test_capture_drafts import note
+    from test_service_4d import _upload
+
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    client = _client(serve, tmp_path)
+    quote = "Ветровая нагрузка на фасад равна 0,6 кПа"
+    pages = [f"<p>{quote if n == 3 else 'Лист отчёта'}, страница {n}.</p>" for n in range(1, 6)]
+    data = make_pdf(tmp_path / "made" / "отчёт.pdf", pages).read_bytes()
+    (tmp_path / "made" / "отчёт.pdf").unlink()
+    got = client.post(ADD, params={"name": "отчёт.pdf", "source": "capture"}, content=data, headers=BYTES)
+    assert got.status_code == 200, got.text
+    added = got.json()["added"][0]
+    assert added["state"] == "no_place" and added["card"]
+    picture = _upload(client, b"\x89PNG picture", name="схема.png").json()
+    view = client.get(f"/api/v1/objects/{added['id']}").json()
+    proposal = note("Нагрузка из отчёта.")[0]
+    proposal["payload"]["sources"] = [{"object": f"obj:{added['id']}", "object_version": added["version"],
+                                       "digest": view["versions"][0]["digest"],
+                                       "selectors": [{"type": "page", "value": "3"}], "quote": quote}]
+    proposal["payload"]["attachments"] = [{"object": f"obj:{picture['id']}", "object_version": 1}]
+    saved = client.post("/api/v1/submit", json={"proposals": [proposal], "client_key": "capture-pdf-in-place"})
+    assert saved.status_code == 200, saved.text
+    record = client.get(f"/api/v1/records/{saved.json()['records'][0]['ref']}").json()
+    assert [s["quote"] for s in record["sources"]] == [quote]
+    assert not [p.name for p in docs.rglob("*") if p.suffix == ".pdf"]
+    assert len([p.name for p in docs.rglob("*") if p.suffix == ".png"]) == 1
+    assert ObjectStore(tmp_path / "objects", docs).head(added["id"]) == 0
+    row = {r["object"]: r for r in client.get("/api/v1/documents").json()["items"]}[added["id"]]
+    assert row["state"] == "no_place" and len(_held_files(tmp_path)) == 1
+
+
+def test_a_document_over_the_old_limit_is_taken_and_one_over_the_upload_limit_refused(serve, pg, tmp_path, monkeypatch):
+    """A PDF of the capture field may be as large as any upload: the bytes go to the disk, not to the memory."""
+    from amemo.service import http_held
+
+    monkeypatch.setattr(places, "TEMP_ROOTS", ())
+    (tmp_path / "docs").mkdir()
+    client = _client(serve, tmp_path)
+    assert http_held.UPLOAD_LIMIT > 1024**3
+    monkeypatch.setattr(http_held, "UPLOAD_LIMIT", 200)
+    got = client.post(ADD, params={"name": "атлас.pdf", "source": "capture"}, content=_pdf("atlas"), headers=BYTES)
+    assert got.status_code == 413 and got.json()["code"] == "document_too_large"
+    assert _held_files(tmp_path) == [] and not list((tmp_path / "state" / "held-incoming").iterdir())
+
+
 def test_a_search_that_stops_at_the_limit_says_so(tmp_path):
     """no-path-7: the walk of a large folder stops at its limit and says so («Укажите папку точнее»)."""
     from amemo import held

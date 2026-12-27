@@ -123,6 +123,8 @@ test("preview with the service's numbers, the name of the new crystal, the run a
   expect(notes).not.toHaveTextContent("из");
   expect(screen.getByText("2 заметки не пройдут проверку и останутся в Obsidian")).toBeInTheDocument();
   expect(screen.getByText("Холсты .canvas")).toBeInTheDocument();
+  // the documents of the vault are not copied, so the vault must stay
+  expect(screen.getByText(/На месте: 31/)).toBeInTheDocument();
   expect(screen.getByLabelText("Имя нового кристалла")).toHaveValue("Vault");
   await user.clear(screen.getByLabelText("Имя нового кристалла"));
   await user.type(screen.getByLabelText("Имя нового кристалла"), "основной");

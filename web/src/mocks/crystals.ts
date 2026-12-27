@@ -272,6 +272,7 @@ export const handlersCrystals = [
         : {
             ...VAULT,
             files_size: 18_400_000,
+            in_place: source === "obsidian" && path ? 31 : 0,
             unused: 5,
             rejected: 2,
             elsewhere: 0,

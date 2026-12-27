@@ -1,7 +1,7 @@
 """Файл переехал или изменился (литература, lit-9; спецификация, разделы 6.5 и 6.6).
 
 POST /objects/{id}/versions/{n}/place — «Указать»: билет окна выбора (вид file) или один путь в браузере; тот же
-  отпечаток — место записано, другой — 409 other_file («Это другой файл.»).
+  отпечаток — место записано, другой — 409 other_file («Это другой файл.»); билет тогда остаётся для «Ещё файл».
 POST /documents/check — «Проверить файлы»: {"not_found": 3, "changed": 1}.
 POST /documents/find (http_held) — «Найти» теперь ищет и документы, которые не нашлись: {"found", "total"}.
 Всё — только человек своей службы; на сервере команды нет."""
@@ -57,7 +57,8 @@ async def place_endpoint(request):
         n = int(request.path_params["n"])
     except ValueError:
         raise problems.Problem(404, "not_found", "no such version") from None
-    file = chosen(request.app.state.settings, await _body(request), folder=False)
+    body = await _body(request)
+    file = chosen(request.app.state.settings, body, folder=False)
     agent = request.state.agent
 
     def call(conn):
@@ -69,6 +70,8 @@ async def place_endpoint(request):
     try:
         return JSONResponse(await _call(request, call), headers={"Cache-Control": "no-store"})
     except (Refused, moved.MovedError) as exc:
+        if exc.code == "other_file" and "ticket" in body:
+            tickets.back(request.app.state.settings.state, body["ticket"], "file", [str(file)])
         raise _problem(exc) from None
 
 

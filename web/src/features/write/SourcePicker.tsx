@@ -214,6 +214,7 @@ export function SourcePicker({
                     try {
                       const o = await uploadObject(f);
                       qc.invalidateQueries({ queryKey: ["objects"] });
+                      qc.invalidateQueries({ queryKey: ["documents"] }); // a document has its card at once
                       setObj(o);
                     } catch (x) {
                       setErr(x instanceof ApiError ? problemText(x) : (x as Error).message);

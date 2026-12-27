@@ -102,7 +102,6 @@ export function CaptureFiles({
                   <input
                     type="text"
                     disabled={disabled}
-                    required={pdfSource(file)}
                     placeholder={t(pdfSource(file) ? "captureFiles.pdfQuote" : "captureFiles.optionalQuote")}
                     value={file.quote ?? ""}
                     onChange={(e) => onEdit(file.id, { quote: e.target.value })}

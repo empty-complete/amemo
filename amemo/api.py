@@ -4670,7 +4670,7 @@ def _migration_source(state: Path, *, source, path, upload_id, owner: str, local
                             "export instead (POST /bundles/inspect, then upload_id)")
         root = migrate.folder_root(_str(path, "path"))
         if kind == "obsidian":
-            return migrate_obsidian.read(root)
+            return migrate_obsidian.read(root, in_place=True)
         return _read_kind(kind, [root], _migration_work(state, owner, f"{kind}:{root}"))
     ids = upload_id if isinstance(upload_id, list) else [upload_id]
     if not ids or len(ids) > MIGRATION_UPLOADS or (len(ids) > 1 and kind != "evernote"):

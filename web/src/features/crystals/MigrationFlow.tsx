@@ -551,6 +551,7 @@ function PreviewStep({
   const dangling = preview.dangling.map((d) => t("migrate.dangling_example", { text: d.text, path: d.path }));
   const filesHint = [
     c.files_size ? formatSize(c.files_size, lang) : "",
+    c.in_place ? t("migrate.in_place", { count: c.in_place }) : "",
     c.unused ? t("migrate.unused", { count: c.unused }) : "",
   ]
     .filter(Boolean)
@@ -1123,7 +1124,11 @@ function RunStep({
         hint={c.dangling ? t("migrate.as_text", { count: c.dangling }) : undefined}
         value={n(c.links)}
       />
-      <Line name={t("migrate.files")} value={n(c.files)} />
+      <Line
+        name={t("migrate.files")}
+        hint={c.in_place ? t("migrate.in_place", { count: c.in_place }) : undefined}
+        value={n(c.files)}
+      />
       <Line name={t("migrate.tags")} value={n(c.tags)} />
       {(c.elsewhere ?? 0) > 0 && (
         <>

@@ -66,6 +66,32 @@ def test_p6_4_the_ticket_of_locate_works_once(serve, pg, tmp_path):
     assert got.status_code == 409 and got.json()["code"] == "ticket_unavailable"
 
 
+def test_another_file_met_by_locate_joins_the_card_by_the_same_ticket(serve, pg, tmp_path):
+    """6.5: «Это другой файл.» and «Ещё файл»: the file the person has just chosen is added and joins the card as one
+    more file of the same work, without a second dialog; the ticket still works once."""
+    client = serve({"AMEMO_DOCS": str(tmp_path / "docs"), "AMEMO_STATE": str(tmp_path / "state")})
+    client.get("/api/v1/session", headers={"Sec-Fetch-Site": "same-origin"}).raise_for_status()
+    file = make_pdf(tmp_path / "away" / "отчёт.pdf", [PAGE])
+    added = client.post("/api/v1/documents/add", json={"paths": [str(file)]}).json()["added"][0]
+    file.unlink()
+    other = make_pdf(tmp_path / "away" / "скан.pdf", ["<p>Скан того же отчёта с другой печатью.</p>"])
+    root = tmp_path / "state" / tickets.ADD
+    root.mkdir(parents=True, exist_ok=True)
+    ticket = "0193b7c2-5e1a-7d40-9f2e-0000000000cd"
+    (root / f"{ticket}.ready").write_text(json.dumps({"kind": "file", "paths": [str(other)]}))
+    url = f"/api/v1/objects/{added['id']}/versions/{added['version']}/place"
+    got = client.post(url, json={"ticket": ticket})
+    assert got.status_code == 409 and got.json()["code"] == "other_file"
+    second = client.post("/api/v1/documents/add", json={"ticket": ticket}).json()["added"][0]
+    assert client.post("/api/v1/documents/add", json={"ticket": ticket}).json()["code"] == "ticket_unavailable"
+    assert list(root.iterdir()) == []
+    joined = client.post(f"/api/v1/documents/{added['card']}/files",
+                         json={"object": second["id"], "version": second["version"]})
+    assert joined.json() == {"added": True}
+    card = client.get(f"/api/v1/documents/{added['card']}").json()
+    assert {f["object"] for f in card["files"]} == {added["id"], second["id"]}
+
+
 def test_p7_7_after_a_file_is_bound_the_own_check_runs_and_imported_items_close(
         pg, pg2, monkeypatch, store, store2, docs, tmp_path):
     """П7.7: подборка без файлов — источник no_file и пункт imported; «Указать» тот же файл — своя сверка даёт ok,

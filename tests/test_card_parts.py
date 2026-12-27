@@ -61,6 +61,21 @@ def test_p6_23_and_p5_21_another_document_makes_a_card_of_pages_and_a_quote_insi
     assert {c["id"]: c["part"] for c in obj["cards"]} == {f"atm:{whole}": None, f"atm:{part}": "3-5"}
 
 
+def test_a_card_made_from_a_doi_receives_its_file_later(start, tmp_path):
+    """6.10, «Ещё файл» of a card without a file: the file joins it, and the card the machine made for the file goes."""
+    client = start(person=True)
+    card = client.post(f"{V1}/documents/add", json={"identifier": "10.1234/facade.7"}).json()["cards"][0]
+    assert client.get(f"{V1}/documents/{card}").json()["files"] == []
+    paths = {"paths": [str(collection(tmp_path / "in" / "late.pdf"))]}
+    file = client.post(f"{V1}/documents/add", json=paths).json()["added"][0]
+    got = client.post(f"{V1}/documents/{card}/files", json={"object": file["id"], "version": file["version"]})
+    assert got.status_code == 200 and got.json() == {"added": True}, got.text
+    view = client.get(f"{V1}/documents/{card}").json()
+    assert [f["object"] for f in view["files"]] == [file["id"]] and view["bib"]["DOI"] == "10.1234/facade.7"
+    rows = client.get(f"{V1}/documents").json()["items"]
+    assert [r["card"] for r in rows if r["object"] == file["id"]] == [card]
+
+
 def test_another_file_adds_a_known_file_to_the_card_once(start, tmp_path):
     client = start(person=True)
     first = client.post(f"{V1}/documents/add", json={"paths": [str(collection(tmp_path / "in" / "scan.pdf"))]})

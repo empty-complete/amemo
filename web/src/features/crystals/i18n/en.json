@@ -65,6 +65,7 @@
     "links": "Links between notes",
     "links_short": "Links",
     "files": "Attachments",
+    "in_place": "In place: {{count}}",
     "of": "{{done}} of {{total}}",
     "of_hint": "of {{total}}",
     "unused_one": "{{count}} used by no note",

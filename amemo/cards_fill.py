@@ -186,7 +186,7 @@ def create_all(conn, store, *, agent: str, limit: int = CREATE_STEP) -> dict:
             "JOIN object_version v ON v.object_id = o.id AND v.n = (SELECT max(n) FROM object_version m "
             "WHERE m.object_id = o.id) WHERE o.kind = 'file' AND v.digest IS NOT NULL "
             "AND o.id NOT IN (SELECT object_id FROM held) "
-            "AND (o.id NOT IN (SELECT * FROM attached) OR EXISTS (SELECT 1 FROM source s WHERE s.object_id = o.id)) "
+            "AND " + document_list.LISTED + " "
             "AND NOT EXISTS (SELECT 1 FROM document_preference dp WHERE dp.object_id = o.id AND dp.archived) "
             "AND NOT EXISTS (SELECT 1 FROM sync_object so WHERE so.object_id = o.id) "
             "ORDER BY o.id LIMIT %(limit)s", {"retired": document_list.RETIRED, "limit": limit}).fetchall()

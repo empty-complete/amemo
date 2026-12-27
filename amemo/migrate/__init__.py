@@ -86,7 +86,8 @@ class Note:
 @dataclass
 class Source:
     """Что источник отдал записи: заметки, вложения, ссылки в никуда (путь заметки, как записана), неиспользуемые
-    вложения, то, что не переносится (вид → число файлов или вхождений), предупреждения и предлагаемое имя кристалла."""
+    вложения, то, что не переносится (вид → число файлов или вхождений), предупреждения и предлагаемое имя кристалла.
+    in_place — источник прочитан из своей папки на этом компьютере: документы остаются в ней (writer.stays)."""
     kind: str                               # obsidian, notion, evernote
     name: str
     notes: list[Note] = field(default_factory=list)
@@ -95,6 +96,7 @@ class Source:
     unused: list[str] = field(default_factory=list)          # вложения, на которые не ссылается ни одна заметка
     unsupported: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    in_place: bool = False
 
 
 def _nfc(text):

@@ -20,6 +20,7 @@
     "empty": "No documents.",
     "added": "Added: {{count}}",
     "path": "Path",
+    "identifier": "DOI, ISBN",
     "old_app": "Update the app.",
     "file": {
       "title": "File",
