@@ -7,13 +7,14 @@
 // entry brings nothing (room.join, the room gives its whole state). Every later one, after a break, a restart of the
 // server or a closed tab, brings the whole document (room.resume): a letter goes in once, an erased one never comes
 // back. What was typed in the ordinary editor before goes in as this person's own typing (carry). A change stays in
-// `pending` until the server took it.
+// `pending` until the server took it. A room that went on with a newer revision than this document holds gives a new
+// document in its place (room.open, moved): what was sent is in it already, the rest goes in as own typing (move).
 import { EditorState, type Extension, Text } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { yCollab, ySyncAnnotation, yUndoManagerKeymap } from "y-codemirror.next";
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { fieldPlan, withoutSlot } from "./fields";
+import { fieldPlan, slotText, withoutSlot } from "./fields";
 import type { Kept } from "./kept";
 import type { RoomAnswer } from "./stream";
 import { changesOf, lines } from "./textChange";
@@ -98,7 +99,11 @@ export interface SharedOptions {
   from?: () => Record<string, unknown> | null | undefined;
   /** The copy kept on this computer: the document goes on from it. */
   kept?: Kept | null;
+  /** The cursor of the editor that shows this text now; null: none does. */
+  here?: () => Landing | null;
   onChange?: () => void;
+  /** This text has a new document (move), of another lineage than `was`: the editor shows it anew. */
+  onMoved?: (was: string | null) => void;
   /** A change refused for a private mark or the length: the text stays on this screen. */
   onRefused?: (code: string) => void;
 }
@@ -112,10 +117,10 @@ const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const pause = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
 
 export class SharedText {
-  readonly doc = new Y.Doc();
-  readonly text = this.doc.getText("body");
-  readonly awareness = new Awareness(this.doc);
-  readonly undo = new Y.UndoManager(this.text);
+  doc = new Y.Doc();
+  text = this.doc.getText("body");
+  awareness = new Awareness(this.doc);
+  undo = new Y.UndoManager(this.text);
   state: SharedState = "joining";
   version = 0;
   people: RoomPerson[] = [];
@@ -146,7 +151,11 @@ export class SharedText {
   slot: string;
   private pending: Uint8Array[] = [];
   /** What the server is known to have, with the version of the same moment: fed only by its own events. */
-  private readonly known = new Y.Doc();
+  private known = new Y.Doc();
+  /** The same from a later copy of another tab, until the room opens here again. */
+  private heard: { synced: string | null } | null = null;
+  /** The text of the last room.resume. */
+  private sent: string | null = null;
   /** The document is one of the room: it opened here, or came from the kept copy. */
   private whole = false;
   private entering = false;
@@ -172,16 +181,22 @@ export class SharedText {
       this.whole = true;
       this.mine = true;
     }
-    this.doc.on("update", (update: Uint8Array, origin: unknown) => {
-      if (origin === REMOTE || this.gone) return;
+    this.listen();
+  }
+
+  /** The changes and the cursor of this editor go to the room. */
+  private listen() {
+    const { doc, awareness } = this;
+    doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin === REMOTE || this.gone || doc !== this.doc) return;
       this.mine = true;
       this.pending.push(update);
       this.schedule();
-      o.onChange?.();
+      this.o.onChange?.();
     });
-    this.awareness.setLocalStateField("user", o.me);
-    this.awareness.on("update", (_: unknown, origin: unknown) => {
-      if (origin === REMOTE || this.awareTimer || this.gone) return;
+    awareness.setLocalStateField("user", this.o.me);
+    awareness.on("update", (_: unknown, origin: unknown) => {
+      if (origin === REMOTE || this.awareTimer || this.gone || awareness !== this.awareness) return;
       this.awareTimer = setTimeout(() => {
         this.awareTimer = null;
         if (!this.is("open")) return;
@@ -236,6 +251,7 @@ export class SharedText {
     this.state = "joining";
     this.o.onChange?.();
     const sent = this.whole ? this.pending.slice() : [];
+    this.sent = this.whole ? this.text.toString() : null;
     const { record, key, room } = this.o;
     const client = this.doc.clientID;
     const answer = await this.o.post(
@@ -277,6 +293,7 @@ export class SharedText {
 
   /** The text the server is known to have; null when that is not known. */
   private synced(): string | null {
+    if (this.heard) return this.heard.synced;
     if (this.opened) return this.known.getText("body").toString();
     const kept = this.o.kept;
     if (!kept) return null;
@@ -350,6 +367,33 @@ export class SharedText {
     return a;
   }
 
+  /** The room went on with a revision this document lacks: its new document takes the place of this one. The text
+   * sent is in it already, line by line; what was typed since goes in as own typing. false: that cannot go in, and
+   * everything stays as it was. */
+  private move(take: () => void): boolean {
+    const { doc, text, awareness, undo, known, pending } = this;
+    const old = { doc, text, awareness, undo, known, pending };
+    const typed = text.toString();
+    const at = this.o.here?.() ?? null;
+    this.doc = new Y.Doc();
+    this.doc.clientID = doc.clientID; // the room knows this editor by it
+    this.text = this.doc.getText("body");
+    this.awareness = new Awareness(this.doc);
+    this.undo = new Y.UndoManager(this.text);
+    this.known = new Y.Doc();
+    this.pending = [];
+    this.listen();
+    take();
+    const kept = !this.carry(this.sent ?? typed, typed);
+    const rest = kept ? old : { doc: this.doc, awareness: this.awareness, known: this.known };
+    if (!kept) Object.assign(this, old);
+    else if (at) this.land(typed, at);
+    rest.awareness.destroy();
+    rest.doc.destroy();
+    rest.known.destroy();
+    return kept;
+  }
+
   // --- what was typed before ---
 
   /** What was typed in the ordinary editor (base → typed) goes in as this person's own typing, over what the room
@@ -419,8 +463,22 @@ export class SharedText {
     try {
       Y.applyUpdate(this.doc, unb64(other.state), TAB);
     } catch {
-      // a copy that cannot be read
+      return; // a copy that cannot be read
     }
+    // out of the room this tab heard nothing of a later revision: the copy that holds its letters knows it
+    const there = other.version ?? -1;
+    const later =
+      other.room === this.o.room && there !== this.version
+        ? there > this.version
+        : (other.base?.n ?? -1) > (this.baseN ?? -1);
+    if (this.is("open") || !later) return;
+    const synced = other.dirty ? (other.synced ?? null) : slotText(other.payload, other.slot ?? this.slot);
+    this.heard = { synced };
+    this.o.room = other.room;
+    this.slot = other.slot ?? this.slot;
+    this.base = other.base ?? null;
+    this.version = other.version ?? 0;
+    this.fields = withoutSlot(other.payload, this.slot);
   }
 
   /** Whether that copy says nothing this text does not. */
@@ -450,9 +508,17 @@ export class SharedText {
     };
     if (event === "room.open") {
       const origin = typeof data.origin === "string" ? data.origin : null;
-      if (this.whole && this.origin && origin && origin !== this.origin) return; // of another text of this record
-      take();
-      this.origin = origin ?? this.origin;
+      const was = this.origin;
+      const other = this.whole && !!was && !!origin && origin !== was;
+      if (other && data.moved !== true) return; // of another text of this record
+      if (other && !this.move(take)) {
+        void this.o.post({ type: "room.leave", room: data.room });
+        this.end("not_together");
+        return;
+      }
+      if (!other) take();
+      this.heard = null;
+      this.origin = origin ?? was;
       if (typeof data.room === "string") this.o.room = data.room;
       this.fields = (data.fields as Record<string, unknown> | undefined) ?? {};
       if (typeof data.slot === "string" && data.slot) this.slot = data.slot;
@@ -476,6 +542,7 @@ export class SharedText {
         this.later(null);
         this.schedule(0); // what was typed during the break goes again
       }
+      if (other) this.o.onMoved?.(was);
     } else if (event === "room.change" || event === "room.revision") {
       take();
       this.version = Number(data.version ?? this.version);

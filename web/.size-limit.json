@@ -144,9 +144,9 @@
     "gzip": true
   },
   {
-    "name": "Лениво: полный редактор записи",
+    "name": "Лениво: полный редактор записи (с общим текстом облачной записи)",
     "path": "python/amemo_web/dist/assets/RecordEditor-*.js",
-    "limit": "48 kB",
+    "limit": "52 kB",
     "gzip": true
   },
   {

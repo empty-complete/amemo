@@ -278,25 +278,29 @@ export function issuesToFields(issues: CheckIssue[], t: Template | undefined): F
 }
 
 /** Тело записи → документ правки по форме шаблона (обратный путь для правки своей записи); текст — на языке
- * lang с заменой (по умолчанию — интерфейса), тот же слот toProposal потом и правит. */
+ * lang с заменой (по умолчанию — интерфейса), тот же слот toProposal потом и правит. slots — языки, на которых уже
+ * набран черновик: его поля остаются на них, на каком бы языке ни был экран (read-16 live-browser-3). */
 export function fromPayload(
   p: Record<string, unknown>,
   t: Template | undefined,
   target: "atom" | "entity",
   lang: string = i18n.language,
+  slots: Draft["slots"] = {},
 ): Draft {
   const s = (x: unknown) => pickText(x as LangString | null | undefined, lang);
+  const typed = (x: unknown, slot?: Lang) =>
+    slot && x && typeof x === "object" ? ((x as Partial<Record<Lang, string>>)[slot] ?? "") : s(x);
   const d = emptyDraft(String(p.kind ?? p.entity_class ?? "note"), target);
-  d.label = s(p.label);
-  d.summary = s(p.summary_plain ?? p.description);
-  d.body = s(p.body);
+  d.label = typed(p.label, slots.label);
+  d.summary = typed(p.summary_plain ?? p.description, slots.summary_plain);
+  d.body = typed(p.body, slots.body);
   const shown = (x: unknown) => slotOf(x as LangString | null | undefined, lang) ?? undefined;
   d.slots = Object.fromEntries(
     (
       [
-        ["label", shown(p.label)],
-        ["summary_plain", shown(p.summary_plain)],
-        ["body", shown(p.body)],
+        ["label", slots.label ?? shown(p.label)],
+        ["summary_plain", slots.summary_plain ?? shown(p.summary_plain)],
+        ["body", slots.body ?? shown(p.body)],
       ] as const
     ).filter(([, v]) => v),
   ) as Draft["slots"];

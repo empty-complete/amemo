@@ -28,9 +28,12 @@ letters in another's name. A change is tried on a copy first: a text with a <pri
 applied, kept or sent (422 private_mark, 413 too_large), nor is a part that cannot go in yet: the library would keep it
 unseen and let it in later under any name.
 
-A revision merged in stands as letters of the server under a Yjs client id that names its revisions (MERGE). Documents
-that went apart (one room was made again from an older copy) may hold one revision twice, each in its own letters:
-when they meet, one of the two goes out (Room._once).
+A revision written outside is merged into an open room only, where everyone gets the same letters of it. A room that is
+gone is made again only from a document that already holds the current revision; from an older one its text goes, line
+by line, into a new document of a new lineage (Room.renew). So no two documents of one lineage hold one revision in
+different letters, and joining them never doubles a line. The next copy of the old lineage is joined with the old
+document, and only what it adds there goes into the new one (Room.bring); one that may hold a line of a revision the
+old document took from outside stays with its person (Room.knows).
 """
 from __future__ import annotations
 
@@ -54,9 +57,7 @@ BASE, UNKNOWN = 0, 255                          # marks of whose letters: the ba
 NOT_SET = frozenset({"kind", "scope", "ref", "key", "provenance", "confidence"})
 _SHAPES = {"set": list, "lang": dict, "text": dict, "content": dict, "map": dict}   # JSON type a merge rule needs
 COLORS = 8
-# the Yjs client id of one merge: this bit, the revision counted from (16 bits), the one merged in (16), chance (20).
-# The ids of editors are below 2^32; 2^53 is the most a browser counts exactly
-MERGE = 1 << 52
+CLIENTS = 1 << 53                               # a Yjs client id is below this: the most a browser counts exactly
 
 
 class Refused(Exception):
@@ -111,36 +112,6 @@ def _vector(state: bytes) -> dict[int, int]:
         raise Refused(400, "bad_change", "update: not a Yjs update") from None
 
 
-def merge_id(start, end) -> int | None:
-    """An id for the letters that bring the revisions after `start` up to `end`; None when they cannot be named."""
-    a, b = start or 0, end or 0
-    if not all(isinstance(n, int) for n in (a, b)) or not 0 <= a < b < 1 << 16:
-        return None
-    return MERGE | a << 36 | b << 20 | secrets.randbits(20)
-
-
-def merge_of(client: int) -> tuple[int, int] | None:
-    """(start, end) of a merge by its id; None for the id of an editor."""
-    return (client >> 36 & 0xFFFF, client >> 20 & 0xFFFF) if client >= MERGE else None
-
-
-def _number(value: int) -> bytes:
-    out = bytearray()
-    while value > 0x7F:
-        out.append(value & 0x7F | 0x80)
-        value >>= 7
-    out.append(value)
-    return bytes(out)
-
-
-def _erase(clients: dict[int, int]) -> bytes:
-    """A Yjs update that erases every letter of these clients (id → clock) and nothing else."""
-    out = _number(0) + _number(len(clients))
-    for client, clock in clients.items():
-        out += _number(client) + _number(1) + _number(0) + _number(clock)
-    return out
-
-
 def _hangs(update: bytes, state: bytes) -> bool:
     """A part of the update could not go into a document of this state: letters after a gap, or an erasure of letters
     it does not have. The library keeps such a part without a word till the gap is filled."""
@@ -160,9 +131,9 @@ def _hangs(update: bytes, state: bytes) -> bool:
     return False
 
 
-def _document(state: bytes | None = None, client: int | None = None) -> tuple[pycrdt.Doc, pycrdt.Text]:
-    """A document with the one text of a room. The id is chosen here: the library's own may be a number of MERGE."""
-    doc = pycrdt.Doc(client_id=secrets.randbits(32) if client is None else client)
+def _document(state: bytes | None = None) -> tuple[pycrdt.Doc, pycrdt.Text]:
+    """A document with the one text of a room."""
+    doc = pycrdt.Doc()
     doc[TEXT] = text = pycrdt.Text()
     if state is not None:
         doc.apply_update(state)
@@ -268,6 +239,7 @@ class Room:
         self.empty_since: float | None = now
         self.numbers = 0
         self.saving = 0                           # saves of this text under way: its own revision is not a foreign one
+        self.old: tuple[str, pycrdt.Doc, int] | None = None      # before renew: lineage, document, number of its base
 
     @classmethod
     def again(cls, record: str, base: dict, state: bytes, fields, slot: str, now: float, *, key: str,
@@ -286,6 +258,16 @@ class Room:
             if before.get(name) != room.fields.get(name):
                 room._field(name, UNKNOWN)
         return room
+
+    def renew(self, since: int | None) -> None:
+        """The same text in a new document of a new lineage. since — the number of the revision the old document was
+        based on: it is kept for the copies still to come (bring). None — a later revision was written from a shared
+        text, so another copy may hold lines of it in letters of its own: none is let in."""
+        text = str(self.text)
+        self.old = None if since is None else (self.origin, self.doc, since)
+        self.origin = str(uuid.uuid4())
+        self.doc, self.text = _document()
+        self.text += text
 
     def _given(self, fields) -> dict:
         """The fields of a document that comes back, checked as room.set checks them; the ones a room never takes
@@ -306,7 +288,7 @@ class Room:
     # --- people ---
 
     def join(self, uid: str, name: str | None, conn: str, client) -> Person:
-        if not isinstance(client, int) or isinstance(client, bool) or not 0 <= client < MERGE:
+        if not isinstance(client, int) or isinstance(client, bool) or not 0 <= client < CLIENTS:
             raise Refused(400, "bad_message", "client: the Yjs client id of the editor is required")
         for other in self.people.values():
             if other.uid != uid and client in other.clients:
@@ -361,77 +343,56 @@ class Room:
         self.version += 1
         return update
 
-    def take(self, conn: str, state: bytes, known: int | None = None, start: str | None = None) -> bytes | None:
+    def take(self, conn: str, state: bytes) -> bytes | None:
         """The whole document of a person who comes back, with what they typed meanwhile. It is of the room's lineage,
         so a letter the room has is not added again and one erased here stays erased. The update for the others; None
         when nothing in it was new. Letters under ids this room does not know are an earlier typing (UNKNOWN); under
-        the id of another person who is in the room now they are refused.
-        known — the number of the revision the document is based on; start — the text that revision and the document
-        both began from, for a merge made again (_once)."""
-        person = self.who(conn)
-        old, before = str(self.text), self.doc.get_state()
-        new, writers, part = self._try(state)
-        if any(writers & p.clients for p in self.people.values() if p is not person and p.conns):
-            raise Refused(400, "bad_change", "the text adds letters under the client id of another editor")
-        if not writers and new == old:
+        the id of another person who is in the room now they are refused."""
+        old = str(self.text)
+        new, mark, part = self._came(conn, state, self.doc)
+        if mark is None and new == old:
             return None
-        work, text = _document(self.doc.get_update())
-        work.apply_update(part)
-        if self._once(work, text, state, known, start):
-            new = self._allowed(work, text)
-        update = work.get_update(before)
-        self.doc.apply_update(update)
-        own = {w for w in writers if merge_of(w) is None}
-        self._follow(old, new, person.n if own <= person.clients else UNKNOWN)
+        self.doc.apply_update(part)
+        self._follow(old, new, UNKNOWN if mark is None else mark)
         self.version += 1
+        return part
+
+    def knows(self, origin: str, since) -> bool:
+        """A document of that lineage, based on revision `since`, may come in (bring): it holds nothing of the revisions
+        the old document lacked."""
+        return self.old is not None and origin == self.old[0] and isinstance(since, int) and since <= self.old[2]
+
+    def bring(self, conn: str, state: bytes) -> bytes | None:
+        """A document of the lineage this room had before renew: joined with the old one exactly, and what it adds or
+        erases there goes into the room line by line. The update for the others; None when nothing in it was new."""
+        doc = self.old[1]
+        before = text_of(doc.get_update())
+        new, mark, part = self._came(conn, state, doc)
+        update, both = None, self.variants
+        if new != before:
+            now = self.payload()
+            was, came = ({**now, "body": {**(now.get("body") or {}), self.slot: text}} for text in (before, new))
+            update, _ = self.merge_in(came, was, UNKNOWN if mark is None else mark)
+            self.variants += both
+        doc.apply_update(part)
         return update
 
-    def _once(self, work: pycrdt.Doc, text: pycrdt.Text, state: bytes, known: int | None, start: str | None) -> bool:
-        """One revision in the letters of two merges, or of a merge and of those who typed it, stands once. work —
-        the room with the document (state) in it. A merge of the room that brings what the document already knows
-        goes out; so does a merge of the document that the room has in its own letters. Of two merges of the same
-        revisions the shorter stays: its document had more of them as typed letters. true: something was changed."""
-        mine, theirs = _vector(self.doc.get_state()), _vector(_document(state)[0].get_state())
-        here = {c: n for c, n in mine.items() if merge_of(c) and c not in theirs}
-        there = {c: n for c, n in theirs.items() if merge_of(c) and c not in mine}
-        known = known or 0
-        twice = {c for c, n in here.items() if merge_of(c)[0] < known and self._stands(c, n)}
-        out = {}
-        for c, size in there.items():
-            a, b = merge_of(c)
-            over = {m for m in twice if merge_of(m)[0] < b and a < merge_of(m)[1]}
-            if not over:
-                if b <= (self.base.get("n") or 0):       # typed letters of the room, or erased by its people
-                    out[c] = size
-            elif all(merge_of(m) == (a, b) and here[m] <= size for m in over):
-                out[c] = size
-                twice -= over
-        out |= {m: here[m] for m in twice}
-        if not out:
-            return False
-        work.apply_update(_erase(out))
-        if start is not None and any(merge_of(m)[1] > known for m in twice):
-            # the merge that went out held later revisions too: they come in again, over the text the document knows
-            slot, body = self.slot, self.base.get("payload") or {}
-            result = _merged({"body": {slot: lines(start)}}, {"body": {slot: str(text)}},
-                             {"body": {slot: lines((body.get("body") or {}).get(slot))}})
-            self.variants = _variants(result)
-            work.apply_update(_written(work, (result.body.get("body") or {}).get(slot) or "",
-                                       merge_id(known, self.base.get("n"))))
-        return True
+    def _came(self, conn: str, state: bytes, doc: pycrdt.Doc) -> tuple[str, int | None, bytes]:
+        """The document of a person who comes back, tried on doc: the text of both, the mark of its new letters (None:
+        it has none) and the part that is new."""
+        person = self.who(conn)
+        new, writers, part = self._try(state, doc=doc)
+        if any(writers & p.clients for p in self.people.values() if p is not person and p.conns):
+            raise Refused(400, "bad_change", "the text adds letters under the client id of another editor")
+        return new, (person.n if writers <= person.clients else UNKNOWN) if writers else None, part
 
-    def _stands(self, client: int, clock: int) -> bool:
-        """Letters of this merge are still in the text."""
-        probe, text = _document(self.doc.get_update())
-        probe.apply_update(_erase({client: clock}))
-        return str(text) != str(self.text)
-
-    def _try(self, update: bytes, *, whole: bool = False) -> tuple[str, set[int], bytes]:
+    def _try(self, update: bytes, *, whole: bool = False,
+             doc: pycrdt.Doc | None = None) -> tuple[str, set[int], bytes]:
         """The text after the update, the client ids that have new letters in it and the part that went in, on a copy:
         refused before the room keeps or sends anything. The ids are found by the clocks of the copy before and
         after, not by the update's own state vector, which leaves out every change after a client's first. whole — an
         update of which a part cannot go in is refused: one editor's changes come in order, with nothing missing."""
-        copy, text = _document(self.doc.get_update())
+        copy, text = _document((doc or self.doc).get_update())
         state = copy.get_state()
         before = _vector(state)
         try:
@@ -558,10 +519,10 @@ class Room:
     # --- a revision written outside the room ---
 
     def merge_in(self, body: dict, ancestor: dict | None, mark: int, *, revision: int | None = None,
-                 since: int | None = None, by: str | None = None) -> tuple[bytes, list[str]]:
+                 by: str | None = None) -> tuple[bytes, list[str]]:
         """merge3(ancestor, room, incoming): text lines of both stay, the incoming first; a single field in dispute
-        keeps the room's value and is listed (left). The update that brings the room's text to the result. since,
-        revision — the numbers of the revision counted from and of the incoming one."""
+        keeps the room's value and is listed (left). The update that brings the room's text to the result. revision —
+        the number of the incoming one."""
         body, ancestor = _lined(body, self.slot), _lined(ancestor, self.slot)
         result = _merged(ancestor, self.payload(), body)
         left = sorted({p.path.split(".")[0].split("~")[0] for p in result.places})
@@ -574,7 +535,7 @@ class Room:
         if private.marked(new) or private.marked_fields(_without_slot(merged, self.slot)):
             raise Refused(422, "private_mark", "a private mark cannot go into a shared text")
         before, old = self.fields, str(self.text)
-        update = _written(self.doc, new, merge_id(since, revision))
+        update = _written(self.doc, new)
         self.doc.apply_update(update)
         self._follow(old, new, mark)
         self.fields = _without_slot(merged, self.slot)
@@ -623,9 +584,9 @@ def _variants(result) -> int:
     return len(result.both_added) + sum(1 for path in result.chosen if path.split(".")[0] == "body")
 
 
-def _written(doc: pycrdt.Doc, new: str, client: int | None) -> bytes:
-    """The update that makes the text of doc `new`, its letters under this client id; doc itself stays as it is."""
-    work, text = _document(doc.get_update(), client)
+def _written(doc: pycrdt.Doc, new: str) -> bytes:
+    """The update that makes the text of doc `new`; doc itself stays as it is."""
+    work, text = _document(doc.get_update())
     old, state = str(text), work.get_state()
     with work.transaction(origin="server"):
         for i, j, insert in reversed(_segments(old, new)):

@@ -784,7 +784,7 @@ function Note({ view: saved, mode }: { view: View; mode: RecordMode }) {
                   const current = merged
                     ? // the records picked for [[Name]] stay picked after the merge
                       {
-                        ...fromPayload(merged as never, tpl, view.target),
+                        ...fromPayload(merged as never, tpl, view.target, undefined, conflict.slots),
                         wiki: conflict.wiki,
                         revision: saved.revision,
                       }

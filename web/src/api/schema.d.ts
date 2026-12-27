@@ -6941,7 +6941,7 @@ export interface components {
             key?: string;
             /** @description room.join, room.resume: the Yjs client id of the editor */
             client?: number;
-            /** @description room.resume: the lineage of the text (room.open gives it) */
+            /** @description room.resume: the lineage of the text (room.open gives it). A room.open with moved: true brings the text in a new document of another lineage: the room went on with a revision the document sent lacks */
             origin?: string;
             /** @description answer: the body language of this screen; a new room opens with it */
             slot?: string;

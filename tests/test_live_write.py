@@ -89,6 +89,25 @@ def test_a_shared_text_is_written_with_the_names_of_who_typed(server_, world, kb
     assert kb.execute("SELECT count(*) FROM atom_revision WHERE atom_id = %s", (record,)).fetchone()[0] == 2
 
 
+def test_one_who_comes_back_learns_of_a_later_shared_revision(server_, world, kb):
+    """read-16: what a room made again from an older document asks (Hub._again): whether a revision after share.base was
+    written from a shared text."""
+    from amemo import live
+    client = server_()
+    record, room, anna, boris = _setup(client, world, kb)
+    first = str(room.base["id"])
+    rows = live.base_rows(kb, record, first)
+    assert (rows["since"], rows["shared"], rows["current"]["id"]) == (1, False, first)
+    room.change(anna.id, Editor(1, room.doc.get_update()).type(0, "Северная. "))
+    assert _write(client, world, record, room, room.freeze(anna.id, client.app.state.live.clock()).version,
+                  key="shared-later-1").status_code == 200
+    rows = live.base_rows(kb, record, first)
+    assert (rows["since"], rows["shared"], rows["current"]["n"]) == (1, True, 2)
+    assert rows["ancestor"]["body"]["ru"] == "Мачта стоит."
+    assert live.base_rows(kb, record, rows["current"]["id"])["shared"] is False
+    assert live.base_rows(kb, record, str(uuid.uuid4()))["ancestor"] is None
+
+
 def test_moved_text_and_same(server_, world, kb):
     client = server_()
     record, room, anna, boris = _setup(client, world, kb)

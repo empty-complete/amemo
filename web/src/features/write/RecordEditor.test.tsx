@@ -10,6 +10,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { useState } from "react";
+import * as Y from "yjs";
 import { i18n } from "../../app/i18n";
 import { db } from "../../mocks/db";
 import { server } from "../../mocks/node";
@@ -757,6 +758,24 @@ test("beside a shared text the ordinary draft keeps the body of before, and «И
   shared.leave();
 });
 
+type Way = { off: () => void };
+
+/** An editor whose shared text can be taken away while it is open. */
+function Leaving({ together, way }: { together: Together; way: Way }) {
+  const [on, setOn] = useState(true);
+  way.off = () => setOn(false);
+  return (
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "до общего" }}
+      draftKey="shared-away"
+      recordId={N1}
+      together={on ? together : { ...together, shared: null, showing: false, body: null }}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />
+  );
+}
+
 test("a shared text that leaves an open editor gives back the text of before (read-15 live-editor-1)", async () => {
   const shared = new SharedText({
     crystal: "c",
@@ -782,29 +801,79 @@ test("a shared text that leaves an open editor gives back the text of before (re
     refused: null,
     unsaved: null,
   } as unknown as Together;
-  let away = () => {};
-  function Editor() {
-    const [on, setOn] = useState(true);
-    away = () => setOn(false);
-    return (
-      <RecordEditor
-        initial={{ ...emptyDraft(), body: "до общего" }}
-        draftKey="shared-away"
-        recordId={N1}
-        together={on ? together : { ...together, shared: null, showing: false, body: null }}
-        onQueued={vi.fn()}
-        onCancel={vi.fn()}
-      />
-    );
-  }
-  await renderWithApp(<Editor />);
+  const way: Way = { off: () => {} };
+  await renderWithApp(<Leaving together={together} way={way} />);
   expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("общий текст");
-  act(() => away());
+  act(() => way.off());
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "Текст записи" })).toHaveTextContent("до общего"),
   );
   await userEvent.setup().type(screen.getByRole("textbox", { name: "Заголовок" }), "Мачта");
   await waitFor(() => expect(loadDraft("shared-away")).toMatchObject({ label: "Мачта", body: "до общего" }));
+  shared.leave();
+});
+
+type Again = { draw: () => void };
+
+/** An editor drawn again when its shared text has a new document (useTogether, onMoved). */
+function Moving({ together, again }: { together: Together; again: Again }) {
+  const [, setN] = useState(0);
+  again.draw = () => setN((n) => n + 1);
+  return (
+    <RecordEditor
+      initial={{ ...emptyDraft(), body: "до общего" }}
+      draftKey="shared-moved"
+      recordId={N1}
+      together={together}
+      onQueued={vi.fn()}
+      onCancel={vi.fn()}
+    />
+  );
+}
+
+test("a shared text with a new document is shown and typed in anew (read-16)", async () => {
+  const shared = new SharedText({
+    crystal: "c",
+    record: "r",
+    room: "R",
+    key: "K",
+    me: { name: "Анна", color: "#000", colorLight: "#0003" },
+    slot: "ru",
+    post: async () => ({ ok: true, status: 200, json: null }),
+  });
+  const open = (origin: string, text: string, more = {}) => {
+    const doc = new Y.Doc();
+    doc.getText("body").insert(0, text);
+    const update = btoa(String.fromCharCode(...Y.encodeStateAsUpdate(doc)));
+    shared.receive("room.open", { room: "R", origin, update, version: 0, fields: {}, ...more });
+  };
+  open("O", "shared");
+  const typed = { current: null as (() => { text: string } | null) | null };
+  const together = {
+    shared,
+    showing: true,
+    body: "до общего",
+    typed,
+    settle: vi.fn(),
+    tick: 0,
+    question: null,
+    waiting: false,
+    apart: null,
+    ask: null,
+    refused: null,
+    unsaved: null,
+  } as unknown as Together;
+  const again: Again = { draw: () => {} };
+  await renderWithApp(<Moving together={together} again={again} />);
+  expect(await screen.findByRole("textbox", { name: "Текст записи" })).toHaveTextContent("shared");
+  await shared.enter();
+  act(() => {
+    open("O2", "shared and Vera", { moved: true });
+    again.draw();
+  });
+  await waitFor(() => expect(typed.current?.()?.text).toBe("shared and Vera"));
+  act(() => shared.text.insert(0, "Now "));
+  expect(typed.current?.()?.text).toBe("Now shared and Vera"); // the editor is bound to the new document
   shared.leave();
 });
 

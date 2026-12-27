@@ -97,6 +97,18 @@ describe("Keeper", () => {
     expect(keeper.other()).toBeNull();
   });
 
+  it("a copy of another text, kept by another tab, is laid aside, not written over (read-16 live-browser-2)", async () => {
+    window.localStorage.setItem("amemo.live.kept:r", JSON.stringify(kept({ origin: "O1" })));
+    const keeper = new Keeper("r", false);
+    expect(keeper.now(() => kept({ origin: "O2" }))).toBe(true);
+    expect(keeper.now(() => kept({ origin: "O2", version: 2 }))).toBe(true);
+    expect(await findKept("r", false, undefined)).toEqual(kept({ origin: "O2", version: 2 }));
+    await keeper.drop("O2");
+    expect(await findKept("r", false, undefined)).toEqual(kept({ origin: "O1" }));
+    await keeper.drop("O1");
+    expect(await findKept("r", false, undefined)).toBeNull();
+  });
+
   it("deletes the copy of its own text only", async () => {
     const { deleted } = service();
     const keeper = new Keeper("r", true);
@@ -118,6 +130,16 @@ describe("findKept", () => {
     expect(await findKept("r", true, undefined)).toMatchObject({ version: 7 });
     expect(put).toHaveLength(1);
     expect(localKept("r")).toBeNull();
+  });
+
+  it("the service keeps one text of a record: a copy that lies aside waits here", async () => {
+    here(kept({ origin: "O2" }));
+    window.localStorage.setItem("amemo.live.kept:r:O1", JSON.stringify(kept({ origin: "O1" })));
+    const { put } = service({ get: () => HttpResponse.json(kept({ origin: "O2" })) });
+    expect((await findKept("r", true, undefined))?.origin).toBe("O2");
+    expect(put.map((k) => k.origin)).toEqual(["O2"]);
+    expect((await findKept("r", true, undefined))?.origin).toBe("O2"); // now O1 is brought
+    expect(put.map((k) => k.origin)).toEqual(["O2", "O1"]);
   });
 
   it("no service: the copy of the browser, until the record holds its text", async () => {

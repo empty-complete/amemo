@@ -290,9 +290,11 @@ for (const theme of ["light", "dark"]) {
       await page.waitForLoadState("networkidle");
     }
     await page.waitForTimeout(settle);
-    // панели с прокруткой (пункт проверки сам листает к цитате) — к началу, чтобы был виден заголовок
+    // панели с прокруткой (пункт проверки сам листает к цитате) — к началу, чтобы был виден заголовок;
+    // страница PDF остаётся на цитате: подсветка и есть то, что показывает картинка
     await page.evaluate(() => {
-      for (const e of document.querySelectorAll("*")) if (e.scrollTop) e.scrollTop = 0;
+      for (const e of document.querySelectorAll("*"))
+        if (e.scrollTop && !e.closest(".pdf__doc")) e.scrollTop = 0;
     });
     await page.waitForTimeout(300);
     const file = join(out, `${name}-${theme}.png`);

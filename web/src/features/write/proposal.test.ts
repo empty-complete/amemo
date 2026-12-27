@@ -205,6 +205,23 @@ test("new text takes the slot of its own letters under either interface, mixed n
   expect(digits.proposal.payload).toMatchObject({ label: { en: "42" }, body: { en: "12:30" } });
 });
 
+test("a draft merged on a screen of another language stays in the languages it was typed in (read-16 live-browser-3)", () => {
+  const merged = {
+    kind: "note",
+    label: { ru: "Мачта", en: "Mast" },
+    summary_plain: { en: "In short" },
+    body: { ru: "Набрано по-русски", en: "In English" },
+    basis: "author",
+  };
+  const slots = { label: "en", summary_plain: "ru", body: "ru" } as const;
+  const d = fromPayload(merged, T("note"), "atom", "en", slots);
+  expect(d).toMatchObject({ label: "Mast", summary: "", body: "Набрано по-русски", slots });
+  d.body = "Набрано ещё";
+  const out = toProposal(d, T("note"), { recordId: "atm:x", base: merged, lang: "en" }).proposal.payload;
+  expect(out.body).toEqual({ ru: "Набрано ещё", en: "In English" });
+  expect(out.summary_plain).toEqual({ en: "In short" });
+});
+
 test("an edit keeps the slot shown at opening after an interface switch; the other language and NFD survive", () => {
   const base = {
     kind: "note",

@@ -388,6 +388,26 @@ it("a new stream: the editor goes back into its room with the whole document (re
   expect(result.current.showing).toBe(true); // the shared text stays on the screen
 });
 
+it("the room went on with another revision: the text stays on the screen in its new document (read-16)", async () => {
+  hello();
+  const { result, sent, emit, agree, open } = mount();
+  await agree();
+  open();
+  await waitFor(() => expect(kept).toHaveLength(1));
+  const [shared, doc] = [result.current.shared, result.current.shared?.doc.guid];
+  hello();
+  await waitFor(() => expect(sent.some((b) => b.type === "room.resume")).toBe(true));
+  const next = { room: "R2", origin: "O2", moved: true, base: 6, base_id: "rev6", slot: "ru", fields: {} };
+  emit("room.open", { ...next, version: 0, update: docOf("текст\nот Веры") });
+  expect(result.current.shared).toBe(shared);
+  expect(result.current.showing).toBe(true);
+  expect(shared?.doc.guid).not.toBe(doc);
+  expect(shared?.text.toString()).toBe("текст\nот Веры");
+  // the copy of the old document goes, the one of the new comes in its place
+  await waitFor(() => expect(kept.at(-1)).toMatchObject({ origin: "O2", room: "R2" }));
+  expect(deleted).toEqual(["O"]);
+});
+
 /** A copy offered by the own service, and «Продолжить». */
 async function goOnWith(over: Partial<TogetherInput> = {}, answer?: (body: Body) => RoomAnswer | undefined) {
   const draft: Kept = {
@@ -530,6 +550,24 @@ it("the access was closed, and another sign-in opened the stream: the text is of
   hello();
   await waitFor(() => expect(result.current.unsaved).not.toBeNull());
   expect(result.current.shared).toBeNull();
+});
+
+it("an ended text of which no copy can be kept stays on the screen, to copy (read-16 live-browser-0)", async () => {
+  hello();
+  const closed: RoomAnswer = { ok: false, status: 401, json: null };
+  const answer = (body: Body) => (body.type === "room.change" ? closed : undefined);
+  const { result, agree, open } = mount({ service: false }, answer);
+  await agree();
+  open();
+  await waitFor(() => expect(result.current.shared?.ended).toBe("closed"));
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  hello();
+  await new Promise((r) => setTimeout(r, 20));
+  expect(full).toHaveBeenCalled();
+  expect(result.current.shared?.text.toString()).toBe("текст");
+  expect(result.current.showing).toBe(true);
 });
 
 it("two tabs of one browser: neither writes over the letters of the other (read-15 live-road-1)", async () => {

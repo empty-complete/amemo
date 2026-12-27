@@ -56,6 +56,8 @@ class FakeRoom {
   refuse: string | null = null;
   version = 0;
   sent: Body[] = [];
+  /** The room lives on without the documents of before: the text of one that comes → the text of its new document. */
+  merge: ((came: string) => string) | null = null;
 
   constructor(start = "") {
     if (start) this.doc.getText("body").insert(0, start);
@@ -89,10 +91,13 @@ class FakeRoom {
     this.sent.push(body);
     if (body.type === "room.join" || body.type === "room.resume") {
       if (this.refuse) return no(422, this.refuse);
+      const moved = body.type === "room.resume" && body.origin !== this.origin;
+      if (moved && !this.merge) return no(409, "other_text");
       if (body.type === "room.resume") {
-        if (body.origin !== this.origin) return no(409, "other_text");
         const { state } = body.share as { state: string };
-        Y.applyUpdate(this.doc, unb64(state));
+        if (this.merge) this.doc.getText("body").insert(0, this.merge(textOf(state)));
+        else Y.applyUpdate(this.doc, unb64(state));
+        this.merge = null;
         this.pass(state);
       }
       this.inside.add(from);
@@ -106,6 +111,7 @@ class FakeRoom {
         slot: "ru",
         fields: {},
         you: 1,
+        ...(moved ? { moved } : {}),
       });
       return ok({ room: this.id });
     }
@@ -308,6 +314,56 @@ describe("back into the room (read-13 live-0, live-1)", () => {
     expect(a.o.room).toBe("room-1");
   });
 
+  /** Anna and Boris wrote «один два»; the server started again, and Vera's revision is in no document of theirs. */
+  const wentOn = async () => {
+    const { room, a } = await two("один");
+    type(a, a.text.length, " два");
+    await a.flush();
+    room.restart();
+    room.origin = "origin-2";
+    room.merge = (came) => `${came}\nот Веры`;
+    return { room, a, before: [a.doc.guid, a.doc.clientID] as const };
+  };
+  /** Typed while the document is on its way to the server. */
+  const typing = (room: FakeRoom, a: SharedText, text: string) => {
+    a.o.post = async (body) => {
+      if (body.type === "room.resume") type(a, a.text.length, text);
+      return room.post(a, body);
+    };
+  };
+
+  it("the room went on with another revision: its new document comes in, each letter once (read-16)", async () => {
+    const { room, a, before } = await wentOn();
+    const was: (string | null)[] = [];
+    a.o.onMoved = (origin) => was.push(origin);
+    a.o.here = () => ({ anchor: 4, head: 4, focused: true });
+    typing(room, a, " три");
+    await a.enter();
+    expect(a.text.toString()).toBe("один два три\nот Веры");
+    expect(a.landed()).toEqual({ anchor: 4, head: 4, focused: true });
+    expect(await a.flush()).toBe(true);
+    expect(room.text).toBe("один два три\nот Веры");
+    expect(was).toEqual(["origin-1"]);
+    expect(a.doc.guid).not.toBe(before[0]);
+    expect(a.doc.clientID).toBe(before[1]); // the room knows the editor by it
+    expect(a.kept()).toMatchObject({ origin: "origin-2", room: "room-2", dirty: false });
+    // and it goes on as any other text of the room
+    type(a, 0, "0 ");
+    await a.flush();
+    expect(room.text).toBe("0 один два три\nот Веры");
+  });
+
+  it("what was typed meanwhile cannot go into the new document: all of it stays on the screen", async () => {
+    const { room, a, before } = await wentOn();
+    typing(room, a, " <private>тайна</private>");
+    await a.enter();
+    expect(a.ended).toBe("not_together");
+    expect(a.doc.guid).toBe(before[0]);
+    expect(a.text.toString()).toBe("один два <private>тайна</private>");
+    expect(room.inside.has(a)).toBe(false);
+    expect(room.text).toBe("один два\nот Веры");
+  });
+
   it("a room that never opened is asked for again, with nothing to bring", async () => {
     const sent: Body[] = [];
     let up = false;
@@ -465,6 +521,34 @@ describe("two tabs, a lost right, a bad cursor (read-15)", () => {
     expect(b.holds(kept)).toBe(true);
     expect(await b.flush()).toBe(true);
     expect(room.text).toBe("Из первой. строка");
+  });
+
+  it("out of the room, the later copy of another tab brings its revision and fields too (read-16 live-browser-1)", async () => {
+    const { room, a, b } = await two("строка");
+    type(a, 0, "А ");
+    await a.flush();
+    const older = a.kept() as Kept;
+    room.down.add(b);
+    type(b, b.text.length, " Б");
+    expect(await b.flush()).toBe(false);
+    // Vera's revision 6 reaches the first tab alone
+    room.doc.getText("body").insert(0, "В ");
+    a.receive("room.revision", {
+      update: b64(Y.encodeStateAsUpdate(room.doc)),
+      version: 5,
+      revision: 6,
+      base_id: "rev6",
+      fields: { tags: ["от Веры"] },
+    });
+    b.adopt(a.kept() as Kept);
+    b.adopt(older); // an earlier one takes nothing back
+    expect(b.kept()).toMatchObject({
+      base: { id: "rev6", n: 6 },
+      version: 5,
+      dirty: true,
+      synced: "В А строка",
+      payload: { tags: ["от Веры"], body: { ru: "В А строка Б" } },
+    });
   });
 
   it("a copy that lacks only an erasure says nothing new, one with an erasure does", async () => {

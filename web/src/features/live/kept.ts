@@ -8,6 +8,8 @@ import { same } from "./fields";
 
 const EVERY = 1000; // ms: the copy follows the text this often
 const KEY = (record: string) => `amemo.live.kept:${record}`;
+/** Where a copy of another text of the record lies aside: the browser has one place for the text written now. */
+const ASIDE = (record: string, origin: string | null) => `${KEY(record)}:${origin ?? ""}`;
 
 /** The kept copy of a shared text (GET/PUT/DELETE /api/v1/live/drafts/{ref}). */
 export interface Kept {
@@ -55,10 +57,22 @@ export function localKept(record: string): Kept | null {
   }
 }
 
-/** false: no storage here, or it is full. An older copy stays then: its letters are still right. */
-function keepLocal(record: string, text: string): boolean {
+/** The copies that lie aside, each of another text of the record. */
+function asideKept(record: string): Kept[] {
   try {
-    window.localStorage.setItem(KEY(record), text);
+    const store = window.localStorage;
+    const keys = Array.from({ length: store.length }, (_, i) => store.key(i) ?? "");
+    const all = keys.filter((k) => k.startsWith(`${KEY(record)}:`)).sort();
+    return all.map((k) => JSON.parse(store.getItem(k) ?? "null") as unknown).filter(isKept);
+  } catch {
+    return [];
+  }
+}
+
+/** false: no storage here, or it is full. An older copy stays then: its letters are still right. */
+function keepLocal(key: string, text: string): boolean {
+  try {
+    window.localStorage.setItem(key, text);
     return true;
   } catch {
     return false;
@@ -68,6 +82,7 @@ function keepLocal(record: string, text: string): boolean {
 /** Only this very copy (text), or the one of this lineage: another one is another text. */
 function dropLocal(record: string, which: { text: string } | { origin: string | null }) {
   try {
+    if ("origin" in which) window.localStorage.removeItem(ASIDE(record, which.origin));
     const there = window.localStorage.getItem(KEY(record));
     if (there === null) return;
     if ("text" in which ? there === which.text : (localKept(record)?.origin ?? null) === which.origin)
@@ -109,14 +124,21 @@ export class Keeper {
     if (this.timer) this.now(read);
   }
 
-  /** At once. false: this browser has no copy, only the service gets one. */
+  /** At once. false: this browser has no copy, only the service gets one. A copy of another text of this record, kept
+   * by another tab, is laid aside and never written over (read-16 live-browser-2). */
   now(read: Read): boolean {
-    const kept = read(this.other());
+    const other = this.other();
+    const kept = read(other);
     this.stop();
     if (!kept) return true;
     const text = JSON.stringify(kept);
     this.last = text;
-    const here = keepLocal(this.record, text);
+    const from = other?.origin ?? null;
+    const free =
+      !other ||
+      from === (kept.origin ?? null) ||
+      keepLocal(ASIDE(this.record, from), JSON.stringify(other));
+    const here = free && keepLocal(KEY(this.record), text);
     if (this.service) this.send();
     return here;
   }
@@ -174,27 +196,32 @@ async function put(record: string, text: string): Promise<boolean> {
 }
 
 /** The copy to offer when the editor opens. The service joins the one of this browser with its own and says whether
- * it is written already; without a service the browser's copy is offered unless the record holds it. */
+ * it is written already; without a service the browser's copy is offered unless the record holds it. One that lies
+ * aside comes after the others. */
 export async function findKept(
   record: string,
   service: boolean,
   current: Record<string, unknown> | undefined,
 ): Promise<Kept | null> {
-  const here = localKept(record);
+  const first = localKept(record);
+  const here = [...(first ? [first] : []), ...asideKept(record)];
   if (!service) {
-    if (!here || !current || !same(here.payload, current)) return here;
-    dropLocal(record, { origin: here.origin ?? null });
+    for (const copy of here) {
+      if (!current || !same(copy.payload, current)) return copy;
+      dropLocal(record, { origin: copy.origin ?? null });
+    }
     return null;
   }
-  if (here) {
-    const text = JSON.stringify(here);
-    if (await put(record, text)) dropLocal(record, { origin: here.origin ?? null });
-  }
+  for (const copy of here)
+    if (await put(record, JSON.stringify(copy))) {
+      dropLocal(record, { origin: copy.origin ?? null });
+      break; // the service keeps one text of a record: the others wait here for their turn
+    }
   try {
     const { data } = await api.GET("/live/drafts/{ref}", { params: at(record) });
     if (isKept(data)) return data;
   } catch {
     // 404: none there
   }
-  return localKept(record);
+  return localKept(record) ?? asideKept(record)[0] ?? null;
 }

@@ -218,8 +218,7 @@ export function useTogether(i: TogetherInput): Together {
       if (inst.state === "closed" || (inst.state === "offline" && !inst.opened))
         return giveUp(failure(inst.refusal));
       show(inst);
-    } else if (inst.mine)
-      keeper.soon((other) => (current.current === inst ? copyOf(inst)(other) : null));
+    } else if (inst.mine) keeper.soon((other) => (current.current === inst ? copyOf(inst)(other) : null));
     setTick((n) => n + 1);
   };
   const settle = useCallback(() => {
@@ -244,7 +243,16 @@ export function useTogether(i: TogetherInput): Together {
           kept,
           post: (body) => liveStream.room(crystal ?? "", body),
           from: () => input.current.base?.payload,
+          here: () => (shown.current === inst ? (typed.current?.() ?? null) : null),
           onChange: () => follow.current(inst),
+          onMoved: (was) => {
+            if (current.current !== inst) return;
+            // another tab may have kept letters of the old text: its copy is laid aside then, not deleted
+            if (!keeper.other()) void keeper.drop(was);
+            keeper.now(copyOf(inst));
+            // the editor of the new document takes the place of the old one at once: no letter falls between the two
+            flushSync(() => setTick((n) => n + 1));
+          },
           onRefused: (code) => setRefused(code === "private_mark" ? "private" : code),
         });
         made = inst;
@@ -259,7 +267,7 @@ export function useTogether(i: TogetherInput): Together {
       setShared(made);
       void made.enter();
     },
-    [crystal, record, t, offer],
+    [crystal, record, t, offer, keeper],
   );
 
   // a yes that came while the text was not fresh: entered once the merge is taken (read-6 live-moved-2)
@@ -308,6 +316,14 @@ export function useTogether(i: TogetherInput): Together {
     leave();
   }, [keeper, leave]);
 
+  /** An ended text leaves the screen once its copy is kept. false: no copy, so it stays there, to copy. */
+  const putAway = useCallback(() => {
+    const inst = current.current;
+    if (inst && !keeper.now(copyOf(inst))) return false;
+    leave();
+    return true;
+  }, [keeper, leave]);
+
   // the stream opened anew: with the old one the server took this editor out of its room. A text that ended with the
   // access (another sign-in since) is offered again
   const hellos = liveNow?.hellos ?? 0;
@@ -316,10 +332,9 @@ export function useTogether(i: TogetherInput): Together {
     if (heard.current === hellos) return;
     heard.current = hellos;
     if (current.current?.ended === "closed" && input.current.enabled) {
-      close();
-      offer();
+      if (putAway()) offer();
     } else current.current?.broken();
-  }, [hellos, close, offer]);
+  }, [hellos, putAway, offer]);
 
   // the editor closed, or the page goes away: out of the room, nothing lost
   useEffect(() => {
@@ -341,7 +356,7 @@ export function useTogether(i: TogetherInput): Together {
     if (!open) return;
     const inst = current.current;
     if (i.enabled) {
-      if (inst?.ended === "read_only" || inst?.ended === "closed") close();
+      if ((inst?.ended === "read_only" || inst?.ended === "closed") && !putAway()) return;
       setFailed(null);
       offer();
       return;
@@ -351,7 +366,7 @@ export function useTogether(i: TogetherInput): Together {
     if (inst && shown.current === inst) return inst.end("read_only");
     leave();
     if (crystal) setFailed("read_only");
-  }, [open, i.enabled, crystal, offer, close, leave]);
+  }, [open, i.enabled, crystal, offer, putAway, leave]);
 
   useEffect(() => {
     const keep = () => {

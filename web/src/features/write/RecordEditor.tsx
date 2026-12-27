@@ -413,7 +413,7 @@ export function RecordEditor(p: RecordEditorProps) {
   // Save is disabled while the tag pool and the [[labels]] are asked
   const [busy, setBusy] = useState(false);
   const [sharedNote, setSharedNote] = useState<string | null>(null);
-  // the editor binds the shared text once per room: its key changes with the shared text, not with each letter
+  // the editor binds a document once: its key changes with the document, not with each letter
   const shared = useMemo(
     () =>
       sharedText
@@ -432,9 +432,10 @@ export function RecordEditor(p: RecordEditorProps) {
     latest.current = { ...latest.current, body };
     setD(latest.current);
   }, []);
+  const sharedDoc = sharedText?.doc; // a new one when the room went on without this text's document
   useEffect(() => {
-    if (sharedText) follow(sharedText.text.toString(), sharedText.mine);
-  }, [sharedText, follow]);
+    if (sharedText && sharedDoc) follow(sharedText.text.toString(), sharedText.mine);
+  }, [sharedText, sharedDoc, follow]);
   // a shared text that opens takes over the text and the cursor from here; none on the screen («Исходник»): it waits
   const typed = together?.typed;
   const settle = together?.settle;
@@ -673,7 +674,7 @@ export function RecordEditor(p: RecordEditorProps) {
                   {p.together && <TogetherBar together={p.together} />}
                   {sharedNote && <p className="muted">{sharedNote}</p>}
                   <BodyEditor
-                    key={sharedText ? `shared-${sharedText.doc.clientID}` : "plain"}
+                    key={sharedText ? `shared-${sharedText.doc.guid}` : "plain"}
                     shared={shared}
                     ref={editor}
                     value={d.body}
