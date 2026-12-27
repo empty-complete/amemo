@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { i18n } from "../../app/i18n";
@@ -262,8 +262,27 @@ test("the figure opens a window first, even when the agent is not connected", as
 test("the sign-in window can be opened a second time without waiting for a poll", async () => {
   const user = userEvent.setup();
   let asked = 0;
+  let refreshed = 0;
+  let signedIn = false;
   server.use(
     keeper("offline", "auth_required"),
+    http.get("/api/v1/chat/providers", ({ request }) => {
+      if (new URL(request.url).searchParams.has("refresh")) refreshed++;
+      return HttpResponse.json({
+        providers: [
+          {
+            id: "claude",
+            name: "Claude",
+            client: "claude-code",
+            installed: true,
+            account: { state: signedIn ? "signed_in" : "signed_out", label: null },
+            accounts: [{ id: "system", kind: "system", label: null, hint: null, active: true }],
+            api_keys: true,
+            login: "claude /login",
+          },
+        ],
+      });
+    }),
     http.post("/api/v1/chat/providers/claude/login", () => {
       asked++;
       return HttpResponse.json({ opened: asked === 1, command: "claude /login" });
@@ -279,6 +298,27 @@ test("the sign-in window can be opened a second time without waiting for a poll"
   const code = await win.findByText("claude /login", { selector: "code" });
   expect(code.parentElement).toHaveTextContent("Run in a terminal: claude /login");
   expect(asked).toBe(2);
+  await waitFor(() => expect(refreshed).toBe(2));
+  signedIn = true;
+  fireEvent.focus(window);
+  await win.findByRole("button", { name: "Try again" });
+  expect(refreshed).toBe(3);
+  expect(win.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(win.queryByText("claude /login")).toBeNull();
+});
+
+test("a signed-in provider lets the person retry a question that failed before sign-in", async () => {
+  const user = userEvent.setup();
+  const onChat = vi.fn();
+  server.use(keeper("error", "auth_required"));
+  const { bar: footer } = await bar(onChat);
+  await user.click(await within(footer).findByText("Sign-in needed"));
+  const win = within(await screen.findByRole("dialog"));
+  const retry = await win.findByRole("button", { name: "Try again" });
+  expect(win.queryByRole("button", { name: "Sign in" })).toBeNull();
+  expect(win.getByText("Did not work out")).toBeVisible();
+  await user.click(retry);
+  expect(onChat).toHaveBeenCalledOnce();
 });
 
 test("pause stops the pass and Run resumes it, without closing the window", async () => {

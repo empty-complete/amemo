@@ -13,7 +13,7 @@ import { dayText } from "../../ui/format";
 import { providerOfAgent } from "../../ui/ProviderMark";
 import { clientName, keeperOf, profileOf, useConnections } from "../chat/api";
 import { askPanel, ownerKey, retryQuestion, seenJob, useResult } from "../chat/results";
-import { providerOf, useAccounts, useModels, useProviders } from "../keeper/api";
+import { providerOf, useAccounts, useModels, useProviders, useRefresh } from "../keeper/api";
 import {
   passRequest,
   reasonBase,
@@ -98,6 +98,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
   const model = models.data?.models.find((row) => row.id === keeper?.model)?.label ?? keeper?.model;
   const actions = useMaintenanceActions();
   const { login } = useAccounts();
+  const { providers: refreshProviders } = useRefresh();
   const pass = usePass();
   const paused = pass.m?.paused ?? query.data?.paused;
   const running = pass.running && !paused;
@@ -111,14 +112,15 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     (error instanceof ApiError && error.status === 0);
   const reason = reasonBase(activity?.reason || agent?.reason || "");
   const disconnected = !keeper || activity?.state === "offline" || activity?.state === "disconnected";
+  const auth = reason === "auth_required";
   const fault =
     query.isError || activity?.state === "error" || (activity?.state === "background_error" && !running);
   const problem =
     offline || session.isError
       ? "offline"
-      : reason === "auth_required"
+      : auth && provider?.account.state !== "signed_in"
         ? "signin"
-        : fault
+        : auth || fault
           ? "failed"
           : !query.isPending && disconnected
             ? "disconnected"
@@ -144,13 +146,19 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     if (!open) setFailed(false);
     if (open && !problem && result) seenJob(result.id);
   }, [open, problem, result]);
+  useEffect(() => {
+    if (!open || problem !== "signin") return;
+    const check = () => void refreshProviders().catch(() => undefined);
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [open, problem, refreshProviders]);
   const line = () => {
     if (problem === "signin") {
       if (command) return `${t("keeper.login_command")} ${command}`;
       return finish?.opened ? t("statusbar.finish_signin") : t("statusbar.asks_signin", { name });
     }
     if (problem === "failed") {
-      if (!reason) return t("statusbar.failed");
+      if (!reason || auth) return t("statusbar.failed");
       if (reason.includes("timeout")) return t("statusbar.timeout", { name });
       return t(`maintenance.reason.${reason}`, { defaultValue: t("statusbar.failed") });
     }
@@ -189,6 +197,7 @@ export function Keeper({ place, limits, onChat }: { place: Place; limits: Limits
     try {
       if (problem === "signin") {
         setFinish(await login.mutateAsync(id));
+        void refreshProviders().catch(() => undefined);
       } else if (error || offline) {
         if (session.isError || !session.data) await session.refetch({ throwOnError: true });
         else await query.refetch({ throwOnError: true });
