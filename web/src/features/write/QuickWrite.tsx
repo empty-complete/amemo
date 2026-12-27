@@ -666,7 +666,7 @@ export function QuickWrite({
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat && !speech.escape() && !home) close();
-    } else if (e.target === field.current && sends(e.nativeEvent, enterKeyHint)) {
+    } else if ((e.target === field.current || e.ctrlKey || e.metaKey) && sends(e.nativeEvent, enterKeyHint)) {
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) speech.send();

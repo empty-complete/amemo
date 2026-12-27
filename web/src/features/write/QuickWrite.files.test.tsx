@@ -126,6 +126,29 @@ test("files stay local until Save, roles survive reload, and a file alone names 
   expect(readQuickDrafts()).toHaveLength(0);
 });
 
+test.each([
+  { field: "Цитата", modifier: { ctrlKey: true } },
+  { field: "Страница", modifier: { metaKey: true } },
+])("only modified Enter sends from the source field $field", async ({ field, modifier }) => {
+  const posts: unknown[] = [];
+  server.use(
+    http.post("/api/v1/submit", async ({ request }) => {
+      posts.push(await request.json());
+      return HttpResponse.json(submitted);
+    }),
+  );
+  await renderWithApp(home());
+  await pick(new File(["one"], "One.pdf", { type: "application/pdf" }));
+  const quote = "Достаточно длинная цитата";
+  fireEvent.change(screen.getByLabelText("Цитата"), { target: { value: quote } });
+  const input = screen.getByLabelText(field);
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true);
+  expect(posts).toHaveLength(0);
+  expect(fireEvent.keyDown(input, { key: "Enter", ...modifier })).toBe(false);
+  await waitFor(() => expect(bytes.size).toBe(0));
+  expect(posts).toMatchObject([{ proposals: [{ payload: { sources: [{ quote }] } }] }]);
+});
+
 test("a PDF without a quote does not hold the thought back: the note takes it as a file", async () => {
   const posts: { proposals: { payload: Record<string, unknown> }[] }[] = [];
   server.use(
