@@ -40,10 +40,7 @@ test("every window is the one of ui/Window: its frame and its width are written 
 
 test("one of several is chosen in the rows of ui/Radios", () => {
   const own = files(".tsx").filter(({ text }) => /<RadioGroup\b/.test(text));
-  // the choice of a crystal in the migration is redrawn in the part that owns its screen
-  expect(own.map((f) => f.file).filter((f) => f !== "features/crystals/MigrationFlow.tsx")).toEqual([
-    "ui/Radios.tsx",
-  ]);
+  expect(own.map((f) => f.file)).toEqual(["ui/Radios.tsx"]);
 });
 
 test("a field of several lines has no corner to pull: it grows with its text", () => {

@@ -3428,24 +3428,25 @@ const scenes = {
     await ensureCrystals(page);
     await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
-    await page.locator(".migr__apps").waitFor();
-    await page.locator(".migr__app", { hasText: "Notion" }).click();
+    const apps = page.getByRole("radiogroup", { name: t("migrate.app_label") });
+    await apps.waitFor();
+    await apps.locator(".uiradio", { hasText: "Notion" }).click();
     await page.waitForTimeout(300);
-    await shot(page, "36-migration-choice", { apps: await box(page.locator(".migr__apps")) });
+    await shot(page, "36-migration-choice", { apps: await box(apps) });
     const fixtures = join(here, "..", "..", "tests", "fixtures");
-    await page.locator("#migr-path").fill(join(fixtures, "notion-export"));
+    await page.getByLabel(t("migrate.folder"), { exact: true }).fill(join(fixtures, "notion-export"));
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    await page.locator("#migr-name").waitFor();
+    await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-notion");
     await page
       .locator(".migr__source")
       .getByRole("button", { name: t("migrate.change") })
       .click();
-    await page.locator(".migr__app", { hasText: "Evernote" }).click();
-    await page.locator("#migr-path").fill(join(fixtures, "evernote"));
+    await apps.locator(".uiradio", { hasText: "Evernote" }).click();
+    await page.getByLabel(t("migrate.folder"), { exact: true }).fill(join(fixtures, "evernote"));
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    await page.locator("#migr-name").waitFor();
+    await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-preview-evernote");
     await page.locator(".migr__back").click();
@@ -3460,7 +3461,10 @@ const scenes = {
     await page.locator(".migr").waitFor();
     await page.waitForTimeout(300);
     await shot(page, "36-migration-source");
-    const path = page.locator("#migr-path");
+    const path = page.getByLabel(t("migrate.folder"), { exact: true });
+    await page.getByRole("button", { name: t("migrate.folder_next") }).click();
+    await page.locator(".migr .fielderr").waitFor();
+    await shot(page, "36-migration-no-folder");
     await path.fill("/tmp/sample/state");
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
     await page.locator(".migr__empty").waitFor();
@@ -3471,21 +3475,29 @@ const scenes = {
       .click();
     await path.fill(join(here, "..", "..", "tests", "fixtures", "obsidian-vault"));
     await page.getByRole("button", { name: t("migrate.folder_next") }).click();
-    const name = page.locator("#migr-name");
+    const name = page.getByLabel(t("migrate.name"));
     await name.waitFor();
     await page.waitForTimeout(300);
-    await shot(page, "36-migration-preview");
+    const foot = page.locator(".migr__foot");
+    await shot(page, "36-migration-preview", { foot: await box(foot) });
+    const details = page.getByRole("button", { name: t("migrate.details") });
+    await details.click();
+    await page.waitForTimeout(300);
+    // the foot stays over the open list
+    await shot(page, "36-migration-details", { foot: await box(foot) });
+    await details.click();
     await name.fill("obsidian");
-    await page.locator(".migr .cryrow__error").waitFor();
+    await foot.locator("button[type=submit]").click();
+    await page.locator(".migr .fielderr").waitFor();
     await shot(page, "36-migration-name-taken");
     await name.fill("Заметки Obsidian");
-    await page.locator(".migr__name button[type=submit]").click();
+    await foot.locator("button[type=submit]").click();
     await page.locator(".migr__bar, .migr__done").first().waitFor();
     await shot(page, "36-migration-running");
     await page.locator(".migr__done").waitFor({ timeout: 60_000 });
     await page.waitForTimeout(400);
     await shot(page, "36-migration-result");
-    const rejected = page.locator(".migr__actions button", { hasText: /не принят/ });
+    const rejected = page.locator(".migr .settings__row--page");
     if (await rejected.count()) {
       await rejected.click();
       await page.locator(".migr__rejected").waitFor();
@@ -5927,18 +5939,18 @@ const scenes = {
     );
     await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
-    await page.locator("#migr-path").fill(vault);
-    await page.locator("#migr-path").press("Enter");
-    await page.locator("#migr-name").waitFor();
+    const path = page.getByLabel(t("migrate.folder"), { exact: true });
+    await path.fill(vault);
+    await path.press("Enter");
+    await page.getByLabel(t("migrate.name")).waitFor();
     // «В существующий» takes the crystal that already holds this vault (scene 36 moved it into «Заметки Obsidian»)
-    // the pill is what a person presses; React Aria's hidden input lies under it
-    await page.locator(".migr__choice", { hasText: t("migrate.target_into") }).click();
+    // the row is what a person presses; React Aria's hidden input lies under it
+    await page.locator(".migr__foot .uiradio", { hasText: t("migrate.target_into") }).click();
     const changes = page.getByRole("region", { name: t("migrate.into_title") });
     await changes.waitFor();
     await page.waitForTimeout(300);
-    await changes.scrollIntoViewIfNeeded();
     await shot(page, "74-migration-into-preview", { changes: await box(changes) });
-    await page.locator(".migr__into .migr__buttons button").last().click();
+    await page.locator(".migr__foot > button").click();
     await page.locator(".migr__done").waitFor({ timeout: 60_000 });
     await page.waitForTimeout(400);
     await shot(page, "74-migration-into-result");
@@ -5996,15 +6008,12 @@ const scenes = {
     await ensureCrystals(page);
     await openStorage(page);
     await page.getByRole("button", { name: t("migrate.entry") }).click();
-    const browse = page
-      .locator(".migr__tile")
-      .first()
-      .getByRole("button", { name: t("migrate.folder_pick") });
+    const browse = page.getByRole("button", { name: t("migrate.folder_pick") });
     await browse.waitFor();
     await page.waitForTimeout(300);
-    await shot(page, "72-migration-folder-dialog", { tile: await box(page.locator(".migr__tile").first()) });
+    await shot(page, "72-migration-folder-dialog", { row: await box(page.locator(".migr__pick")) });
     await browse.click();
-    await page.locator("#migr-name").waitFor();
+    await page.getByLabel(t("migrate.name")).waitFor();
     await page.waitForTimeout(300);
     await shot(page, "72-migration-folder-picked");
     await page.locator(".migr__back").click();
