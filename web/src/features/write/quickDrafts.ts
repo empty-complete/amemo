@@ -112,6 +112,19 @@ export function holdOpen(id: string) {
 }
 export const isOpen = (id: string) => open.has(id);
 
+/** Drafts whose saving runs. A field that opens meanwhile never takes one; an open draft alone may move from the field
+ * of a page that leaves to the field of the next one. */
+const sent = new Set<string>();
+export function holdSent(id: string) {
+  const release = holdOpen(id);
+  sent.add(id);
+  return () => {
+    sent.delete(id);
+    release();
+  };
+}
+export const isSent = (id: string) => sent.has(id);
+
 /** The home capture's current draft of this vault and login (QuickWrite keeps it for the tab). */
 export function homeDraftId(scope: string): string | null {
   try {
